@@ -3729,7 +3729,7 @@
     },
     "/worker/v1/register": {
       "post": {
-        "description": "With a registration token a Compute admin made (``iki-worker register``), or a\nmachine Iki started's launch token. A self-hosted worker gets the token's teams,\nprojects and labels.",
+        "description": "With a registration token the operator or a Compute admin made (``iki-worker\nregister``), or a machine Iki started's launch token. A self-hosted worker gets the\ntoken's teams, projects and labels.",
         "operationId": "iki_server_api_worker_register",
         "parameters": [],
         "requestBody": {

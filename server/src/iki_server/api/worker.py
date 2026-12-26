@@ -92,8 +92,8 @@ def _refuse(request: HttpRequest) -> None:
 
 
 class RegistrationAuth(HttpBearer):
-    """A registration token a Compute admin made, or the launch token of a machine Iki
-    started (ADR 0061), to register with."""
+    """A registration token the operator or a Compute admin made, or the launch token of a
+    machine Iki started (ADR 0061), to register with."""
 
     def authenticate(self, request: HttpRequest, token: str) -> RegistrationToken | Launch | None:
         if token.startswith(launches.LAUNCH_PREFIX):
@@ -310,9 +310,9 @@ class RegisteredOut(Schema):
     summary="Register a worker",
 )
 def register(request: HttpRequest, payload: RegisterIn) -> Any:  # noqa: ANN401
-    """With a registration token a Compute admin made (``iki-worker register``), or a
-    machine Iki started's launch token. A self-hosted worker gets the token's teams,
-    projects and labels."""
+    """With a registration token the operator or a Compute admin made (``iki-worker
+    register``), or a machine Iki started's launch token. A self-hosted worker gets the
+    token's teams, projects and labels."""
     auth = request.auth  # type: ignore[attr-defined]
     details: dict[str, Any] = {
         "name": payload.name,

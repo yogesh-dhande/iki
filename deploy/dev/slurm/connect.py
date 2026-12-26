@@ -4,8 +4,9 @@ a check that a run goes through it, for ``make dev-slurm`` (deploy/dev/slurm/up.
 It calls the API as Iki's pages do, signed in through Keycloak as the dev cluster's admin
 (bob, who ``make dev-sso`` or ``make dev-e2e`` made an Org Admin), and as alice.
 
-  connect.py token                   Make a Container token for hpc1 (Compute → Workers),
-                                     and print its ID and the token.
+  connect.py token-id HINT            Print the ID of the live Container token for hpc1
+                                     whose last four characters are HINT: the operator
+                                     made it with `iki-server create_registration_token`.
   connect.py revoke-token ID         Revoke that token, once its one worker registered.
   connect.py registered WORKER_ID    Exit 0 if that worker is registered and not revoked.
   connect.py online                  Wait until hpc1 has a worker online.
@@ -18,7 +19,7 @@ import argparse
 import secrets
 import sys
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 import requests
@@ -66,31 +67,23 @@ def cluster(session: requests.Session) -> dict[str, Any] | None:
     return next((c for c in got.json()["items"] if c["name"] == CLUSTER), None)
 
 
-def token() -> None:
-    """Compute → Workers → Registration tokens: Tier Container, Slurm cluster hpc1, expiring
-    in a day, as an admin connecting one login node would."""
+def token_id(hint: str) -> None:
+    """The operator's Container token for hpc1 with this hint, as Compute → Workers lists
+    it. Only the operator makes the tokens container-tier workers register with."""
     session = admin()
     if cluster(session) is None:
         fail(f"Compute → Slurm doesn't list {CLUSTER}: the deployment has no Slurm template")
-    made = api_call(
-        session,
-        "POST",
-        "/compute/registration-tokens",
-        {
-            "label": f"{CLUSTER} login node (make dev-slurm)",
-            "tier": "container",
-            "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
-            "teams": [],
-            "projects": [],
-            "labels": [],
-            "slurm_cluster": CLUSTER,
-            "auto_approve": True,
-        },
-    )
-    if made.status_code != 201:
-        fail(f"making a registration token answered HTTP {made.status_code}: {made.text[:300]}")
-    body = made.json()
-    sys.stdout.write(f"{body['id']} {body['token']}\n")
+    found = [
+        t
+        for t in every(session, "/compute/registration-tokens")
+        if t["hint"] == hint
+        and t["slurm_cluster"] == CLUSTER
+        and t["created_by"] is None
+        and t["revoked_at"] is None
+    ]
+    if len(found) != 1:
+        fail(f"Compute → Workers lists {len(found)} live operator tokens for {CLUSTER} …{hint}")
+    sys.stdout.write(f"{found[0]['id']}\n")
 
 
 def revoke_token(token_id: str) -> None:
@@ -213,7 +206,7 @@ def main() -> None:
     parser.add_argument("--iki-port", type=int, default=8000)
     parser.add_argument("--keycloak-port", type=int, default=8080)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("token")
+    commands.add_parser("token-id").add_argument("hint")
     commands.add_parser("revoke-token").add_argument("token_id")
     commands.add_parser("registered").add_argument("worker_id")
     commands.add_parser("online")
@@ -222,8 +215,8 @@ def main() -> None:
     args = parser.parse_args()
     route(args.iki_port, args.keycloak_port)
     match args.command:
-        case "token":
-            token()
+        case "token-id":
+            token_id(args.hint)
         case "revoke-token":
             revoke_token(args.token_id)
         case "registered":

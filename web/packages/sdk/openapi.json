@@ -64659,6 +64659,14 @@
             "title": "Last Seen At",
             "type": "string"
           },
+          "made_by": {
+            "description": "Who made the token, and the workload identity trust, it registered with. Another Compute admin approves it, releases it and gives it more projects' runs.",
+            "items": {
+              "$ref": "#/components/schemas/PersonRef"
+            },
+            "title": "Made By",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -64787,6 +64795,7 @@
           "plugins",
           "registration",
           "registration_label",
+          "made_by",
           "teams",
           "projects",
           "labels",
@@ -65003,13 +65012,9 @@
         "type": "object"
       },
       "WorkerRegistrationIn": {
+        "additionalProperties": false,
+        "description": "A token for some teams' own machines. The operator makes the tokens backend,\ncontainer and VM pools register with (`iki-server create_registration_token`).",
         "properties": {
-          "auto_approve": {
-            "default": false,
-            "description": "Approve workers registered with this token.",
-            "title": "Auto Approve",
-            "type": "boolean"
-          },
           "collection_only": {
             "default": false,
             "description": "Its workers only collect instrument files.",
@@ -65030,7 +65035,7 @@
             "title": "Expires At"
           },
           "label": {
-            "description": "What it's for, such as `GPU pool (us-east-1)`.",
+            "description": "What it's for, such as `Lab 3 HPLC PCs`.",
             "maxLength": 100,
             "minLength": 1,
             "title": "Label",
@@ -65057,14 +65062,6 @@
             "title": "Projects",
             "type": "array"
           },
-          "slurm_cluster": {
-            "default": "",
-            "description": "Container tier: the Slurm cluster whose login node its worker runs on, as the deployment's Slurm templates name it.",
-            "maxLength": 63,
-            "pattern": "^([a-z][a-z0-9]*(-[a-z0-9]+)*)?$",
-            "title": "Slurm Cluster",
-            "type": "string"
-          },
           "teams": {
             "description": "Self-hosted: the teams whose runs its workers take. At least one.",
             "items": {
@@ -65076,6 +65073,8 @@
             "type": "array"
           },
           "tier": {
+            "default": "self_hosted",
+            "description": "Only `self_hosted`: the operator makes the other tiers' tokens.",
             "enum": [
               "self_hosted",
               "backend",
@@ -65087,8 +65086,7 @@
           }
         },
         "required": [
-          "label",
-          "tier"
+          "label"
         ],
         "title": "WorkerRegistrationIn",
         "type": "object"
@@ -72291,6 +72289,7 @@
         ]
       },
       "post": {
+        "description": "A token for the teams' machines. Each machine that registers with it waits for a\nCompute admin other than you to compare its fingerprint and approve it.",
         "operationId": "iki_server_api_compute_create_registration",
         "parameters": [],
         "requestBody": {

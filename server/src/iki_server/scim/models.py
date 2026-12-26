@@ -20,9 +20,10 @@ from iki_server.org.models import Team
 class ScimToken(models.Model):
     """The bearer token the identity provider uses to call Iki's SCIM API.
 
-    Only its SHA-256 is stored; the token is shown once, when created. During
-    rotation, the previous token remains live until revoked or its overlap
-    expires. SCIM provisioning is on while any token is live.
+    Only its SHA-256 is stored; the token is shown once, when created. It works
+    once a second Org Admin approves it (ADR 0404). During rotation, the
+    previous token remains live until revoked or its overlap expires. SCIM
+    provisioning is on while any token is live.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
@@ -33,6 +34,13 @@ class ScimToken(models.Model):
         settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
     )
     created_at = models.DateTimeField(default=timezone.now)
+    #: The Org Admin, not its maker, whose approval made it work.
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    #: How long the token it replaces keeps working once it's approved.
+    overlap_hours = models.PositiveSmallIntegerField(default=24)
     last_used_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)

@@ -11,6 +11,7 @@ from django.test import override_settings
 from django.utils import timezone
 from org_world import World, build_world
 from test_api_entities import api_as
+from test_self_hosted import second_compute_admin
 from test_workers import ROOMY, WorkerClient, registration
 
 from iki_server.audit.models import AuditEvent
@@ -24,13 +25,25 @@ MATCHED = {"reason": "Fingerprint matches the one the machine printed"}
 
 
 def token(world: World, *, automatic: bool = False, collector: bool = False) -> tuple[str, str]:
-    response = api_as(world, "compute_admin").post(
+    """A self-hosted token, as a Compute admin makes it; or, ``automatic``, one that
+    approves its machines, as only the operator's do: for tests of keys, not approval."""
+    if automatic:
+        made, value = workers.create_registration(
+            label="Instrument room",
+            tier="self_hosted",
+            by=None,
+            scope=workers.make_scope([world.team.pk], []),
+            collection_only=collector,
+            auto_approve=True,
+        )
+        return str(made.pk), value
+    # Another Compute admin makes it, so the one the tests act as can approve its machines.
+    response = api_as(world, second_compute_admin(world)).post(
         "/compute/registration-tokens",
         {
             "label": "Instrument room",
             "tier": "self_hosted",
             "teams": [str(world.team.pk)],
-            "auto_approve": automatic,
             "collection_only": collector,
         },
     )
@@ -337,8 +350,15 @@ def test_configured_oidc_workloads_enroll_without_a_registration_token(
     )
     assert enrolled.status_code == 201, enrolled.content
     worker_id = enrolled.json()["id"]
+    # A trust an Org Admin added approves nothing itself, even on an auto-approving token.
+    assert enrolled.json()["admission"] == "pending"
     [listed] = api_as(world, "compute_admin").get("/compute/workers").json()["items"]
     assert (listed["id"], listed["enrollment"]) == (worker_id, "federation")
+    assert listed["made_by"] == [
+        {"id": str(world.users["org_admin"].pk), "name": world.users["org_admin"].get_full_name()}
+    ]
+    said = api_as(world, "compute_admin").post(f"/compute/workers/{worker_id}/approve", MATCHED)
+    assert said.status_code == 200, said.content
 
     def exchange(identity: str) -> Any:
         endpoint = "https://testserver/worker/v1/token"

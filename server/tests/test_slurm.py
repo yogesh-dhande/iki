@@ -3,6 +3,7 @@ the container-tier jobs its cluster's Slurm templates take, many at once, each p
 partition and charged to its project's Slurm account, and says what Slurm reports of them.
 The worker's own side, against a real Slurm, is test_slurm_e2e.py's."""
 
+import io
 import json
 from dataclasses import replace
 from datetime import timedelta
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 from api_client import problem
 from django.core.exceptions import ImproperlyConfigured
+from django.core.management import CommandError, call_command
 from django.utils import timezone
 from org_world import World, build_world
 from test_api_entities import api_as
@@ -644,23 +646,33 @@ def test_one_second_at_a_small_slurm_rate_is_kept_in_run_and_cost_totals(
 # --- Admins ------------------------------------------------------------------------------------
 
 
-def test_registration_tokens_for_a_cluster(world: World) -> None:
+def test_the_operator_makes_a_clusters_registration_token(world: World) -> None:
+    def made(*args: str) -> str:
+        out = io.StringIO()
+        call_command(
+            "create_registration_token",
+            "--operator",
+            "Ada",
+            *args,
+            stdout=out,
+            stderr=io.StringIO(),
+        )
+        return out.getvalue()
+
+    made("--tier=container", "--slurm-cluster=hpc1", "--label=hpc1 login nodes")
     admin = api_as(world, "compute_admin")
-    made = admin.post(
+    (listed,) = admin.get("/compute/registration-tokens").json()["items"]
+    assert (listed["slurm_cluster"], listed["created_by"]) == ("hpc1", None)
+    with pytest.raises(CommandError, match="no Slurm templates for 'hpc9'"):
+        made("--tier=container", "--slurm-cluster=hpc9", "--label=x")
+    with pytest.raises(CommandError, match="container-tier"):
+        made("--tier=backend", "--slurm-cluster=hpc1", "--label=x")
+    # Compute → Workers makes only self-hosted tokens.
+    page = admin.post(
         "/compute/registration-tokens",
-        {"label": "hpc1 login nodes", "tier": "container", "slurm_cluster": "hpc1"},
+        {"label": "x", "tier": "container", "teams": [str(world.team.pk)]},
     )
-    assert made.status_code == 201, made.content
-    assert made.json()["slurm_cluster"] == "hpc1"
-    unknown = admin.post(
-        "/compute/registration-tokens",
-        {"label": "x", "tier": "container", "slurm_cluster": "hpc9"},
-    )
-    assert "no Slurm templates for 'hpc9'" in problem(unknown, 409, "refused")["detail"]
-    backend = admin.post(
-        "/compute/registration-tokens", {"label": "x", "tier": "backend", "slurm_cluster": "hpc1"}
-    )
-    assert "container-tier" in problem(backend, 409, "refused")["detail"]
+    problem(page, 403, "forbidden")
     node = login_node(world)
     shown = admin.get("/compute/workers").json()["items"]
     assert [w["slurm_cluster"] for w in shown] == ["hpc1"]

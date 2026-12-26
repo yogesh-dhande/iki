@@ -23,7 +23,7 @@ from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.audit.models import Via
 from iki_server.scim import protocol, services, tokens
-from iki_server.scim.models import ScimGroup, ScimGroupMember
+from iki_server.scim.models import ScimGroup, ScimGroupMember, ScimToken
 from iki_server.scim.services import ScimError
 from iki_server.web.ratelimit import RateLimiter, client_key
 
@@ -67,6 +67,7 @@ def scim_view(*methods: str) -> Callable[[View], View]:
                 return response
             if request.method not in methods:
                 return _error(405, f"{request.method} isn't supported here.")
+            request.scim_token = token  # type: ignore[attr-defined]
             context = audit.Context(
                 via=Via.SCIM,
                 client_ip=request.META.get("REMOTE_ADDR") or None,
@@ -83,6 +84,12 @@ def scim_view(*methods: str) -> Callable[[View], View]:
         return never_cache(csrf_exempt(wrapper))
 
     return decorate
+
+
+def _token(request: HttpRequest) -> ScimToken:
+    """The token :func:`scim_view` authenticated the request with."""
+    token: ScimToken = request.scim_token  # type: ignore[attr-defined]
+    return token
 
 
 def _document(request: HttpRequest) -> dict[str, Any]:
@@ -243,7 +250,7 @@ def _user_body(request: HttpRequest, user: User) -> dict[str, Any]:
 @scim_view("GET", "POST")
 def users(request: HttpRequest) -> HttpResponse:
     if request.method == "POST":
-        user = services.provision(protocol.profile(_document(request)))
+        user = services.provision(protocol.profile(_document(request)), token=_token(request))
         body = _user_body(request, user)
         response = _json(body, status=201)
         response["Location"] = body["meta"]["location"]
@@ -272,9 +279,13 @@ def user(request: HttpRequest, resource_id: str) -> HttpResponse:
         services.deprovision(person)
         return HttpResponse(status=204)
     if request.method == "PUT":
-        person = services.update(person, protocol.profile(_document(request)))
+        person = services.update(
+            person, protocol.profile(_document(request)), token=_token(request)
+        )
     elif request.method == "PATCH":
-        person = services.update(person, protocol.user_patch(_document(request)))
+        person = services.update(
+            person, protocol.user_patch(_document(request)), token=_token(request)
+        )
     return _json(_user_body(request, person))
 
 

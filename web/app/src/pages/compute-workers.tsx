@@ -1,16 +1,19 @@
 /**
- * Compute → Workers (ADR 0043, 0112, 0348): every registered worker, what it can run, how it
- * proves who it is and whether it's online, and the tokens workers register with. Compute
- * admins approve a new machine once its key fingerprint matches the one it printed, or
- * reject it; release a quarantined one; revoke one (its jobs are retried elsewhere); change
- * a self-hosted one's labels and teams; make a token (shown once), and revoke one, with its
- * workers if it leaked. Each decision says why, for the audit log, which Auditors open from
- * the worker's row. Organization admins cap the approved self-hosted workers.
+ * Compute → Workers (ADR 0043, 0112, 0348, 0404): every registered worker, what it can run,
+ * how it proves who it is and whether it's online, and the tokens workers register with.
+ * Compute admins make self-hosted tokens (shown once) for some teams' machines; the operator
+ * makes the backend, container and VM pools' tokens with `iki-server create_registration_token`.
+ * A Compute admin other than whoever made a machine's token approves it once its key
+ * fingerprint matches the one it printed, or rejects it; releases a quarantined one; revokes
+ * one (its jobs are retried elsewhere); changes a self-hosted one's labels and teams; and
+ * revokes a token, with the workers it registered if it's no longer trusted. Each decision
+ * says why, for the audit log, which Auditors open from the worker's row. Organization
+ * admins cap the approved self-hosted workers.
  *
  * Make token, the page's one primary action, comes first: the workers list answers late,
- * and below it would push the button down under a press. What the token form reads as its
- * tier is chosen (Slurm clusters, teams, projects) is drawn as it was while a press is on
- * (steady.ts), so nothing above Make token moves under one either.
+ * and below it would push the button down under a press. What the token form reads (teams,
+ * projects) is drawn as it was while a press is on (steady.ts), so nothing above Make token
+ * moves under one either.
  */
 
 import { unwrap, type Schemas } from "@ikisci/sdk";
@@ -34,7 +37,6 @@ import {
   parseLabels,
   quotaScopesQuery,
   registrationsQuery,
-  slurmClustersQuery,
   TIER_NAME,
   workersQuery,
   type Registration,
@@ -222,8 +224,9 @@ function Workers() {
         Each runs the jobs of its tier it has the code and room for. A self-hosted one runs only its
         teams’ runs, in the projects it’s for. One on a Slurm cluster’s login node submits its
         cluster’s runs as Slurm jobs, many at once. A new machine waits until a Compute admin
-        compares its key fingerprint and approves it. Revoking one stops it at once; the jobs it
-        holds are retried on other workers if their action allows.
+        compares its key fingerprint and approves it: one other than whoever made its token.
+        Revoking one stops it at once; the jobs it holds are retried on other workers if their
+        action allows.
       </p>
       <FleetCap manageOrg={me.can.manage_org} readAudit={me.can.read_audit} />
       <div className="toolbar">
@@ -291,6 +294,7 @@ function Workers() {
                         <WorkerRow
                           key={worker.id}
                           worker={worker}
+                          me={me.id}
                           readAudit={me.can.read_audit}
                           onDecide={(decision) => {
                             setDeciding({ worker, decision });
@@ -359,16 +363,20 @@ export function emptyText(
 
 function WorkerRow({
   worker,
+  me,
   readAudit,
   onDecide,
   onChange,
 }: {
   worker: Worker;
+  /** The signed-in person's ID: whoever made a machine's token doesn't approve it. */
+  me: string;
   readAudit: boolean;
   onDecide: (decision: Decision) => void;
   onChange: (w: Worker) => void;
 }) {
   const status = STATUS[worker.status];
+  const mine = worker.made_by.some((person) => person.id === me);
   const selfHosted = worker.tier === "self_hosted";
   const approved = worker.status === "online" || worker.status === "offline";
   const decide = (decision: Decision, label: string) => (
@@ -464,11 +472,15 @@ function WorkerRow({
         <div className="row-actions">
           {worker.status === "pending" ? (
             <>
-              {decide("approve", "Approve")}
+              {mine ? <SecondAdmin /> : decide("approve", "Approve")}
               {decide("reject", "Reject")}
             </>
           ) : worker.status === "quarantined" ? (
-            decide("release", "Release")
+            mine ? (
+              <SecondAdmin />
+            ) : (
+              decide("release", "Release")
+            )
           ) : null}
           {approved && selfHosted ? (
             <Button
@@ -1188,13 +1200,6 @@ function ChangeWorker({ worker, onDone }: { worker: Worker; onDone: () => void }
 
 // --- Registration tokens --------------------------------------------------------------
 
-const TOKEN_TIERS = [
-  { value: "backend", label: "Backend: workers you run" },
-  { value: "self_hosted", label: "Self-hosted: teams’ own machines" },
-  { value: "container", label: "Container" },
-  { value: "vm", label: "VM" },
-] as const;
-
 const EXPIRY = [
   { value: "never", label: "Never" },
   { value: "1", label: "In a day" },
@@ -1203,7 +1208,13 @@ const EXPIRY = [
   { value: "90", label: "In 90 days" },
 ] as const;
 
+/** Where a Compute admin's own approval would go, on a machine from a token they made. */
+function SecondAdmin() {
+  return <span className="cell-meta">Another Compute admin approves it</span>;
+}
+
 function Registrations() {
+  const me = useSuspenseQuery(meQuery).data;
   const tokens = useInfiniteQuery(registrationsQuery);
   const items = tokens.data?.pages.flatMap((p) => p.items) ?? [];
   const [made, setMade] = useState<RegistrationCreated | undefined>();
@@ -1217,10 +1228,14 @@ function Registrations() {
         Registration tokens
       </h2>
       <p className="muted">
-        A registration token lets a worker enroll its machine key. Compare the fingerprint before
-        approving the worker. Give managed backend pools a token through the chart’s{" "}
-        <code>backendWorkers.registrationToken</code>. Use a self-hosted token for your teams’
-        machines, or a Container token for a Slurm cluster’s login node.
+        A registration token lets a worker enroll its machine key. Make a self-hosted token here for
+        your teams’ machines. A Compute admin other than you approves each machine that registers
+        with it, once its fingerprint matches.
+      </p>
+      <p className="muted">
+        Backend, container and VM pools, and a Slurm cluster’s login node, register with a token the
+        operator makes with <code>iki-server create_registration_token</code>. They’re listed here
+        too.
       </p>
       {made ? (
         <MadeToken
@@ -1289,7 +1304,9 @@ function Registrations() {
                   </td>
                   <td>
                     <div className="row-actions">
-                      {pendingOf(token).length ? (
+                      {pendingOf(token).length && token.created_by?.id === me.id ? (
+                        <SecondAdmin />
+                      ) : pendingOf(token).length ? (
                         <Button
                           variant="quiet"
                           label={`Approve ${String(pendingOf(token).length)} waiting from ${token.label}`}
@@ -1357,29 +1374,20 @@ function Registrations() {
 function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) {
   const { say } = useMessages();
   const [label, setLabel] = useState("");
-  const [tier, setTier] = useState<(typeof TOKEN_TIERS)[number]["value"]>("backend");
   const [expiry, setExpiry] = useState<(typeof EXPIRY)[number]["value"]>("never");
   const [teams, setTeams] = useState<Named[]>([]);
   const [projects, setProjects] = useState<ScopeProject[]>([]);
   const [labels, setLabels] = useState("");
-  const [cluster, setCluster] = useState("");
   const [collectionOnly, setCollectionOnly] = useState(false);
-  const [autoApprove, setAutoApprove] = useState(false);
-  const selfHosted = tier === "self_hosted";
-  const container = tier === "container";
-  // Drawn as it was while a press is on: Make token is below it.
-  const clusters = useSteadyRead(useQuery({ ...slurmClustersQuery, enabled: container }));
   const make = useApiMutation(
     async (body: {
       label: string;
-      tier: typeof tier;
+      tier: "self_hosted";
       expires_at: string | null;
       teams: string[];
       projects: string[];
       labels: string[];
-      slurm_cluster: string;
       collection_only: boolean;
-      auto_approve: boolean;
     }) => unwrap(await iki.POST("/api/v1/compute/registration-tokens", { body })),
   );
   const form = useForm(make.error, make.isPending);
@@ -1388,7 +1396,7 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
     event.preventDefault();
     const ok = form.validate({
       label: required(label, "Say what it’s for."),
-      teams: selfHosted && teams.length === 0 && "Choose the teams whose runs it takes.",
+      teams: teams.length === 0 && "Choose the teams whose runs it takes.",
     });
     if (!ok) return;
     const expires_at =
@@ -1396,14 +1404,12 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
     make.mutate(
       {
         label: label.trim(),
-        tier,
+        tier: "self_hosted",
         expires_at,
-        teams: selfHosted ? teams.map((t) => t.id) : [],
-        projects: selfHosted ? projects.map((p) => p.id) : [],
-        labels: selfHosted ? parseLabels(labels) : [],
-        slurm_cluster: container ? cluster : "",
-        collection_only: selfHosted && collectionOnly,
-        auto_approve: autoApprove,
+        teams: teams.map((t) => t.id),
+        projects: projects.map((p) => p.id),
+        labels: parseLabels(labels),
+        collection_only: collectionOnly,
       },
       {
         onSuccess: (token) => {
@@ -1411,9 +1417,7 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
           setTeams([]);
           setProjects([]);
           setLabels("");
-          setCluster("");
           setCollectionOnly(false);
-          setAutoApprove(false);
           onMade(token);
           say(`Made the registration token “${token.label}”. Copy it now.`);
         },
@@ -1430,65 +1434,35 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
           value={label}
           onChange={setLabel}
           error={form.errors["label"]}
-          help="Such as “GPU pool (us-east-1)” or “Lab 3 HPLC PCs”, so you can tell it apart later."
+          help="Such as “Lab 3 HPLC PCs”, so you can tell it apart later."
           maxLength={100}
         />
-        <SelectField label="Tier" value={tier} onChange={setTier} options={TOKEN_TIERS} />
-        {container ? (
-          clusters.isPending ? (
-            <Loading label="Loading Slurm clusters…" />
-          ) : clusters.error ? (
-            <ProblemAlert problem={problemOf(clusters.error)} />
-          ) : clusters.data?.length ? (
-            <SelectField
-              label="Slurm cluster"
-              value={cluster}
-              onChange={setCluster}
-              error={form.errors["slurm_cluster"]}
-              options={[
-                { value: "", label: "None" },
-                ...clusters.data.map((c) => ({ value: c.name, label: c.name })),
-              ]}
-              help="For a worker on a cluster’s login node: it submits the runs of the cluster’s templates as Slurm jobs."
-            />
-          ) : null
-        ) : null}
-        {selfHosted ? (
-          <>
-            <CheckboxField
-              label="Instrument collection only"
-              checked={collectionOnly}
-              onChange={setCollectionOnly}
-            />
-            <ScopeFields
-              teams={teams}
-              projects={projects}
-              onTeams={setTeams}
-              onProjects={setProjects}
-              errors={form.errors}
-            />
-            <TextField
-              label="Labels"
-              value={labels}
-              onChange={setLabels}
-              error={form.errors["labels"]}
-              help={`${LABELS_HELP} Every machine that registers with it gets them.`}
-              optional
-            />
-          </>
-        ) : null}
         <CheckboxField
-          label="Automatically approve workers"
-          checked={autoApprove}
-          onChange={setAutoApprove}
-          help="Use for managed pools that add and replace workers unattended."
+          label="Instrument collection only"
+          checked={collectionOnly}
+          onChange={setCollectionOnly}
+        />
+        <ScopeFields
+          teams={teams}
+          projects={projects}
+          onTeams={setTeams}
+          onProjects={setProjects}
+          errors={form.errors}
+        />
+        <TextField
+          label="Labels"
+          value={labels}
+          onChange={setLabels}
+          error={form.errors["labels"]}
+          help={`${LABELS_HELP} Every machine that registers with it gets them.`}
+          optional
         />
         <SelectField
           label="Expires"
           value={expiry}
           onChange={setExpiry}
           options={EXPIRY}
-          help="Workers that registered keep working once it expires; new ones can’t register. A pool that scales registers new workers all the time."
+          help="Machines that registered keep working once it expires; new ones can’t register."
         />
         <Button type="submit" variant="primary" busy={make.isPending} busyText="Making…">
           Make token

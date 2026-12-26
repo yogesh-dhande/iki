@@ -803,12 +803,35 @@ class Scim:
         return str(created["id"])
 
 
+def approve_scim_token(admin: requests.Session) -> None:
+    """A second Org Admin approves the SCIM token the first made, on Sign-in and
+    provisioning: alice, made one for this check."""
+    settings = f"{IKI}/admin/sign-in/"
+    waiting = r'name="token" value="([^"]+)">\s*<button[^>]*value="approve_token"'
+    if re.search(waiting, admin.get(settings).text):
+        fail("the Org Admin who made the SCIM token was offered its approval")
+    alice = sign_in_as("alice")
+    me = api_call(alice, "GET", "/me").json()
+    path = f"/users/{me['id']}/org-roles"
+    roles = me["org_roles"]
+    api_call(admin, "PUT", path, {"roles": [*roles, "org_admin"]}).raise_for_status()
+    try:
+        found = re.search(waiting, alice.get(settings).text)
+        if not found:
+            fail("a second Org Admin wasn't offered the waiting SCIM token's approval")
+        post(alice, settings, {"action": "approve_token", "token": found.group(1)})
+    finally:
+        api_call(admin, "PUT", path, {"roles": roles}).raise_for_status()
+
+
 def provisioning(admin: requests.Session) -> Scim:
-    """SCIM: the Org Admin turns it on, the IdP pushes people and a group, access follows."""
+    """SCIM: the Org Admin makes a token, a second approves it, the IdP pushes people and a
+    group, and access follows."""
     page = post(admin, f"{IKI}/admin/sign-in/", {"action": "create_token"})
     token = re.search(r'id="scim-token">([^<]+)<', page.text)
     if not token:
         fail(f"creating a SCIM token showed no token (HTTP {page.status_code})")
+    approve_scim_token(admin)
     scim = Scim(token.group(1))
     alice_id = scim.user("alice@iki.test")
     scim.user("bob@iki.test")
@@ -8189,15 +8212,25 @@ def instrument_collection(
             for worker in waiting.json()["items"]
             if worker["registration"] == registration_id
         ]
-        approved = api_call(
-            bob,
-            "POST",
-            f"/compute/registration-tokens/{registration_id}/approve-workers",
-            {"reason": "Fingerprint matches the collector's", "workers": compared},
-        )
+        path = f"/compute/registration-tokens/{registration_id}/approve-workers"
+        said = {"reason": "Fingerprint matches the collector's", "workers": compared}
+        if api_call(bob, "POST", path, said).status_code != 409:
+            fail("the Compute Admin who made the collector's token approved it himself")
+        # A second Compute Admin approves it: carol, for this check.
+        carol = sign_in_as("carol")
+        carol_me = api_call(carol, "GET", "/me").json()
+        carol_roles_path = f"/users/{carol_me['id']}/org-roles"
+        carol_roles = carol_me["org_roles"]
+        api_call(
+            bob, "PUT", carol_roles_path, {"roles": [*carol_roles, "compute_admin"]}
+        ).raise_for_status()
+        try:
+            approved = api_call(carol, "POST", path, said)
+        finally:
+            api_call(bob, "PUT", carol_roles_path, {"roles": carol_roles}).raise_for_status()
         approved.raise_for_status()
         if approved.json()["approved"] != 1:
-            fail("the Compute Admin did not approve the pending collector")
+            fail("a second Compute Admin did not approve the pending collector")
         kubectl(
             "exec",
             label,

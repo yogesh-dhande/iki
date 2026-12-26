@@ -187,6 +187,10 @@ admin = User.objects.get(pk={admin!r})
 expiry = {{}}
 if any(field.name == "expires_at" for field in ScimToken._meta.concrete_fields):
     expiry["expires_at"] = timezone.now() + timedelta(minutes=45)
+approval = {{}}
+if any(field.name == "approved_at" for field in ScimToken._meta.concrete_fields):
+    # Made from the cluster, as the operator: it works without a second Org Admin.
+    approval["approved_at"] = timezone.now()
 with audit.cli(), transaction.atomic():
     suspended = []
     if not expiry:
@@ -198,7 +202,7 @@ with audit.cli(), transaction.atomic():
             previous.revoked_at = timezone.now()
             previous.save(update_fields=["revoked_at"])
     fixture = ScimToken.objects.create(
-        token_hash={digest!r}, hint="test", created_by=admin, **expiry,
+        token_hash={digest!r}, hint="test", created_by=admin, **expiry, **approval,
     )
     audit.record("scim.token_created", actor=admin, target=fixture,
                  data={{"reason": "Temporary dev live identity-provider check"}})

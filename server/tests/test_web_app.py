@@ -10,6 +10,7 @@ import pytest
 from browser import Browser
 from conftest import FAKE_WEB_APP_MANIFEST
 from django.utils.csp import CSP
+from live_scim import live_token
 from org_world import World, build_world, post
 from test_web_security import csp_directives
 
@@ -132,7 +133,7 @@ def test_app_pages_say_whether_the_identity_provider_provisions_accounts(world: 
 
     meta = '<meta name="iki-provisioning" content="{}">'
     assert meta.format("") in world.browser("admin").get("/projects/").content.decode()
-    tokens.create(by=world.users["org_admin"])
+    live_token(world.users["org_admin"])
     assert meta.format("scim") in world.browser("admin").get("/projects/").content.decode()
     tokens.disable(by=world.users["org_admin"])
     assert meta.format("") in world.browser("admin").get("/projects/").content.decode()

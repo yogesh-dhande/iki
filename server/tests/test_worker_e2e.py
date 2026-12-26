@@ -670,7 +670,7 @@ def test_an_admin_registers_a_self_hosted_machine_and_it_runs_its_teams_runs(
 ) -> None:
     """``iki-worker register --url --token-file`` once, ``start`` with nothing set but where
     plugins are, and ``deregister`` (ADR 0112). ``login`` says where it went."""
-    from test_self_hosted import on_self_hosted, token
+    from test_self_hosted import on_self_hosted, second_compute_admin, token
 
     python = Path(sys.executable).parent
     env = {
@@ -694,7 +694,7 @@ def test_an_admin_registers_a_self_hosted_machine_and_it_runs_its_teams_runs(
     assert gone.returncode == 2
     assert "iki-worker register --url" in gone.stderr
 
-    made = token(world, labels=["chromeleon"], auto_approve=False)
+    made = token(world, labels=["chromeleon"])
     credential = tmp_path / "registration-token"
     credential.write_text(made["token"])
     credential.chmod(0o600)
@@ -712,7 +712,8 @@ def test_an_admin_registers_a_self_hosted_machine_and_it_runs_its_teams_runs(
     status = worker("status")
     assert status.returncode == 0
     assert registered.key_fingerprint in status.stderr
-    approved = api_as(world, "compute_admin").post(
+    # Another Compute admin approves it: whoever made its token doesn't.
+    approved = api_as(world, second_compute_admin(world)).post(
         f"/compute/workers/{registered.pk}/approve", {"reason": "Fingerprint matches"}
     )
     assert approved.status_code == 200, approved.content

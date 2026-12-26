@@ -1251,19 +1251,18 @@ def approval(suffix: str = "", body: Any = None) -> Build:
 def _registration(w: World) -> Any:
     from iki_server.runs import workers
 
-    token, _ = workers.create_registration(
-        label="Pods", tier="backend", by=w.users["compute_admin"], auto_approve=True
-    )
+    token, _ = workers.create_registration(label="Pods", tier="backend", by=None, auto_approve=True)
     return token
 
 
 def _self_hosted(w: World) -> Any:
     from iki_server.runs import workers
 
+    # Not the Compute admin's own: whoever made a machine's token doesn't approve it.
     token, _ = workers.create_registration(
         label="Lab 3",
         tier="self_hosted",
-        by=w.users["compute_admin"],
+        by=None,
         scope=workers.make_scope([w.team.pk], []),
         auto_approve=True,
     )
@@ -2613,7 +2612,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     (
         "POST",
         "/compute/registration-tokens",
-        fixed("/compute/registration-tokens", {"label": "Pods", "tier": "backend"}),
+        lambda w: ("/compute/registration-tokens", {"label": "Lab 3", "teams": [str(w.team.pk)]}),
         row(403, compute_admin=201),
     ),
     (

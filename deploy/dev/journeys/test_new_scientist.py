@@ -2,8 +2,9 @@
 
 Dana joins the lab. The identity team creates her account at the identity provider
 (Keycloak, through its admin API, as its admin does). Bob, the Org Admin, connects the
-provider's provisioning (SCIM) under Admin → Sign-in and provisioning, and the provider
-pushes Dana to Iki with her provider user ID. Bob adds her to the project she'll work in
+provider's provisioning (SCIM) under Admin → Sign-in and provisioning, Alice, a second
+Org Admin, approves its token, and the provider pushes Dana to Iki with her provider user
+ID. Bob adds her to the project she'll work in
 as an Editor. Dana signs in for the first time through Keycloak, which finds the account
 provisioned for her, opens the project and records her first DNA sequence: the M13/pUC
 multiple cloning site she'll clone into. Bob sees her first sign-in on her page.
@@ -19,6 +20,7 @@ On a dev cluster of your own (make dev-up), run it with
 
 import re
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -114,6 +116,19 @@ def scim_token(page: Page) -> tuple[str, bool]:
     return page.locator("#scim-token").inner_text().strip(), was_on
 
 
+@contextmanager
+def org_admin_meanwhile(lab: Lab, username: str) -> Iterator[None]:
+    """That person is an Org Admin meanwhile, as Bob makes them under Admin → People."""
+    me = sso.api_call(lab.api(username), "GET", "/me").json()
+    path = f"/users/{me['id']}/org-roles"
+    granted = sso.api_call(lab.admin, "PUT", path, {"roles": [*me["org_roles"], "org_admin"]})
+    assert granted.status_code == 200, granted.text[:300]
+    try:
+        yield
+    finally:
+        sso.api_call(lab.admin, "PUT", path, {"roles": me["org_roles"]}).raise_for_status()
+
+
 def test_provision_a_new_scientist_who_records_her_first_sequence(
     lab: Lab, sign_in: SignIn, newcomer: dict[str, Any]
 ) -> None:
@@ -125,6 +140,13 @@ def test_provision_a_new_scientist_who_records_her_first_sequence(
         page = bob.open("/admin/sign-in/")
         page.get_by_role("heading", name="SCIM provisioning").wait_for()
         token, was_on = scim_token(page)
+
+    with step("Alice, a second Org Admin, approves the token, as its maker can't"):
+        expect(page.get_by_text("Another Org Admin approves it.")).to_be_visible()
+        with org_admin_meanwhile(lab, "alice"):
+            page = sign_in("alice", project).open("/admin/sign-in/")
+            page.get_by_role("button", name=re.compile(r"^Approve SCIM token")).click()
+            page.get_by_text("Approved the SCIM token.").wait_for()
 
     try:
         with step("Keycloak provisions Dana to Iki, with her user ID there"):

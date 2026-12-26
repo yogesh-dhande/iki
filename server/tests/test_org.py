@@ -4,6 +4,7 @@ import pytest
 from api_client import Api, problem
 from browser import Browser, Response, path_of
 from conftest import allow_test_flush
+from live_scim import live_token
 from org_world import World, build_world, post
 
 from iki_server.accounts.models import User, UserSession
@@ -122,10 +123,9 @@ def test_forms_say_how_someone_new_gets_an_account(world: World, scim: bool) -> 
     """With provisioning on, only the identity provider makes accounts (ADR 0026): a
     first sign-in is refused, so the forms say to provision them, not to sign in. The web
     app's team and project pages say it as these do (teams.test.tsx, app.test.tsx)."""
-    from iki_server.scim import tokens
 
     if scim:
-        tokens.create(by=world.users["org_admin"])
+        live_token(world.users["org_admin"])
     admin = world.browser("org_admin")
     registrar = Registry.default()
     refused = post(
@@ -156,10 +156,9 @@ def test_forms_say_how_someone_new_gets_an_account(world: World, scim: bool) -> 
 
 @pytest.mark.parametrize("scim", [False, True])
 def test_a_placeholder_says_how_it_becomes_someones_account(world: World, scim: bool) -> None:
-    from iki_server.scim import tokens
 
     if scim:
-        tokens.create(by=world.users["org_admin"])
+        live_token(world.users["org_admin"])
     placeholder = User.objects.create_user("ada@example.com", "Ada Lovelace")
     User.objects.filter(pk=placeholder.pk).update(
         imported_from="Example CRO",

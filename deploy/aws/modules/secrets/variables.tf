@@ -9,7 +9,7 @@ variable "name" {
 }
 
 variable "optional_secrets" {
-  description = "Secrets for features you turn on: email (the mail server's URL, with its credentials), backend-worker-token (a registration token a Compute admin makes in Iki)."
+  description = "Secrets for features you turn on: email (the mail server's URL, with its credentials), backend-worker-token (a registration token the operator makes with iki-server create_registration_token)."
   type        = set(string)
   default     = []
 

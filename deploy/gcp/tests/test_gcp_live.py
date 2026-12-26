@@ -1367,7 +1367,7 @@ def stand_up(d: Deployment) -> None:
         timeout=1300,
     )
 
-    # Backend workers: a registration token a Compute admin makes, kept in Secret Manager
+    # Backend workers: a registration token the operator makes, kept in Secret Manager
     # and copied in by External Secrets; they trust the test's CA and the public ones.
     token = gcp.server(
         "create_registration_token",

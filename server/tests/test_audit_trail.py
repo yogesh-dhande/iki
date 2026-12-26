@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from activity_csv import exported_csv
 from api_client import Api, problem
+from live_scim import live_token
 from org_world import World
 from test_api_entities import api_as, create, patch
 from test_registries import PROTEIN, SEQUENCE, registrar
@@ -302,7 +303,6 @@ def test_recorded_and_current_identity_after_provisioning(world: World) -> None:
     from iki_server.accounts.models import User
     from iki_server.audit import log
     from iki_server.entities.models import Entity, Revision
-    from iki_server.scim import tokens
 
     ref = edited(world)
     editor = world.users["editor"]
@@ -311,7 +311,7 @@ def test_recorded_and_current_identity_after_provisioning(world: World) -> None:
     )
     # The editor signed in before SCIM, with an address the provider verified.
     User.objects.filter(pk=editor.pk).update(email_verified_by=enabled_provider())
-    scim = Scim(tokens.create(by=world.users["org_admin"]))
+    scim = Scim(live_token(world.users["org_admin"]))
     assert scim.post("/Users", okta_user(editor.email)).status_code == 201
     assert (
         scim.patch(

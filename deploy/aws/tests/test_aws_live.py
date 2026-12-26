@@ -1215,7 +1215,7 @@ def stand_up(d: Deployment) -> None:
         900,
     )
 
-    # Backend workers: a registration token a Compute admin makes, kept in Secrets Manager
+    # Backend workers: a registration token the operator makes, kept in Secrets Manager
     # and copied in by External Secrets; they trust the test's CA and the public ones.
     token = aws.server(
         "create_registration_token",

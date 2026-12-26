@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from api_client import problem
 from org_world import World, build_world
-from test_self_hosted import token
+from test_self_hosted import approved, token
 from test_workers import LOCAL, ROOMY, WorkerClient, registration
 
 from iki_server.runs import catalog
@@ -42,6 +42,7 @@ def laptop(world: World, version: str, name: str = "laptop") -> WorkerClient:
         {"name": name, "version": version, "capacity": ROOMY, "plugins": LOCAL},
     )
     assert made.status_code == 201, made.content
+    approved(world, made.json()["id"])
     return WorkerClient(made.json()["id"])
 
 

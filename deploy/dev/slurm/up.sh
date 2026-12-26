@@ -11,10 +11,10 @@
 #     (iki-web.iki.svc and seaweedfs.iki.svc), which resolve to this machine, where the
 #     dev cluster's port-forwards are: its front door, as browsers use it. No
 #     NetworkPolicy changes.
-#  4. As the dev admin, through the API the admin pages use: a Container registration
-#     token for hpc1 (Compute → Workers). On the login node, `iki-worker register`
-#     with it; then the token is revoked, its work done. The worker serves the cluster
-#     with `iki-worker start` and IKI_SLURM_WORK_DIR.
+#  4. As the operator, `iki-server create_registration_token`: a Container registration
+#     token for hpc1. On the login node, `iki-worker register` with it; then the dev
+#     admin revokes the token under Compute → Workers, its work done. The worker serves
+#     the cluster with `iki-worker start` and IKI_SLURM_WORK_DIR.
 #
 # Run it again at any time: it does only what isn't done. `make dev-slurm-down` stops it.
 set -euo pipefail
@@ -149,8 +149,11 @@ if [[ -z "$saved" ]] || ! connect registered "$saved"; then
   if [[ -n "$saved" ]]; then
     in_cluster env "${env[@]}" /opt/iki/bin/iki-worker deregister
   fi
-  say "Registering the login node: a Container token for hpc1 (Compute → Workers), as the dev admin"
-  read -r token_id token < <(connect token)
+  say "Registering the login node: a Container token for hpc1, as the operator makes one"
+  token=$(kc exec deploy/iki-web -c web -- iki-server create_registration_token \
+    --operator iki-dev --tier container --slurm-cluster hpc1 --auto-approve \
+    --expires-in-days 1 --label "hpc1 login node (make dev-slurm)")
+  token_id=$(connect token-id "${token: -4}")
   registering=0
   printf '%s' "$token" | docker exec -i -u iki "$container" env "${env[@]}" sh -c '
     umask 077

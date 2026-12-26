@@ -258,11 +258,11 @@ only what isn't done. [`slurm/up.sh`](slurm/up.sh):
    while Tilt isn't running. Nothing changes in the cluster's NetworkPolicies.
    The template names no egress proxy, which serves only pods in the kind
    cluster, so actions that reach the internet don't run on `hpc1`.
-3. **A Compute admin connects it**, through the API the admin pages call,
-   signed in as bob through Keycloak: a Container registration token for `hpc1`,
-   expiring in a day (Compute → Workers). On the login node, as its `iki`
-   service account, `iki-worker register` takes the token, and the token is
-   revoked once it has done its job. `iki-worker start`, with
+3. **The operator connects it**: `iki-server create_registration_token`
+   makes a Container registration token for `hpc1`, expiring in a day. On the
+   login node, as its `iki` service account, `iki-worker register` takes the
+   token, and bob, signed in through Keycloak, revokes it under Compute →
+   Workers once it has done its job. `iki-worker start`, with
    `IKI_SLURM_WORK_DIR=/scratch/iki`, then serves the cluster. The login node
    gets the plugins' code from the dev worker image, since plugins built from
    local directories aren't bundled for workers to fetch (ADR 0059).

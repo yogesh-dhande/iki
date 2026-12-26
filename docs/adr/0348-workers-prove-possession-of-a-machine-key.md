@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-03
+- Amended by [0404](0404-org-roles-reach-project-data-only-with-a-second-person.md): only the operator's tokens approve workers unattended
 - Amends: [0112](0112-self-hosted-workers-belong-to-teams.md)
 - Refines: [0060](0060-workers-update-themselves-to-signed-releases.md),
   [0155](0155-workers-and-runs-reach-only-the-server-storage-and-the-proxy.md)

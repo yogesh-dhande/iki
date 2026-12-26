@@ -506,13 +506,14 @@ Workers run the jobs and pull them from the server over HTTPS (ADR 0043).
 Nothing connects to a worker. A Compute admin manages them under
 `/api/v1/compute`:
 
-- `POST /compute/registration-tokens` makes a registration token
-  (`iki_wreg_…`) for the backend, container or vm tier, optionally with an
-  expiry. Its value is shown once; put it in that tier's secret store. A
-  self-hosted token also names the `teams` whose runs its machines take,
-  perhaps narrowed to some of their `projects`, and their `labels`
-  (ADR 0112). A machine registers with it once, with
-  `iki-worker register`.
+- `POST /compute/registration-tokens` makes a self-hosted registration
+  token (`iki_wreg_…`), optionally with an expiry. Its value is shown once.
+  It names the `teams` whose runs its machines take, perhaps narrowed to
+  some of their `projects`, and their `labels` (ADR 0112). A machine
+  registers with it once, with `iki-worker register`, and waits for a
+  Compute admin other than the token's maker to approve it (ADR 0401). The
+  operator makes the backend, container and VM tiers' tokens with
+  `iki-server create_registration_token`; the API answers 403 for them.
 - `POST /compute/registration-tokens/{id}/revoke` stops new registrations.
   Workers that already registered keep working, unless you pass
   `{"workers": true}` for a token that leaked.

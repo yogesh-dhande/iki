@@ -274,7 +274,7 @@ def test_make_token_holds_still_as_the_workers_come(open_as: Any, world: World) 
     registration, _ = workers.create_registration(
         label="GPU pool (us-east-1)",
         tier="backend",
-        by=world.users["compute_admin"],
+        by=None,
         auto_approve=True,
     )
     for n in range(4):
@@ -309,6 +309,7 @@ def test_make_token_holds_still_as_the_workers_come(open_as: Any, world: World) 
     tokens.get_by_role("rowheader", name=re.compile("^GPU pool")).wait_for()
     listed.get_by_text("Loading workers…").wait_for()
     tokens.get_by_role("textbox", name="What it’s for").fill("Lab 3 HPLC PCs")
+    tokens.get_by_role("checkbox", name="Structural Biology", exact=True).check()
     make = tokens.get_by_role("button", name="Make token")
     press(page, make)
     assert page.evaluate("window.scrollY") == 0

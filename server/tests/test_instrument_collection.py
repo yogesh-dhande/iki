@@ -11,7 +11,7 @@ from django.utils import timezone
 from org_world import World, build_world
 from test_files import api_as, run_tasks
 from test_registrations import LAB, lab, put  # noqa: F401 - shared storage fixture
-from test_self_hosted import second_project
+from test_self_hosted import approved, second_project
 from test_workers import ROOMY, WorkerClient
 from test_workers import worker as backend_worker
 
@@ -51,7 +51,6 @@ def machine(
             "label": "Instrument collector",
             "tier": "self_hosted",
             "collection_only": True,
-            "auto_approve": True,
             "teams": [str(world.team.pk)],
             "projects": [str(project.pk) for project in projects or []],
             "labels": labels or [],
@@ -63,6 +62,7 @@ def machine(
     assert registration.post("/register", body).status_code == 403
     registered = registration.post("/register", {**body, "collection_only": True})
     assert registered.status_code == 201, registered.content
+    approved(world, registered.json()["id"])
     worker = WorkerClient(registered.json()["id"])
     assert worker.call("GET", "/plugins").status_code == 401
     assert worker.lease().status_code == 401

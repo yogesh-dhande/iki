@@ -240,7 +240,8 @@ def expire(job: dict[str, Any]) -> None:
 
 def test_compute_admins_make_registration_tokens(world: World) -> None:
     admin = api_as(world, "compute_admin")
-    made = admin.post("/compute/registration-tokens", {"label": "GPU pool", "tier": "vm"})
+    team = [str(world.team.pk)]
+    made = admin.post("/compute/registration-tokens", {"label": "GPU pool", "teams": team})
     assert made.status_code == 201, made.content
     body = made.json()
     assert body["token"].startswith("iki_wreg_")
@@ -260,7 +261,7 @@ def test_compute_admins_make_registration_tokens(world: World) -> None:
     past = timezone.now() - timedelta(minutes=1)
     expired = admin.post(
         "/compute/registration-tokens",
-        {"label": "Old", "tier": "vm", "expires_at": past.isoformat()},
+        {"label": "Old", "teams": team, "expires_at": past.isoformat()},
     )
     assert problem(expired, 422, "validation_failed")["errors"][0]["pointer"] == "#/expires_at"
 

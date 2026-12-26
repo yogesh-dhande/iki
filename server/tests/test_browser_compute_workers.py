@@ -1,9 +1,11 @@
 # ruff: noqa: F811 - test_browser's fixtures, imported by name, are parameters here.
-"""Compute → Workers in real browsers (ADR 0348): a plate reader's collector in Lab 3 has
-registered and waits for approval. A Compute admin compares the fingerprint it printed
-with Iki's, refuses one that differs, and approves it with a reason, from the keyboard. A
-PC that went quiet for a lab move is released from quarantine with a reason. An admin who
-is also an Organization admin lowers the cap below the approved count, and is told the
+"""Compute → Workers in real browsers (ADR 0348, 0404): a plate reader's collector in Lab 3
+has registered, with a token another Compute admin made, and waits for approval. A Compute
+admin compares the fingerprint it printed with Iki's, refuses one that differs, and
+approves it with a reason, from the keyboard. A PC that went quiet for a lab move is
+released from quarantine with a reason. A Compute admin makes a self-hosted token, the only
+kind the page makes, and the machines from it wait for someone else's approval. An admin
+who is also an Organization admin lowers the cap below the approved count, and is told the
 approved ones stay. Each passes axe in both themes, keeps its targets at least 24 pixels
 and fits a phone's width."""
 
@@ -24,10 +26,11 @@ from test_browser import (  # noqa: F401 - fixtures
     world,
 )
 
+from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
 from iki_server.org.models import OrgRole, OrgRoleAssignment
 from iki_server.runs import workers
-from iki_server.runs.models import Worker, WorkerAdmission, WorkerFleet
+from iki_server.runs.models import RegistrationToken, Worker, WorkerAdmission, WorkerFleet
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
 
@@ -38,12 +41,31 @@ OTHER = "Z9J8mZp1Xc7Vb2Nw5Ty9Rk4Lh6Gd0Fs8Ae3Uo1Ii7Pe"
 REASON = "Matched the fingerprint on the plate reader PC; change CC-2291."
 
 
-def machine(world: World, name: str, fingerprint: str, admission: str, **fields: Any) -> Worker:
-    """A self-hosted machine from Lab 3's collector token, as it registered."""
+def grace() -> User:
+    """A second Compute admin, who made Lab 3's tokens."""
+    user, made = User.objects.get_or_create(
+        email="grace@example.com", defaults={"name": "Grace Hopper"}
+    )
+    if made:
+        OrgRoleAssignment.objects.create(user=user, role=OrgRole.COMPUTE_ADMIN)
+    return user
+
+
+def machine(
+    world: World,
+    name: str,
+    fingerprint: str,
+    admission: str,
+    *,
+    by: User | None = None,
+    **fields: Any,
+) -> Worker:
+    """A self-hosted machine from a Lab 3 collector token, as it registered: Grace's token,
+    unless ``by`` made it."""
     token, _ = workers.create_registration(
         label="Lab 3 plate readers",
         tier="self_hosted",
-        by=world.users["compute_admin"],
+        by=by or grace(),
         scope=workers.make_scope([world.team.pk], []),
         labels=["lab-3", "envision"],
         collection_only=True,
@@ -196,6 +218,41 @@ def test_a_quiet_machine_is_released_from_quarantine_with_a_reason(
     # Its entries in the audit log, where an Auditor reads them.
     page.goto(f"/admin/audit/?record_type=worker&target={quiet.pk}")
     expect(page.get_by_text("Released a worker from quarantine: hplc7")).to_be_visible()
+    page.context.close()
+
+
+def test_a_compute_admin_makes_self_hosted_tokens_and_leaves_their_machines_to_another(
+    open_as: Any, world: World
+) -> None:
+    me = world.users["compute_admin"]
+    machine(world, "pr21", FINGERPRINT, WorkerAdmission.PENDING, by=me)
+    machine(world, "pr22", OTHER, WorkerAdmission.PENDING)
+    page = open_as("compute_admin", "/admin/compute/workers/")
+    tokens = page.get_by_role("region", name="Registration tokens")
+    expect(tokens).to_contain_text("iki-server create_registration_token")
+    # Only a self-hosted token is made here: no tier to choose, nothing approved unattended.
+    expect(tokens.get_by_role("combobox", name="Tier")).to_have_count(0)
+    expect(tokens.get_by_role("checkbox", name="Automatically approve workers")).to_have_count(0)
+
+    workers_card = page.get_by_role("region", name="Workers")
+    mine = workers_card.get_by_role("row", name="pr21")
+    expect(mine).to_contain_text("Another Compute admin approves it")
+    expect(mine.get_by_role("button", name="Approve pr21")).to_have_count(0)
+    expect(mine.get_by_role("button", name="Reject pr21")).to_be_visible()
+    expect(
+        workers_card.get_by_role("row", name="pr22").get_by_role("button", name="Approve pr22")
+    ).to_be_visible()
+    fits(page)
+    assert_clean(page)
+
+    tokens.get_by_role("textbox", name="What it’s for").fill("Lab 3 HPLC PCs")
+    tokens.get_by_role("checkbox", name=world.team.name, exact=True).click()
+    tokens.get_by_role("button", name="Make token").click()
+    expect(tokens.get_by_text("Copy the token now.")).to_be_visible()
+    made = RegistrationToken.objects.get(label="Lab 3 HPLC PCs")
+    assert (made.tier, made.auto_approve, made.created_by) == ("self_hosted", False, me)
+    assert list(made.teams.all()) == [world.team]
+    assert_clean(page)
     page.context.close()
 
 

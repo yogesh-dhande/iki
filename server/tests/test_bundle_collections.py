@@ -23,6 +23,7 @@ from django.db import transaction
 from django.utils import timezone
 from org_world import World
 from test_bundle_imports import SOURCE, applied, made_at, run_tasks, same_people, upload, world
+from test_self_hosted import approved
 from test_workers import ROOMY, WorkerClient
 
 from iki_server.audit.models import AuditEvent
@@ -78,7 +79,6 @@ def collector(world: World, name: str = READER) -> WorkerClient:
             "label": "Plate reader collectors",
             "tier": "self_hosted",
             "collection_only": True,
-            "auto_approve": True,
             "teams": [str(world.team.pk)],
             "projects": [],
             "labels": ["plate-readers"],
@@ -97,6 +97,7 @@ def collector(world: World, name: str = READER) -> WorkerClient:
         },
     )
     assert registered.status_code == 201, registered.content
+    approved(world, registered.json()["id"])
     return WorkerClient(registered.json()["id"])
 
 

@@ -113,16 +113,24 @@ The service account must be a member of every account it charges. Use
 
 ## Setting up the login node
 
-1. **Register the worker.** Under **Compute → Workers**, a Compute admin makes
-   a container-tier registration token, with **Slurm cluster** set to the
-   cluster's name (`hpc1`). On the login node, as the service account:
+1. **Register the worker.** The operator makes a container-tier registration
+   token naming the cluster, inside the deployment, as only the operator makes
+   tokens for tiers whose workers take every project's runs:
+
+   ```sh
+   kubectl exec -n iki deploy/iki-web -- iki-server create_registration_token --operator "$USER" \
+     --tier container --slurm-cluster hpc1 --expires-in-days 1 --label "hpc1 login node" > token
+   ```
+
+   On the login node, as the service account:
 
    ```sh
    iki-worker register --url https://iki.example.com --token-file /etc/iki/worker-registration --name hpc1-login1
    ```
 
-   Compare the fingerprint from `iki-worker status` with the one in Compute
-   before approving the worker. Keep the service account's home directory
+   A Compute admin compares the fingerprint from `iki-worker status` with the
+   one under **Compute → Workers** before approving the worker, then revokes
+   the token there, its work done. Keep the service account's home directory
    off the shared file system so its local key material stays on the login node.
 
 2. **Make the work directory**, readable by the service account only:

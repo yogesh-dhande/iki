@@ -18,7 +18,9 @@ from django.db.models import Count, Prefetch, Q, QuerySet
 from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
 from ninja import Field, Query, Router, Schema, Status
+from pydantic import ConfigDict
 
+from iki_server.accounts.models import User
 from iki_server.api.common import SCOPE_ORDER, by_scope, caller, require
 from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.problems import Problem
@@ -246,12 +248,19 @@ class ScopeIn(Schema):
 
 
 class WorkerRegistrationIn(ScopeIn):
+    """A token for some teams' own machines. The operator makes the tokens backend,
+    container and VM pools register with (`iki-server create_registration_token`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
     label: str = Field(
-        min_length=1, max_length=100, description="What it's for, such as `GPU pool (us-east-1)`."
+        min_length=1, max_length=100, description="What it's for, such as `Lab 3 HPLC PCs`."
     )
-    tier: Literal["self_hosted", "backend", "container", "vm"]
+    tier: Literal["self_hosted", "backend", "container", "vm"] = Field(
+        "self_hosted",
+        description="Only `self_hosted`: the operator makes the other tiers' tokens.",
+    )
     collection_only: bool = Field(False, description="Its workers only collect instrument files.")
-    auto_approve: bool = Field(False, description="Approve workers registered with this token.")
     expires_at: datetime | None = Field(
         None, description="When it stops working. Workers already registered keep working."
     )
@@ -259,13 +268,6 @@ class WorkerRegistrationIn(ScopeIn):
         default_factory=list,
         description="Self-hosted: the labels the machines it registers get, which runs are "
         "matched to them by.",
-    )
-    slurm_cluster: str = Field(
-        "",
-        max_length=63,
-        pattern=r"^([a-z][a-z0-9]*(-[a-z0-9]+)*)?$",
-        description="Container tier: the Slurm cluster whose login node its worker runs on, "
-        "as the deployment's Slurm templates name it.",
     )
 
 
@@ -375,6 +377,13 @@ def _scope(payload: ScopeIn) -> workers.Scope:
     return workers.make_scope(payload.teams, payload.projects)
 
 
+#: Why only self-hosted tokens are made here (ADR 0404).
+OPERATOR_TOKENS = (
+    "The operator makes backend, container and VM tokens, with "
+    "`iki-server create_registration_token`. Make a self-hosted token here."
+)
+
+
 @router.get(
     "/compute/registration-tokens",
     response=Page[WorkerRegistrationOut],
@@ -396,6 +405,8 @@ def list_registrations(request: HttpRequest, params: Query[PageParams]) -> dict[
 def create_registration(
     request: HttpRequest, payload: WorkerRegistrationIn, response: HttpResponse
 ) -> Any:  # noqa: ANN401
+    """A token for the teams' machines. Each machine that registers with it waits for a
+    Compute admin other than you to compare its fingerprint and approve it."""
     me = caller(request)
     require(me, Action.COMPUTE_MANAGE)
     if payload.expires_at is not None and payload.expires_at <= timezone.now():
@@ -404,19 +415,17 @@ def create_registration(
             "Some fields are invalid.",
             errors=[{"pointer": "#/expires_at", "detail": "Choose a time in the future."}],
         )
-    hosted = payload.tier == workers.SELF_HOSTED
-    if not hosted and (payload.teams or payload.projects):
-        raise Refused("Only self-hosted workers belong to teams.", field="teams")
+    if payload.tier != workers.SELF_HOSTED:
+        said = OPERATOR_TOKENS
+        raise Problem(403, said, code="forbidden", errors=[{"pointer": "#/tier", "detail": said}])
     token, value = workers.create_registration(
         label=payload.label,
-        tier=payload.tier,
+        tier=workers.SELF_HOSTED,
         by=me,
         expires_at=payload.expires_at,
-        scope=_scope(payload) if hosted else None,
+        scope=_scope(payload),
         labels=workers.clean_labels(payload.labels),
-        slurm_cluster=payload.slurm_cluster,
         collection_only=payload.collection_only,
-        auto_approve=payload.auto_approve,
     )
     response["Location"] = f"/api/v1/compute/registration-tokens/{token.pk}"
     response["Cache-Control"] = "no-store"
@@ -549,6 +558,10 @@ class WorkerOut(Schema):
     registration_label: str = Field(
         description="What its registration token is for; empty for a machine Iki started."
     )
+    made_by: list[PersonRef] = Field(
+        description="Who made the token, and the workload identity trust, it registered with. "
+        "Another Compute admin approves it, releases it and gives it more projects' runs."
+    )
     teams: list[ScopeOut] = Field(description="Self-hosted: whose runs it takes.")
     projects: list[ProjectScopeOut] = Field(
         description="Self-hosted: within a team, only these of its projects."
@@ -606,6 +619,7 @@ def _worker_out(worker: Worker) -> dict[str, Any]:
         },
         "enrollment": _enrollment(worker),
         "registration_label": worker.registration.label if worker.registration else "",
+        "made_by": _made_by(worker),
         "teams": _teams_out(worker.teams.all()),
         "projects": _projects_out(worker.projects.all()),
         "labels": worker.labels,
@@ -623,9 +637,17 @@ def _worker_out(worker: Worker) -> dict[str, Any]:
     }
 
 
+def _made_by(worker: Worker) -> list[User]:
+    made = [
+        worker.registration.created_by if worker.registration else None,
+        worker.federation.created_by if worker.federation else None,
+    ]
+    return list({person.pk: person for person in made if person is not None}.values())
+
+
 def _workers() -> QuerySet[Worker]:
     return (
-        Worker.objects.select_related("registration")
+        Worker.objects.select_related("registration__created_by", "federation__created_by")
         .prefetch_related(
             "teams",
             "projects__team",

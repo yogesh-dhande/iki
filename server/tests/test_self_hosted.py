@@ -15,8 +15,16 @@ from test_oauth import form_post
 from test_workers import LOCAL, ROOMY, WorkerClient, queued
 from test_workers import worker as backend_worker
 
+from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.org.models import Project, ProjectMembership, ProjectRole, Team
+from iki_server.org.models import (
+    OrgRole,
+    OrgRoleAssignment,
+    Project,
+    ProjectMembership,
+    ProjectRole,
+    Team,
+)
 from iki_server.runs import catalog
 from iki_server.runs.models import ActionRun, Job, JobState, Worker
 
@@ -42,18 +50,18 @@ def token(
     teams: list[Team] | None = None,
     projects: list[Project] | None = None,
     labels: list[str] | None = None,
-    auto_approve: bool = True,
+    collection_only: bool = False,
 ) -> dict[str, Any]:
     """A self-hosted registration token, as a Compute admin makes it."""
     made = api_as(world, "compute_admin").post(
         "/compute/registration-tokens",
         {
             "label": "Lab 3 instruments",
-            "auto_approve": auto_approve,
             "tier": "self_hosted",
             "teams": [str(t.pk) for t in (teams or [world.team])],
             "projects": [str(p.pk) for p in projects or []],
             "labels": labels or [],
+            "collection_only": collection_only,
         },
     )
     assert made.status_code == 201, made.content
@@ -61,13 +69,32 @@ def token(
     return body
 
 
+def second_compute_admin(world: World) -> str:
+    """Another Compute admin, who approves the machines the first one's tokens register."""
+    made = User.objects.filter(email="katherine@example.com").first()
+    if made is None:
+        made = User.objects.create_user("katherine@example.com", "Katherine Johnson")
+    OrgRoleAssignment.objects.get_or_create(user=made, role=OrgRole.COMPUTE_ADMIN)
+    world.users["second_compute_admin"] = made
+    return "second_compute_admin"
+
+
+def approved(world: World, worker_id: str) -> None:
+    """The second Compute admin compared its fingerprint and approved it."""
+    said = api_as(world, second_compute_admin(world)).post(
+        f"/compute/workers/{worker_id}/approve", {"reason": "Fingerprint matches"}
+    )
+    assert said.status_code == 200, said.content
+
+
 def machine(world: World, name: str = "hplc-pc-1", **scope: Any) -> WorkerClient:
-    """A self-hosted worker, registered as ``iki-worker register`` does."""
+    """A self-hosted worker, registered as ``iki-worker register`` does, and approved."""
     made = WorkerClient(token(world, **scope)["token"]).post(
         "/register", {"name": name, "version": "0.1.0", "capacity": ROOMY, "plugins": LOCAL}
     )
     assert made.status_code == 201, made.content
     assert made.json()["tier"] == "self_hosted"
+    approved(world, made.json()["id"])
     return WorkerClient(made.json()["id"])
 
 
@@ -113,7 +140,7 @@ def test_compute_admins_make_tokens_for_teams_machines(world: World) -> None:
     assert made["labels"] == ["chromeleon", "lab-3"]
     event = AuditEvent.objects.get(action="worker_registration.created")
     assert event.data == {
-        "auto_approve": True,
+        "auto_approve": False,
         "tier": "self_hosted",
         "teams": [str(world.team.pk)],
         "projects": [str(screens.pk)],
@@ -146,13 +173,23 @@ def test_a_token_needs_teams_and_projects_in_them(world: World) -> None:
     )
     archived = Team.objects.create(name="Gone", archived_at=timezone.now())
     assert refused({"teams": [str(archived.pk)]}, "#/teams") == "No such team."
-    # Only self-hosted workers belong to teams and have labels.
-    for body, pointer in (
-        ({"tier": "backend", "teams": [str(world.team.pk)]}, "#/teams"),
-        ({"tier": "backend", "labels": ["gpu"]}, "#/labels"),
-    ):
-        made = admin.post("/compute/registration-tokens", {"label": "Pods", **body})
-        assert problem(made, 409, "refused")["errors"][0]["pointer"] == pointer
+    # The operator makes the other tiers' tokens, and only they approve workers unattended.
+    for tier in ("backend", "container", "vm"):
+        made = admin.post(
+            "/compute/registration-tokens",
+            {"label": "Pods", "tier": tier, "teams": [str(world.team.pk)]},
+        )
+        refusal = problem(made, 403, "forbidden")
+        assert refusal["errors"][0]["pointer"] == "#/tier"
+        assert "iki-server create_registration_token" in refusal["detail"]
+    for extra in ({"auto_approve": True}, {"slurm_cluster": "hpc1"}):
+        made = admin.post(
+            "/compute/registration-tokens",
+            {"label": "x", "teams": [str(world.team.pk)], **extra},
+        )
+        assert made.status_code == 422, made.content
+    assert not Worker.objects.exists()
+    assert not AuditEvent.objects.filter(action="worker_registration.created").exists()
     # People without the role make none.
     problem(
         api_as(world, "org_admin").post(
@@ -254,8 +291,9 @@ def test_admins_change_its_labels_and_scope(world: World) -> None:
     # Nothing changed: nothing recorded.
     admin.patch(f"/compute/workers/{found.pk}", {"labels": ["lab-3", "empower"]})
     assert AuditEvent.objects.filter(action="worker.changed").count() == 1
-    # Another team instead, and its runs with it.
-    moved = admin.patch(f"/compute/workers/{found.pk}", {"teams": [str(world.other_team.pk)]})
+    # Another team instead, and its runs with it, as a Compute admin who didn't make its token.
+    other = api_as(world, second_compute_admin(world))
+    moved = other.patch(f"/compute/workers/{found.pk}", {"teams": [str(world.other_team.pk)]})
     assert [t["name"] for t in moved.json()["teams"]] == ["Chemistry"]
     run = on_self_hosted(queued(world))
     assert leased_run(worker) is None
@@ -482,3 +520,82 @@ def test_only_self_hosted_runs_take_labels_at_launch(world: World) -> None:
     refused = problem(made, 409, "refused")
     assert refused["errors"][0]["pointer"] == "#/labels"
     assert ActionRun.objects.count() == 0
+
+
+# --- Who approves it ---------------------------------------------------------------------
+
+
+def registered(world: World, collection_only: bool = False) -> dict[str, Any]:
+    """A machine registered with a token the first Compute admin made, waiting."""
+    made = WorkerClient(token(world, collection_only=collection_only)["token"]).post(
+        "/register",
+        {
+            "name": "hplc-pc-1",
+            "version": "0.1.0",
+            "capacity": ROOMY,
+            "plugins": [] if collection_only else LOCAL,
+            "collection_only": collection_only,
+        },
+    )
+    assert made.status_code == 201, made.content
+    result: dict[str, Any] = made.json()
+    assert result["admission"] == "pending"
+    return result
+
+
+def test_a_compute_admins_own_machine_takes_no_runs_until_another_approves_it(
+    world: World,
+) -> None:
+    run = on_self_hosted(queued(world))
+    pc = registered(world)
+    worker = WorkerClient(pc["id"])
+    admin = api_as(world, "compute_admin")
+    # Its token's maker reads no project data through it, and can't approve it.
+    assert admin.get(f"/runs/{run['hrid']}").status_code == 404
+    assert worker.lease().status_code != 200
+    maker = world.users["compute_admin"]
+    [listed] = admin.get("/compute/workers", admission="pending").json()["items"]
+    assert listed["made_by"] == [{"id": str(maker.pk), "name": maker.get_full_name()}]
+    refused = admin.post(f"/compute/workers/{pc['id']}/approve", {"reason": "mine"})
+    assert "Another Compute admin approves it" in problem(refused, 409, "refused")["detail"]
+    batch = admin.post(
+        f"/compute/registration-tokens/{listed['registration']}/approve-workers",
+        {"reason": "mine", "workers": [pc["id"]]},
+    )
+    problem(batch, 409, "refused")
+    assert Worker.objects.get(pk=pc["id"]).admission == "pending"
+    assert worker.lease().status_code != 200
+    assert ActionRun.objects.get(pk=run["id"]).status == "queued"
+    # A second Compute admin compares its fingerprint and approves it: then it takes runs.
+    approved(world, pc["id"])
+    assert leased_run(worker) == run["id"]
+    event = AuditEvent.objects.get(action="worker.approved")
+    assert event.actor_id == world.users["second_compute_admin"].pk
+
+
+def test_a_collector_waits_for_another_compute_admin_too(world: World) -> None:
+    pc = registered(world, collection_only=True)
+    refused = api_as(world, "compute_admin").post(
+        f"/compute/workers/{pc['id']}/approve", {"reason": "mine"}
+    )
+    problem(refused, 409, "refused")
+    approved(world, pc["id"])
+    assert Worker.objects.get(pk=pc["id"]).admission == "approved"
+
+
+def test_whoever_made_its_token_doesnt_give_it_more_projects(world: World) -> None:
+    pc = registered(world)
+    approved(world, pc["id"])
+    path = f"/compute/workers/{pc['id']}"
+    wider = {"teams": [str(world.team.pk), str(world.other_team.pk)]}
+    refused = api_as(world, "compute_admin").patch(path, wider)
+    found = problem(refused, 409, "refused")
+    assert found["errors"][0]["pointer"] == "#/teams"
+    worker = Worker.objects.get(pk=pc["id"])
+    assert list(worker.teams.all()) == [world.team]
+    # Narrowing it is theirs to do; widening it is another Compute admin's.
+    screens = second_project(world)
+    narrower = {"teams": [str(world.team.pk)], "projects": [str(screens.pk)]}
+    assert api_as(world, "compute_admin").patch(path, narrower).status_code == 200
+    assert api_as(world, second_compute_admin(world)).patch(path, wider).status_code == 200
+    assert {t.pk for t in worker.teams.all()} == {world.team.pk, world.other_team.pk}

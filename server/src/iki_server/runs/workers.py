@@ -342,16 +342,27 @@ def change(
     if worker.tier != SELF_HOSTED:
         raise Refused("Only self-hosted workers have labels and teams.")
     with transaction.atomic():
-        locked = Worker.objects.select_for_update().get(pk=worker.pk)
+        locked = (
+            Worker.objects.select_for_update(of=("self",))
+            .select_related("registration", "federation")
+            .get(pk=worker.pk)
+        )
         if locked.revoked_at is not None:
             raise Refused(f"{locked.name} was revoked: register it again instead.")
         before = {"labels": locked.labels, **_scope_of(locked).data()}
+        reached = _reach(locked)
         if labels is not None:
             locked.labels = labels
             locked.save(update_fields=["labels"])
         if scope is not None:
             locked.teams.set(scope.teams)
             locked.projects.set(scope.projects)
+            if _wider(_reach(locked), reached) and by.pk in makers(locked):
+                raise Refused(
+                    "Another Compute admin gives it more projects' runs: you made the token "
+                    "or trust it registered with.",
+                    field="teams",
+                )
         after = {"labels": locked.labels, **_scope_of(locked).data()}
         if after != before:
             audit.record(
@@ -361,6 +372,32 @@ def change(
                 queue.interrupt_outside(locked, covered(locked))
             queue.notify(SELF_HOSTED)  # it may take runs it couldn't before
     return locked
+
+
+def _reach(worker: Worker) -> dict[Any, frozenset[Any] | None]:
+    """Whose runs a self-hosted worker takes: for each of its teams, the projects it lists
+    there, or None for the whole team, including projects made later."""
+    listed: dict[Any, set[Any]] = {}
+    for project in worker.projects.all():
+        listed.setdefault(project.team_id, set()).add(project.pk)
+    return {
+        team.pk: frozenset(listed[team.pk]) if team.pk in listed else None
+        for team in worker.teams.all()
+    }
+
+
+def _wider(
+    after: dict[Any, frozenset[Any] | None], before: dict[Any, frozenset[Any] | None]
+) -> bool:
+    """Whether ``after`` reaches runs ``before`` doesn't: another team, a whole team where it
+    listed some projects, or another project."""
+    for team, projects in after.items():
+        if team not in before:
+            return True
+        was = before[team]
+        if was is not None and (projects is None or projects - was):
+            return True
+    return False
 
 
 #: Why a queued self-hosted run waits (ADR 0112): no worker covers its project with the
@@ -601,7 +638,12 @@ def register(
             current.expires_at is not None and current.expires_at <= now
         ):
             raise worker_auth.ProofError
-        admission = WorkerAdmission.APPROVED if current.auto_approve else WorkerAdmission.PENDING
+        # Only the operator's own credentials approve a worker unattended: one that trusts a
+        # workload identity someone added waits for another person, as any person's does.
+        unattended = current.auto_approve and (
+            federation is None or federation.created_by_id is None
+        )
+        admission = WorkerAdmission.APPROVED if unattended else WorkerAdmission.PENDING
         if enrollment is not None:
             previous = Worker.objects.filter(
                 key_fingerprint=enrollment.received.key.fingerprint,
@@ -636,7 +678,7 @@ def register(
             "plugins": plugins,
             "admission": admission,
             "fingerprint": worker.key_fingerprint,
-            "auto_approve": current.auto_approve,
+            "auto_approve": unattended,
         }
         if federation is not None:
             data["federation"] = str(federation.pk)
@@ -655,6 +697,22 @@ def register(
     return worker
 
 
+def makers(worker: Worker) -> set[Any]:
+    """The IDs of the people who made the credentials a worker registered with: its
+    registration token's maker, and whoever trusted the workload identity it proved, if
+    any. None of them approves it, releases it or widens whose runs it takes: a second
+    Compute admin does (ADR 0404). The operator's credentials name nobody."""
+    made = {
+        credential.created_by_id
+        for credential in (worker.registration, worker.federation)
+        if credential is not None
+    }
+    return made - {None}
+
+
+SECOND_PERSON = "Another Compute admin approves it: you made the token or trust it registered with."
+
+
 def approve(
     *,
     by: User,
@@ -670,7 +728,11 @@ def approve(
 
     with transaction.atomic():
         _fleet_lock()
-        allowed = Worker.objects.select_for_update().filter(revoked_at__isnull=True)
+        allowed = (
+            Worker.objects.select_for_update(of=("self",))
+            .select_related("registration", "federation")
+            .filter(revoked_at__isnull=True)
+        )
         if worker_id is not None:
             worker = allowed.filter(pk=worker_id).first()
             if worker is None:
@@ -691,6 +753,8 @@ def approve(
                     "The machines waiting from this token have changed. "
                     "Look at them again before approving them."
                 )
+        if any(by.pk in makers(worker) for worker in chosen):
+            raise Refused(SECOND_PERSON)
         additions = sum(w.tier == SELF_HOSTED for w in chosen)
         if additions:
             check_fleet_capacity(additions)

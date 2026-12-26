@@ -8,9 +8,16 @@ prints in the pool's Secret::
       --tier backend --label "Backend pool" > token
     kubectl create secret generic iki-worker-registration -n iki --from-file=token
 
-Being able to run it is the proof of authority, as for ``setup_link``. The
-audit log records it as made from the command line. Compute admins see the
-token in Compute settings, and can revoke it there.
+A Slurm cluster's login node gets a container-tier token naming the cluster::
+
+    kubectl exec -n iki deploy/iki-web -- iki-server create_registration_token \\
+      --tier container --slurm-cluster hpc1 --label "hpc1 login node" > token
+
+Being able to run it is the proof of authority, as for ``setup_link``. These
+are the only tokens whose workers reach every project's runs on their tier,
+so only the operator makes them (ADR 0404). The audit log records it as made
+from the command line. Compute admins see the token under Compute → Workers,
+and can revoke it there.
 """
 
 import logging
@@ -25,10 +32,12 @@ from django.utils import timezone
 
 from iki_server.audit import log as audit
 from iki_server.audit.commands import OperatorCommand
+from iki_server.org.services import Refused
 from iki_server.runs import workers
 
 #: The tiers whose pools an operator makes tokens for. A self-hosted token is for some
-#: teams' machines, with labels: a Compute admin makes it under Compute → Workers.
+#: teams' machines, with labels: a Compute admin makes it under Compute → Workers, and
+#: another approves each machine.
 TIERS = ("backend", "container", "vm")
 
 
@@ -52,6 +61,14 @@ def _logs_to_stderr() -> Iterator[None]:
             handler.setStream(stream)
 
 
+@contextmanager
+def _refusals() -> Iterator[None]:
+    try:
+        yield
+    except Refused as refused:
+        raise CommandError(str(refused)) from None
+
+
 class Command(OperatorCommand):
     help = "Make a worker registration token, and print it (only it) on standard output."
 
@@ -62,6 +79,12 @@ class Command(OperatorCommand):
         )
         parser.add_argument(
             "--label", required=True, help="What it's for, such as 'GPU pool (us-east-1)'."
+        )
+        parser.add_argument(
+            "--slurm-cluster",
+            default="",
+            help="Container tier: the Slurm cluster whose login node its worker runs on, as "
+            "the deployment's Slurm templates name it.",
         )
         parser.add_argument(
             "--expires-in-days",
@@ -77,12 +100,13 @@ class Command(OperatorCommand):
         if days is not None and not 1 <= days <= 3650:
             raise CommandError("--expires-in-days must be between 1 and 3650.")
         expires_at = timezone.now() + timedelta(days=days) if days else None
-        with _logs_to_stderr(), audit.cli():
+        with _logs_to_stderr(), audit.cli(), _refusals():
             token, value = workers.create_registration(
                 label=label,
                 tier=options["tier"],
                 by=None,
                 expires_at=expires_at,
+                slurm_cluster=options["slurm_cluster"],
                 auto_approve=options["auto_approve"],
             )
         self.stderr.write(

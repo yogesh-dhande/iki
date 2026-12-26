@@ -1,19 +1,25 @@
 """The SCIM 2.0 API, driven with the requests Microsoft Entra ID and Okta send."""
 
 import json
+import re
 from datetime import timedelta
 from typing import Any
 
 import pytest
+from browser import Browser
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
+from live_scim import live_token
+from org_world import build_world, post
 
 from iki_server.accounts.models import IdentityProvider, User, UserSession
 from iki_server.audit.models import AuditEvent, Via
+from iki_server.org.models import OrgRole, OrgRoleAssignment
+from iki_server.org.services import Refused
 from iki_server.scim import tokens
-from iki_server.scim.models import ScimGroup
+from iki_server.scim.models import ScimGroup, ScimToken
 
 pytestmark = pytest.mark.django_db
 
@@ -85,7 +91,7 @@ def okta() -> IdentityProvider:
 
 @pytest.fixture
 def scim(admin: User, okta: IdentityProvider) -> Scim:
-    return Scim(tokens.create(by=admin))
+    return Scim(live_token(admin))
 
 
 def okta_user(user_name: str = "ada@example.com", **extra: Any) -> dict[str, Any]:
@@ -130,6 +136,8 @@ def test_each_live_token_can_authenticate_until_revoked(scim: Scim, admin: User)
         assert response.json_body["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:Error"]
     old = scim.token
     replacement = tokens.create(by=admin)
+    assert scim.call("GET", "/Users", token=replacement).status_code == 401
+    approve(admin)
     assert scim.call("GET", "/Users", token=old).status_code == 200
     assert scim.call("GET", "/Users", token=replacement).status_code == 200
     retiring = tokens.live().get(expires_at__isnull=False)
@@ -145,12 +153,51 @@ def test_a_retiring_token_expires_at_the_chosen_time(
     start = timezone.now()
     monkeypatch.setattr(timezone, "now", lambda: start)
     replacement = tokens.create(by=admin, overlap_hours=3)
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(hours=1))
+    approve(admin)
+    # The overlap counts from the approval, when the replacement starts working.
     retiring = tokens.live().get(expires_at__isnull=False)
-    assert retiring.expires_at == start + timedelta(hours=3)
-    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(hours=3))
+    assert retiring.expires_at == start + timedelta(hours=4)
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(hours=4))
     assert scim.call("GET", "/Users").status_code == 401
     assert scim.call("GET", "/Users", token=replacement).status_code == 200
     assert tokens.scim_enabled()
+
+
+def approve(admin: User) -> ScimToken:
+    """The waiting token, approved by a second Org Admin."""
+    second = User.objects.filter(email="grace@example.com").first() or User.objects.create_user(
+        "grace@example.com", "Grace Hopper"
+    )
+    return tokens.approve(tokens.pending().get().pk, by=second)
+
+
+def test_a_token_works_once_another_org_admin_approves_it(admin: User) -> None:
+    secret = tokens.create(by=admin)
+    assert scim_call(secret) == 401
+    assert not tokens.scim_enabled()
+    with pytest.raises(Refused, match="Another Org Admin approves it"):
+        tokens.approve(tokens.pending().get().pk, by=admin)
+    assert scim_call(secret) == 401
+    with pytest.raises(Refused, match="waiting for approval"):
+        tokens.create(by=admin)
+    approved = approve(admin)
+    assert approved.approved_by is not None and approved.approved_by != admin
+    assert scim_call(secret) == 200
+    assert tokens.scim_enabled()
+    event = AuditEvent.objects.get(action="scim.token_approved")
+    assert event.actor_id == approved.approved_by_id
+
+
+def test_a_waiting_token_can_be_revoked(admin: User) -> None:
+    secret = tokens.create(by=admin)
+    assert tokens.revoke(tokens.pending().get().pk, by=admin)
+    assert not tokens.pending().exists()
+    assert scim_call(secret) == 401
+
+
+def scim_call(token: str) -> int:
+    return Scim(token).get("/Users").status_code
 
 
 def test_only_a_hash_of_the_token_is_stored(scim: Scim) -> None:
@@ -683,3 +730,30 @@ def test_listing_groups_takes_the_same_queries_for_one_or_many(scim: Scim) -> No
     assert [m["display"] for m in listed[1]["members"]] == ["ada@example.com", "grace@example.com"]
     assert _queries(scim, "/Groups?count=200") == one
     assert _queries(scim, "/Groups?count=200&excludedAttributes=members") == lean < one
+
+
+def test_the_sign_in_page_offers_a_tokens_approval_only_to_another_org_admin() -> None:
+    world = build_world()
+    maker = world.browser("org_admin")
+    made = post(maker, "/admin/sign-in/", {"action": "create_token"}).content.decode()
+    secret = re.search(r'id="scim-token">([^<]+)<', made)
+    assert secret is not None
+    assert "It works once another Org Admin approves it on this page." in made
+    shown = maker.get("/admin/sign-in/").content.decode()
+    assert "Waiting for approval" in shown
+    assert 'value="approve_token"' not in shown
+    assert "Another Org Admin approves it." in shown
+    assert scim_call(secret.group(1)) == 401
+    second = User.objects.create_user("grace@example.com", "Grace Hopper")
+    OrgRoleAssignment.objects.create(user=second, role=OrgRole.ORG_ADMIN)
+    other = Browser()
+    other.force_login(second)
+    page = other.get("/admin/sign-in/").content.decode()
+    assert 'value="approve_token"' in page
+    waiting = tokens.pending().get()
+    post(maker, "/admin/sign-in/", {"action": "approve_token", "token": str(waiting.pk)})
+    assert tokens.pending().exists()
+    post(other, "/admin/sign-in/", {"action": "approve_token", "token": str(waiting.pk)})
+    assert not tokens.pending().exists()
+    assert scim_call(secret.group(1)) == 200
+    assert "approved by Grace Hopper" in maker.get("/admin/sign-in/").content.decode()

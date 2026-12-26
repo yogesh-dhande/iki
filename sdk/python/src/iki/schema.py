@@ -13539,6 +13539,8 @@ class WorkerOut(TypedDict):
     #: Self-hosted: what runs are matched to it by.
     labels: list[str]
     last_seen_at: str
+    #: Who made the token, and the workload identity trust, it registered with. Another Compute admin approves it, releases it and gives it more projects' runs.
+    made_by: list[PersonRef]
     name: str
     operating_system: str
     #: The plugin code it has, which is all it leases: each one's `name`, `sha` (null for a local directory) and `environments` it has built, with each build's digest (null when it runs them with its host's own software).
@@ -13600,23 +13602,23 @@ class WorkerRegistrationCreatedOut(TypedDict):
 
 
 class WorkerRegistrationIn(TypedDict):
-    #: Approve workers registered with this token.
-    auto_approve: NotRequired[bool]
+    """A token for some teams' own machines. The operator makes the tokens backend,
+container and VM pools register with (`iki-server create_registration_token`).
+    """
     #: Its workers only collect instrument files.
     collection_only: NotRequired[bool]
     #: When it stops working. Workers already registered keep working.
     expires_at: NotRequired[str | None]
-    #: What it's for, such as `GPU pool (us-east-1)`.
+    #: What it's for, such as `Lab 3 HPLC PCs`.
     label: str
     #: Self-hosted: the labels the machines it registers get, which runs are matched to them by.
     labels: NotRequired[list[str]]
     #: Self-hosted: within a team, only these of its projects. A team none of whose projects is listed is taken whole.
     projects: NotRequired[list[str]]
-    #: Container tier: the Slurm cluster whose login node its worker runs on, as the deployment's Slurm templates name it.
-    slurm_cluster: NotRequired[str]
     #: Self-hosted: the teams whose runs its workers take. At least one.
     teams: NotRequired[list[str]]
-    tier: Literal['self_hosted', 'backend', 'container', 'vm']
+    #: Only `self_hosted`: the operator makes the other tiers' tokens.
+    tier: NotRequired[Literal['self_hosted', 'backend', 'container', 'vm']]
 
 
 class WorkerRegistrationOut(TypedDict):
