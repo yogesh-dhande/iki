@@ -13,17 +13,17 @@ agent can do all of this for you:
 [Install Iki with a coding agent](guides/install-iki-with-a-coding-agent.md).
 
 Use a fresh Ubuntu Server 24.04 machine with systemd on amd64 or arm64. The
-installation needs four usable CPUs, 8.5 GiB of RAM with eight GiB of it
-available, and forty GiB of available data space. A machine sold as 8 GiB
-has less once its kernel starts, so use 10 GiB or more. The installer
+installation needs four usable CPUs, 10.5 GiB of RAM with ten GiB of it
+available, and forty GiB of available data space. A machine sold as 10 GiB
+has less once its kernel starts, so use 12 GiB or more. The installer
 refuses a machine that already runs k3s or another installation.
 
-The bundled PostgreSQL gets the RAM that Ubuntu, k3s, Iki's own pods and the
-restore test leave: 6.5 GiB stays for them, and the database gets the rest,
-2 GiB at the least. Its settings follow from its share: shared_buffers is a
-quarter of it, up to 8 GiB. Preflight says what this machine's database
-gets, for example "PostgreSQL gets 9.50 GiB of memory, with shared_buffers
-2432 MiB" on a 16 GiB server. Each upgrade sizes it again, so a machine
+The bundled PostgreSQL gets the RAM that Ubuntu, k3s, Iki's own pods, the
+restore test and the worker that runs actions leave: 8.5 GiB stays for them,
+and the database gets the rest, 2 GiB at the least. Its settings follow from
+its share: shared_buffers is a quarter of it, up to 8 GiB. Preflight says
+what this machine's database gets, for example "PostgreSQL gets 7.50 GiB of
+memory, with shared_buffers 1920 MiB" on a 16 GiB server. Each upgrade sizes it again, so a machine
 given more memory gives the database more at its next upgrade.
 
 [Deployment cost floors](deployment-costs.md) gives examples of monthly
@@ -370,10 +370,21 @@ container started with `--network host`.
   from the start. The install plan says how many plugins it carries.
   [ADR 0400](adr/0400-a-one-machine-installation-runs-every-first-party-plugin.md)
   explains the choice.
-- No backend workers. An action that runs on the backend tier waits, and
-  its run page says why: "No backend worker is registered with this
-  deployment, so nothing can run it yet." A Compute admin can register one
-  under Compute → Workers.
+- One backend worker, from the release's first-party worker image:
+  `iki-worker-first-party`, with every plugin's environments built. It runs
+  the plugins' backend actions, such as a DNA sequence's GC content or a
+  plasmid's map, one at a time, with up to 1 CPU, 2 GiB of memory and 10 GiB
+  of scratch space. The installer makes its registration token, already
+  approved, once Iki's database is ready, and keeps it in a Kubernetes
+  Secret. Compute → Workers lists the worker and its token, "This machine's
+  backend worker". The worker reaches Iki at its own
+  address through the machine's ingress, trusting the CA you gave for Iki's
+  certificate. Actions on the container tier, such as the protein plugin's
+  structure and alignment tools and antibody numbering, run in images of
+  their own on a deployment with a container tier: on one machine, they say
+  so where you'd run them.
+  [ADR 0401](adr/0401-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)
+  explains the choice.
 
 Before reporting readiness, the installer checks Iki's readiness endpoint
 over HTTPS, verifying the certificate chain and hostname through the
@@ -551,7 +562,7 @@ with a passkey, as on Linux. The design is in
 | Laptop                                    | Guest                                                  | Needs                                           |
 | ----------------------------------------- | ------------------------------------------------------ | ----------------------------------------------- |
 | Mac with Apple silicon, macOS 15 or later | A Lima VM, with Apple's Virtualization framework       | 16 GiB of memory, 64 GiB free                   |
-| Windows 11 24H2 or later, x86-64          | An Ubuntu WSL 2 distribution named `Iki`, with systemd | WSL 3.0.1 or later, 10 GiB for WSL, 64 GiB free |
+| Windows 11 24H2 or later, x86-64          | An Ubuntu WSL 2 distribution named `Iki`, with systemd | WSL 3.0.1 or later, 12 GiB for WSL, 64 GiB free |
 
 Iki is tested on Apple silicon. Intel Macs can run it, but it isn't tested on
 them, and macOS 26 is their last release. On Windows, Iki is tested with
@@ -607,7 +618,7 @@ file or section if needed.
 
 ```ini
 [wsl2]
-memory=10GB
+memory=12GB
 ```
 
 Save your work in WSL, then run `wsl --shutdown` so WSL uses the new limit
@@ -628,7 +639,7 @@ it in a browser on this computer within 30 minutes and create your passkey.
 When the output doesn't go to a terminal, name a new private file for the
 link with `--invitation-out`.
 
-On a Mac, the guest gets 4 CPUs, 10 GiB of memory and a disk that grows to
+On a Mac, the guest gets 4 CPUs, 12 GiB of memory and a disk that grows to
 64 GiB. Change them with `--cpus`, `--memory-gib` and `--disk-gib`. On
 Windows, WSL's own settings size the guest.
 
@@ -1077,9 +1088,9 @@ while k3s restarts if the release upgrades it. Choose a quiet time.
 
 Before anything changes, the installer checks the package: its chart and
 release manifest match its release, the manifest lists Iki's LTS lines, the
-first-party server image and its plugin lock are the ones the signed manifest
-names, the image comes from the same publisher as the installed one, and the
-release is later than the installed one. Then each step says what it's
+first-party server and worker images and their plugin lock are the ones the
+signed manifest names, the image comes from the same publisher as the
+installed one, and the release is later than the installed one. Then each step says what it's
 doing, how long it usually takes, and how long it took:
 
 1. **Check that Iki can move to the release in one step** (about 2 minutes).

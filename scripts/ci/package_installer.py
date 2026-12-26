@@ -181,17 +181,23 @@ def package_installer(
     digest = release["migration_anchor"]["server_image_digest"]
     if not re.fullmatch(f"sha256:{SHA256}", digest) or digest == "sha256:" + "0" * 64:
         raise ValueError("The manifest must refer to a published server image by digest.")
-    # The image the installer runs: the server with every first-party plugin (ADR 0400).
+    # The images the installer runs: the server and its backend worker, each with every
+    # first-party plugin (ADRs 0400 and 0401).
     first_party = release.get("first_party")
     if not isinstance(first_party, dict):
         raise ValueError("The release manifest must name the first-party server image.")
-    image_digest = first_party.get("server_image_digest")
-    if (
-        not isinstance(image_digest, str)
-        or not re.fullmatch(f"sha256:{SHA256}", image_digest)
-        or image_digest == "sha256:" + "0" * 64
-    ):
-        raise ValueError("The manifest must refer to a published first-party image by digest.")
+    digests = {}
+    for kind in ("server", "worker"):
+        found = first_party.get(f"{kind}_image_digest")
+        if (
+            not isinstance(found, str)
+            or not re.fullmatch(f"sha256:{SHA256}", found)
+            or found == "sha256:" + "0" * 64
+        ):
+            raise ValueError(
+                f"The manifest must refer to a published first-party {kind} image by digest."
+            )
+        digests[kind] = found
     lock_sha256 = first_party.get("plugin_lockfile_sha256")
     if not isinstance(lock_sha256, str) or not re.fullmatch(SHA256, lock_sha256):
         raise ValueError("The manifest must give the first-party image's plugin lock digest.")
@@ -220,7 +226,8 @@ def package_installer(
         "tag": tag,
         "chart": chart.name,
         "chart_sha256": sha256(chart_payload).hexdigest(),
-        "server_image": f"ghcr.io/{owner}/iki-server-first-party@{image_digest}",
+        "server_image": f"ghcr.io/{owner}/iki-server-first-party@{digests['server']}",
+        "worker_image": f"ghcr.io/{owner}/iki-worker-first-party@{digests['worker']}",
         "plugin_lockfile_sha256": lock_sha256,
         "plugins": plugins,
     }

@@ -86,6 +86,26 @@ INSTALLATION_LABEL = "installer.ikisci.org/installation"
 #: the candidate build against the live database through it (docs/upgrade-preflight.md).
 PREFLIGHT_ROLE = "iki_preflight"
 PREFLIGHT_SECRET = "iki-db-preflight"  # noqa: S105 - a Secret's name
+#: The backend worker's approved registration token, which the installer makes once Iki's
+#: database is migrated (ADR 0401), and the CA bundle the worker trusts, if not the public
+#: CAs its image has.
+WORKER_TOKEN = "iki-worker-registration"  # noqa: S105 - a Secret's name
+WORKER_CA = "iki-worker-ca"
+#: The token's label, as Compute settings shows it.
+WORKER_LABEL = "This machine's backend worker"
+#: What the worker's one job at a time may use: the machine's share of the backend
+#: template in the release's compute file (deploy/first-party/compute.yaml).
+WORKER_CPU = "1"
+WORKER_SCRATCH = "10Gi"
+#: The public CAs Ubuntu trusts, which the worker's bundle carries beside a CA of the
+#: institution's when it also reaches a service with a public certificate.
+PUBLIC_ROOTS = "etc/ssl/certs/ca-certificates.crt"
+#: The worker's pods, which reach Iki's web pods directly on a machine without TLS.
+WORKER_PODS = {
+    "podSelector": {
+        "matchLabels": {"app.kubernetes.io/name": "iki", "app.kubernetes.io/component": "worker"}
+    }
+}
 TRAEFIK = {
     "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
     "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}},
@@ -1328,16 +1348,42 @@ def traefik_config(settings: Settings) -> dict[str, Any]:
 
 
 def coredns_override(settings: Settings) -> dict[str, Any]:
-    """Iki's pods reach bundled storage at its public name, through Traefik's Service,
-    so their requests are checked against the same certificate browsers see."""
-    name = settings.object_hostname
-    rule = f"rewrite name exact {name} traefik.kube-system.svc.cluster.local answer auto\n"
+    """Iki's pods reach Iki and bundled storage at their public names, through Traefik's
+    Service, so their requests are checked against the same certificate browsers see: the
+    backend worker reaches Iki so (ADR 0401), and Iki's own pods its bundled store."""
+
+    def rule(name: str) -> str:
+        return f"rewrite name exact {name} traefik.kube-system.svc.cluster.local answer auto\n"
+
+    data = {"iki-web.override": rule(settings.hostname)}
+    if settings.object_store == "bundled" and settings.object_hostname:
+        data["iki-objects.override"] = rule(settings.object_hostname)
     return {
         "apiVersion": "v1",
         "kind": "ConfigMap",
         "metadata": {"name": "coredns-custom", "namespace": "kube-system"},
-        "data": {"iki-objects.override": rule},
+        "data": data,
     }
+
+
+def worker_ca(
+    settings: Settings, web_ca: bytes | None, object_ca: bytes | None, public: Callable[[], bytes]
+) -> bytes | None:
+    """The CA bundle the backend worker trusts (ADR 0401), when the public CAs its image
+    has aren't enough: it reaches Iki at its public name and the store at its endpoint,
+    each by its own certificate. ``web_ca`` is the CA given for Iki's certificate, and
+    ``object_ca`` an external store's; a bundled store has Iki's certificate. ``public``
+    gives the public CAs, which the bundle carries too when one service needs them."""
+    if settings.loopback:
+        return None
+    web = web_ca if settings.tls == "provided" else None
+    objects = web if settings.object_store == "bundled" else object_ca
+    found = list(dict.fromkeys(ca for ca in (web, objects) if ca))
+    if not found:
+        return None
+    if web is None or objects is None:
+        found.append(public())
+    return b"".join(ca if ca.endswith(b"\n") else ca + b"\n" for ca in found)
 
 
 LOOPBACK_WEB = "iki-loopback-web"
@@ -2025,11 +2071,16 @@ def iki_values(
     database_ports: Sequence[int] = (),
     secret_name: Callable[[str], str] = str,
     email_ca: bool = False,
+    worker: bool = False,
+    worker_ca: bool = False,
 ) -> dict[str, Any]:
     """``database_ports`` are an external database's, as its URIs name them: Iki's pods
     reach it on those ports alone. ``secret_name`` gives the Secret that holds an external
     service's settings now (State.secret_name). ``email_ca``: the mail server's CA has a
-    Secret, which the installer makes exactly when one was given."""
+    Secret, which the installer makes exactly when one was given. ``worker``: the backend
+    worker's registration token has its Secret, which the installer makes once Iki's
+    database is migrated, and the worker runs (ADR 0401); ``worker_ca``, with the CA
+    bundle it trusts."""
     repository, digest = image_parts(release["server_image"])
     bundled_db = settings.database == "bundled"
     bundled_objects = settings.object_store == "bundled"
@@ -2151,7 +2202,57 @@ def iki_values(
     }
     if email:
         values["email"] = email
+    if worker:
+        backend_workers(values, settings, release, secret_name if worker_ca else None)
     return values
+
+
+def backend_workers(
+    values: dict[str, Any],
+    settings: Settings,
+    release: preflight.Release,
+    ca_secret: Callable[[str], str] | None,
+) -> None:
+    """One backend worker, which runs the first-party plugins' backend actions one at a
+    time (ADR 0401). It reaches Iki at its public name through Traefik, as browsers do, or
+    on a machine without TLS, its web pods directly; ``ca_secret`` names the Secret of the
+    CA bundle it trusts, if not the public CAs."""
+    repository, digest = image_parts(release["worker_image"])
+    worker: dict[str, Any] = {
+        "enabled": True,
+        "image": {"repository": repository, "digest": digest},
+        "registrationToken": {"existingSecret": WORKER_TOKEN, "key": "token"},
+        "replicas": 1,
+        "resources": {
+            "requests": {
+                "cpu": WORKER_CPU,
+                "memory": f"{preflight.BACKEND_WORKER_MEMORY // preflight.GIB}Gi",
+            },
+            "limits": {"memory": f"{preflight.BACKEND_WORKER_MEMORY // preflight.GIB}Gi"},
+        },
+        "scratch": {"sizeLimit": WORKER_SCRATCH},
+    }
+    policy = values["networkPolicy"]
+    if settings.loopback:
+        # Nothing travels over a network: Iki has no certificate on this machine alone.
+        web = f"http://{RELEASE}-web.{NAMESPACE}.svc:8000"
+        worker |= {"serverUrl": web, "allowHttp": True}
+        values["allowedHosts"] = [*values["allowedHosts"], f"{RELEASE}-web.{NAMESPACE}.svc"]
+        # Signed URLs for the worker name the store inside the cluster.
+        values["files"]["workerEndpoint"] = values["files"]["endpoint"]
+        policy["ingressFrom"] = [*policy["ingressFrom"], WORKER_PODS]
+        web_pods = {"app.kubernetes.io/name": "iki", "app.kubernetes.io/component": "web"}
+        policy["egress"]["server"] = {
+            "ports": [8000],
+            "to": [{"podSelector": {"matchLabels": web_pods}}],
+        }
+    else:
+        worker["serverUrl"] = settings.origin
+        # Traefik, which ingressFrom names, on the port its pods take HTTPS on.
+        policy["egress"]["server"] = {"ports": [TRAEFIK_WEBSECURE]}
+        if ca_secret is not None:
+            worker["caSecret"] = {"name": ca_secret(WORKER_CA), "key": "ca.crt"}
+    values["backendWorkers"] = worker
 
 
 # --- The installer ------------------------------------------------------------------------------
@@ -2646,7 +2747,26 @@ class ClusterTools:
             database_ports(state),
             state.secret_name,
             email_ca,
+            *self.worker_secrets(state),
         )
+
+    def public_roots(self) -> bytes:
+        """The public CAs this machine trusts, for the backend worker's bundle."""
+        path = self.paths.root / PUBLIC_ROOTS
+        try:
+            return path.read_bytes()
+        except OSError as error:
+            raise InstallError(
+                f"Iki's worker needs this machine's public CAs, and {path} can't be read: "
+                "install Ubuntu's ca-certificates package."
+            ) from error
+
+    def worker_secrets(self, state: State) -> tuple[bool, bool]:
+        """Whether the backend worker's token and its CA bundle have their Secrets: the
+        worker runs once the installer has made its token (ADR 0401)."""
+        if self.get("secret", "-n", NAMESPACE, WORKER_TOKEN) is None:
+            return False, False
+        return True, self.get("secret", "-n", NAMESPACE, state.secret_name(WORKER_CA)) is not None
 
     def deployed_revision(self, expected: dict[str, Any], before: str) -> int:
         """Iki's Helm revision, deployed as the installer last left it. ``before`` says what
@@ -2812,6 +2932,7 @@ class Installer(ClusterTools):
             Step("iki", f"Install Iki {self.release['tag']}", self.install_iki),
             Step("bucket", "Configure the bucket for Iki", self.configure_bucket),
             Step("readiness", "Check that Iki is ready", self.check_readiness),
+            Step("worker", "Start the worker that runs actions", self.start_worker),
             Step("bootstrap", "Stage the first administrator", self.bootstrap),
         ]
         if getattr(self.args, "samples", False):
@@ -3071,7 +3192,7 @@ class Installer(ClusterTools):
         manifests.mkdir(parents=True, exist_ok=True, mode=0o700)
         traefik = json.dumps(traefik_config(self.settings)).encode()
         self.owned_file(manifests / "iki-traefik.yaml", traefik)
-        if self.settings.object_store == "bundled" and not self.settings.loopback:
+        if not self.settings.loopback:
             override = json.dumps(coredns_override(self.settings)).encode()
             self.owned_file(manifests / "iki-coredns.yaml", override)
         config = k3s_config(self.settings)
@@ -3595,6 +3716,7 @@ class Installer(ClusterTools):
             database_ports(self.state),
             self.state.secret_name,
             email_ca,
+            *self.worker_secrets(self.state),
         )
 
     def key_versions(self) -> dict[str, str]:
@@ -3670,6 +3792,7 @@ class Installer(ClusterTools):
             "tag": self.release["tag"],
             "chart_sha256": self.release["chart_sha256"],
             "server_image": self.release["server_image"],
+            "worker_image": self.release["worker_image"],
             "values_sha256": sha256_bytes(canonical(values)),
             "manifest_sha256": sha256_file(self.package / "iki-release-manifest.json"),
         }
@@ -3745,6 +3868,61 @@ class Installer(ClusterTools):
             "exec", "-i", "-n", NAMESPACE, f"deploy/{RELEASE}-web", "-c", "web", "--",
             "iki-server", *args, stdin=stdin, timeout=timeout,
         ).stdout  # fmt: skip
+
+    def start_worker(self) -> dict[str, Any]:
+        """The backend worker (ADR 0401), once Iki's database is migrated: an approved
+        backend-tier registration token, made through ``iki-server`` and kept in a Secret
+        that only the installer and the worker's pod read, then the worker itself, which
+        every later release of Iki keeps."""
+        ca = self.worker_ca()
+        if ca is not None:
+            payload = secret(self.state.secret_name(WORKER_CA), {"ca.crt": ca})
+            self.kubectl("apply", "-f", "-", stdin=json.dumps(payload).encode())
+        if self.get("secret", "-n", NAMESPACE, WORKER_TOKEN) is None:
+            token = self.exec_web(
+                "create_registration_token", "--operator", operator(), "--tier", "backend",
+                "--auto-approve", "--label", WORKER_LABEL, timeout=120,
+            )  # fmt: skip
+            payload = secret(WORKER_TOKEN, {"token": token})
+            self.kubectl("apply", "-f", "-", stdin=json.dumps(payload).encode())
+        values = self.iki_values()
+        path = self.paths.state_dir / "iki-values.json"
+        write_private(path, json.dumps(values, indent=2, sort_keys=True).encode())
+        # Nothing to migrate: Iki's release only gains the worker. Its image is pulled here,
+        # which a slow line takes a while for.
+        self.helm(
+            "upgrade", RELEASE, str(self.package / self.release["chart"]), "--namespace",
+            NAMESPACE, "--values", str(path), "--no-hooks", "--wait", "--timeout", "60m",
+            timeout=3700,
+        )  # fmt: skip
+        self.wait_until("the backend worker to register", self.worker_registered, timeout=600)
+        return {
+            "image": self.release["worker_image"],
+            "values_sha256": sha256_bytes(canonical(values)),
+            "ca_sha256": sha256_bytes(ca) if ca else None,
+        }
+
+    def worker_ca(self) -> bytes | None:
+        """The backend worker's CA bundle, from the CAs this installation keeps: the one
+        given for Iki's certificate, and an external store's."""
+        kept = self.paths.iki_etc / "ca.pem"
+        web = kept.read_bytes() if kept.is_file() else None
+        objects = None
+        if self.settings.object_store == "external":
+            found = self.get("secret", "-n", NAMESPACE, self.state.secret_name("iki-files-ca"))
+            objects = b64decode(found["data"]["ca.crt"]) if found else None
+        return worker_ca(self.settings, web, objects, self.public_roots)
+
+    def worker_registered(self) -> bool:
+        """Whether the worker with this installation's token has reached Iki lately."""
+        code = (
+            "from datetime import timedelta; from django.utils import timezone; "
+            "from iki_server.runs.models import Worker; "
+            "print(Worker.objects.filter(tier='backend', "
+            f"registration__label={WORKER_LABEL!r}, "
+            "last_seen_at__gte=timezone.now() - timedelta(minutes=2)).exists())"
+        )
+        return self.exec_web("shell", "-c", code).decode().strip().splitlines()[-1] == "True"
 
     def configure_bucket(self) -> dict[str, Any]:
         bundled = self.settings.object_store == "bundled"

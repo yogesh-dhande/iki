@@ -11,6 +11,7 @@ The policy is set in [ADR 0017](adr/0017-supply-chain-security.md).
 | Server image (amd64, arm64)                     | `ghcr.io/yogesh-dhande/iki-server`                    | `publish.yml` |
 | First-party server image (amd64, arm64)         | `ghcr.io/yogesh-dhande/iki-server-first-party`        | `publish.yml` |
 | Worker image (amd64, arm64)                     | `ghcr.io/yogesh-dhande/iki-worker`                    | `publish.yml` |
+| First-party worker image (amd64, arm64)         | `ghcr.io/yogesh-dhande/iki-worker-first-party`        | `publish.yml` |
 | Protein plugin's structure tools (amd64, arm64) | `ghcr.io/yogesh-dhande/iki-protein-structure-tools`   | `publish.yml` |
 | Helm chart                                      | `oci://ghcr.io/yogesh-dhande/charts/iki`              | `release.yml` |
 | `iki-worker` binaries                           | GitHub release assets (Linux musl static, macOS)      | `release.yml` |
@@ -32,7 +33,14 @@ installer runs it, and the release manifest's `first_party` block names its
 digest and its plugin lock's SHA-256
 ([ADR 0400](adr/0400-a-one-machine-installation-runs-every-first-party-plugin.md)).
 It verifies as the server image does, with
-`IMAGE=ghcr.io/$OWNER/iki-server-first-party`.
+`IMAGE=ghcr.io/$OWNER/iki-server-first-party`. The first-party worker image is
+the worker image with the same plugins and their environments built, from
+the same lock and `deploy/worker.Dockerfile`, and with the compute file that
+binds their backend environments to the installer's one worker
+(`deploy/first-party/compute.yaml`). The installer runs it beside the server,
+and the manifest names it as `first_party.worker_image_digest`
+([ADR 0401](adr/0401-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)).
+It verifies the same way, with `IMAGE=ghcr.io/$OWNER/iki-worker-first-party`.
 
 First-party plugins whose container-tier actions need more than a Python
 environment, such as the protein plugin's DSSP, have their images built here
@@ -226,12 +234,15 @@ gh attestation verify "oci://$IMAGE" --repo "$REPO" --cert-identity "$PUBLISH_ID
   --source-ref "$REF" --source-digest "$COMMIT" --predicate-type https://slsa.dev/provenance/v1
 docker buildx imagetools inspect --raw "$IMAGE" | jq -e \
   '([.manifests[].platform | [.os, .architecture]] | sort) == [["linux","amd64"],["linux","arm64"]]'
-FIRST_PARTY=$(jq -er '.first_party.server_image_digest | select(test("^sha256:[0-9a-f]{64}$"))' "$FILE")
-cosign verify "ghcr.io/$OWNER/iki-server-first-party@$FIRST_PARTY" \
-  --certificate-identity "$PUBLISH_ID" --certificate-oidc-issuer "$ISSUER"
-gh attestation verify "oci://ghcr.io/$OWNER/iki-server-first-party@$FIRST_PARTY" --repo "$REPO" \
-  --cert-identity "$PUBLISH_ID" --source-ref "$REF" --source-digest "$COMMIT" \
-  --predicate-type https://slsa.dev/provenance/v1
+for KIND in server worker; do
+  FIRST_PARTY=$(jq -er --arg kind "$KIND" \
+    '.first_party[$kind + "_image_digest"] | select(test("^sha256:[0-9a-f]{64}$"))' "$FILE")
+  cosign verify "ghcr.io/$OWNER/iki-$KIND-first-party@$FIRST_PARTY" \
+    --certificate-identity "$PUBLISH_ID" --certificate-oidc-issuer "$ISSUER"
+  gh attestation verify "oci://ghcr.io/$OWNER/iki-$KIND-first-party@$FIRST_PARTY" --repo "$REPO" \
+    --cert-identity "$PUBLISH_ID" --source-ref "$REF" --source-digest "$COMMIT" \
+    --predicate-type https://slsa.dev/provenance/v1
+done
 ```
 
 Read the migration graph from your platform's image and regenerate the

@@ -33,10 +33,12 @@ SOURCE: preflight.Release = {
     "chart": "iki-0.4.2.tgz",
     "chart_sha256": "4" * 64,
     "server_image": "ghcr.io/yogesh-dhande/iki-server-first-party@sha256:" + "a" * 64,
+    "worker_image": "ghcr.io/yogesh-dhande/iki-worker-first-party@sha256:" + "5" * 64,
     "plugin_lockfile_sha256": "2" * 64,
     "plugins": PLUGINS,
 }
 CANDIDATE_IMAGE = "ghcr.io/yogesh-dhande/iki-server-first-party@sha256:" + "c" * 64
+CANDIDATE_WORKER = "ghcr.io/yogesh-dhande/iki-worker-first-party@sha256:" + "6" * 64
 #: The candidate's plugins, each pinned to its own release commit: a lockfile of its own.
 CANDIDATE_LOCK = "3" * 64
 MARKER = "0193a2b4-7c1d-7e2f-9a3b-4c5d6e7f8091"
@@ -67,12 +69,14 @@ def candidate_package(tmp_path: Path, tag: str = "v0.5.0", **manifest: Any) -> P
     chart = directory / f"iki-{tag[1:]}.tgz"
     chart.write_bytes(b"the packaged chart " + tag.encode())
     image = SOURCE["server_image"] if tag == SOURCE["tag"] else CANDIDATE_IMAGE
+    worker = SOURCE["worker_image"] if tag == SOURCE["tag"] else CANDIDATE_WORKER
     lock = SOURCE["plugin_lockfile_sha256"] if tag == SOURCE["tag"] else CANDIDATE_LOCK
     release = {
         "tag": tag,
         "chart": chart.name,
         "chart_sha256": install.sha256_file(chart),
         "server_image": image,
+        "worker_image": worker,
         "plugin_lockfile_sha256": lock,
         "plugins": PLUGINS,
     }
@@ -87,6 +91,7 @@ def candidate_package(tmp_path: Path, tag: str = "v0.5.0", **manifest: Any) -> P
         "migration_anchor": {"server_image_digest": "sha256:" + "b" * 64},
         "first_party": {
             "server_image_digest": image.rsplit("@", 1)[1],
+            "worker_image_digest": worker.rsplit("@", 1)[1],
             "plugin_lockfile_sha256": lock,
             "plugins": PLUGINS,
         },
@@ -490,6 +495,11 @@ def test_a_package_whose_chart_or_manifest_doesnt_match_its_release_is_refused(
     manifest = json.loads((machine.package / "iki-release-manifest.json").read_bytes())
     manifest["first_party"]["server_image_digest"] = CANDIDATE_IMAGE.rsplit("@", 1)[1]
     manifest["first_party"]["plugin_lockfile_sha256"] = "9" * 64
+    (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))
+    refused(machine, "release manifest doesn't match")
+    # Nor its worker image (ADR 0401).
+    manifest["first_party"]["plugin_lockfile_sha256"] = CANDIDATE_LOCK
+    manifest["first_party"]["worker_image_digest"] = "sha256:" + "d" * 64
     (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))
     refused(machine, "release manifest doesn't match")
 
@@ -922,7 +932,7 @@ def test_an_upgrade_sizes_the_database_once_iki_is_paused_and_its_point_proven(
     said = out.getvalue()
     change = (
         "PostgreSQL settings 2.00 GiB, shared_buffers 128 MiB, 0 of 11 settings"
-        " → 9.50 GiB, shared_buffers 2432 MiB, all 11 settings"
+        " → 7.50 GiB, shared_buffers 1920 MiB, all 11 settings"
     )
     assert f"Upgrade {change} (about 5 minutes)" in said
     # The restart comes after the restore test, while Iki accepts no changes.
@@ -934,7 +944,7 @@ def test_an_upgrade_sizes_the_database_once_iki_is_paused_and_its_point_proven(
 
     [told] = machine.told
     assert [Recorded(**c).model_dump() for c in told["changes"]] == told["changes"]
-    assert told["changes"][0]["after"] == "9.50 GiB, shared_buffers 2432 MiB, all 11 settings"
+    assert told["changes"][0]["after"] == "7.50 GiB, shared_buffers 1920 MiB, all 11 settings"
     [run] = machine.state().upgrades
     assert {"key": "database_settings", "component": "PostgreSQL settings"}.items() <= (
         json.loads(Path(run["receipt"]["path"]).read_bytes())["upgrade"]["planned"][0].items()
@@ -960,8 +970,8 @@ def test_an_upgrade_on_the_same_machine_applies_a_parameter_this_release_changed
     assert machine.subject(out).run_command() == 0
     assert machine.sized == [sized]
     assert (
-        "PostgreSQL settings 9.50 GiB, shared_buffers 2432 MiB, 9 of 11 settings"
-        " → 9.50 GiB, shared_buffers 2432 MiB, all 11 settings"
+        "PostgreSQL settings 7.50 GiB, shared_buffers 1920 MiB, 9 of 11 settings"
+        " → 7.50 GiB, shared_buffers 1920 MiB, all 11 settings"
     ) in out.getvalue()
     assert machine.state().steps["database"]["settings"] == sized
 

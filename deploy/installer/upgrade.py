@@ -597,12 +597,14 @@ class Upgrade(install.ClusterTools):
         self.say(f"Checking the Iki {release['tag']} package ...")
         tag = release["tag"]
         version = tag.removeprefix("v")
-        # The image it runs is the release's first-party server image (ADR 0400).
+        # The images it runs are the release's first-party server and worker (ADRs 0400
+        # and 0401).
         first_party = self.manifest.get("first_party") or {}
         if (
             self.manifest.get("tag") != tag
             or self.manifest.get("version") != version
             or first_party.get("server_image_digest") != release["server_image"].rsplit("@", 1)[-1]
+            or first_party.get("worker_image_digest") != release["worker_image"].rsplit("@", 1)[-1]
             or first_party.get("plugin_lockfile_sha256") != release["plugin_lockfile_sha256"]
         ):
             raise RefusedError(
@@ -1443,6 +1445,7 @@ class Upgrade(install.ClusterTools):
                 "tag": self.release["tag"],
                 "chart_sha256": self.release["chart_sha256"],
                 "server_image": self.release["server_image"],
+                "worker_image": self.release["worker_image"],
                 "manifest_sha256": install.sha256_file(self.package / "iki-release-manifest.json"),
                 "upgraded_at": record["finished_at"],
             }

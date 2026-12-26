@@ -32,7 +32,7 @@ Usage:
   iki-personal version
 
 SIZE (Mac only; WSL's size is set for all distributions in .wslconfig):
-  --cpus N (default 4)  --memory-gib N (default 10)  --disk-gib N (default 64)
+  --cpus N (default 4)  --memory-gib N (default 12)  --disk-gib N (default 64)
 
 --archive FILE installs an installer archive you downloaded, with its .sigstore.json
 beside it, instead of downloading this release's.
@@ -313,7 +313,7 @@ mod tests {
             ("frobnicate", "no command"),
             ("--json status", "goes after a command"),
             ("install --cpus 2", "from 4 to 64"),
-            ("install --memory-gib 8", "from 10 to 512"),
+            ("install --memory-gib 10", "from 12 to 512"),
             ("install --name", "needs a value"),
             (
                 "backup configure --backup-folder /a --backup-target s3://h/b --recovery-kit-out k",

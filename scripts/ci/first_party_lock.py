@@ -8,7 +8,9 @@ signed release manifest that names it read the same bytes and the same SHA-256.
 
     python3 -IB scripts/ci/first_party_lock.py DIRECTORY [--seed-cache CACHE_HOME]
 
-writes DIRECTORY/plugins.lock.yaml for HEAD and prints its SHA-256. With --seed-cache, it
+writes DIRECTORY/plugins.lock.yaml for HEAD and prints its SHA-256, with the machines
+the plugins' actions run on beside it: deploy/first-party/compute.yaml as Git tracks it
+there (ADR 0401). With --seed-cache, it
 also fetches HEAD from this checkout into the bare cache `iki deploy build` reads first
 under CACHE_HOME (its XDG_CACHE_HOME, iki_cli.fetch), so the build needs no network for
 Iki's repository and can build a commit that isn't pushed yet. The lockfile still names
@@ -26,6 +28,8 @@ from pathlib import Path
 
 #: Iki's repository, as a lab's lockfile names it for Iki's own plugins (ADR 0113).
 REPOSITORY = "https://github.com/yogesh-dhande/iki.git"
+#: The first-party images' compute templates and bindings, beside the lock (ADR 0401).
+COMPUTE = "deploy/first-party/compute.yaml"
 #: A first-party plugin's directory: its short name, as ``iki/<name>``.
 SHORT_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
@@ -78,6 +82,15 @@ def lock_text(root: Path, commit: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def compute_text(root: Path, commit: str) -> str:
+    """The compute file, as ``commit`` has it."""
+    return subprocess.check_output(  # noqa: S603 - Git against the checkout
+        ["git", "show", f"{commit}:{COMPUTE}"],  # noqa: S607 - Git on PATH
+        cwd=root,
+        text=True,
+    )
+
+
 def sha256(text: str) -> str:
     """The lockfile's SHA-256, as the built image's lock.json and upgrade preflight give it."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -122,6 +135,7 @@ def main() -> None:
     directory = Path(args[0])
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "plugins.lock.yaml").write_text(text, "utf-8")
+    (directory / "compute.yaml").write_text(compute_text(root, commit), "utf-8")
     if cache_home is not None:
         seed_cache(root, commit, cache_home)
     print(sha256(text))  # noqa: T201 - the program's output

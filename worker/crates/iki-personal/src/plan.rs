@@ -8,9 +8,10 @@ use crate::release::Laptops;
 /// Iki's own port on the laptop, and its files' at the next one.
 pub const PORT: u16 = 8460;
 /// The guest's floor: what the guest's own preflight needs (deploy/installer/preflight.py),
-/// 8 GiB available after Ubuntu's own use, 4 CPUs and 40 GiB for data after the system.
+/// 10.5 GiB of memory with 10 GiB available after Ubuntu's own use, 4 CPUs and 40 GiB for
+/// data after the system.
 pub const MIN_CPUS: u32 = 4;
-pub const MIN_MEMORY_GIB: u64 = 10;
+pub const MIN_MEMORY_GIB: u64 = 12;
 pub const MIN_DISK_GIB: u64 = 56;
 /// What macOS or Windows keeps for itself beside the guest.
 const HOST_MEMORY_GIB: u64 = 4;
@@ -549,7 +550,7 @@ mod tests {
         );
         let memory = found.iter().find(|c| c.id == "memory").expect("memory");
         assert!(
-            memory.detail.contains("memory=10GB under [wsl2]"),
+            memory.detail.contains("memory=12GB under [wsl2]"),
             "{}",
             memory.detail
         );
@@ -566,7 +567,7 @@ mod tests {
         // Its .wslconfig can give WSL enough, on a computer that can spare it.
         facts = windows();
         facts.memory = 16 * GIB;
-        facts.wsl.as_mut().expect("wsl").memory = Some(10 * GIB);
+        facts.wsl.as_mut().expect("wsl").memory = Some(12 * GIB);
         assert!(failed(&run(&facts, Kind::Wsl)).is_empty());
         facts.memory = 13 * GIB;
         let found = run(&facts, Kind::Wsl);

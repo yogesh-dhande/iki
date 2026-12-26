@@ -302,6 +302,40 @@ def test_a_required_customer_image_without_a_matching_binding_refuses_to_queue(
     assert not ActionRun.objects.exists()
 
 
+def test_a_deployment_without_a_container_tier_says_its_actions_need_one(
+    world: World, customer_environment: None
+) -> None:
+    """Such as an installation on one machine, whose compute has backend machines alone
+    (ADR 0401): a container-tier action says what it needs before anything else, and isn't
+    queued to wait."""
+
+    def backend_only(compute: dict[str, Any]) -> None:
+        kept = {n for n, t in compute["templates"].items() if t["provisioner"] == "backend_pool"}
+        compute["templates"] = {n: compute["templates"][n] for n in kept}
+        compute["bindings"] = {
+            qualified: {**binding, "templates": [t for t in binding["templates"] if t[0] in kept]}
+            for qualified, binding in compute["bindings"].items()
+        }
+
+    rewrite_compute(backend_only)
+    needs = (
+        "It runs in a container image of its own, on the container tier, which this "
+        "deployment doesn't have. Run it on a deployment with a container tier."
+    )
+    assert catalog.availability(catalog.action(COLABFOLD)) == catalog.Availability(False, needs)  # type: ignore[arg-type]
+    runner = api_as(world, "runner")
+    abl = protein(runner, world.project, name="ACDE")
+    response = runner.post(
+        f"/actions/{COLABFOLD}/runs",
+        {"project": str(world.project.pk), "inputs": {"protein": abl["id"]}},
+    )
+    assert response.status_code == 409, response.content
+    assert response.json()["detail"] == needs
+    assert not ActionRun.objects.exists()
+    # The backend actions beside it still run there.
+    assert catalog.availability(catalog.action("acme/protein.compute_properties")).available  # type: ignore[arg-type]
+
+
 def test_compute_admin_sees_each_environment_needing_an_image_and_the_unused_pins(
     world: World, customer_environment: None
 ) -> None:

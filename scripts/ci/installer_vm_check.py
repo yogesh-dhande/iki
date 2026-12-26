@@ -2,8 +2,9 @@
 """In the installer drill's guest: Iki answers over HTTPS, the owner enrolls a passkey
 from the installer's one-time link, and a notebook entry and a plasmid written through the
 API read back: the plasmid's type is a first-party plugin's, which every installation has
-(ADR 0400). Then the owner adds a file, and Admin → Backup health shows the installer's
-backups.
+(ADR 0400). The DNA plugin's backend action runs on the installation's worker and writes
+the plasmid's sequence's composition (ADR 0401). Then the owner adds a file, and Admin →
+Backup health shows the installer's backups.
 
     python3 -B installer_vm_check.py enroll CA INVITATION STATE
     python3 -B installer_vm_check.py overlap
@@ -13,7 +14,8 @@ backups.
     python3 -B installer_vm_check.py health CA STATE passed|failed LOCATION
 
 `enroll` keeps the session, the entry and the plasmid in STATE, so `read` can check them
-again after k3s restarts and upgrades. Runs with Ubuntu's python3-requests and python3-fido2.
+again, and run the action again, after k3s restarts and upgrades. Runs with Ubuntu's
+python3-requests and python3-fido2.
 """
 
 from __future__ import annotations
@@ -174,6 +176,7 @@ def enroll(ca: str, invitation: Path, state: Path) -> None:
                 "entry": entry["id"],
                 "plasmid": plasmid["id"],
                 "project": project["id"],
+                "sequence": sequence["id"],
             }
         ),
         "utf-8",
@@ -202,6 +205,42 @@ def read(ca: str, state: Path) -> None:
     if plasmid["type"] != "iki/plasmid.Plasmid" or not plasmid["hrid"].startswith("PLS"):
         raise SystemExit(f"The plasmid read back differs: {plasmid['type']} {plasmid['hrid']}")
     print(f"Read back plasmid {plasmid['hrid']}")
+    compose(session, saved)
+
+
+#: The DNA plugin's backend action, in its environment in the worker's image.
+COMPOSITION = "iki/dna.compute_composition"
+
+
+def compose(session: requests.Session, saved: dict[str, Any]) -> None:
+    """The plasmid's sequence's length and GC content, worked out by the installation's
+    backend worker and written back to the sequence (ADR 0401)."""
+    # Not the results of an earlier read's run: this release's worker runs it again.
+    body = {
+        "project": saved["project"],
+        "inputs": {"sequence": saved["sequence"]},
+        "params": {},
+        "reuse": False,
+    }
+    launched = check(api(session, "POST", f"/actions/{COMPOSITION}/runs", body), 201, COMPOSITION)
+    # A worker that has just restarted registers again first.
+    deadline = time.monotonic() + 600
+    while True:
+        run = check(api(session, "GET", f"/runs/{launched['id']}"), 200, "the run")
+        if run["status"] in {"succeeded", "failed", "cancelled"}:
+            break
+        if time.monotonic() > deadline:
+            raise SystemExit(f"{run['hrid']} is still {run['status']} after 10 minutes: {run}")
+        time.sleep(5)
+    if run["status"] != "succeeded" or run.get("reused_from"):
+        raise SystemExit(f"{run['hrid']} ({COMPOSITION}) {run['status']}: {run.get('error')}")
+    values = check(
+        api(session, "GET", f"/entities/{saved['sequence']}"), 200, "reading the sequence"
+    )["values"]
+    gc = round(100 * sum(base in "GC" for base in VECTOR) / len(VECTOR), 2)
+    if values.get("length") != len(VECTOR) or values.get("gc_content") != gc:
+        raise SystemExit(f"{run['hrid']} wrote {values}, not length {len(VECTOR)} and GC {gc}%")
+    print(f"{run['hrid']} ran {COMPOSITION} on the worker: {len(VECTOR)} bp, GC {gc}%")
 
 
 YIELDS = b"""prep,plasmid,elution_ul,ng_per_ul,a260_280

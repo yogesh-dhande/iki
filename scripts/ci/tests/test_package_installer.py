@@ -19,6 +19,7 @@ OWNER_PLACEHOLDER = "example"
 COMMIT = "a" * 40
 IMAGE_DIGEST = "sha256:" + "b" * 64
 FIRST_PARTY_DIGEST = "sha256:" + "f" * 64
+WORKER_DIGEST = "sha256:" + "e" * 64
 LOCK_SHA256 = "c" * 64
 PLUGINS = ["iki/dna", "iki/oligo", "iki/plasmid", "iki/samples"]
 
@@ -35,6 +36,7 @@ def inputs(tmp_path: Path) -> tuple[Path, Path]:
                 "migration_anchor": {"server_image_digest": IMAGE_DIGEST},
                 "first_party": {
                     "server_image_digest": FIRST_PARTY_DIGEST,
+                    "worker_image_digest": WORKER_DIGEST,
                     "plugin_lockfile_sha256": LOCK_SHA256,
                     "plugins": PLUGINS,
                 },
@@ -79,8 +81,10 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         "tag": TAG,
         "chart": chart.name,
         "chart_sha256": sha256(chart.read_bytes()).hexdigest(),
-        # The installer runs the server with every first-party plugin (ADR 0400).
+        # The installer runs the server with every first-party plugin (ADR 0400), and its
+        # backend worker with the same plugins (ADR 0401).
         "server_image": f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server-first-party@{FIRST_PARTY_DIGEST}",
+        "worker_image": f"ghcr.io/{OWNER_PLACEHOLDER}/iki-worker-first-party@{WORKER_DIGEST}",
         "plugin_lockfile_sha256": LOCK_SHA256,
         "plugins": PLUGINS,
     }
@@ -159,7 +163,9 @@ def test_package_refuses_a_manifest_without_the_lts_lines(tmp_path: Path) -> Non
     ("first_party", "message"),
     [
         (None, "must name the first-party server image"),
-        ({"server_image_digest": "sha256:" + "0" * 64}, "published first-party image"),
+        ({"server_image_digest": "sha256:" + "0" * 64}, "published first-party server image"),
+        ({"worker_image_digest": None}, "published first-party worker image"),
+        ({"worker_image_digest": "sha256:" + "0" * 64}, "published first-party worker image"),
         ({"plugin_lockfile_sha256": "not-a-digest"}, "plugin lock digest"),
         ({"plugins": []}, "list the first-party image's plugins"),
         ({"plugins": ["iki/plasmid", "iki/dna"]}, "list the first-party image's plugins"),
