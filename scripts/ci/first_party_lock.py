@@ -93,8 +93,10 @@ def seed_cache(root: Path, commit: str, cache_home: Path) -> Path:
     # Git makes no missing parents of --git-dir.
     cache.mkdir(parents=True, exist_ok=True)
     subprocess.run([*git, "init", "--quiet", "--bare"], check=True)  # noqa: S603
+    # The release jobs check out one commit; --update-shallow takes a shallow history.
     subprocess.run(  # noqa: S603 - Git against the checkout
-        [*git, "fetch", "--quiet", "--no-tags", str(root), "HEAD"], check=True
+        [*git, "fetch", "--quiet", "--no-tags", "--update-shallow", str(root), "HEAD"],
+        check=True,
     )
     fetched = subprocess.check_output(  # noqa: S603 - Git against the cache
         [*git, "rev-parse", "--verify", "FETCH_HEAD^{commit}"], text=True
