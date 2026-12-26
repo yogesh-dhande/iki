@@ -14,6 +14,10 @@
       <p>Your institution didn’t send a usable permanent identifier. Ask campus IT to release SAML <code>subject-id</code> or <code>pairwise-id</code> for Iki.</p>
     {% elif reason == "google_workspace_domain" %}
       <p>Sign in with your organization’s Google Workspace account. If Google already has the right account selected, ask an Iki administrator to check which Workspace domains can sign in.</p>
+    {% elif reason == "cilogon_not_allowed" %}
+      <p>This Iki is open to people from certain institutions, and yours isn’t one of them. Ask an Iki administrator to add your institution or email domain.</p>
+    {% elif reason == "sign_in_only" %}
+      <p>Iki can’t add a second sign-in to your account. To use a different account, sign out first, then sign in with it.</p>
     {% elif reason == "entra_tenant_required" %}
       <p>Ask an Iki administrator to configure sign-in with your organization’s Microsoft Entra tenant.</p>
     {% elif reason == "email_in_use" %}

@@ -139,8 +139,10 @@ def claim(
     *,
     email: str,
     name: str,
+    email_verified: bool,
 ) -> str | None:
-    """Claim once, using the subject of an authenticated SSO response."""
+    """Claim once, using the subject of an authenticated SSO response. ``email_verified``
+    says whether the provider verified the address, which it then vouches for (ADR 0382)."""
     subject = sociallogin.account.uid
     if not invitation.provider.is_saml:
         data = sociallogin.account.extra_data or {}
@@ -180,12 +182,21 @@ def claim(
             return "email_in_use"
         if not user.is_active or user.is_service_account or user.is_placeholder:
             return "bootstrap_invitation_required"
+        verified_by = invitation.provider if email_verified else None
         if passkey is not None:
-            _convert_personal(request, sociallogin, installation, passkey, email=email, name=name)
+            _convert_personal(
+                request,
+                sociallogin,
+                installation,
+                passkey,
+                email=email,
+                name=name,
+                verified_by=verified_by,
+            )
         else:
-            user.email, user.name = email, name
+            user.email, user.name, user.email_verified_by = email, name, verified_by
             if sociallogin.is_existing:
-                user.save(update_fields=["email", "name"])
+                user.save(update_fields=["email", "name", "email_verified_by"])
             else:
                 user.set_unusable_password()
                 sociallogin.save(request)
@@ -245,12 +256,13 @@ def _convert_personal(
     *,
     email: str,
     name: str,
+    verified_by: IdentityProvider | None,
 ) -> None:
     user = passkey.owner
-    user.email = email
+    user.email, user.email_verified_by = email, verified_by
     if name:
         user.name = name
-    user.save(update_fields=["email", "name"])
+    user.save(update_fields=["email", "name", "email_verified_by"])
     sociallogin.connect(request, user)
     installation.setup_profile = SetupProfile.ORGANIZATION
     installation.passkey_origin = ""

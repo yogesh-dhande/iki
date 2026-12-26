@@ -1099,21 +1099,23 @@ def _queryset(
         or bool(search.then)
     )
     model = form.model if form is not None and typed else Entity
-    if page_links is not None:
-        found = access.page_candidates(user, model)
-    else:
-        found = access.visible_of(user, model, by_key=by_key, project=search.project)
     keyed = by_key is not None or page_links is not None
-    types = Q()
+    names: set[str] | None = None
     if search.type is not None and search.exact_type:
-        types = Q(type=search.type)
+        names = {search.type}
     elif form is not None and not typed:
-        types = Q(type__in=sorted(subtypes(form.entity_type.qualified_name)))
-    any_of: set[str] = set()
-    for name in search.types:
-        any_of |= {name} if search.exact_type else subtypes(name)
+        names = subtypes(form.entity_type.qualified_name)
     if search.types and "iki/core.Entity" not in search.types:
-        types = Q(type__in=sorted(any_of))
+        names = _text_types(search)
+
+    # Let access enforce a known single type alongside its view permission rule.
+    only_type = next(iter(names)) if keyed and names and len(names) == 1 else None
+    if page_links is not None:
+        found = access.page_candidates(user, model, only_type=only_type)
+    else:
+        found = access.visible_of(
+            user, model, by_key=by_key, project=search.project, only_type=only_type
+        )
     # Keep the type check on the row until page() can bind both ends of
     # the ordered index, starting at the cursor if there is one.
     row_check = keyed or (
@@ -1122,7 +1124,8 @@ def _queryset(
         and not search.then
         and _record_order(search).one_type is not None
     )
-    if types:
+    if names is not None and only_type is None:
+        types = Q(type__in=sorted(names))
         # For a key lookup, test type on the row. Even a correlated equality on
         # the primary key can otherwise scan the whole type for each hit.
         found = found.filter(Case(When(types, then=True), default=False) if row_check else types)

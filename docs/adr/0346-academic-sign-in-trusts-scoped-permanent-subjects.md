@@ -1,6 +1,8 @@
 # 0346. Academic sign-in trusts scoped permanent subjects
 
 - Status: Accepted
+- Amended by [0407](0407-an-account-answers-only-to-the-identities-iki-linked.md): CILogon
+  admits only the upstream providers and email domains the lab names
 - Date: 2026-12-02
 - Refines: [0023](0023-sso-only-sign-in-and-setup-link-wizard.md),
   [0026](0026-saml-and-scim-provisioning.md),

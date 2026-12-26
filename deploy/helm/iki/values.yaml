@@ -150,8 +150,8 @@ oauth:
   # Access tokens for apps, the CLI and service accounts last this long;
   # apps then use their refresh token for a new one.
   accessTokenMinutes: 60
-  # An unused refresh token lasts this long. Each use replaces it, so an app
-  # in daily use stays signed in; one left alone signs in again.
+  # A sign-in to an app, the CLI or the SDK lasts this long, however often it
+  # refreshes; then the person signs in again. Each refresh replaces the token.
   refreshTokenDays: 30
   # Let apps identify themselves with an https URL instead of registering
   # (Client ID Metadata Documents). Iki then fetches that URL, so web pods

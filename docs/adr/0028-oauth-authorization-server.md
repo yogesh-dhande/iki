@@ -1,6 +1,9 @@
 # 0028. The OAuth 2.1 authorization server
 
 - Status: Accepted (project choice extended to the organization by [0152](0152-a-token-given-some-projects-acts-only-in-them.md))
+- Amended by [0408](0408-an-oauth-sign-in-lasts-the-refresh-lifetime.md): a sign-in's
+  refresh tokens end at the refresh lifetime; the consent page can't be skipped; renaming
+  an app needs approval again
 - Date: 2026-11-10
 - Refines: [0013](0013-agents-via-mcp-oauth-approvals.md),
   [0027](0027-rest-api-conventions-and-service-accounts.md)

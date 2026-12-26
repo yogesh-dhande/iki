@@ -12,6 +12,11 @@
   (:mod:`iki_server.accounts.linking`, ADR 0151).
 - While SCIM provisioning is on, only provisioned people have accounts. A
   sign-in from anyone else is refused and recorded.
+- A provider's callback only signs people in. It never adds another identity
+  to the signed-in person's account (ADR 0407); an identity added any other
+  way is recorded (:func:`iki_server.accounts.signals.record_identity`).
+- With CILogon, only the upstream providers and email domains the lab named
+  sign in (:mod:`iki_server.accounts.cilogon`).
 - The user's name and email follow the identity provider on every sign-in.
 """
 
@@ -24,10 +29,11 @@ from allauth.account.adapter import DefaultAccountAdapter
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.socialaccount.models import SocialAccount, SocialLogin
+from allauth.socialaccount.providers.base.constants import AuthProcess
 from django.http import HttpRequest
 from django.shortcuts import render
 
-from iki_server.accounts import google_workspace, linking, live_capture
+from iki_server.accounts import cilogon, google_workspace, linking, live_capture
 from iki_server.accounts.models import (
     IdentityProvider,
     Kind,
@@ -195,12 +201,27 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         )
         if provider is None:  # pragma: no cover - allauth only calls us for a listed app
             raise sign_in_error(request, "unknown_provider")
+        if sociallogin.state.get("process") != AuthProcess.LOGIN:
+            # A sign-in is the one thing a provider's callback does. An account gains an
+            # identity only through the linking below, never by connecting another one.
+            raise sign_in_error(request, "sign_in_only")
         if not provider.is_saml and is_shared_entra_issuer(provider.issuer):
             raise sign_in_error(request, "entra_tenant_required")
         if provider.is_google_workspace_oidc:
             claims = (sociallogin.account.extra_data or {}).get("id_token") or {}
             if not google_workspace.permits_domain(provider.google_workspace_domains, claims):
                 raise sign_in_error(request, "google_workspace_domain")
+        if provider.is_cilogon:
+            identity = _identity(sociallogin)
+            if not cilogon.admits(
+                provider.cilogon_allowed,
+                _claims(sociallogin),
+                identity.email,
+                identity.vouched.email_verified,
+            ):
+                raise sign_in_error(request, "cilogon_not_allowed", email=identity.email)
+        # The identity this sign-in saves passed Iki's checks (``signals.record_identity``).
+        sociallogin.account._iki_signed_in = True
         why = getattr(request, "iki_read_only_sign_in", "")
         if why:
             if not provider.is_enabled or not sociallogin.is_existing:
@@ -226,7 +247,14 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
             raise sign_in_error(request, "academic_no_email" if academic else "no_email")
         invitation = bootstrap.pending(request) if not provider.is_enabled else None
         if invitation is not None and invitation.provider_id == provider.pk:
-            refusal = bootstrap.claim(request, invitation, sociallogin, email=email, name=name)
+            refusal = bootstrap.claim(
+                request,
+                invitation,
+                sociallogin,
+                email=email,
+                name=name,
+                email_verified=identity.vouched.email_verified,
+            )
             if refusal:
                 raise sign_in_error(request, refusal)
             request.session[LOGIN_PROVIDER_SESSION_KEY] = str(provider.pk)
