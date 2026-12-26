@@ -9,6 +9,7 @@ from uuid import UUID
 from ninja import Field, Schema
 
 from iki_server.accounts.models import User
+from iki_server.api.inputs import RequestBody
 from iki_server.org.models import (
     LabRoleGrant,
     OrgRole,
@@ -193,7 +194,7 @@ class MeCan(Schema):
     )
 
 
-class OrgRolesIn(Schema):
+class OrgRolesIn(RequestBody):
     roles: list[OrgRoleName]
 
 
@@ -201,7 +202,7 @@ class OrgRolesOut(Schema):
     roles: list[OrgRoleName]
 
 
-class UserPatch(Schema):
+class UserPatch(RequestBody):
     active: bool | None = None
 
 
@@ -365,12 +366,12 @@ class TeamDetailOut(TeamOut):
         }
 
 
-class TeamIn(Schema):
+class TeamIn(RequestBody):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field("", max_length=1000)
 
 
-class TeamPatch(Schema):
+class TeamPatch(RequestBody):
     name: str | None = Field(None, min_length=1, max_length=100)
     description: str | None = Field(None, max_length=1000)
     archived: bool | None = None
@@ -503,7 +504,7 @@ def _has_entities(project: Project) -> bool:
     return Entity.objects.filter(owner_project=project).exists()
 
 
-class ProjectIn(Schema):
+class ProjectIn(RequestBody):
     time_zone: str | None = Field(None, description="Defaults to the deployment time zone.")
     team: UUID
     name: str = Field(min_length=1, max_length=100)
@@ -515,7 +516,7 @@ class ProjectIn(Schema):
     )
 
 
-class ProjectPatch(Schema):
+class ProjectPatch(RequestBody):
     regulated: bool | None = Field(
         None,
         description="Require reasons for corrections across this project. "
@@ -601,11 +602,11 @@ class ProjectRoleOut(Schema):
     description: str
 
 
-class RoleIn(Schema):
+class RoleIn(RequestBody):
     role: ProjectRoleName
 
 
-class LabRolesIn(Schema):
+class LabRolesIn(RequestBody):
     roles: list[str] = Field(
         max_length=50,
         description="Every lab role the grant should carry, by name (such as "
@@ -666,12 +667,12 @@ class ServiceAccountOut(UserOut):
         return org_role_names(user)
 
 
-class ServiceAccountIn(Schema):
+class ServiceAccountIn(RequestBody):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field("", max_length=1000)
 
 
-class ServiceAccountPatch(Schema):
+class ServiceAccountPatch(RequestBody):
     name: str | None = Field(None, min_length=1, max_length=100)
     description: str | None = Field(None, max_length=1000)
     active: bool | None = None
@@ -698,7 +699,7 @@ class NotebookAmendmentChain(Schema):
     reason: str | None
 
 
-class NotebookStepIn(Schema):
+class NotebookStepIn(RequestBody):
     """The step of a notebook entry this work is done from (ADR 0335). Iki records the work
     against the step once per key: send the same key to retry the same work after a
     timeout, and it's found rather than done again. A new piece of work needs a new key."""

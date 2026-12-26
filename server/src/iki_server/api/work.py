@@ -17,6 +17,7 @@ from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project
 from iki_server.api.entities import EntityOut, _invalid, _one, _out
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -212,7 +213,7 @@ def list_open_work_items(request: HttpRequest, filters: Query[WorkFilters]) -> d
 # --- Taking and reassigning -----------------------------------------------------------------------
 
 
-class TakeIn(Schema):
+class TakeIn(RequestBody):
     field: str = Field(description="One of the record's `can.take` fields.")
     reason: str = Field("", max_length=2000, description="Why, for the record.")
 
@@ -253,7 +254,7 @@ def take(
     return _one(me, resolve.find(me, str(entity.pk)), response)
 
 
-class AssignIn(Schema):
+class AssignIn(RequestBody):
     entities: list[UUID] = Field(min_length=1, max_length=assignments.MAX_REASSIGN)
     expected_revisions: dict[UUID, Annotated[int, Field(ge=1, strict=True)]] | None = Field(
         None,

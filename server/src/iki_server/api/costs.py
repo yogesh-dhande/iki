@@ -18,6 +18,7 @@ from pydantic import field_validator
 
 from iki_server.api import csvs
 from iki_server.api.common import SCOPE_ORDER, by_scope, caller, project, require
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
@@ -255,7 +256,7 @@ def _warn_at(value: list[int] | None) -> list[int] | None:
     return sorted(set(value))
 
 
-class BudgetIn(Schema):
+class BudgetIn(RequestBody):
     team: UUID | None = Field(
         None, description="A team's runs. Leave out team and project for the organization's."
     )
@@ -274,7 +275,7 @@ class BudgetIn(Schema):
         return checked
 
 
-class BudgetPatch(Schema):
+class BudgetPatch(RequestBody):
     amount: Decimal | None = Field(None, gt=0, le=Decimal("1e12"), decimal_places=2)
     warn_at: list[int] | None = None
     enforce: bool | None = None

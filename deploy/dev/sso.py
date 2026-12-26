@@ -4819,7 +4819,7 @@ def ensure_experiment_template(
     path = "/notebook-templates"
     matching = [
         template
-        for template in every(session, f"{path}?project_id={project['id']}&q=Experiment")
+        for template in every(session, f"{path}?project={project['id']}&q=Experiment")
         if template["title"] == "Experiment"
         and template["entry_kind"] == "experiment"
         and template["owner_project"] == project["id"]

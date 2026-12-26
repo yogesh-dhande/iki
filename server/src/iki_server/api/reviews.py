@@ -19,11 +19,12 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema
-from pydantic import AwareDatetime, ConfigDict
+from pydantic import AwareDatetime
 
 from iki_server.accounts.models import User
 from iki_server.api import common, preconditions
 from iki_server.api.files import titles_of
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -121,8 +122,7 @@ class ReviewChoicesOut(Schema):
     )
 
 
-class ReviewChoiceIn(Schema):
-    model_config = ConfigDict(extra="forbid")
+class ReviewChoiceIn(RequestBody):
     procedure: str = Field(min_length=1, max_length=160)
     flow: str = Field(min_length=1, max_length=63)
     binding: dict[str, str] | None = Field(
@@ -136,8 +136,7 @@ class ReviewChoiceIn(Schema):
     )
 
 
-class ReviewClearIn(Schema):
-    model_config = ConfigDict(extra="forbid")
+class ReviewClearIn(RequestBody):
     reason: str = Field(default="", max_length=choices.MAX_REASON)
 
 
@@ -370,9 +369,7 @@ class EligibleReviewerFilters(PageParams):
     q: str = Field("", max_length=200, description="Filter by part of a name or email address.")
 
 
-class ReviewAssignmentIn(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class ReviewAssignmentIn(RequestBody):
     assignee: UUID
     due_at: AwareDatetime
     version: int | None = Field(

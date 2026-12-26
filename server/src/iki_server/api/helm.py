@@ -12,6 +12,7 @@ from django.http import HttpRequest
 from ninja import Field, Router, Schema
 
 from iki_server.api.common import caller, require_scope
+from iki_server.api.inputs import RequestBody
 from iki_server.api.problems import Problem
 from iki_spec import helm
 from iki_spec.wasm import UnavailableError
@@ -22,7 +23,7 @@ router = Router(tags=["helm"])
 MAX_READ = 100
 
 
-class HelmIn(Schema):
+class HelmIn(RequestBody):
     helm: list[str] = Field(
         min_length=1,
         max_length=MAX_READ,

@@ -8,10 +8,11 @@ from django.db.models import CharField, DateTimeField, Exists, F, OuterRef, Quer
 from django.db.models.functions import Lower
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema, Status
-from pydantic import ConfigDict, StringConstraints, model_validator
+from pydantic import StringConstraints, model_validator
 
 from iki_server.api.common import caller, project
 from iki_server.api.entities import _referenced
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_by, page_union
 from iki_server.api.schemas import Page, ProjectRef
 from iki_server.entities import folders, registry, resolve, services
@@ -98,26 +99,22 @@ class FolderRecordParams(PageParams):
     project: UUID | None = Field(None, description="Disambiguate a record's ID as on its page.")
 
 
-class _Write(Schema):
-    model_config = ConfigDict(extra="forbid")
-
-
-class FolderIn(_Write):
+class FolderIn(RequestBody):
     name: FolderName
     parent: UUID | None = Field(None, description="The parent folder. Omit for the project root.")
     position: FolderPosition = 0
 
 
-class FolderRenameIn(_Write):
+class FolderRenameIn(RequestBody):
     name: FolderName
 
 
-class FolderMoveItem(_Write):
+class FolderMoveItem(RequestBody):
     id: UUID
     position: FolderPosition | None = Field(None, description="Omit to keep its current position.")
 
 
-class FolderMoveIn(_Write):
+class FolderMoveIn(RequestBody):
     folders: list[FolderMoveItem] = Field(min_length=1, max_length=folders.MAX_BATCH)
     parent: UUID | None = Field(
         description="The new parent folder. Null moves to the project root."
@@ -134,7 +131,7 @@ class FolderMoveOut(Schema):
     folders: list[FolderOut]
 
 
-class PlacementChangeIn(_Write):
+class PlacementChangeIn(RequestBody):
     records: list[UUID] = Field(
         min_length=1,
         max_length=folders.MAX_BATCH,

@@ -14,6 +14,7 @@ from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require_scope
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
@@ -25,7 +26,7 @@ from iki_server.searches.schema import QueryIn, for_input, for_storage
 router = Router(tags=["saved searches"])
 
 
-class SavedSearchIn(Schema):
+class SavedSearchIn(RequestBody):
     project: UUID | None = Field(
         None,
         description="The project it searches. Without one, it searches every project you can "
@@ -36,7 +37,7 @@ class SavedSearchIn(Schema):
     shared: bool = Field(False, description="Show it to everyone who can read the project.")
 
 
-class SavedSearchPatch(Schema):
+class SavedSearchPatch(RequestBody):
     name: str | None = Field(None, max_length=100)
     query: QueryIn | None = None
     shared: bool | None = None

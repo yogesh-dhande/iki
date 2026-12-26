@@ -244,7 +244,7 @@ def test_the_document_describes_each_problem_by_its_code() -> None:
 
 def test_each_operation_names_the_problems_its_shape_implies() -> None:
     """401 and 403 when it's signed in, 404 when its path names something, 409 when it
-    changes something, 422 when it takes input, 412 and 428 when it takes If-Match: each
+    changes something, 422 for every operation, 412 and 428 when it takes If-Match: each
     with that status's problems, and `default` any problem."""
     document = _document()
     for path, operations in document["paths"].items():
@@ -253,13 +253,11 @@ def test_each_operation_names_the_problems_its_shape_implies() -> None:
             at = (method, path)
             assert responses["default"] == {"$ref": "#/components/responses/Problem"}, at
             parameters = operation.get("parameters", [])
-            implied = {"401", "403", "429"}
+            implied = {"401", "403", "422", "429"}
             if any(p["in"] == "path" for p in parameters):
                 implied.add("404")
             if method != "get":
                 implied.add("409")
-            if parameters or "requestBody" in operation:
-                implied.add("422")
             if any(p["name"] == "If-Match" and p["in"] == "header" for p in parameters):
                 implied |= {"412"} | ({"428"} if method != "get" else set())
             assert implied <= set(responses), at

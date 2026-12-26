@@ -151,9 +151,9 @@ def test_another_projects_files_never_appear(world: World, other: Project) -> No
         {"q": "secret"},
         {"format": "application/x-abi"},
         {"acquired_from": "2026-01-01"},
-        {"sort": "name"},
-        {"sort": "acquired"},
     ]
+    for sort in ("name", "acquired"):
+        assert "kinase-secret.ab1" not in every(viewer, sort=sort), sort
     for query in queries:
         assert "kinase-secret.ab1" not in every(viewer, **query), query
         count = viewer.get("/files/count", **query).json()

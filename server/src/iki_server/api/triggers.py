@@ -19,6 +19,7 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project
 from iki_server.api.graph import FollowedName
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.runs import Tier
@@ -266,7 +267,7 @@ def _installed(name: str) -> Trigger:
     return spec
 
 
-class EnableIn(Schema):
+class EnableIn(RequestBody):
     run_as: UUID | None = Field(
         None,
         description="For a trigger whose runs are launched as a service account (on a schedule, "
@@ -315,7 +316,7 @@ def enable_trigger(
     return _one(me, found, name)
 
 
-class DisableIn(Schema):
+class DisableIn(RequestBody):
     reason: str = Field("", max_length=2000)
 
 

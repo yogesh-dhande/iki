@@ -9,6 +9,7 @@ from uuid import UUID
 from ninja import Field, Schema
 from pydantic import AwareDatetime, field_validator, model_validator
 
+from iki_server.api.inputs import RequestBody
 from iki_server.runs.models import LABEL_PATTERN
 
 Checksum = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -16,7 +17,7 @@ PathText = Annotated[str, Field(min_length=1, max_length=4096, pattern=r"^[^\x00
 Glob = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[^\x00-\x1f\x7f\\]+$")]
 
 
-class CollectionLinkTarget(Schema):
+class CollectionLinkTarget(RequestBody):
     reason: (
         Annotated[
             str,
@@ -36,7 +37,7 @@ class CollectionLinkTarget(Schema):
         return self
 
 
-class CollectionLinkRule(Schema):
+class CollectionLinkRule(RequestBody):
     from_path: Literal["name", "folder"] | None = None
     pattern: Annotated[str, Field(min_length=4, max_length=256)] | None = None
     content_field: Literal["sample_id", "plate_id", "run_name"] | None = None
@@ -67,7 +68,7 @@ class CollectionLinkRule(Schema):
         return value if 0 < len(value) <= 255 else ""
 
 
-class CollectionGrouping(Schema):
+class CollectionGrouping(RequestBody):
     by: Literal["folder", "prefix"]
     separator: Annotated[str, Field(min_length=1, max_length=16)] | None = None
 
@@ -88,7 +89,7 @@ class CollectionGrouping(Schema):
         return value if len(value) <= 255 else ""
 
 
-class CollectionRuleConfig(Schema):
+class CollectionRuleConfig(RequestBody):
     instrument: Annotated[str, Field(min_length=1, max_length=160)]
     folder: PathText
     worker_id: UUID | None = None

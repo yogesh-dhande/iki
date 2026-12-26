@@ -386,6 +386,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "export_inspection",
     }
     for t in listed:
+        assert t["inputSchema"]["additionalProperties"] is False, t["name"]
         assert t["annotations"]["readOnlyHint"] is (t["name"] not in writes), t["name"]
         assert t["annotations"]["openWorldHint"] is False
     hints = {t["name"]: t["annotations"].get("destructiveHint") for t in listed}
@@ -394,6 +395,12 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
     assert (hints["open_comment_thread"], hints["delete_comment_message"]) == (False, True)
     search = next(t for t in listed if t["name"] == "search_entities")
     assert set(search["inputSchema"]["properties"]) >= {"type", "project", "q", "where", "sort"}
+
+
+async def test_unknown_arguments_are_tool_errors(world: World) -> None:
+    token = await token_for(world)
+    detail = error(await tool(token, "search_entities", projects=[], limt=1))
+    assert "projects" in detail and "limt" in detail
 
 
 async def test_web_pages_cant_call_it(world: World) -> None:

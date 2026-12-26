@@ -25,6 +25,7 @@ from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project
 from iki_server.api.entities import EntityOut, _one, _out
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -65,7 +66,7 @@ class IntakeOut(Schema):
     )
 
 
-class IntakeIn(Schema):
+class IntakeIn(RequestBody):
     types: list[str] = Field(
         default_factory=list, max_length=50, description="Request types, qualified."
     )
@@ -97,7 +98,7 @@ class ServicesFilters(PageParams):
     )
 
 
-class SubmitIn(Schema):
+class SubmitIn(RequestBody):
     service: UUID = Field(description="The service's project: one `/services` lists.")
     reason: str = Field("", max_length=2000)
 

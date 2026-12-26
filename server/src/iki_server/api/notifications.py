@@ -10,6 +10,7 @@ from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema
 
 from iki_server.api.common import caller, project, require_scope
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
@@ -96,11 +97,11 @@ class SummaryOut(Schema):
     unread: int
 
 
-class ReadIn(Schema):
+class ReadIn(RequestBody):
     read: bool
 
 
-class MarkAllIn(Schema):
+class MarkAllIn(RequestBody):
     up_to: datetime | None = Field(
         None,
         description=(
@@ -155,7 +156,7 @@ class SettingsOut(Schema):
     )
 
 
-class ProjectChoiceIn(Schema):
+class ProjectChoiceIn(RequestBody):
     project: UUID
     kind: str
     delivery: DeliveryName | None = Field(
@@ -163,7 +164,7 @@ class ProjectChoiceIn(Schema):
     )
 
 
-class SettingsIn(Schema):
+class SettingsIn(RequestBody):
     kinds: dict[str, DeliveryName] = Field(
         default_factory=dict,
         description="Kind → how you're told of it everywhere. Kinds left out keep theirs.",
@@ -187,7 +188,7 @@ class ProjectNotificationRuleOut(Schema):
     enabled: bool = Field(description="Whether the project sends it.")
 
 
-class ProjectNotificationPolicyIn(Schema):
+class ProjectNotificationPolicyIn(RequestBody):
     kind: str = Field(max_length=KIND_LENGTH)
     enabled: bool
 
@@ -264,7 +265,7 @@ class WatchOut(Schema):
     can_mute: bool = Field(description="Whether its type sends anything that can be muted.")
 
 
-class WatchIn(Schema):
+class WatchIn(RequestBody):
     mode: Literal["default", "watching", "muted"]
 
 

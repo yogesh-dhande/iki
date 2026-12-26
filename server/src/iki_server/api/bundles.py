@@ -12,6 +12,7 @@ from pydantic import field_serializer
 
 from iki_server.api.common import caller, project
 from iki_server.api.files import PartOut, PartsIn, _invalid, _storage
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
@@ -33,7 +34,7 @@ from iki_server.org.services import Refused
 router = Router(tags=["bundles"])
 
 
-class ExportIn(Schema):
+class ExportIn(RequestBody):
     reason: str = Field(
         min_length=1,
         max_length=2000,
@@ -183,7 +184,7 @@ def download_export(request: HttpRequest, export_id: UUID) -> HttpResponse:
 # --- Imports ----------------------------------------------------------------------------------
 
 
-class ImportIn(Schema):
+class ImportIn(RequestBody):
     name: str = Field(max_length=1000, description="The archive's file name.")
     size: int = Field(gt=0, description="The archive's size in bytes.")
     sha256: str = Field(
@@ -579,7 +580,7 @@ class ImportPersonOut(Schema):
         return bool(person.identity.get("email_typed"))
 
 
-class PeopleMappingIn(Schema):
+class PeopleMappingIn(RequestBody):
     csv: str = Field(
         max_length=people.MAPPING_BYTES,
         description="The mapping, as CSV: a header naming a source column (an email address or "
@@ -589,7 +590,7 @@ class PeopleMappingIn(Schema):
     name: str = Field("", max_length=255, description="The file's name, to show with it.")
 
 
-class ApplyIn(Schema):
+class ApplyIn(RequestBody):
     planned_at: datetime = Field(description="The planned_at of the plan being confirmed.")
     reason: str = Field(
         min_length=1, max_length=2000, description="Why: the import and the audit log keep it."
@@ -650,7 +651,7 @@ def _imported(made: BundleImport) -> BundleImport:
     response={201: ImportStartedOut},
     summary="Start importing a bundle",
 )
-def start_import(request: HttpRequest, project_id: UUID, payload: ImportIn) -> Status[Any]:
+def start_bundle_import(request: HttpRequest, project_id: UUID, payload: ImportIn) -> Status[Any]:
     """Answers with the parts of the archive to send, as an upload does. Once they're in,
     complete it: Iki checks the bundle and plans the import, changing nothing (ADR 0096).
     Needs an Org Admin who is also the project's Admin, and a token's admin scope."""
@@ -696,7 +697,7 @@ def complete_import(request: HttpRequest, import_id: UUID) -> Status[BundleImpor
 @router.get(
     "/projects/{project_id}/imports", response=Page[ImportOut], summary="The project's imports"
 )
-def list_imports(
+def list_bundle_imports(
     request: HttpRequest, project_id: UUID, params: Query[PageParams]
 ) -> dict[str, Any]:
     """Newest first."""
@@ -717,7 +718,7 @@ def list_imports(
 
 
 @router.get("/imports/{import_id}", response=ImportOut, summary="An import, and its plan")
-def get_import(request: HttpRequest, import_id: UUID) -> BundleImport:
+def get_bundle_import(request: HttpRequest, import_id: UUID) -> BundleImport:
     return _import(request, import_id)
 
 
@@ -810,7 +811,7 @@ def apply_import(request: HttpRequest, import_id: UUID, payload: ApplyIn) -> Sta
 
 
 @router.delete("/imports/{import_id}", response={204: None}, summary="Discard an import")
-def discard_import(request: HttpRequest, import_id: UUID) -> Status[None]:
+def discard_bundle_import(request: HttpRequest, import_id: UUID) -> Status[None]:
     """Before it's applied: its archive and plan are deleted, and the record stays."""
     made = _import(request, import_id)
     try:

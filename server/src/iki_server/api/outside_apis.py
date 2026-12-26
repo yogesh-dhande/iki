@@ -15,6 +15,7 @@ from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
@@ -185,7 +186,7 @@ def list_project_outside_apis(
     return {**found, "items": [_out(api, approvals) for api in found["items"]]}
 
 
-class ApiApprovalIn(Schema):
+class ApiApprovalIn(RequestBody):
     project: UUID
     note: str = Field("", max_length=2000, description="Why, for the record.")
 

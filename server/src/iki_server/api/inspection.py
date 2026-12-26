@@ -8,10 +8,10 @@ from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
 from ninja import Field, Query, Router, Schema
 from ninja.responses import Status
-from pydantic import ConfigDict
 
 from iki_server.api.common import caller, project, require
 from iki_server.api.files import ContentUrlOut, _invalid, _storage, titles_of
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
@@ -25,16 +25,12 @@ from iki_server.org.services import Refused
 router = Router(tags=["inspection"])
 
 
-class InspectionPickIn(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class InspectionPickIn(RequestBody):
     record: str = Field(min_length=1, max_length=100, description="A record UUID or HRID.")
     revision: int | None = Field(None, ge=1, description="A saved revision. Defaults to current.")
 
 
-class InspectionIn(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class InspectionIn(RequestBody):
     kind: Literal["copy", "pack"]
     records: list[InspectionPickIn] = Field(min_length=1, max_length=inspection.MAX_RECORDS)
     linked: bool = Field(
