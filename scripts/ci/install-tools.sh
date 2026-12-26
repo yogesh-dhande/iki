@@ -18,7 +18,9 @@ esac
 pick() { if [ "$arch" = amd64 ]; then echo "$1"; else echo "$2"; fi; }
 
 fetch() { # fetch <url> <sha256> <file>
-  curl -fsSL --retry 3 -o "$tmp/$3" "$1"
+  # A release download can answer 403 or 5xx for a moment; the checksum below
+  # still decides whether the file is the one pinned.
+  curl -fsSL --retry 3 --retry-all-errors -o "$tmp/$3" "$1"
   echo "$2  $tmp/$3" | sha256sum --check --quiet
 }
 
