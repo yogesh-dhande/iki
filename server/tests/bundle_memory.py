@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from django.conf import settings
-from django.db import connections, transaction
+from django.db import connection, connections, transaction
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from org_world import World, build_world
 from psycopg import sql
@@ -137,6 +137,10 @@ def measure(records: int, revisions: int, out: Path, spans: InMemorySpanExporter
     def exported() -> dict[str, Any]:
         with transaction.atomic():
             fill(world, records, revisions)
+            # A deployment's database knows how large its tables are. Told nothing of the
+            # records just made, PostgreSQL would plan the export's queries for empty ones.
+            with connection.cursor() as cursor:
+                cursor.execute("ANALYZE")
             written = _timed(
                 lambda: (
                     export.write(
