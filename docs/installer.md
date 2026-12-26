@@ -14,8 +14,8 @@ agent can do all of this for you:
 
 Use a fresh Ubuntu Server 24.04 machine with systemd on amd64 or arm64. The
 installation needs four usable CPUs, 10.5 GiB of RAM with ten GiB of it
-available, and forty GiB of available data space. A machine sold as 10 GiB
-has less once its kernel starts, so use 12 GiB or more. The installer
+available, and forty GiB of available data space. Its kernel keeps some of
+the memory a machine is sold with, so use 11 GiB or more. The installer
 refuses a machine that already runs k3s or another installation.
 
 The bundled PostgreSQL gets the RAM that Ubuntu, k3s, Iki's own pods, the
@@ -562,7 +562,7 @@ with a passkey, as on Linux. The design is in
 | Laptop                                    | Guest                                                  | Needs                                           |
 | ----------------------------------------- | ------------------------------------------------------ | ----------------------------------------------- |
 | Mac with Apple silicon, macOS 15 or later | A Lima VM, with Apple's Virtualization framework       | 16 GiB of memory, 64 GiB free                   |
-| Windows 11 24H2 or later, x86-64          | An Ubuntu WSL 2 distribution named `Iki`, with systemd | WSL 3.0.1 or later, 12 GiB for WSL, 64 GiB free |
+| Windows 11 24H2 or later, x86-64          | An Ubuntu WSL 2 distribution named `Iki`, with systemd | WSL 3.0.1 or later, 11 GiB for WSL, 64 GiB free |
 
 Iki is tested on Apple silicon. Intel Macs can run it, but it isn't tested on
 them, and macOS 26 is their last release. On Windows, Iki is tested with
@@ -618,7 +618,7 @@ file or section if needed.
 
 ```ini
 [wsl2]
-memory=12GB
+memory=11GB
 ```
 
 Save your work in WSL, then run `wsl --shutdown` so WSL uses the new limit
@@ -639,7 +639,7 @@ it in a browser on this computer within 30 minutes and create your passkey.
 When the output doesn't go to a terminal, name a new private file for the
 link with `--invitation-out`.
 
-On a Mac, the guest gets 4 CPUs, 12 GiB of memory and a disk that grows to
+On a Mac, the guest gets 4 CPUs, 11 GiB of memory and a disk that grows to
 64 GiB. Change them with `--cpus`, `--memory-gib` and `--disk-gib`. On
 Windows, WSL's own settings size the guest.
 

@@ -89,8 +89,19 @@ its database gains the worker's 2 GiB: 8.5 GiB, so the smallest machine has
 so: "This machine has 9.7 GiB of memory, and Iki needs 10.5 GiB: 8.5 GiB
 for Ubuntu, k3s, Iki's own pods, its restore test and the worker that runs
 actions, and 2 GiB for its PostgreSQL. Add memory, or use a larger
-machine." A laptop's managed guest gets 12 GiB, so a 16 GiB Mac still
-leaves macOS its 4 GiB.
+machine."
+
+**A laptop's guest gets the server's minimum, and fits a 16 GB laptop.**
+iki-personal's guest, a Lima VM on a Mac and WSL on Windows, is the
+one-machine installation, so the same preflight sizes it. Its kernel keeps
+about a third of a GiB of what it's given (328 MiB of a 12 GiB drill guest),
+so the guest gets 11 GiB: the server's 10.5 GiB in whole GiB. macOS or
+Windows keeps 4 GiB beside it, so a laptop needs 15 GiB, and a 16 GB laptop,
+which reports 15.5 GiB or more, runs Iki. On Windows, WSL's default is half
+the computer's memory, so preflight asks for `memory=11GB` in `.wslconfig`.
+The worker keeps its 2 GiB on a laptop too: one template and one image serve
+every one-machine installation, and the drills' peak use of a 12 GiB guest,
+through both upgrades, was 4.3 GiB.
 
 **A container-tier action says it needs a container tier.** On a deployment
 whose compute file has no container-tier template, a container-tier action
