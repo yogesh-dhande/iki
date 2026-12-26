@@ -167,9 +167,11 @@ class Evidence:
             },
             "selection": made.selection,
             "plugins": export._plugins(
-                export._Found(entities={record.entity.pk: record.entity for record in self.records})
+                export._Found(entities=export._Records(record.entity for record in self.records))
             ),
-            "signing_keys": export._signing_keys(signature_lines),
+            "signing_keys": export._signing_keys(
+                k for line in signature_lines for k in export._keys_of(line)
+            ),
             "counts": {
                 "entities": len(self.records),
                 "entries": 0,
