@@ -813,13 +813,16 @@ def test_cloud_storage_takes_no_key_and_gs_locations() -> None:
         assert "AWS_ACCESS_KEY_ID" not in variables, name
     error = render({"files": {**values["files"], "credentials": {"existingSecret": "k"}}}, ok=False)
     assert "Google service account" in str(error)
-    located = {"files": {**values["files"], "registerLocations": ["gs://lab-data/runs/"]}}
+    runs = {"uri": "gs://lab-data/runs/", "teams": ["chemistry"]}
+    located = {"files": {**values["files"], "registerLocations": [runs]}}
     for name, spec in file_server_pods(manifests(located)):
         variables = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
-        assert variables["IKI_FILES_REGISTER_LOCATIONS"] == "gs://lab-data/runs/", name
-    error = render({"files": {**values["files"], "registerLocations": ["s3://lab"]}}, ok=False)
+        assert json.loads(variables["IKI_FILES_REGISTER_LOCATIONS"]) == [runs], name
+    lab = {"uri": "s3://lab", "teams": ["chemistry"]}
+    error = render({"files": {**values["files"], "registerLocations": [lab]}}, ok=False)
     assert "s3://lab must start gs://" in str(error)
-    error = render({"files": {"bucket": "iki", "registerLocations": ["gs://lab"]}}, ok=False)
+    lab = {"uri": "gs://lab", "teams": ["chemistry"]}
+    error = render({"files": {"bucket": "iki", "registerLocations": [lab]}}, ok=False)
     assert "gs://lab must start s3://" in str(error)
     assert "backend" in str(render({"files": {"bucket": "iki", "backend": "azure"}}, ok=False))
 
@@ -1037,15 +1040,26 @@ def test_checkpoints_are_saved_as_often_as_set_and_no_more_than_once_a_minute() 
 
 
 def test_register_locations_reach_every_container_and_are_checked() -> None:
-    values = {"files": {"bucket": "iki", "registerLocations": ["s3://lab-data/runs/", "s3://cro"]}}
+    places = [
+        {"uri": "s3://lab-data/runs/", "teams": ["chemistry"]},
+        {"uri": "s3://cro", "projects": ["kinase-atlas"]},
+    ]
+    values = {"files": {"bucket": "iki", "registerLocations": places}}
     for name, spec in file_server_pods(manifests(values)):
         variables = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
-        assert variables["IKI_FILES_REGISTER_LOCATIONS"] == "s3://lab-data/runs/,s3://cro", name
+        assert json.loads(variables["IKI_FILES_REGISTER_LOCATIONS"]) == places, name
     for name, spec in file_server_pods(manifests(FILES)):
         variables = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
-        assert variables["IKI_FILES_REGISTER_LOCATIONS"] == "", name
-    error = render({"files": {"bucket": "iki", "registerLocations": ["lab-data/runs"]}}, ok=False)
-    assert "registerLocations" in str(error)
+        assert variables["IKI_FILES_REGISTER_LOCATIONS"] == "[]", name
+    for wrong in (
+        {"uri": "lab-data/runs", "teams": ["chemistry"]},
+        # A location serves the teams or projects it names, and nobody else.
+        {"uri": "s3://lab-data/runs/"},
+        {"uri": "s3://lab-data/runs/", "teams": []},
+        {"uri": "s3://lab-data/runs/", "teams": ["Chemistry Core"]},
+    ):
+        error = render({"files": {"bucket": "iki", "registerLocations": [wrong]}}, ok=False)
+        assert "registerLocations" in str(error), wrong
 
 
 def test_registration_policy_uses_the_recovery_window() -> None:

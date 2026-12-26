@@ -952,10 +952,12 @@ def cancel_upload(request: HttpRequest, upload_id: UUID) -> Status[None]:
     summary="Where files can be registered",
 )
 def registration_locations(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
-    """The approved buckets and prefixes, set by your administrators, by URI."""
-    caller(request)
+    """The approved buckets and prefixes, set by your administrators, that serve a
+    project you can see, by URI."""
+    me = caller(request)
+    yours = permissions.visible_projects(me)
     return page_sorted(
-        ({"uri": uri} for uri in services.locations()),
+        ({"uri": uri} for uri in {p.uri for p in services.locations() if p.served(yours).exists()}),
         params,
         by=("uri",),
         key=lambda u: (u["uri"],),

@@ -265,8 +265,8 @@ volumes machines there get (ADR 0075). The rest is the provisioner's alone. */}}
 {{- end }}
 {{- $scheme := ternary "gs://" "s3://" (eq $backend "gcs") }}
 {{- range (.registerLocations | default list) }}
-{{- if not (hasPrefix $scheme .) }}
-{{- fail (printf "files.registerLocations: %s must start %s with files.backend %s" . $scheme $backend) }}
+{{- if not (hasPrefix $scheme .uri) }}
+{{- fail (printf "files.registerLocations: %s must start %s with files.backend %s" .uri $scheme $backend) }}
 {{- end }}
 {{- end }}
 - name: IKI_FILES_BACKEND
@@ -308,7 +308,7 @@ volumes machines there get (ADR 0075). The rest is the provisioner's alone. */}}
 - name: IKI_FILES_DRAFT_GRACE
   value: {{ .draftGrace | quote }}
 - name: IKI_FILES_REGISTER_LOCATIONS
-  value: {{ join "," (.registerLocations | default list) | quote }}
+  value: {{ toJson (.registerLocations | default list) | quote }}
 - name: IKI_FILES_REGISTRATION_POLICY
   value: {{ .registrationPolicy | quote }}
 {{- $aliases := list }}

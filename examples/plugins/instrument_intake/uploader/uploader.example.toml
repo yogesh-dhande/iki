@@ -45,8 +45,8 @@ scan_timeout = "30m"
 journal = "iki-uploader-journal.json"
 
 # For mode register or auto: the facility's bucket, which must keep object versions,
-# under a location the deployment approved for registering files in place
-# (IKI_FILES_REGISTER_LOCATIONS). The PC writes with its own cloud credentials:
+# under a location the deployment approved for registering files in place into
+# this project (IKI_FILES_REGISTER_LOCATIONS). The PC writes with its own cloud credentials:
 # an AWS profile for s3://, Application Default Credentials for gs://.
 # [bucket]
 # uri = "s3://acme-qpcr-core/quantstudio-bay-3/"

@@ -40,6 +40,10 @@ output "helm_values" {
       # Restored from the recovery copies, the records name the source's bucket: they're
       # read from this one, where the locked copies were restored (ADR 0375).
       bucketAliases = var.restored_files == null ? {} : { (var.restored_files) = module.storage.bucket }
+      # Where files may be registered in place, and whom each location serves (ADR 0401).
+      registerLocations = [
+        for l in var.register_locations : { uri = "gs://${l.bucket}/${l.prefix}", teams = l.teams, projects = l.projects }
+      ]
     }
     # Plugins' images pinned in the source's registries are pulled from the recovery
     # registry, by the same digest (ADR 0375).

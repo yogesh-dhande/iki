@@ -383,7 +383,7 @@ def _verify_registered_files(made: BundleImport, bundle: reading.Bundle) -> None
         source = (uri, version)
         if source not in checked:
             try:
-                found = file_services.registration_object(uri, version)
+                found = file_services.registration_object(uri, version, made.project)
                 if found["size"] != size:
                     raise reading.BundleError(
                         f"{label}: the registered version has a different size."

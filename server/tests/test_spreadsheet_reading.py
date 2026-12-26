@@ -6,6 +6,7 @@ import codecs
 import datetime as dt
 import io
 import random
+import re
 import zipfile
 from decimal import Decimal
 from pathlib import Path
@@ -206,6 +207,79 @@ def test_a_sheet_over_the_column_limit_is_refused(tmp_path: Path) -> None:
         "</row></sheetData></worksheet>"
     )
     assert "over 1,000 columns" in refused(tmp_path, xlsx(("Sheet1", []), sheet_xml={0: wide}))
+
+
+#: A sheet's XML around its rows, with a cell in A1.
+SHEET = (
+    '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml'
+    '/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c></row>{}</sheetData></worksheet>'
+)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        # A1 and a cell a thousand columns and 11,000 rows away: 11 million cells.
+        '<row r="11000"><c r="ALL11000"><v>2</v></c></row>',
+        # Excel's last cell: 17 billion.
+        '<row r="1048576"><c r="XFD1048576"><v>2</v></c></row>',
+        # Written in lower case, or quoted with apostrophes, as calamine reads them too.
+        '<row r="11000"><c r="all11000"><v>2</v></c></row>',
+        "<row r='11000'><c r='ALL11000'><v>2</v></c></row>",
+        # Behind a value holding the tag's own end.
+        '<row r="11000"><c s=">" r="ALL11000"><v>2</v></c></row>',
+        # Cells and rows without a reference, each one past the one before.
+        '<row r="900000">' + "<c><v>2</v></c>" * 12 + "</row>",
+        "<row/>" * 1000 + "<row>" + '<c r="ALL5"/>' + "<c/>" * 10_000 + "</row>",
+    ],
+    ids=["far", "last", "lower", "apostrophes", "quoted", "unnamed-cells", "unnamed-rows"],
+)
+def test_a_sheet_spanning_too_many_cells_is_refused_before_calamine_reads_it(
+    tmp_path: Path, rows: str
+) -> None:
+    """calamine holds a sheet's every cell from A1 to its last in memory, empty ones too,
+    so a workbook of a few cells far apart is refused as its zip is read."""
+    data = xlsx(("Sheet1", []), sheet_xml={0: SHEET.format(rows)})
+    assert len(data) < 64 * 1024
+    assert "spans over 10,000,000 cells" in refused(tmp_path, data)
+
+
+def test_a_sheet_spanning_too_many_cells_is_refused_in_any_part_and_with_any_prefix(
+    tmp_path: Path,
+) -> None:
+    far = '<row r="11000"><c r="ALL11000"><v>2</v></c></row>'
+    prefixed = re.sub(r"<(/?)(?!\?)", r"<\1x:", SHEET.format(far)).replace("xmlns=", "xmlns:x=")
+    assert "<x:c r=" in prefixed
+    for sheet in (
+        prefixed,
+        # XML calamine still reads, though it isn't well-formed.
+        "not quite <<>" + SHEET.format(far).split("?>", 1)[1],
+        SHEET.format(far).removesuffix("</sheetData></worksheet>"),
+    ):
+        data = xlsx(("Sheet1", []), sheet_xml={0: sheet})
+        assert "spans over 10,000,000 cells" in refused(tmp_path, data), sheet[:60]
+    # Wherever the workbook keeps the sheet, under any name.
+    elsewhere = xlsx(("Sheet1", [["a"]]), extra={"xl/media/notes.bin": SHEET.format(far).encode()})
+    assert "spans over 10,000,000 cells" in refused(tmp_path, elsewhere)
+
+
+def test_a_sheet_of_as_many_cells_as_iki_reads_is_read_beside_binary_parts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workbooks, "MAX_CELLS", 100 * 100)
+    # A photo of the plate: binary, so not XML, though its bytes may hold the odd `<c `.
+    photo = random.Random(7).randbytes(4 * 1024 * 1024)  # noqa: S311 - test data
+    within = '<row r="100"><c r="CV100"><v>2</v></c></row>'
+    data = xlsx(
+        ("Sheet1", []), sheet_xml={0: SHEET.format(within)}, extra={"xl/media/image1.jpeg": photo}
+    )
+    rows = list(opened(tmp_path, data).rows("Sheet1"))
+    assert (len(rows), len(rows[-1]), rows[-1][-1]) == (100, 100, 2.0)
+    past = '<row r="101"><c r="CV101"><v>2</v></c></row>'
+    message = refused(tmp_path, xlsx(("Sheet1", []), sheet_xml={0: SHEET.format(past)}))
+    assert message == (
+        "A sheet in it spans over 10,000 cells, from A1 to its last: split it into smaller sheets."
+    )
 
 
 def test_a_file_too_large_is_refused_before_its_read(
