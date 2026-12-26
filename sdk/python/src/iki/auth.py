@@ -8,7 +8,10 @@ sign-on, so the SDK never sees your password.
 Sign-ins are kept in your system's keychain (macOS Keychain, Windows Credential
 Manager, or the Secret Service on Linux). Where there is none, as on many servers and
 clusters, they're kept in a file only you can read. Access tokens last an hour and are
-renewed as needed; renewing replaces the refresh token, so a stolen old one is no use.
+renewed as needed; renewing replaces the refresh token, so a stolen old one is no use. A
+sign-in lasts as long as the deployment's refresh lifetime (30 days unless it sets
+another), however often it's renewed; then the server refuses to renew it, the sign-in
+is forgotten here, and :class:`~iki.errors.NotSignedIn` asks you to run ``iki.login()``.
 
 For scripts and pipelines, set ``IKI_URL`` and ``IKI_TOKEN`` (a service account's
 token, say) instead: nothing is stored then.

@@ -105,8 +105,16 @@ def complete_setup(
     organization: str = "Example Bio",
     recover: bool = False,
     signing: dict[str, str] | None = None,
+    provider: dict[str, str] | None = None,
 ) -> Response:
-    """Runs the whole first-run wizard and returns the final response."""
+    """Runs the whole first-run wizard and returns the final response.
+
+    ``provider`` adds to the provider's settings. CILogon admits the institution that
+    ``claims`` sign in from, unless it says otherwise.
+    """
+    from iki_server.accounts.oidc import CILOGON_ISSUER
+
+    admits = {"cilogon_allowed": claims.get("idp", "")} if idp.issuer == CILOGON_ISSUER else {}
     token = setup_link_token(*(["--recover"] if recover else []))
     response = browser.submit("/setup/", {"token": token})
     assert response.status_code == 302, response.content.decode()
@@ -123,6 +131,8 @@ def complete_setup(
             "issuer": idp.issuer,
             "client_id": idp.client_id,
             "client_secret": idp.client_secret,
+            **admits,
+            **(provider or {}),
             **(signing or {}),
         },
     )

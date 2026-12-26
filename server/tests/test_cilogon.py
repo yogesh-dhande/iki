@@ -126,6 +126,88 @@ def test_cilogon_first_sign_in_links_by_sub_and_requires_vouched_email(
     ).exists()
 
 
+#: Someone CILogon brokers from a personal Google account.
+STRANGER = {
+    **CLAIMS,
+    "sub": "http://cilogon.org/serverE/users/9999999",
+    "idp": "http://google.com/accounts/o8/id",
+    "idp_name": "Google",
+    "eppn": "",
+    "eptid": "",
+    "affiliation": "",
+    "email": "someone.anywhere@gmail.com",
+    "email_verified": True,
+    "given_name": "Some",
+    "family_name": "One",
+}
+#: A collaborator from a partner institution the lab names by its email domain.
+PARTNER = {
+    **STRANGER,
+    "sub": "http://cilogon.org/serverA/users/5678",
+    "idp": "https://idp.partner.example.org/idp/shibboleth",
+    "email": "rosalind@partner.example.org",
+}
+
+
+def test_setting_up_cilogon_needs_who_can_sign_in(client: Browser, cilogon: FakeIdP) -> None:
+    client.submit("/setup/", {"token": setup_link_token()})
+    client.submit(
+        "/setup/organization/", {"organization_name": "Example Lab", "time_zone": "Asia/Tokyo"}
+    )
+    form = {
+        "display_name": "CILogon",
+        "issuer": CILOGON_ISSUER,
+        "client_id": cilogon.client_id,
+        "client_secret": cilogon.client_secret,
+    }
+    for allowed, problem in [
+        ("", "Enter at least one identity provider ID or email domain."),
+        ("example", "Enter complete domain names, such as example.edu."),
+        ("ftp://idp.example.edu", "Enter provider IDs as CILogon sends them"),
+    ]:
+        page = client.submit("/setup/identity-provider/", {**form, "cilogon_allowed": allowed})
+        assert page.status_code == 400
+        assert problem in page.content.decode()
+    assert not IdentityProvider.objects.exists()
+    saved = client.submit(
+        "/setup/identity-provider/",
+        {**form, "cilogon_allowed": f"{CLAIMS['idp']}, Partner.Example.org."},
+    )
+    assert path_of(saved) == "/setup/verify/"
+    assert IdentityProvider.objects.get().cilogon_allowed == [
+        CLAIMS["idp"],
+        "partner.example.org",
+    ]
+
+
+def test_a_stranger_from_an_upstream_provider_nobody_allowed_gets_no_account(
+    client: Browser, cilogon: FakeIdP
+) -> None:
+    assert path_of(complete_setup(client, cilogon, CLAIMS)) == "/setup/done/"
+
+    response = sign_in(Browser(), cilogon, STRANGER)
+
+    assert response.status_code == 403
+    assert "yours isn’t one of them" in response.content.decode()
+    assert not User.objects.filter(email=STRANGER["email"]).exists()
+    assert AuditEvent.objects.get(action="user.sign_in_refused").data == {
+        "reason": "cilogon_not_allowed",
+        "email": STRANGER["email"],
+    }
+
+
+def test_cilogon_admits_a_verified_address_at_an_allowed_domain(
+    client: Browser, cilogon: FakeIdP
+) -> None:
+    allowed = {"cilogon_allowed": f"{CLAIMS['idp']}, partner.example.org"}
+    assert path_of(complete_setup(client, cilogon, CLAIMS, provider=allowed)) == "/setup/done/"
+
+    unverified = {**PARTNER, "email_verified": False}
+    assert sign_in(Browser(), cilogon, unverified).status_code == 403
+    assert path_of(sign_in(Browser(), cilogon, PARTNER)) == "/"
+    assert User.objects.filter(email=PARTNER["email"]).exists()
+
+
 def test_cilogon_requires_fresh_authentication_for_signing(lab: World, cilogon: FakeIdP) -> None:
     IdentityProvider.objects.all().delete()
     SocialAccount.objects.all().delete()

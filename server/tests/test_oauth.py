@@ -19,13 +19,17 @@ import pytest
 from api_client import problem
 from browser import Browser, Response
 from django.utils import timezone
-from oauth2_provider.models import get_access_token_model, get_device_grant_model
+from oauth2_provider.models import (
+    get_access_token_model,
+    get_device_grant_model,
+    get_refresh_token_model,
+)
 from org_world import World, build_world, post
 
 from iki_server.accounts import service_accounts
 from iki_server.audit.models import AuditEvent
 from iki_server.oauth import maintenance, services
-from iki_server.oauth.models import Approval, Client, Consent
+from iki_server.oauth.models import Approval, Client, Consent, TokenFamily
 from iki_server.oauth.views import register_limiter
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
@@ -34,6 +38,7 @@ pytestmark = pytest.mark.django_db
 
 AccessToken = get_access_token_model()
 DeviceGrant = get_device_grant_model()
+RefreshToken = get_refresh_token_model()
 
 REDIRECT = "https://notebook.example.com/callback"
 DEVICE_CODE = "urn:ietf:params:oauth:grant-type:device_code"
@@ -340,6 +345,57 @@ def test_blocking_a_client_signs_it_out_everywhere(world: World) -> None:
     assert event.data == {"previous": "approved", "tokens_revoked": 2}
 
 
+def put_registration(body: dict[str, Any], **changes: Any) -> Response:
+    return Browser().put(
+        f"/oauth/register/{body['client_id']}/",
+        json.dumps({**body, **changes}),
+        content_type="application/json",
+        headers={"Authorization": f"Bearer {body['registration_access_token']}"},
+    )
+
+
+def test_changing_the_name_people_see_needs_approval_again(world: World) -> None:
+    body = register({"client_name": "Plate reader export"}).json()
+    client = Client.objects.get(client_id=body["client_id"])
+    services.set_approval(client, Approval.APPROVED, by=world.users["org_admin"])
+
+    updated = put_registration(body, client_name="Iki CLI")
+
+    assert updated.status_code == 200, updated.content
+    client.refresh_from_db()
+    assert (client.name, client.approval) == ("Iki CLI", Approval.PENDING)
+    event = AuditEvent.objects.get(action="oauth.client_registration_changed")
+    assert event.target_id == str(client.pk)
+    assert event.data == {
+        "changes": {"name": ["Plate reader export", "Iki CLI"]},
+        "approval": "pending",
+    }
+    _, challenge = pkce()
+    page = world.browser("viewer").get("/oauth/authorize/", authorize_query(client, challenge))
+    assert page.status_code == 403
+    assert b"Allow" not in page.content
+
+
+def test_every_change_to_a_registration_is_recorded(world: World) -> None:
+    body = register({"client_name": "Notebook"}).json()
+    client = Client.objects.get(client_id=body["client_id"])
+    services.set_approval(client, Approval.APPROVED, by=world.users["org_admin"])
+    body = put_registration(body, token_endpoint_auth_method="client_secret_basic").json()
+    client.refresh_from_db()
+    assert client.approval == Approval.APPROVED  # people see the same app, sent to the same place
+    changed = AuditEvent.objects.get(action="oauth.client_registration_changed")
+    assert changed.data["changes"] == {"client_type": ["public", "confidential"]}
+
+    deleted = Browser().delete(
+        f"/oauth/register/{body['client_id']}/",
+        headers={"Authorization": f"Bearer {body['registration_access_token']}"},
+    )
+    assert deleted.status_code == 204
+    assert not Client.objects.filter(pk=client.pk).exists()
+    gone = AuditEvent.objects.get(action="oauth.client_registration_deleted")
+    assert (gone.target_id, gone.data) == (str(client.pk), {"source": "dcr", "name": "Notebook"})
+
+
 def test_abandoned_registrations_are_cleaned_up(world: World) -> None:
     old = registered(world, approve=False)
     asked = registered(world, approve=False)
@@ -426,6 +482,17 @@ def test_denying_sends_the_person_back_without_a_code(world: World) -> None:
     params = parse_qs(urlsplit(response["Location"]).query)
     assert params["error"] == ["access_denied"]
     assert not Consent.objects.exists()
+
+
+@pytest.mark.parametrize("prompt", ["auto", "AUTO", "auto ", "force", "none"])
+def test_the_consent_page_shows_on_every_request(world: World, prompt: str) -> None:
+    client, _ = signed_in_token(world)  # allowed once, and the token is still live
+    _, challenge = pkce()
+    query = {**authorize_query(client, challenge), "approval_prompt": prompt}
+    response = world.browser("editor").get("/oauth/authorize/", query)
+    assert "code=" not in response.get("Location", "")
+    assert response.status_code == 200
+    assert b"Allow" in response.content
 
 
 def test_an_unregistered_redirect_is_never_followed(world: World) -> None:
@@ -570,6 +637,48 @@ def test_refresh_tokens_rotate_and_reuse_ends_the_family(world: World) -> None:
     assert refresh(tokens["refresh_token"]).json()["error"] == "invalid_grant"
     problem(bearer(rotated["access_token"], "GET", "/me"), 401, "invalid_token")
     assert refresh(rotated["refresh_token"]).status_code == 400
+
+
+def refresh(client: Client, token: str) -> Response:
+    return form_post(
+        "/oauth/token/",
+        {"grant_type": "refresh_token", "refresh_token": token, "client_id": client.client_id},
+    )
+
+
+def test_a_sign_in_refreshes_for_the_refresh_lifetime_however_often_it_is_used(
+    world: World,
+) -> None:
+    client, tokens = signed_in_token(world)
+    # Refreshed every hour since a sign-in 29 days ago: each rotation keeps the family.
+    TokenFamily.objects.update(started_at=timezone.now() - timedelta(days=29))
+    rotated = refresh(client, tokens["refresh_token"])
+    assert rotated.status_code == 200, rotated.content
+
+    TokenFamily.objects.update(started_at=timezone.now() - timedelta(days=30, minutes=1))
+    ended = refresh(client, rotated.json()["refresh_token"])
+    assert ended.status_code == 400
+    assert ended.json()["error"] == "invalid_grant"
+
+    # Signing in again, through the consent page, starts a family of its own.
+    again, verifier = consent(world.browser("editor"), client)
+    fresh = exchange(client, code_from(again), verifier).json()
+    assert refresh(client, fresh["refresh_token"]).status_code == 200
+
+
+def test_when_a_sign_in_began_outlasts_its_rotated_tokens(world: World) -> None:
+    client, tokens = signed_in_token(world)
+    family = RefreshToken.objects.get(user=world.users["editor"]).token_family
+    rotated = refresh(client, tokens["refresh_token"]).json()
+    # Clearing out rotated tokens leaves the family's start.
+    RefreshToken.objects.exclude(revoked__isnull=True).delete()
+    assert TokenFamily.objects.get(family=family).started_at <= min(
+        RefreshToken.objects.filter(token_family=family).values_list("created", flat=True)
+    )
+    TokenFamily.objects.filter(family=family).update(started_at=timezone.now() - timedelta(days=31))
+    assert refresh(client, rotated["refresh_token"]).json()["error"] == "invalid_grant"
+    assert maintenance.prune() == 0
+    assert not TokenFamily.objects.filter(family=family).exists()
 
 
 def test_expired_tokens_are_refused(world: World) -> None:

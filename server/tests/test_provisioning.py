@@ -193,6 +193,74 @@ def test_signing_in_records_whether_the_provider_vouched_for_the_address(
     assert rosalind.email == "r.franklin@example.com" and rosalind.email_verified_by is None
 
 
+def provision_new_hire(token: str) -> Any:
+    return scim(
+        token,
+        "POST",
+        "/Users",
+        {
+            "userName": "newhire@example.com",
+            "externalId": "00u-newhire",
+            "emails": [{"value": "newhire@example.com", "primary": True}],
+            "displayName": "New Hire",
+        },
+    )
+
+
+def assert_not_taken_over(account: User, result: Any) -> None:
+    assert result["status"] == "409" and result["scimType"] == "uniqueness", result
+    assert "hasn't verified that address" in result["detail"]
+    account.refresh_from_db()
+    assert not account.is_provisioned and account.scim_external_id == ""
+    assert not AuditEvent.objects.filter(action="user.provisioned").exists()
+    event = AuditEvent.objects.get(action="user.provisioning_refused")
+    assert event.target_id == str(account.pk)
+    assert event.data == {"reason": "not_vouched", "external_id": "00u-newhire"}
+
+
+def test_provisioning_takes_over_an_account_whose_address_the_provider_verified(
+    admin_browser: Browser, admin: User, fake_idp: FakeIdP
+) -> None:
+    sign_in(Browser(), fake_idp, ROSALIND)  # before SCIM is on
+    rosalind = User.objects.get(email="rosalind@example.com")
+    token = tokens.create(by=admin)
+    assert provision(token, "rosalind@example.com", "Rosalind Franklin") == str(rosalind.pk)
+    assert AuditEvent.objects.get(action="user.provisioned").data["adopted"] is True
+
+
+def test_provisioning_takes_over_an_account_that_signs_in_with_the_providers_id(
+    admin_browser: Browser, admin: User, fake_idp: FakeIdP
+) -> None:
+    sign_in(Browser(), fake_idp, {"sub": "00u-newhire", "email": "newhire@example.com"})
+    hire = User.objects.get(email="newhire@example.com")
+    assert hire.email_verified_by is None
+    result = provision_new_hire(tokens.create(by=admin))
+    assert result["id"] == str(hire.pk)
+
+
+def test_an_address_nobody_verified_before_scim_takes_over_no_one(
+    admin_browser: Browser, admin: User, fake_idp: FakeIdP
+) -> None:
+    """Eve signs in before SCIM is on, with the new hire's address, which nobody verified."""
+    unverified = {"sub": "eve-1", "email": "newhire@example.com", "email_verified": False}
+    sign_in(Browser(), fake_idp, unverified)
+    eve = User.objects.get(email="newhire@example.com")
+    assert_not_taken_over(eve, provision_new_hire(tokens.create(by=admin)))
+
+
+def test_an_address_changed_to_one_nobody_verified_takes_over_no_one(
+    admin_browser: Browser, admin: User, fake_idp: FakeIdP
+) -> None:
+    """Eve had an account before SCIM, then changed her address at the provider, unverified,
+    to the new hire's, and signed in again."""
+    sign_in(Browser(), fake_idp, {"sub": "eve-1", "email": "eve@example.com"})
+    token = tokens.create(by=admin)
+    changed = {"sub": "eve-1", "email": "newhire@example.com", "email_verified": False}
+    assert path_of(sign_in(Browser(), fake_idp, changed)) == "/"
+    eve = User.objects.get(email="newhire@example.com")
+    assert_not_taken_over(eve, provision_new_hire(token))
+
+
 def test_provisioning_takes_over_a_placeholder(token: str, fake_idp: FakeIdP) -> None:
     stood_in = placeholder("rosalind@example.com")
     assert provision(token, "rosalind@example.com", "Rosalind Franklin") == str(stood_in.pk)

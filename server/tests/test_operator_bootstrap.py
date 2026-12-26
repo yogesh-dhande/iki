@@ -98,6 +98,25 @@ def test_oidc_invites_only_the_declared_subject_and_completes_setup(
     assert completed.actor == admin and completed.data["method"] == "operator"
 
 
+@pytest.mark.parametrize("verified", [True, False])
+def test_the_first_admins_address_is_vouched_for_as_the_provider_verified_it(
+    client: Browser, fake_idp: FakeIdP, oidc_config: Path, verified: bool
+) -> None:
+    from test_scim import Scim, okta_user
+
+    from iki_server.scim import tokens
+
+    stage(oidc_config)
+    assert path_of(sign_in(client, fake_idp, {**ADMIN, "email_verified": verified})) == "/"
+    admin = User.objects.get()
+    provider = IdentityProvider.objects.get(is_enabled=True)
+    assert admin.email_verified_by == (provider if verified else None)
+
+    # SCIM then takes the first admin's account over only when the provider vouches for it.
+    created = Scim(tokens.create(by=admin)).post("/Users", okta_user(ADMIN["email"]))
+    assert created.status_code == (201 if verified else 409)
+
+
 def test_expiry_and_replayed_callback_never_grant_the_admin_role_twice(
     client: Browser, fake_idp: FakeIdP, oidc_config: Path
 ) -> None:

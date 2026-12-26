@@ -10,7 +10,7 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from iki_server.accounts.models import User, UserSession
+from iki_server.accounts.models import IdentityProvider, User, UserSession
 from iki_server.audit.models import AuditEvent, Via
 from iki_server.scim import tokens
 from iki_server.scim.models import ScimGroup
@@ -68,8 +68,23 @@ def admin() -> User:
     return User.objects.create_user("admin@example.com", "Org Admin")
 
 
+def enabled_provider() -> IdentityProvider:
+    """The identity provider that provisions people and that they sign in with."""
+    return IdentityProvider.objects.create(
+        display_name="Okta",
+        issuer="https://example.okta.com",
+        authorization_endpoint="https://example.okta.com/oauth2/v1/authorize",
+        is_enabled=True,
+    )
+
+
 @pytest.fixture
-def scim(admin: User) -> Scim:
+def okta() -> IdentityProvider:
+    return enabled_provider()
+
+
+@pytest.fixture
+def scim(admin: User, okta: IdentityProvider) -> Scim:
     return Scim(tokens.create(by=admin))
 
 
@@ -230,14 +245,29 @@ def test_provisioning_someone_twice_conflicts(scim: Scim) -> None:
     assert response.json_body["scimType"] == "uniqueness"
 
 
-def test_provisioning_takes_over_an_existing_account(scim: Scim) -> None:
-    existing = User.objects.create_user("ADA@example.com", "Ada")
+def test_provisioning_takes_over_an_account_whose_address_the_provider_verified(
+    scim: Scim, okta: IdentityProvider
+) -> None:
+    existing = User.objects.create_user("ADA@example.com", "Ada", email_verified_by=okta)
     response = scim.post("/Users", okta_user())
     assert response.status_code == 201
     assert response.json_body["id"] == str(existing.pk)
     existing.refresh_from_db()
     assert existing.is_provisioned
     assert AuditEvent.objects.get(action="user.provisioned").data["adopted"] is True
+
+
+def test_provisioning_takes_over_no_account_whose_address_nobody_verified(scim: Scim) -> None:
+    existing = User.objects.create_user("ADA@example.com", "Ada")
+    response = scim.post("/Users", okta_user())
+    assert response.status_code == 409
+    assert response.json_body["scimType"] == "uniqueness"
+    existing.refresh_from_db()
+    assert not existing.is_provisioned
+    assert AuditEvent.objects.get(action="user.provisioning_refused").data == {
+        "reason": "not_vouched",
+        "external_id": "00u1okta",
+    }
 
 
 def test_people_are_found_by_user_name_external_id_and_email(scim: Scim) -> None:
