@@ -6,9 +6,9 @@
  * A Compute admin other than whoever made a machine's token approves it once its key
  * fingerprint matches the one it printed, or rejects it; releases a quarantined one; revokes
  * one (its jobs are retried elsewhere); changes a self-hosted one's labels and teams; and
- * revokes a token, with its workers if it leaked. Each decision says why, for the audit log,
- * which Auditors open from the worker's row. Organization admins cap the approved self-hosted
- * workers.
+ * revokes a token, with the workers it registered if it's no longer trusted. Each decision
+ * says why, for the audit log, which Auditors open from the worker's row. Organization
+ * admins cap the approved self-hosted workers.
  *
  * Make token, the page's one primary action, comes first: the workers list answers late,
  * and below it would push the button down under a press. What the token form reads (teams,
