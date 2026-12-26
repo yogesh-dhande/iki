@@ -127,6 +127,38 @@ def test_a_wildcard_covers_subdomains_only(host: str, covered: bool) -> None:
     assert egress.declares(["*.ncbi.nlm.nih.gov", "rest.uniprot.org"], host) is covered
 
 
+@pytest.mark.parametrize(
+    "target",
+    [
+        "internal.corp:443\thttp/1.1\nx:.uniprot.org:443",
+        "internal.corp\r\nX-Injected: 1\r\n.uniprot.org:443",
+        "a b.uniprot.org:443",
+        "-a.uniprot.org:443",
+        "a-.uniprot.org:443",
+        "a..uniprot.org:443",
+        "a_b.uniprot.org:443",
+        "\u0130.uniprot.org:443",
+        f"{'a' * 64}.uniprot.org:443",
+        f"{'a.' * 125}uniprot.org:443",
+    ],
+)
+def test_a_connect_names_a_host_in_dns_letters_digits_and_hyphens(target: str) -> None:
+    """Only a host name goes on to an upstream proxy's CONNECT line, so nothing else in it
+    can be read as more of the request."""
+    with pytest.raises(egress_proxy.Refused) as refused:
+        egress_proxy.connect_target(target)
+    assert refused.value.status == 400
+
+
+def test_a_connect_to_a_host_name_is_read_as_its_normal_form() -> None:
+    assert egress_proxy.connect_target("Rest.UniProt.org.:443") == ("rest.uniprot.org", 443)
+    assert egress_proxy.connect_target("xn--bcher-kva.example:443") == (
+        "xn--bcher-kva.example",
+        443,
+    )
+    assert egress_proxy.connect_target(f"{'a' * 63}.example:443")[0] == f"{'a' * 63}.example"
+
+
 # --- The proxy, serving ------------------------------------------------------------------------
 
 

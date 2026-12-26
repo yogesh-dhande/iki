@@ -37,6 +37,7 @@
   "prefix": ""
   "region": "eu-west-1"
   "registerLocations": []
+"forwardedAllowIps": "10.40.192.0/22,10.40.196.0/22,10.40.200.0/22"
 "ingress":
   "annotations":
     "alb.ingress.kubernetes.io/certificate-arn": "arn:aws:acm:eu-west-1:123456789012:certificate/abc"

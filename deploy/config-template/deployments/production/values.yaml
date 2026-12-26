@@ -3,6 +3,10 @@
 environment: production
 publicUrl: https://iki.acme.example
 allowedHosts: ["iki.acme.example"]
+# The proxies in front of Iki, whose forwarded client addresses it reads: your
+# ingress controller's pods or your load balancer's addresses, never "*" (see
+# forwardedAllowIps in the chart's values.yaml).
+forwardedAllowIps: "10.0.0.0/16"
 secretKey:
   existingSecret: iki-secret-key
 encryptionKeys:

@@ -195,6 +195,10 @@ run "an_internal_load_balancer_sits_in_the_vpc" {
     error_message = "And web pods should admit it from the proxy-only subnet."
   }
   assert {
+    condition     = yamldecode(output.helm_values).forwardedAllowIps == join(",", concat([module.network.proxy_cidr], ["35.191.0.0/16", "130.211.0.0/22"], ["${google_compute_address.web[0].address}/32"]))
+    error_message = "And take forwarded client addresses from its proxies, health checkers and own address alone."
+  }
+  assert {
     condition     = yamldecode(output.helm_values).networkPolicy.egress.server == { ports = [443], to = [{ ipBlock = { cidr = "${google_compute_address.web[0].address}/32" } }] }
     error_message = "Backend workers should reach the server through the internal load balancer's private address, and only it."
   }

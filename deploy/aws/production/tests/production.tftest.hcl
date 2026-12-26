@@ -260,6 +260,10 @@ run "an_internal_alb_sits_in_the_private_subnets" {
     condition     = [for r in yamldecode(output.helm_values).networkPolicy.ingressFrom : r.ipBlock.cidr] == module.network.private_subnet_cidrs
     error_message = "And web pods should admit it from the private subnets."
   }
+  assert {
+    condition     = yamldecode(output.helm_values).forwardedAllowIps == join(",", module.network.private_subnet_cidrs)
+    error_message = "And take forwarded client addresses from those subnets alone."
+  }
 }
 
 run "the_vm_tier_when_asked" {

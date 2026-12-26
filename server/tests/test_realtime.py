@@ -111,6 +111,17 @@ async def test_anonymous_callers_are_asked_to_sign_in() -> None:
     assert "WWW-Authenticate" in response
 
 
+async def test_a_sessions_stream_opens_only_from_this_site(world: World) -> None:
+    client = await signed_in(world.users["viewer"])
+    refused = await client.get(
+        "/api/v1/events", headers={"Sec-Fetch-Site": "cross-site"}, secure=True
+    )
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "cross_site"
+    events = await open_stream(client, **{"Sec-Fetch-Site": "same-origin"})
+    await events.close()
+
+
 async def test_session_checks_batch_keys_and_read_revocations_afresh(world: World) -> None:
     viewer = world.users["viewer"]
     client = await signed_in(viewer)

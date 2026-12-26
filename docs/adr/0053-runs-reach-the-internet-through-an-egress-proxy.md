@@ -1,6 +1,6 @@
 # 0053. Runs reach the internet through an egress proxy, and only the hosts their action declares
 
-- Status: Accepted
+- Status: Accepted (amended by [0409](0409-requests-in-and-out-of-iki-name-only-what-iki-trusts.md): hosts are DNS names)
 - Date: 2026-11-11
 - Refines: [0040](0040-action-and-environment-manifests.md), [0046](0046-how-iki-worker-runs-a-command.md)
 
@@ -43,7 +43,8 @@ no proxy and reach nothing.
 - it's a `CONNECT` to a host the action declares (`*.example.com` covers
   subdomains), on port 443. Plain HTTP is refused: everything is encrypted
   end to end, and the proxy never reads it;
-- the host is named, not given as an address, and every address it resolves
+- the host is named, not given as an address, in DNS's letters, digits and
+  hyphens alone (ADR 0409), and every address it resolves
   to is public, or in a network the operator allowed
   (`egressProxy.allowedNetworks`), as for webhooks. The proxy connects to the
   address it checked, so a rebinding answer can't reach inside the firewall;

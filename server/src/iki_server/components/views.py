@@ -138,6 +138,8 @@ def frame(request: HttpRequest, name: str, digest: str, bridge: str) -> HttpResp
     # resource policy as if another origin had asked for it. Who may frame it is
     # frame-ancestors' to say, and it says only Iki.
     response["Cross-Origin-Resource-Policy"] = "cross-origin"
+    # Nor does it look up names ahead of time: a frame's code reaches no host at all.
+    response["X-DNS-Prefetch-Control"] = "off"
     return _forever(response)
 
 

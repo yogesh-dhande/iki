@@ -187,7 +187,7 @@ def unavailable(action: Action) -> str | None:
                 f"in the {api.plugin} plugin's settings."
             )
         credential = api.credential
-        if credential is not None and not secrets.is_set(api.plugin, credential.secret):
+        if credential is not None and not secrets.api_key_is_set(api.plugin, credential.secret):
             return (
                 f"It calls {api.label}, whose key this deployment hasn't set. An Iki "
                 "administrator can add it to the run secrets as "
@@ -615,11 +615,12 @@ def target(job_id: UUID, name: str, *, park: bool = False, cancelling: bool = Fa
         )
     credential: tuple[str, str] | None = None
     if api.credential is not None:
-        key = secrets.value(api.plugin, api.credential.secret)
+        key = secrets.api_key(api.plugin, api.credential.secret)
         if key is None:
             return Target(
                 f"This deployment hasn't set {api.label}'s key "
-                f"(`{secrets.key(api.plugin, api.credential.secret)}`)."
+                f"(`{secrets.key(api.plugin, api.credential.secret)}`) as one line of visible "
+                "characters."
             )
         credential = (api.credential.header, f"{api.credential.prefix}{key}")
     return Target("", job.pk, run.pk, name, api, credential)
