@@ -129,3 +129,26 @@ def test_the_template_is_the_installers_worker_and_fits_every_backend_job() -> N
             asked.append(where.get("resources") or {})
     assert max(float(r.get("cpu", 0)) for r in asked) <= capacity["cpu"]
     assert max(gib(r.get("memory", "0Gi")) for r in asked) == gib(capacity["memory"])
+
+
+def test_a_shallow_checkout_seeds_the_cache(tmp_path: Path) -> None:
+    # The publish job checks out only the commit it builds.
+    shallow = tmp_path / "shallow"
+    subprocess.run(  # noqa: S603 - fixed argv
+        ["git", "clone", "--quiet", "--depth=1", f"file://{ROOT}", str(shallow)],  # noqa: S607
+        check=True,
+    )
+    commit = subprocess.run(  # noqa: S603 - fixed argv
+        ["git", "-C", str(shallow), "rev-parse", "HEAD"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    cache = first_party_lock.seed_cache(shallow, commit, tmp_path / "cache")
+    found = subprocess.run(  # noqa: S603 - fixed argv
+        ["git", f"--git-dir={cache}", "cat-file", "-t", commit],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert found == "commit"
