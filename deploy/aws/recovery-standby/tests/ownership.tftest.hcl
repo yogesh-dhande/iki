@@ -65,6 +65,10 @@ run "private_recovery_owned_copy" {
     error_message = "The standby's server log must keep record values out, as its publisher's does (ADR 0395)."
   }
   assert {
+    condition     = aws_db_instance.standby.performance_insights_enabled && aws_db_instance.standby.performance_insights_retention_period == 7 && aws_db_instance.standby.performance_insights_kms_key_id == var.kms_key_arn
+    error_message = "The standby's Performance Insights should keep 7 days of statement text under the recovery key, as its publisher's does (ADR 0395)."
+  }
+  assert {
     condition     = aws_backup_vault_lock_configuration.standby.changeable_for_days == 3 && aws_backup_vault_lock_configuration.standby.min_retention_days == var.window_days
     error_message = "The recovery vault must enforce compliance retention."
   }

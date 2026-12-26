@@ -252,34 +252,35 @@ resource "aws_iam_role_policy_attachment" "monitoring" {
 }
 
 resource "aws_db_instance" "standby" {
-  identifier                          = local.name
-  snapshot_identifier                 = var.database.snapshot
-  engine                              = "postgres"
-  instance_class                      = var.database.class
-  db_subnet_group_name                = aws_db_subnet_group.standby.name
-  vpc_security_group_ids              = [aws_security_group.standby.id]
-  parameter_group_name                = aws_db_parameter_group.standby.name
-  storage_encrypted                   = true
-  kms_key_id                          = var.kms_key_arn
-  storage_type                        = "gp3"
-  max_allocated_storage               = var.database.storage_limit_gib
-  multi_az                            = var.database.serving
-  publicly_accessible                 = false
-  iam_database_authentication_enabled = true
-  backup_retention_period             = var.window_days
-  deletion_protection                 = true
-  delete_automated_backups            = false
-  auto_minor_version_upgrade          = true
-  monitoring_interval                 = 30
-  monitoring_role_arn                 = aws_iam_role.monitoring.arn
-  performance_insights_enabled        = true
-  performance_insights_kms_key_id     = var.kms_key_arn
-  enabled_cloudwatch_logs_exports     = ["postgresql", "upgrade"]
-  copy_tags_to_snapshot               = true
-  skip_final_snapshot                 = false
-  final_snapshot_identifier           = "${local.name}-final"
-  tags                                = var.tags
-  depends_on                          = [aws_iam_role_policy_attachment.monitoring]
+  identifier                            = local.name
+  snapshot_identifier                   = var.database.snapshot
+  engine                                = "postgres"
+  instance_class                        = var.database.class
+  db_subnet_group_name                  = aws_db_subnet_group.standby.name
+  vpc_security_group_ids                = [aws_security_group.standby.id]
+  parameter_group_name                  = aws_db_parameter_group.standby.name
+  storage_encrypted                     = true
+  kms_key_id                            = var.kms_key_arn
+  storage_type                          = "gp3"
+  max_allocated_storage                 = var.database.storage_limit_gib
+  multi_az                              = var.database.serving
+  publicly_accessible                   = false
+  iam_database_authentication_enabled   = true
+  backup_retention_period               = var.window_days
+  deletion_protection                   = true
+  delete_automated_backups              = false
+  auto_minor_version_upgrade            = true
+  monitoring_interval                   = 30
+  monitoring_role_arn                   = aws_iam_role.monitoring.arn
+  performance_insights_enabled          = true
+  performance_insights_kms_key_id       = var.kms_key_arn
+  performance_insights_retention_period = 7
+  enabled_cloudwatch_logs_exports       = ["postgresql", "upgrade"]
+  copy_tags_to_snapshot                 = true
+  skip_final_snapshot                   = false
+  final_snapshot_identifier             = "${local.name}-final"
+  tags                                  = var.tags
+  depends_on                            = [aws_iam_role_policy_attachment.monitoring]
 
   lifecycle {
     ignore_changes = [snapshot_identifier]

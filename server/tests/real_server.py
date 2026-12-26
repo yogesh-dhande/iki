@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from psycopg import sql
 
 #: How long a process has to answer its health check. Starting is importing Django and
 #: every plugin: seconds alone, and more than 30 while other checks load the machine.
@@ -50,7 +51,12 @@ def app_role() -> Iterator[tuple[str, str]]:
 
     name, password = f"iki_e2e_{secrets.token_hex(4)}", secrets.token_urlsafe(16)
     with connection.cursor() as cursor:
-        cursor.execute(f"CREATE ROLE {name} LOGIN PASSWORD %s", [password])
+        # A utility statement takes no bind parameters: the password is written in.
+        cursor.execute(
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}")
+            .format(sql.Identifier(name), sql.Literal(password))
+            .as_string(connection.connection)
+        )
     call_command("grant_app_privileges", "--operator", "Ada", "--role", name, stdout=io.StringIO())
     try:
         yield name, password
