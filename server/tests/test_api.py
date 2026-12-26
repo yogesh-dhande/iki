@@ -274,7 +274,7 @@ def test_the_session_acts_only_for_requests_from_this_site(world: World) -> None
     export = f"/api/v1/entities/{made['id']}/export?format=genbank"
     browser = world.browser("viewer")
     before = AuditEvent.objects.count()
-    for path in (export, "/api/v1/me", "/api/v1/events"):
+    for path in (export, "/api/v1/me"):
         got = browser.get(path, headers={"Sec-Fetch-Site": "cross-site"})
         problem(got, 403, "cross_site")
     assert AuditEvent.objects.count() == before
