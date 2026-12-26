@@ -348,6 +348,20 @@ walk the registry index even with an explicit order by ID. On 100,000
 records and their entries the join read 5,238 blocks for two IDs. The
 primary key needed four for the entries.
 
+A page of keys for a single type can read Entity without joining the
+type's own table. Apply that type constraint in the access query. Plan
+the check on a saved view's targets only if the page can contain a view,
+including a subtype. Keep the project and sharing checks on every page.
+
+During a first publication, sampling the project links can miss the one
+committed link or count it as four. With four estimated links and zero
+estimated entities, PostgreSQL 17 and 18 both priced the target check
+into a protein page even though no protein is a view. The page scanned
+507,937 Entity blocks. The grid touched 691,756 blocks in total, up from
+55,229 at one million records. Restricting the type alongside the access
+check restored the primary-key lookup. The page statement touched ten
+blocks at ten million records, including five for the link check.
+
 For the grid’s correction rules, find signatures by active users on the
 page’s records, their entries and other holders of those entries.
 Exclude withdrawn signatures. Only then read the signed records

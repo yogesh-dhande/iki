@@ -281,13 +281,14 @@ def visible_of[E: Entity](
     *,
     by_key: Sequence[UUID] | None = None,
     project: UUID | None = None,
+    only_type: str | None = None,
 ) -> QuerySet[E]:
     """The entities of a type's model (its subtypes' included) the user can read. A purged
     entity's tombstone isn't one (ADR 0092): see :func:`tombstones`."""
     # Give Postgres resolved project IDs when available. A join to Project
     # hides the link counts and can group millions of rows for a single hit.
     ids = resolved_projects(user)
-    rows = page_candidates(user, model)
+    rows = page_candidates(user, model, only_type=only_type)
     if by_key is not None:
         assert ids is not None  # noqa: S101 - projects_read_now wraps the search
         if not by_key:
@@ -305,6 +306,8 @@ def visible_of[E: Entity](
 def page_candidates[E: Entity](
     user: Any,  # noqa: ANN401 - User or AnonymousUser
     model: type[E],
+    *,
+    only_type: str | None = None,
 ) -> QuerySet[E]:
     """Still needs the reader's project links checked before taking any page."""
     from iki_server.entities import notebook_templates
@@ -312,10 +315,18 @@ def page_candidates[E: Entity](
     ids = resolved_projects(user)
     projects: ProjectIds = ids if ids is not None else readable_projects(user).values("pk")
     rows = model._default_manager.all()
+    # A single-type page can still read the common Entity columns. Apply
+    # the type restriction here so the view check only has to plan for
+    # types that can actually be views (ADR 0103).
+    views = Q()
+    if only_type is not None:
+        rows = rows.filter(Case(When(type=only_type, then=True), default=False))
+    if only_type is None or (VIEW in registry.types() and only_type in subtypes(VIEW)):
+        views = _views_they_read(model, projects)
     return cast(
         "QuerySet[E]",
         rows.filter(
-            _views_they_read(model, projects),
+            views,
             notebook_templates.readable(user, model),
             purged_at__isnull=True,
         ),
