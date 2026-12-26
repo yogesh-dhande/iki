@@ -27,17 +27,21 @@ history derives (``bundles.amendments``, ADR 0361), and each registry entry's hi
 carries must be whole and agree with the entry's values (``bundles.entry_history``, ADR
 0378), as an import checks them, or the bundle doesn't check out.
 
-No Django: this module, ``proof`` and ``bundles.reading`` run anywhere ``iki`` does.
+It holds one record's history at a time however large the bundle (ADR 0401): what the
+checks of later lines need is kept on disk (``bundles.spool``), and so are the results.
+
+No Django: this module, ``proof``, ``bundles.reading`` and ``bundles.spool`` run anywhere
+``iki`` does.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, overload
 
-from iki_server.bundles import amendments, entry_history, reading
+from iki_server.bundles import amendments, entry_history, reading, spool
 from iki_server.signatures import proof
 
 
@@ -56,88 +60,188 @@ class Verified:
     def valid(self) -> bool:
         return all(c.ok for c in self.checks)
 
+    def stored(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "record": self.record,
+            "hrid": self.hrid,
+            "manifestation": self.manifestation,
+            "status": self.status,
+            "checks": [[c.name, c.ok, c.detail] for c in self.checks],
+        }
 
-def verify(bundle: reading.Bundle, keys: Mapping[str, str] | None = None) -> list[Verified]:
+    @classmethod
+    def read(cls, row: Mapping[str, Any]) -> Verified:
+        return cls(
+            id=row["id"],
+            record=row["record"],
+            hrid=row["hrid"],
+            manifestation=row["manifestation"],
+            status=row["status"],
+            checks=[proof.Check(name, ok, detail) for name, ok, detail in row["checks"]],
+        )
+
+
+class Verification(Sequence[Verified]):
+    """Each of a bundle's signatures, checked, in the order ``signatures.ndjson`` lists
+    them. They're kept on disk (ADR 0401), and read back one at a time: close it, or let go
+    of it, and they're deleted."""
+
+    def __init__(self, store: spool.Spool, verdicts: spool.Map) -> None:
+        self._store = store
+        self._verdicts = verdicts
+
+    def __len__(self) -> int:
+        return len(self._verdicts)
+
+    @overload
+    def __getitem__(self, index: int) -> Verified: ...
+    @overload
+    def __getitem__(self, index: slice) -> Sequence[Verified]: ...
+    def __getitem__(self, index: int | slice) -> Verified | Sequence[Verified]:
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        if index < 0:
+            index += len(self)
+        if index < 0:
+            raise IndexError(index)
+        return Verified.read(self._verdicts.at(index)[1])
+
+    def __iter__(self) -> Iterator[Verified]:
+        for row in self._verdicts.values():
+            yield Verified.read(row)
+
+    def close(self) -> None:
+        self._store.close()
+
+
+def verify(bundle: reading.Bundle, keys: Mapping[str, str] | None = None) -> Verification:
     """Each of the bundle's signatures, checked. ``keys``: more keys to trust, public key
     to the deployment it's trusted as. The keys ``bundle.json`` lists are trusted only if
-    the bundle is (``bundle.trusted_as``)."""
+    the bundle is (``bundle.trusted_as``).
+
+    It holds a fixed amount however large the bundle (ADR 0401): one record's history at a
+    time. The signatures, and what their checks need of the files and registry entries
+    before them, are kept on disk; each record's signatures are checked as it's read."""
     trusted: dict[str, str] = dict(keys or {})
     if bundle.trusted_as is not None:
         for item in bundle.manifest.get("signing_keys", []):
             trusted.setdefault(item["key"], item["deployment"])
-    records = {line["id"]: line for line in bundle.records("entities.ndjson")}
-    inspection = "inspection" in bundle.manifest
-    amendments.validate(
-        records.values(),
-        partial=inspection,
-        copies=bundle.lines("inspection.ndjson") if inspection else (),
-    )
-    entries = entry_history.validate(bundle.records("entries.ndjson"))
-    files = {line["id"]: line["sha256"] for line in bundle.lines("files.ndjson")}
-    lines: dict[str, dict[str, Any]] = {}
+    store = spool.Spool()
+    try:
+        return _verified(bundle, trusted, store)
+    except BaseException:
+        store.close()
+        raise
+
+
+def _verified(bundle: reading.Bundle, trusted: dict[str, str], store: spool.Spool) -> Verification:
+    lines = store.map("signatures")
     for line in bundle.lines("signatures.ndjson"):
-        if line["id"] in lines:
+        if not lines.put(line["id"], line, group=line["record"]):
             raise reading.BundleError(f"Signature {line['id']} appears twice in the bundle.")
-        lines[line["id"]] = line
-    verified = {
-        sid: _one(line, trusted, records.get(line["record"]), files, entries)
-        for sid, line in lines.items()
-    }
-    # A QA signature additionally vouches for an earlier review. Check earlier revisions
-    # first so every referenced signature has already had all of its own checks.
-    for line in sorted(lines.values(), key=lambda item: item["revision"]):
-        document = _parsed(line["document"])
-        if "reviewed" not in document:
-            continue
-        record = records.get(line["record"]) or {}
-        number = line["revision"]
-        revisions = {r["number"]: r for r in record.get("revisions", [])}
-        review = revisions.get(number, {})
-        state = review.get("state") or {}
-        carried = review.get("signatures") or []
-        change = document.get("change") or {}
-        history_field = line["field"]
-        # ADR 0148. The state column in the bundle's history can have a new name.
-        try:
-            for migration in proof.vouched(line.get("since"), line, trusted):
-                if migration.get("kind") == "rename" and migration.get("from") == history_field:
-                    history_field = migration["to"]
-        except (KeyError, proof.Unexplained):
-            continue  # Its record check already refused the unexplained history.
-        reference = None
+    files = store.map("files")
+    for line in bundle.lines("files.ndjson"):
+        files.put(line["id"], line["sha256"])
+    entries = store.map("entries")
+    for line in bundle.records("entries.ndjson"):
+        if entry_history.check(line):
+            entries.put(str(line["id"]), line)
+    inspection = "inspection" in bundle.manifest
+    notebooks = amendments.Notebooks(store, partial=inspection)
+    verdicts = store.map("verdicts")
+    for record in bundle.records("entities.ndjson"):
+        notebooks.add(record)
+        if signed := lines.group(record["id"]):
+            for verified in _of_record(signed, record, trusted, files, entries):
+                verdicts.put(verified.id, verified.stored())
+    notebooks.check(bundle.lines("inspection.ndjson") if inspection else ())
+    # In the order signatures.ndjson lists them, with those whose record isn't in it.
+    ordered = store.map("ordered")
+    for sid, line in lines.items():
+        row = verdicts.get(sid)
+        if row is None:
+            (verified,) = _of_record([line], None, trusted, files, entries)
+            row = verified.stored()
+        ordered.put(sid, row)
+    return Verification(store, ordered)
+
+
+def _of_record(
+    lines: list[dict[str, Any]],
+    record: Mapping[str, Any] | None,
+    trusted: Mapping[str, str],
+    files: Mapping[str, str] | spool.Map,
+    entries: Mapping[str, Mapping[str, Any]] | spool.Map,
+) -> Iterable[Verified]:
+    """A record's signatures, each checked against its history (None: the bundle hasn't
+    it). A QA signature also vouches for an earlier review of the same record."""
+    verified = {line["id"]: _one(line, trusted, record, files, entries) for line in lines}
+    by_id = {line["id"]: line for line in lines}
+    # Check earlier revisions first so every referenced signature has already had all of
+    # its own checks.
+    for line in sorted(lines, key=lambda item: item["revision"]):
+        _review(line, record or {}, verified, by_id, trusted)
+    return verified.values()
+
+
+def _review(
+    line: Mapping[str, Any],
+    record: Mapping[str, Any],
+    verified: Mapping[str, Verified],
+    lines: Mapping[str, Mapping[str, Any]],
+    trusted: Mapping[str, str],
+) -> None:
+    document = _parsed(line["document"])
+    if "reviewed" not in document:
+        return
+    number = line["revision"]
+    revisions = {r["number"]: r for r in record.get("revisions", [])}
+    review = revisions.get(number, {})
+    state = review.get("state") or {}
+    carried = review.get("signatures") or []
+    change = document.get("change") or {}
+    history_field = line["field"]
+    # ADR 0148. The state column in the bundle's history can have a new name.
+    try:
+        for migration in proof.vouched(line.get("since"), line, trusted):
+            if migration.get("kind") == "rename" and migration.get("from") == history_field:
+                history_field = migration["to"]
+    except (KeyError, proof.Unexplained):
+        return  # Its record check already refused the unexplained history.
+    reference = None
+    if (
+        review.get("kind") == "state_changed"
+        and state.get("field") == change.get("field")
+        and state.get("to") == change.get("from")
+        and review.get("changed_fields") == [line["field"]]
+        and all(sid in verified and verified[sid].valid for sid in carried)
+        and _only_state_changed(record, number, history_field, state)
+    ):
+        reference = proof.review_reference(
+            line["record"],
+            line["revision"],
+            line["field"],
+            state["to"],
+            [_parsed(lines[sid]["document"]) for sid in carried],
+        )
+    if verified[line["id"]].status == "carried":
+        delivered = revisions.get(number + 1, {})
         if (
-            review.get("kind") == "state_changed"
-            and state.get("field") == change.get("field")
-            and state.get("to") == change.get("from")
-            and review.get("changed_fields") == [line["field"]]
-            and all(sid in verified and verified[sid].valid for sid in carried)
-            and _only_state_changed(record, number, history_field, state)
+            delivered.get("kind") != "state_changed"
+            or delivered.get("changed_fields") != [line["field"]]
+            or not _only_state_changed(record, number + 1, history_field, change)
         ):
-            reference = proof.review_reference(
-                line["record"],
-                line["revision"],
-                line["field"],
-                state["to"],
-                [_parsed(lines[sid]["document"]) for sid in carried],
-            )
-        if verified[line["id"]].status == "carried":
-            delivered = revisions.get(number + 1, {})
-            if (
-                delivered.get("kind") != "state_changed"
-                or delivered.get("changed_fields") != [line["field"]]
-                or not _only_state_changed(record, number + 1, history_field, change)
-            ):
-                reference = None
-        verified[line["id"]].checks.append(proof.review_check(document["reviewed"], reference))
-    return list(verified.values())
+            reference = None
+    verified[line["id"]].checks.append(proof.review_check(document["reviewed"], reference))
 
 
 def _one(
     line: Mapping[str, Any],
     trusted: Mapping[str, str],
     record: Mapping[str, Any] | None,
-    files: Mapping[str, str],
-    entries: Mapping[str, Mapping[str, Any]] | None = None,
+    files: Mapping[str, str] | spool.Map,
+    entries: Mapping[str, Mapping[str, Any]] | spool.Map | None = None,
 ) -> Verified:
     document = _parsed(line["document"])
     checks = proof.check_document(line["document"], proof.unb64(line["signature"]), trusted)
@@ -211,9 +315,9 @@ def _only_state_changed(
 def _history_check(
     line: Mapping[str, Any],
     record: Mapping[str, Any],
-    files: Mapping[str, str],
+    files: Mapping[str, str] | spool.Map,
     trusted: Mapping[str, str],
-    entries: Mapping[str, Mapping[str, Any]],
+    entries: Mapping[str, Mapping[str, Any]] | spool.Map,
 ) -> proof.Check:
     revision = int(line["revision"])
     own = _values_at(record, revision)
@@ -270,7 +374,7 @@ def _entry_signed(
     line: Mapping[str, Any],
     record: Mapping[str, Any],
     signed: Mapping[str, Any],
-    entries: Mapping[str, Mapping[str, Any]],
+    entries: Mapping[str, Mapping[str, Any]] | spool.Map,
 ) -> Mapping[str, Any] | None:
     """The registry entry the signature pins a revision of, when the bundle carries its
     history through that revision (ADR 0378): the record's entry, as the signature names it."""

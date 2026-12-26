@@ -23,7 +23,7 @@ from __future__ import annotations
 import datetime as dt
 import tempfile
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass, field
 from itertools import islice
 from pathlib import Path
@@ -37,7 +37,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
-from iki_server.bundles import amendments, entry_history, keys, members, reading, waiting
+from iki_server.bundles import amendments, entry_history, keys, members, reading, spool, waiting
 from iki_server.bundles import people as bundle_people
 from iki_server.bundles.models import (
     BundleImport,
@@ -48,6 +48,7 @@ from iki_server.bundles.models import (
 )
 from iki_server.core import standby_drain
 from iki_server.core.identity import deployment_id
+from iki_server.core.postgresql import cursors
 from iki_server.core.sizes import human_size
 from iki_server.entities import access, identity, notebooks, registry, requests, unique
 from iki_server.entities import services as entity_services
@@ -73,6 +74,9 @@ logger = structlog.get_logger("iki.bundles")
 MEDIA_TYPE = "application/gzip"
 #: Entities planned at a time.
 BATCH = 500
+#: A batch of records also closes once it holds this many of their revisions, so a
+#: project of long-lived records plans in what a project of new ones does (ADR 0401).
+BATCH_REVISIONS = 50_000
 #: What ``outside.ndjson`` lists (ADR 0378).
 OUTSIDE_KINDS = ("record", "file", "run")
 #: How many references outside the bundle the plan lists; it counts them all.
@@ -412,7 +416,6 @@ class _Planner:
     counts: _Counts = field(default_factory=_Counts)
     #: Each file's SHA-256, by its ID, for identities that name a file.
     file_sha: dict[str, str] = field(default_factory=dict)
-    ids: set[uuid.UUID] = field(default_factory=set)
     #: Body revisions that need their numbered edits, collected on the entity pass.
     notebook_bodies: dict[str, set[int]] = field(default_factory=dict)
     #: The bundle's registry entries, by their ID there, and what each is here.
@@ -426,21 +429,33 @@ class _Planner:
     members: dict[str, dict[str, dict[str, Any]]] = field(
         default_factory=lambda: {"files": {}, "runs": {}, "outside": {}, "entries": {}}
     )
-    #: The row IDs of the plan this one replaces, by entity and by person. Each keeps its
-    #: row's ID, which orders the plan's pages, so planning again moves nobody's place.
-    kept_entities: dict[uuid.UUID, int] = field(default_factory=dict)
+    #: The row IDs of the plan this one replaces, by person. Each keeps its row's ID,
+    #: which orders the plan's pages, so planning again moves nobody's place; an entity's
+    #: are kept on disk with the bundle's records' IDs (:meth:`plan`).
     kept_people: dict[uuid.UUID, int] = field(default_factory=dict)
+    #: The bundle's records, by ID, and their rows' IDs in the plan this replaces.
+    records: spool.Map = field(init=False)
+    kept_entities: spool.Map = field(init=False)
 
     def plan(self) -> dict[str, Any]:
-        amendments.validate(self.bundle.records("entities.ndjson"))
+        """The plan. What it must remember of every record, their IDs and the rows of the
+        plan it replaces, is kept on disk (ADR 0401), and a batch of records is held at a
+        time, without their history's values."""
+        with spool.Spool() as store:
+            self.records = store.map("records")
+            self.kept_entities = store.map("kept entities")
+            return self._plan()
+
+    def _plan(self) -> dict[str, Any]:
+        amendments.validate(self._noted(self.bundle.records("entities.ndjson")))
         entry_history.validate(self.bundle.records("entries.ndjson"))
         self._replace_rows()
         types = self._types()
         people = self._people()
         stored = self._files()
         self._entries()
-        for batch in _batched(self.bundle.records("entities.ndjson"), BATCH):
-            self.ids |= {uuid.UUID(e["id"]) for e in batch}
+        planned = (_planned(line) for line in self.bundle.records("entities.ndjson"))
+        for batch in _held(planned):
             self._entities(batch)
         outside = self._outside()
         self._runs()
@@ -497,6 +512,12 @@ class _Planner:
             "problems": self.problems,
             "applicable": not self.problems,
         }
+
+    def _noted(self, records: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+        """``records``, each noted in :attr:`records` as it's read."""
+        for record in records:
+            self.records.put(record["id"], None)
+            yield record
 
     def _warnings(self) -> list[str]:
         """What the admin should know, which doesn't keep it from being applied."""
@@ -622,7 +643,9 @@ class _Planner:
         the same cursor; a plan that changes gets a new ``planned_at`` (ADR 0096)."""
         entities = ImportEntity.objects.filter(bundle_import=self.made)
         people = ImportPerson.objects.filter(bundle_import=self.made)
-        self.kept_entities = dict(entities.values_list("entity_id", "pk"))
+        with cursors.rows(entities.values_list("entity_id", "pk")) as kept:
+            for entity_id, pk in kept:
+                self.kept_entities.put(str(entity_id), pk)
         self.kept_people = dict(people.values_list("source_id", "pk"))
         entities.delete()
         people.delete()
@@ -777,7 +800,14 @@ class _Planner:
     def _entries(self) -> None:
         """Finds each entry's identity in the project's registry, as registering it would."""
         registry_id = registry_of(self.made.project)
-        lines = list(self.bundle.records("entries.ndjson"))
+        # Without their history's values: how many revisions each has is what's needed.
+        lines = [
+            {
+                **{k: v for k, v in e.items() if k not in ("revisions", "history")},
+                "revisions": len(e.get("revisions") or ()),
+            }
+            for e in self.bundle.records("entries.ndjson")
+        ]
         self.entries = {e["id"]: e for e in lines}
         digests: dict[str, str] = {}
         for line in lines:
@@ -865,7 +895,6 @@ class _Planner:
         if not taken:
             return remapped
         reserved = {uuid.UUID(key) for key in self.entries}
-        reserved.update(uuid.UUID(line["id"]) for line in self.bundle.lines("entities.ndjson"))
         attempt = 0
         while taken:
             candidates = {
@@ -875,7 +904,11 @@ class _Planner:
                 Entity.objects.filter(pk__in=candidates.values()).values_list("pk", flat=True)
             )
             for key, candidate in candidates.items():
-                if candidate not in reserved and candidate not in occupied:
+                if (
+                    candidate not in reserved
+                    and str(candidate) not in self.records
+                    and candidate not in occupied
+                ):
                     remapped[key] = candidate
                     reserved.add(candidate)
                     taken.remove(key)
@@ -950,28 +983,18 @@ class _Planner:
         held: dict[uuid.UUID, str],
     ) -> ImportEntity:
         entity_id = uuid.UUID(line["id"])
-        revisions = [uuid.UUID(r["id"]) for r in sorted(line["revisions"], key=_number)]
-        values = _current(line)
-        # A title or state change can repeat the body in history without editing it.
-        bodies = {
-            h["revision"]
-            for h in line["history"]
-            if h["table"] == notebooks.ENTRY and h["values"].get(notebooks.BODY)
-        }
-        if bodies:
-            self.notebook_bodies[line["id"]] = {min(bodies)} | {
-                r["number"]
-                for r in line["revisions"]
-                if r["number"] in bodies and notebooks.BODY in r["changed_fields"]
-            }
+        revisions = [uuid.UUID(r) for r in line["revisions"]]
+        values = dict(line["current"])
+        if line["bodies"]:
+            self.notebook_bodies[line["id"]] = set(line["bodies"])
         entry = self.resolved.get(line.get("entry") or "")
         # How many revisions of its entry's history the bundle has (ADR 0378): none from
         # a bundle made before, or for an entry whose history didn't go.
-        entry_history = len(self.entries.get(line.get("entry") or "", {}).get("revisions") or ())
+        entry_history = int(self.entries.get(line.get("entry") or "", {}).get("revisions") or 0)
         if line.get("entry") and line["entry"] in self.entries:
             values = {**self.entries[line["entry"]]["values"], **values}
         row = ImportEntity(
-            id=self.kept_entities.get(entity_id),
+            id=self.kept_entities.get(str(entity_id)),
             bundle_import=self.made,
             entity_id=entity_id,
             type=line["type"],
@@ -1104,7 +1127,7 @@ class _Planner:
         name = form.vendor_barcode
         if name is not None and form.is_reserved_vendor_code(name, values.get(name)):
             return f"Its {name} {RESERVED_VENDOR_MESSAGE}"
-        for message in _unique_clashes(self.made.project, form, values, entity_id, self.ids):
+        for message in _unique_clashes(self.made.project, form, values, entity_id, self.records):
             return message
         return ""
 
@@ -1234,6 +1257,48 @@ def _batched(lines: Iterable[dict[str, Any]], size: int) -> Iterator[list[dict[s
         yield batch
 
 
+def _planned(line: dict[str, Any]) -> dict[str, Any]:
+    """What planning needs of a record's line, its history read beside it: its revisions'
+    IDs, oldest first; its values now; and which of its revisions' notebook bodies need
+    their numbered edits: the first, and each later one that edited the body (a title or
+    state change can repeat the body in history without editing it)."""
+    bodies = {
+        h["revision"]
+        for h in line["history"]
+        if h["table"] == notebooks.ENTRY and h["values"].get(notebooks.BODY)
+    }
+    return {
+        **{k: v for k, v in line.items() if k not in ("revisions", "history")},
+        "revisions": [r["id"] for r in sorted(line["revisions"], key=_number)],
+        "current": _current(line),
+        "bodies": sorted(
+            {min(bodies)}
+            | {
+                r["number"]
+                for r in line["revisions"]
+                if r["number"] in bodies and notebooks.BODY in r["changed_fields"]
+            }
+        )
+        if bodies
+        else [],
+    }
+
+
+def _held(lines: Iterable[dict[str, Any]]) -> Iterator[list[dict[str, Any]]]:
+    """``lines``, planned, in batches of at most :data:`BATCH` records and, unless one
+    record has more, :data:`BATCH_REVISIONS` revisions."""
+    batch: list[dict[str, Any]] = []
+    held = 0
+    for line in lines:
+        batch.append(line)
+        held += len(line["revisions"])
+        if len(batch) >= BATCH or held >= BATCH_REVISIONS:
+            yield batch
+            batch, held = [], 0
+    if batch:
+        yield batch
+
+
 def _current(line: dict[str, Any]) -> dict[str, Any]:
     """The entity's values at its latest revision: each table's latest row, merged."""
     latest: dict[str, dict[str, Any]] = {}
@@ -1299,8 +1364,10 @@ def _unique_clashes(
     form: Shape,
     values: dict[str, Any],
     entity_id: uuid.UUID,
-    bundled: set[uuid.UUID],
+    bundled: Container[str],
 ) -> Iterator[str]:
+    """A value of the record's another entity in the project has, unless that entity is
+    one of the bundle's records, ``bundled``, by ID: then the bundle says what it holds."""
     for part in form.parts:
         if part.entry:
             continue
@@ -1308,14 +1375,14 @@ def _unique_clashes(
             value = values.get(name)
             if not f.unique or f.removed or value is None:
                 continue
-            holder = (
+            holders = (
                 unique.rows(unique.key(part.model, name), [value])
                 .filter(project=project)
                 .exclude(entity_id=entity_id)
-                .exclude(entity_id__in=bundled)
-                .values_list("entity__hrid", flat=True)
-                .first()
+                .order_by("pk")
+                .values_list("entity_id", "entity__hrid")
             )
+            holder = next((h for i, h in holders if str(i) not in bundled), None)
             if holder is not None:
                 yield (
                     f"Its {f.label or name} {value} is {holder}'s here already: no two entities "
