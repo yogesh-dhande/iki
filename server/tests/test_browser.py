@@ -25,6 +25,7 @@ from conftest import S3_ACCESS_KEY, S3_SECRET_KEY
 from django.conf import settings
 from django.test import Client
 from iki_test_plugins import ensure_built
+from live_scim import live_token
 from org_world import LONGEST_HOST, World, build_world
 from playwright.sync_api import (
     Browser,
@@ -1224,7 +1225,6 @@ def test_the_admin_areas_pages_fit_a_phone_and_say_what_isnt_yours(
     actions look like the buttons they are. And /admin/, for someone none of it is for,
     says so without an error."""
     from iki_server.org.models import OrgRole, OrgRoleAssignment
-    from iki_server.scim import tokens
 
     OrgRoleAssignment.objects.create(user=world.users["org_admin"], role=OrgRole.COMPUTE_ADMIN)
     page = open_as("org_admin", "/admin/compute/")
@@ -1251,7 +1251,7 @@ def test_the_admin_areas_pages_fit_a_phone_and_say_what_isnt_yours(
     assert table.get_by_role("cell", name="Workers you run and register with a token").is_visible()
     page.context.close()
 
-    tokens.create(by=world.users["org_admin"])
+    live_token(world.users["org_admin"])
     page = open_as("org_admin", "/admin/sign-in/")
     page.set_viewport_size({"width": 390, "height": 844})
     look = "b => ((s) => [s.borderTopWidth, s.borderTopColor, s.color])(getComputedStyle(b))"

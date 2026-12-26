@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-11
+- Amended by [0404](0404-org-roles-reach-project-data-only-with-a-second-person.md): the operator makes the backend, container and VM tiers' registration tokens
 - Refines: [0042](0042-action-runs-and-jobs.md)
 
 ## Context

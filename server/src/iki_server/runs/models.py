@@ -1393,6 +1393,10 @@ class WorkerFederation(models.Model):
     keys_url = models.URLField(max_length=500)
     audience = models.CharField(max_length=500)
     subject = models.CharField(max_length=500)
+    #: Who trusted it. Its workers wait for someone else to approve them.
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True
+    )
     revoked_at = models.DateTimeField(null=True)
 
     class Meta:

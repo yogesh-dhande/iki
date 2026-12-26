@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-18
+- Amended by [0404](0404-org-roles-reach-project-data-only-with-a-second-person.md): the operator makes a login node's token
 - Refined by: [0167](0167-a-clusters-worker-watches-its-jobs-in-one-request.md), on how cancels reach a running job
 - Amends: [0009](0009-compute-tiers-and-templates.md),
   [0046](0046-how-iki-worker-runs-a-command.md)

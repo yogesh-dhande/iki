@@ -2,6 +2,7 @@
 
 - Status: Accepted (links by stable ID or verified email, amended by [0151](0151-a-first-sign-in-links-by-what-the-provider-vouches-for.md))
 - Date: 2026-11-09
+- Amended by [0404](0404-org-roles-reach-project-data-only-with-a-second-person.md): a SCIM token works once a second Org Admin approves it, and only the provisioning token changes who someone is before they sign in
 - Refines: [0023](0023-sso-only-sign-in-and-setup-link-wizard.md),
   [0024](0024-project-access-and-org-admin-boundaries.md),
   [0025](0025-append-only-audit-log-and-database-roles.md)

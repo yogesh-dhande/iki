@@ -54,6 +54,14 @@ def sign_in_settings(request: HttpRequest) -> HttpResponse:
             except ValueError as error:
                 raise org_services.Refused("Choose the overlap in whole hours.") from error
             new_token = tokens.create(by=me, overlap_hours=hours)
+        elif action == "approve_token":
+            try:
+                token_id = UUID(request.POST.get("token", ""))
+            except ValueError as error:
+                raise org_services.Refused("Choose a SCIM token to approve.") from error
+            tokens.approve(token_id, by=me)
+            messages.success(request, "Approved the SCIM token. Provisioning can use it now.")
+            return redirect(request.path)
         elif action == "revoke_token":
             try:
                 token_id = UUID(request.POST.get("token", ""))
@@ -123,7 +131,10 @@ def sign_in_settings(request: HttpRequest) -> HttpResponse:
             "switch": switch,
         }
     groups = ScimGroup.objects.select_related("team").annotate(size=Count("memberships"))
-    live = list(tokens.live().select_related("created_by").order_by("-created_at", "-pk"))
+    live = list(
+        tokens.live().select_related("created_by", "approved_by").order_by("-created_at", "-pk")
+    )
+    waiting = tokens.pending().select_related("created_by").first()
     return render(
         request,
         "scim/settings.html",
@@ -134,7 +145,9 @@ def sign_in_settings(request: HttpRequest) -> HttpResponse:
             "certificate_expiring": expires is not None
             and expires - timezone.now() < CERTIFICATE_WARNING,
             "tokens": live,
-            "can_rotate": len(live) == 1,
+            "waiting": waiting,
+            "can_approve": waiting is not None and waiting.created_by_id != me.pk,
+            "can_rotate": len(live) == 1 and waiting is None,
             "overlap_hours": tokens.DEFAULT_OVERLAP_HOURS,
             "max_overlap_hours": tokens.MAX_OVERLAP_HOURS,
             "new_token": new_token,

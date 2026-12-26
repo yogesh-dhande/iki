@@ -2,7 +2,8 @@
  * Compute → Workers, against a fake API: the workers and their state, approving a new
  * machine once its fingerprint is compared, rejecting, releasing and revoking one with a
  * reason, the cap on self-hosted workers, changing a self-hosted one's teams and labels,
- * and making and revoking registration tokens, a Slurm cluster's among them.
+ * making self-hosted registration tokens and revoking any, and a second Compute admin
+ * approving each machine from a token someone made.
  */
 
 import type { Schemas } from "@ikisci/sdk";
@@ -18,6 +19,8 @@ import { answer, calls, ME, page, problem, signedIn } from "./test-server";
 const COMPUTE_ADMIN = { ...ME.can, manage_compute: true };
 const GI = 1024 ** 3;
 const NOW = new Date().toISOString();
+/** Another Compute admin, who made the tokens the fixtures' machines register with. */
+const GRACE = { id: "00000000-0000-7000-8000-00000000a0b2", name: "Grace Hopper" };
 
 function worker(overrides: Partial<Schemas["WorkerOut"]> = {}): Schemas["WorkerOut"] {
   return {
@@ -37,6 +40,7 @@ function worker(overrides: Partial<Schemas["WorkerOut"]> = {}): Schemas["WorkerO
     plugins: [],
     registration: "00000000-0000-7000-8000-0000000000t1",
     registration_label: "GPU pool (us-east-1)",
+    made_by: [],
     teams: [],
     projects: [],
     labels: [],
@@ -61,7 +65,7 @@ function token(
     collection_only: false,
     hint: "k3Pz",
     auto_approve: false,
-    created_by: { id: ME.id, name: ME.name },
+    created_by: GRACE,
     created_at: NOW,
     expires_at: null,
     last_used_at: NOW,
@@ -323,6 +327,7 @@ describe("Compute → Workers", () => {
   it("makes a registration token and shows it once", async () => {
     const tokens: Schemas["WorkerRegistrationOut"][] = [];
     onWorkers([], tokens);
+    onScopes();
     answer("POST /api/v1/compute/registration-tokens", () => {
       tokens.push(token({ workers: 0 }));
       return { ...token({ workers: 0 }), token: "iki_reg_secret-value" };
@@ -336,6 +341,7 @@ describe("Compute → Workers", () => {
     expect(calls("POST", "/api/v1/compute/registration-tokens")).toEqual([]);
 
     await user.type(tokensCard.getByRole("textbox", { name: /What it’s for/ }), "GPU pool");
+    await user.click(await tokensCard.findByRole("checkbox", { name: "Chemistry" }));
     await user.selectOptions(tokensCard.getByRole("combobox", { name: /Expires/ }), "7");
     await user.click(tokensCard.getByRole("button", { name: "Make token" }));
     expect(await tokensCard.findByText("Copy the token now.")).toBeVisible();
@@ -343,7 +349,7 @@ describe("Compute → Workers", () => {
     const [made] = calls("POST", "/api/v1/compute/registration-tokens");
     const body = made?.body as { label: string; tier: string; expires_at: string };
     expect(body.label).toBe("GPU pool");
-    expect(body.tier).toBe("backend");
+    expect(body.tier).toBe("self_hosted");
     const days = (Date.parse(body.expires_at) - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(6.9);
     expect(days).toBeLessThan(7.1);
@@ -364,7 +370,6 @@ describe("Compute → Workers", () => {
     const { user } = await renderApp("/admin/compute/workers/");
     const card = section("Registration tokens");
     await user.type(await card.findByRole("textbox", { name: /What it’s for/ }), "Lab 3");
-    await user.selectOptions(card.getByRole("combobox", { name: /Tier/ }), "self_hosted");
     // A team first.
     await user.click(card.getByRole("button", { name: "Make token" }));
     expect(await card.findByText("Choose the teams whose runs it takes.")).toBeVisible();
@@ -386,8 +391,9 @@ describe("Compute → Workers", () => {
       teams: [CHEM.id],
       projects: [ASSAYS.id],
       labels: ["chromeleon", "lab-3"],
-      auto_approve: false,
     });
+    expect(made?.body).not.toHaveProperty("auto_approve");
+    expect(made?.body).not.toHaveProperty("slurm_cluster");
   });
 
   it("makes a collection-only token and shows the collector registration command", async () => {
@@ -406,7 +412,6 @@ describe("Compute → Workers", () => {
     const { user } = await renderApp("/admin/compute/workers/");
     const card = section("Registration tokens");
     await user.type(await card.findByRole("textbox", { name: /What it’s for/ }), "Plate reader");
-    await user.selectOptions(card.getByRole("combobox", { name: /Tier/ }), "self_hosted");
     await user.click(await card.findByRole("checkbox", { name: "Instrument collection only" }));
     await user.click(await card.findByRole("checkbox", { name: "Chemistry" }));
     await user.click(card.getByRole("button", { name: "Make token" }));
@@ -435,12 +440,11 @@ describe("Compute → Workers", () => {
         r.query.get("kind") === "team" ? [{ ...CHEM, team: null, team_id: null }] : [],
       );
     });
-    const { user } = await renderApp("/admin/compute/workers/");
+    await renderApp("/admin/compute/workers/");
     const tokens = await screen.findByRole("region", { name: "Registration tokens" });
     const workers = screen.getByRole("region", { name: "Workers" });
     // The form comes first: the long list is below it.
     expect(tokens.compareDocumentPosition(workers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await user.selectOptions(within(tokens).getByRole("combobox", { name: /Tier/ }), "self_hosted");
     expect(within(tokens).getByText("Loading teams…")).toBeVisible();
     // A finger on Make token as the teams answer: they wait for the press to end.
     fireEvent.pointerDown(within(tokens).getByRole("button", { name: "Make token" }));
@@ -472,7 +476,6 @@ describe("Compute → Workers", () => {
     });
     const { user } = await renderApp("/admin/compute/workers/");
     const tokens = await screen.findByRole("region", { name: "Registration tokens" });
-    await user.selectOptions(within(tokens).getByRole("combobox", { name: /Tier/ }), "self_hosted");
     expect(
       await within(tokens).findByText("Showing the first 20. Type to narrow them."),
     ).toBeVisible();
@@ -483,71 +486,38 @@ describe("Compute → Workers", () => {
     expect(within(tokens).queryByText(/Type to narrow them/)).not.toBeInTheDocument();
   });
 
-  it("makes a Container token for a Slurm cluster, and says to register on its login node", async () => {
-    const tokens: Schemas["WorkerRegistrationOut"][] = [];
-    onWorkers([], tokens);
-    answer(
-      "GET /api/v1/compute/slurm-clusters",
-      page([{ name: "hpc", templates: [], workers_online: 0, accounts: 0 }]),
+  it("makes self-hosted tokens only, and names the operator's command for pools", async () => {
+    onWorkers(
+      [],
+      [
+        token({
+          label: "HPC login node",
+          tier: "container",
+          slurm_cluster: "hpc",
+          created_by: null,
+          auto_approve: true,
+        }),
+      ],
     );
-    const made = token({
-      label: "HPC login node",
-      tier: "container",
-      slurm_cluster: "hpc",
-      workers: 0,
-    });
-    answer("POST /api/v1/compute/registration-tokens", () => {
-      tokens.push(made);
-      return { ...made, token: "iki_wreg_slurm-value" };
-    });
-    const { user } = await renderApp("/admin/compute/workers/");
+    await renderApp("/admin/compute/workers/");
     const card = section("Registration tokens");
-    await user.type(await card.findByRole("textbox", { name: /What it’s for/ }), "HPC login node");
-    // Only the container tier has Slurm clusters.
+    await card.findByRole("textbox", { name: /What it’s for/ });
+    expect(card.queryByRole("combobox", { name: /Tier/ })).not.toBeInTheDocument();
     expect(card.queryByRole("combobox", { name: /Slurm cluster/ })).not.toBeInTheDocument();
-    await user.selectOptions(card.getByRole("combobox", { name: /Tier/ }), "container");
-    const cluster = await card.findByRole("combobox", { name: /Slurm cluster/ });
-    expect(cluster).toHaveAccessibleDescription(/submits the runs of the cluster’s templates/);
-    await user.selectOptions(cluster, "hpc");
-    await user.click(card.getByRole("checkbox", { name: /Automatically approve workers/ }));
-    await user.click(card.getByRole("button", { name: "Make token" }));
-    expect(await card.findByText(/on a login node of hpc/)).toBeVisible();
-    expect(
-      card.getByText(
-        `iki-worker register --url ${window.location.origin} --token-file registration.txt`,
-      ),
-    ).toBeVisible();
-    expect(calls("POST", "/api/v1/compute/registration-tokens")[0]?.body).toMatchObject({
-      auto_approve: true,
-      tier: "container",
-      slurm_cluster: "hpc",
-      teams: [],
-      labels: [],
-    });
+    expect(card.queryByRole("checkbox", { name: /approve/i })).not.toBeInTheDocument();
+    expect(card.getByText("iki-server create_registration_token")).toBeVisible();
+    expect(calls("GET", "/api/v1/compute/slurm-clusters")).toEqual([]);
+    // The operator's tokens are listed with the rest.
     const row = (await card.findByRole("rowheader", { name: /HPC login node/ })).closest("tr");
     if (!row) throw new Error("no row");
+    expect(within(row).getByRole("rowheader")).toHaveTextContent("made by an operator");
     expect(within(row).getAllByRole("cell")[0]).toHaveTextContent(
-      "ContainerOn the Slurm cluster hpc",
+      "ContainerOn the Slurm cluster hpcAuto-approval",
     );
     expect(within(row).getByRole("link", { name: "hpc" })).toHaveAttribute(
       "href",
       "/admin/compute/slurm/",
     );
-  });
-
-  it("sends no Slurm cluster for other tiers", async () => {
-    onWorkers([], []);
-    answer("POST /api/v1/compute/registration-tokens", () => ({ ...token(), token: "x" }));
-    const { user } = await renderApp("/admin/compute/workers/");
-    const card = section("Registration tokens");
-    await user.type(await card.findByRole("textbox", { name: /What it’s for/ }), "GPU pool");
-    await user.click(card.getByRole("button", { name: "Make token" }));
-    await card.findByText("Copy the token now.");
-    expect(calls("GET", "/api/v1/compute/slurm-clusters")).toEqual([]);
-    expect(calls("POST", "/api/v1/compute/registration-tokens")[0]?.body).toMatchObject({
-      tier: "backend",
-      slurm_cluster: "",
-    });
   });
 
   it("shows the Slurm cluster a worker submits jobs to", async () => {
@@ -614,6 +584,7 @@ function waiting(overrides: Partial<Schemas["WorkerOut"]> = {}): Schemas["Worker
     key_fingerprint: FINGERPRINT,
     registration: "00000000-0000-7000-8000-0000000000t3",
     registration_label: "Lab 3 plate readers",
+    made_by: [GRACE],
     status: "pending",
     jobs: 0,
     running: [],
@@ -848,6 +819,49 @@ describe("Approving machines", () => {
     expect(calls("POST", path).map((c) => c.body)).toEqual([
       { reason: "Compared on site", workers: [PENDING_ID, second.id] },
     ]);
+  });
+
+  it("leaves a machine from my own token to another Compute admin", async () => {
+    const me = { id: ME.id, name: ME.name };
+    const other = waiting({ id: "00000000-0000-7000-8000-0000000000w7", name: "plate-reader-14" });
+    onWorkers(
+      [
+        waiting({ made_by: [me] }),
+        waiting({
+          id: "00000000-0000-7000-8000-0000000000w8",
+          name: "hplc-pc-9",
+          made_by: [me],
+          status: "quarantined",
+        }),
+        other,
+      ],
+      [token({ id: "00000000-0000-7000-8000-0000000000t3", label: "Mine", created_by: me })],
+    );
+    await renderApp("/admin/compute/workers/");
+    const workers = section("Workers");
+    const row = (name: RegExp) => {
+      const found = workers.getByRole("rowheader", { name }).closest("tr");
+      if (!found) throw new Error("no row");
+      return within(found);
+    };
+    await workers.findByRole("rowheader", { name: /plate-reader-12/ });
+    const mine = row(/plate-reader-12/);
+    expect(mine.queryByRole("button", { name: /^Approve/ })).not.toBeInTheDocument();
+    expect(mine.getByText("Another Compute admin approves it")).toBeVisible();
+    expect(mine.getByRole("button", { name: "Reject plate-reader-12" })).toBeVisible();
+    const held = row(/hplc-pc-9/);
+    expect(held.queryByRole("button", { name: /^Release/ })).not.toBeInTheDocument();
+    expect(held.getByText("Another Compute admin approves it")).toBeVisible();
+    // Grace's machine is mine to approve.
+    expect(
+      row(/plate-reader-14/).getByRole("button", { name: "Approve plate-reader-14" }),
+    ).toBeVisible();
+    // Nor does my token offer its waiting machines to me.
+    const tokens = section("Registration tokens");
+    const tokenRow = (await tokens.findByRole("rowheader", { name: /Mine/ })).closest("tr");
+    if (!tokenRow) throw new Error("no row");
+    expect(within(tokenRow).queryByRole("button", { name: /^Approve/ })).not.toBeInTheDocument();
+    expect(within(tokenRow).getByText("Another Compute admin approves it")).toBeVisible();
   });
 
   it("links an Auditor to each worker's entries in the audit log", async () => {

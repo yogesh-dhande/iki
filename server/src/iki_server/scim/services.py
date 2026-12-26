@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import UUID
 
+from allauth.socialaccount.models import SocialAccount
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
@@ -21,7 +22,7 @@ from iki_server.accounts.models import IdentityProvider, User, claim_placeholder
 from iki_server.audit import log as audit
 from iki_server.org.models import Project, Team, TeamMembership, TeamRole
 from iki_server.org.services import Refused
-from iki_server.scim.models import ScimGroup, ScimGroupMember
+from iki_server.scim.models import ScimGroup, ScimGroupMember, ScimToken
 
 #: How many names an audit event lists before only counting the rest.
 LISTED = 20
@@ -113,7 +114,27 @@ def _set_active(user: User, active: bool) -> None:
         assignments.roles_changed(actor=None, users=User.objects.filter(pk=user.pk))
 
 
-def provision(profile: Profile) -> User:
+#: Who someone is at the provider: what their first sign-in finds their account by.
+_IDENTITY_FIELDS = ("email", "scim_user_name", "scim_external_id")
+
+
+def _signed_in(user: User) -> bool:
+    signed_in: bool = SocialAccount.objects.filter(user=user).exists()
+    return signed_in
+
+
+def _check_owner(user: User, token: ScimToken) -> None:
+    """Until someone first signs in, who they are at the provider changes only through the
+    token that provisioned them (ADR 0404). Their first sign-in links their account by it."""
+    if user.scim_token != token.pk and not _signed_in(user):
+        raise ScimError(
+            403,
+            f"{user.email} hasn't signed in yet, and was provisioned with another SCIM token. "
+            "Only that token changes their externalId, userName or email until they sign in.",
+        )
+
+
+def provision(profile: Profile, *, token: ScimToken) -> User:
     """Creates a person, or takes over the matching account Iki already has.
 
     Someone who signed in before SCIM was turned on keeps their account,
@@ -146,6 +167,8 @@ def provision(profile: Profile) -> User:
             raise conflict(f"A person with userName or email {email} already exists.")
         adopted = bool(matches)
         user = matches[0] if adopted else User(email=email)
+        if adopted and user.scim_token is not None:
+            _check_owner(user, token)
         if not adopted:
             user.set_unusable_password()
         user.email = email
@@ -155,6 +178,7 @@ def provision(profile: Profile) -> User:
         user.scim_name = _names(profile)
         user.name = _full_name(user.scim_name) or user.name
         user.provisioned_at = timezone.now()
+        user.scim_token = token.pk
         if claim is not None and user == claim.account:
             claim_placeholder(user, claim.matched_by)
         was_active = user.is_active
@@ -174,7 +198,7 @@ def provision(profile: Profile) -> User:
 _PROFILE_FIELDS = ("email", "name", "scim_user_name", "scim_external_id", "scim_name")
 
 
-def update(user: User, profile: Profile) -> User:
+def update(user: User, profile: Profile, *, token: ScimToken) -> User:
     """Applies the given attributes; ``None`` leaves an attribute unchanged."""
     with transaction.atomic():
         if profile.active is False:
@@ -201,6 +225,8 @@ def update(user: User, profile: Profile) -> User:
             for f in _PROFILE_FIELDS
             if getattr(user, f) != before[f]
         }
+        if any(f in changes for f in _IDENTITY_FIELDS):
+            _check_owner(user, token)
         if changes:
             taken = User.objects.exclude(pk=user.pk).filter(
                 Q(email=user.email) | Q(scim_user_name=user.scim_user_name)

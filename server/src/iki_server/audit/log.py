@@ -355,6 +355,7 @@ ACTIONS: dict[str, str] = {
     "webhook.redelivered": "Sent a webhook delivery again",
     "webhooks.project_policy_changed": "Changed whether project Admins may add webhooks",
     "scim.token_created": "Created a SCIM token",
+    "scim.token_approved": "Approved a SCIM token",
     "scim.token_revoked": "Revoked a SCIM token",
     "scim.token_rotated": "Scheduled a SCIM token to expire during rotation",
     "scim.group_created": "Identity provider pushed a group",

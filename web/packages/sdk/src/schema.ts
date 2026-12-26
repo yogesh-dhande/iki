@@ -788,7 +788,11 @@ export interface paths {
          */
         get: operations["iki_server_api_compute_list_registrations"];
         put?: never;
-        /** Make a worker registration token */
+        /**
+         * Make a worker registration token
+         * @description A token for the teams' machines. Each machine that registers with it waits for a
+         *     Compute admin other than you to compare its fingerprint and approve it.
+         */
         post: operations["iki_server_api_compute_create_registration"];
         delete?: never;
         options?: never;
@@ -38992,6 +38996,11 @@ export interface components {
              * Format: date-time
              */
             last_seen_at: string;
+            /**
+             * Made By
+             * @description Who made the token, and the workload identity trust, it registered with. Another Compute admin approves it, releases it and gives it more projects' runs.
+             */
+            made_by: components["schemas"]["PersonRef"][];
             /** Name */
             name: string;
             /** Operating System */
@@ -39134,14 +39143,12 @@ export interface components {
              */
             workers: number;
         };
-        /** WorkerRegistrationIn */
+        /**
+         * WorkerRegistrationIn
+         * @description A token for some teams' own machines. The operator makes the tokens backend,
+         *     container and VM pools register with (`iki-server create_registration_token`).
+         */
         WorkerRegistrationIn: {
-            /**
-             * Auto Approve
-             * @description Approve workers registered with this token.
-             * @default false
-             */
-            auto_approve: boolean;
             /**
              * Collection Only
              * @description Its workers only collect instrument files.
@@ -39155,7 +39162,7 @@ export interface components {
             expires_at?: string | null;
             /**
              * Label
-             * @description What it's for, such as `GPU pool (us-east-1)`.
+             * @description What it's for, such as `Lab 3 HPLC PCs`.
              */
             label: string;
             /**
@@ -39169,18 +39176,14 @@ export interface components {
              */
             projects?: string[];
             /**
-             * Slurm Cluster
-             * @description Container tier: the Slurm cluster whose login node its worker runs on, as the deployment's Slurm templates name it.
-             * @default
-             */
-            slurm_cluster: string;
-            /**
              * Teams
              * @description Self-hosted: the teams whose runs its workers take. At least one.
              */
             teams?: string[];
             /**
              * Tier
+             * @description Only `self_hosted`: the operator makes the other tiers' tokens.
+             * @default self_hosted
              * @enum {string}
              */
             tier: "self_hosted" | "backend" | "container" | "vm";

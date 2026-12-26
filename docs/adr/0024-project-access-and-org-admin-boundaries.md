@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-09
+- Amended by [0404](0404-org-roles-reach-project-data-only-with-a-second-person.md): workers and provisioning keep its promise through the operator or a second person
 - Refines: [0003](0003-roles-and-permissions.md)
 
 ## Context

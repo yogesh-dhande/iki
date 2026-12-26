@@ -203,10 +203,10 @@ and your compute admins to review changes, with `CODEOWNERS` if you use it.
   [GCP deployment guide](../gcp/production/README.md#3-the-clusters-controllers)
 - Point Argo CD or Flux at each deployment: the Iki chart at the version in
   `iki.yaml`, with `values.yaml` and `image.yaml` as value files.
-- Once Iki is up, a Compute admin makes a backend-tier registration token.
-  For unattended replacement pods, explicitly opt into auto-approval by
+- Once Iki is up, the operator makes a backend-tier registration token by
   running `iki-server create_registration_token --operator "$USER" --tier backend --auto-approve --label ...`
-  in a web pod. Store it in the `iki-worker-registration` Secret
+  in a web pod (`--auto-approve` for unattended replacement pods). Only the
+  operator makes backend, container and VM tokens. Store it in the `iki-worker-registration` Secret
   (key `token`, ideally through your secrets manager) and turn on
   `backendWorkers` in `values.yaml`. When upgrading from bearer worker
   registrations, issue and stage the new bootstrap token before restarting

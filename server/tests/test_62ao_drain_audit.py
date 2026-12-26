@@ -32,6 +32,7 @@ from django.urls import path
 from django.utils import timezone
 from fake_idp import FakeIdP
 from fake_saml_idp import FakeSamlIdP
+from live_scim import live_token
 from org_world import build_world, post
 from preauthorisation_fixtures import PATH as BUDGETS
 from preauthorisation_fixtures import budget, priced_vm
@@ -82,7 +83,6 @@ from iki_server.oauth.models import Consent, GrantRestriction
 from iki_server.plugins.models import PluginMigration
 from iki_server.runs import catalog, endings, triggers
 from iki_server.runs.models import ActionRun, TriggerFiring, Worker, WorkerProof
-from iki_server.scim import tokens as scim_tokens
 from iki_server.tasks.models import TaskRecord
 from iki_server.tasks.runner import Runner
 
@@ -272,7 +272,7 @@ def test_browser_sessions_cannot_change_the_cutoff(kind: str) -> None:
 
 def test_scim_reads_cannot_change_the_cutoff() -> None:
     world = build_world()
-    client = Scim(scim_tokens.create(by=world.users["org_admin"]))
+    client = Scim(live_token(world.users["org_admin"]))
     _refused(
         lambda: client.client.get(
             "/scim/v2/Users", secure=True, HTTP_AUTHORIZATION=f"Bearer {client.token}"

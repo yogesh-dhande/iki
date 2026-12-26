@@ -14,6 +14,7 @@ from api_client import Api, problem
 from django.db import transaction
 from django.test import Client
 from django.utils import timezone
+from live_scim import live_token
 from org_world import World
 from test_bundle_imports import PUBLIC, SOURCE, applied, made_at, run_tasks, upload
 from test_bundle_imports import world as world  # a fixture
@@ -27,7 +28,6 @@ from iki_server.entities import services
 from iki_server.entities.models import Entity
 from iki_server.org.models import ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
-from iki_server.scim import tokens
 from iki_server.setup.models import Installation, PersonalPasskey
 from iki_server.signatures import services as signature_services
 from iki_server.signatures.models import Signature
@@ -622,7 +622,7 @@ def test_a_signature_imported_under_a_placeholder_verifies_once_another_address_
         other.delete()
     elif how == "occupied_id":
         address = "elin.lindqvist@institute.example.org"
-    token = tokens.create(by=world.users["org_admin"])
+    token = live_token(world.users["org_admin"])
     by_id = how in {"external_id", "occupied_id"}
     extra = {"externalId": f"uid-{editor.email.partition('@')[0]}"} if by_id else {}
     before = person(api, made, editor.email)

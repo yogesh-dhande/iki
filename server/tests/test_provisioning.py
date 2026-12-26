@@ -11,13 +11,14 @@ from browser import Browser, complete_saml_setup, complete_setup, path_of, saml_
 from django.test import Client
 from fake_idp import FakeIdP
 from fake_saml_idp import FakeSamlIdP
+from live_scim import live_token
 from org_world import post
 
 from iki_server.accounts import linking
 from iki_server.accounts.models import IdentityProvider, Protocol, User, UserSession
 from iki_server.audit.models import AuditEvent
 from iki_server.org import services as org_services
-from iki_server.org.models import Team, TeamMembership
+from iki_server.org.models import OrgRole, OrgRoleAssignment, Team, TeamMembership
 from iki_server.scim import tokens
 from iki_server.scim.models import ScimGroup
 
@@ -59,7 +60,7 @@ def admin() -> User:
 
 @pytest.fixture
 def token(admin_browser: Browser, admin: User) -> str:
-    return tokens.create(by=admin)
+    return live_token(admin)
 
 
 def refused(response: Any, reason_text: str) -> None:
@@ -293,7 +294,7 @@ def test_provisioned_people_link_through_saml_by_its_subject(
     client: Browser, saml_idp: FakeSamlIdP
 ) -> None:
     complete_saml_setup(client, saml_idp, "ada-1", {"email": "ada@example.com"})
-    token = tokens.create(by=User.objects.get())
+    token = live_token(User.objects.get())
     grace = provision(token, "grace@example.com", "Grace Hopper")
     alan = provision(token, "alan@example.com", "Alan Turing", externalId="alan-1")
     # A SAML assertion says nothing of whether its email attribute was verified.
@@ -322,7 +323,7 @@ def test_saml_links_by_an_address_it_says_it_verified(
     client: Browser, saml_idp: FakeSamlIdP
 ) -> None:
     complete_saml_setup(client, saml_idp, "ada-1", {"email": "ada@example.com"})
-    token = tokens.create(by=User.objects.get())
+    token = live_token(User.objects.get())
     grace = provision(token, "grace@example.com", "Grace Hopper")
     browser = Browser()
     attributes = {"email": "grace@example.com", "http://schemas.auth0.com/email_verified": "true"}
@@ -697,6 +698,23 @@ def test_an_org_admin_can_sign_anyone_out_everywhere(
 # --- The settings page --------------------------------------------------------------------
 
 
+def second_org_admin() -> Browser:
+    grace = User.objects.create_user("grace@example.com", "Grace Hopper")
+    OrgRoleAssignment.objects.create(user=grace, role=OrgRole.ORG_ADMIN)
+    browser = Browser()
+    browser.force_login(grace)
+    return browser
+
+
+def approve_on_page(approver: Browser) -> None:
+    """The second Org Admin approves the waiting token on Sign-in and provisioning."""
+    waiting = tokens.pending().get()
+    page = approver.get("/admin/sign-in/").content.decode()
+    assert f'aria-label="Approve SCIM token ending in {waiting.hint}"' in page
+    post(approver, "/admin/sign-in/", {"action": "approve_token", "token": str(waiting.pk)})
+    assert not tokens.pending().exists()
+
+
 def test_token_rotation_lists_both_credentials_and_shows_each_secret_once(
     admin_browser: Browser,
 ) -> None:
@@ -711,6 +729,9 @@ def test_token_rotation_lists_both_credentials_and_shows_each_secret_once(
     later = admin_browser.get("/admin/sign-in/").content.decode()
     assert first.group(1) not in later
     assert f"…{first.group(1)[-4:]}" in later
+    assert scim_status(first.group(1), "GET", "/Users")[0] == 401
+    approver = second_org_admin()
+    approve_on_page(approver)
     assert scim(first.group(1), "GET", "/Users")["totalResults"] == 0
     replaced = post(admin_browser, "/admin/sign-in/", {"action": "create_token"})
     rotated = replaced.content.decode()
@@ -719,19 +740,24 @@ def test_token_rotation_lists_both_credentials_and_shows_each_secret_once(
     assert f"…{first.group(1)[-4:]}" in rotated
     assert f"…{second.group(1)[-4:]}" in rotated
     assert "Last used" in rotated
-    assert "Expires <time" in rotated
+    approve_on_page(approver)
+    # The overlap starts when the replacement works.
+    assert "Expires <time" in admin_browser.get("/admin/sign-in/").content.decode()
     assert scim(first.group(1), "GET", "/Users")["totalResults"] == 0
     assert scim(second.group(1), "GET", "/Users")["totalResults"] == 0
     later = admin_browser.get("/admin/sign-in/").content.decode()
     assert first.group(1) not in later and second.group(1) not in later
     post(admin_browser, "/admin/sign-in/", {"action": "create_token"})
     assert tokens.live().count() == 2
+    assert tokens.pending().count() == 0  # two live tokens: neither is replaced again yet
     post(admin_browser, "/admin/sign-in/", {"action": "disable"})
     assert not tokens.scim_enabled()
     actions = list(
         AuditEvent.objects.filter(action__startswith="scim.token").values_list("action", flat=True)
     )
     assert sorted(actions) == [
+        "scim.token_approved",
+        "scim.token_approved",
         "scim.token_created",
         "scim.token_created",
         "scim.token_revoked",
@@ -768,3 +794,86 @@ def test_the_nav_shows_sign_in_settings_to_org_admins(admin_browser: Browser) ->
     # The sidebar's Admin opens the admin area (ADR 0176), whose own sidebar lists them.
     assert 'href="/admin/"' in admin_browser.get("/account/notifications/").content.decode()
     assert 'href="/admin/sign-in/"' in admin_browser.get("/admin/email/").content.decode()
+
+
+# --- Who someone is at the provider ----------------------------------------------------
+
+PATCH = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+
+
+def scim_status(token: str, method: str, path: str, body: Any = None) -> tuple[int, Any]:
+    response = Client().generic(
+        method,
+        "/scim/v2" + path,
+        json.dumps(body) if body is not None else "",
+        content_type="application/scim+json",
+        secure=True,
+        HTTP_AUTHORIZATION=f"Bearer {token}",
+    )
+    return response.status_code, json.loads(response.content) if response.content else None
+
+
+def second_token(admin: User) -> str:
+    """Another live token, beside the provider's, as a rotation makes."""
+    second = User.objects.create_user("grace@example.com", "Grace Hopper")
+    secret = tokens.create(by=admin)
+    tokens.approve(tokens.pending().get().pk, by=second)
+    return secret
+
+
+def test_until_someone_signs_in_only_the_token_that_provisioned_them_changes_who_they_are(
+    token: str, admin: User, fake_idp: FakeIdP
+) -> None:
+    rosalind = provision(token, "rosalind@example.com", "Rosalind Franklin", externalId="00u-r")
+    other = second_token(admin)
+    for change in ({"externalId": "ada-alt"}, {"userName": "alt@example.com"}):
+        status, body = scim_status(
+            other,
+            "PATCH",
+            f"/Users/{rosalind}",
+            {"schemas": [PATCH], "Operations": [{"op": "replace", "value": change}]},
+        )
+        assert status == 403, body
+        assert "provisioned with another SCIM token" in body["detail"]
+    status, body = scim_status(
+        other,
+        "PUT",
+        f"/Users/{rosalind}",
+        {"userName": "rosalind@example.com", "emails": [{"value": "alt@example.com"}]},
+    )
+    assert status == 403, body
+    # Deprovisioning and provisioning again doesn't hand the account to the other token.
+    assert scim_status(other, "DELETE", f"/Users/{rosalind}")[0] == 204
+    status, body = scim_status(
+        other,
+        "POST",
+        "/Users",
+        {"userName": "rosalind@example.com", "externalId": "ada-alt"},
+    )
+    assert status == 403, body
+    # Nobody signing in as the other identity becomes her.
+    response = sign_in(Browser(), fake_idp, {"sub": "ada-alt", "email": "alt@example.com"})
+    refused(response, "haven’t been given access yet")
+    assert not SocialAccount.objects.filter(uid="ada-alt").exists()
+    # The token that provisioned her still says who she is.
+    status, body = scim_status(
+        token, "POST", "/Users", {"userName": "rosalind@example.com", "externalId": "00u-r2"}
+    )
+    assert status == 201, body
+    assert User.objects.get(pk=rosalind).scim_external_id == "00u-r2"
+
+
+def test_once_someone_has_signed_in_any_live_token_keeps_their_profile(
+    token: str, admin: User, fake_idp: FakeIdP
+) -> None:
+    rosalind = provision(token, "rosalind@example.com", "Rosalind Franklin", externalId="r-1")
+    assert path_of(sign_in(Browser(), fake_idp, ROSALIND)) == "/"
+    other = second_token(admin)
+    status, body = scim_status(
+        other,
+        "PATCH",
+        f"/Users/{rosalind}",
+        {"schemas": [PATCH], "Operations": [{"op": "replace", "value": {"userName": "rf"}}]},
+    )
+    assert status == 200, body
+    assert body["userName"] == "rf"

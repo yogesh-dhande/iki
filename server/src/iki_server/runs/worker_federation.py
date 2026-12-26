@@ -101,6 +101,7 @@ def create(
         keys_url=keys_url,
         audience=audience,
         subject=subject,
+        created_by=by,
     )
     audit.record(
         "worker_federation.created",

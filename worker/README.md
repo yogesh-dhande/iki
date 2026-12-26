@@ -19,7 +19,8 @@ lab ([ADR 0112](../docs/adr/0112-self-hosted-workers-belong-to-teams.md)).
 A Compute admin registers each one, as for GitHub's self-hosted runners.
 Under **Compute → Workers** they make a self-hosted registration token for
 the teams whose runs it takes (perhaps only some of their projects), with
-its labels, such as `chromeleon` or `lab-3`. On the machine:
+its labels, such as `chromeleon` or `lab-3`. Another Compute admin approves
+each machine that registers with it. On the machine:
 
 ```sh
 iki-worker register --url https://iki.example.com --token-file /etc/iki/worker-registration
@@ -87,14 +88,20 @@ administrators' runbook.
 
 ## Running it on a deployment
 
-A Compute admin makes a registration token for a tier under Compute → Workers.
-For an install set up from code, an operator can make one inside the
-cluster instead; it prints only the token:
+The operator makes the registration token for a backend, container or VM
+pool inside the cluster; it prints only the token. Only the operator makes
+these, since their workers take every project's runs on their tier
+([ADR 0404](../docs/adr/0404-org-roles-reach-project-data-only-with-a-second-person.md)).
+Compute admins see them under Compute → Workers, and can revoke them there:
 
 ```sh
 kubectl exec -n iki deploy/iki-web -- iki-server create_registration_token --operator "$USER" \
   --tier backend --label "Backend pool"
 ```
+
+`--auto-approve` approves the pool's workers as they register, for pools that
+replace their machines unattended. `--slurm-cluster` names the cluster a
+container-tier login node submits to.
 
 Then:
 
@@ -278,7 +285,8 @@ owns the collector's state directory. Native filesystem events prompt a scan.
 Periodic scans also detect changes on shares that miss or delay those events.
 
 Under **Compute → Workers**, a Compute Admin makes a self-hosted registration
-token with **Instrument collection only** selected. The corresponding API
+token with **Instrument collection only** selected, and another Compute Admin
+approves each collector that registers with it. The corresponding API
 field is `collection_only` in `POST /api/v1/compute/registration-tokens`. Scope it
 to the instrument's projects and give it the labels its rules select. The
 collector reads the registration token from a file or the environment.
@@ -367,8 +375,8 @@ collector, file patterns and storage.
 
 ## Enrolling workers with a machine key
 
-Create a registration token under **Compute → Workers** and put it in a
-file readable by the service account. Run the registration as that account.
+Make a registration token (a self-hosted one under **Compute → Workers**, or
+the operator's for a pool) and put it in a file readable by the service account. Run the registration as that account.
 
 ```sh
 iki-worker register --url https://iki.example.com --token-file /etc/iki/worker-registration
@@ -416,8 +424,10 @@ cluster or cloud identity to issue a token for that audience.
 Set `IKI_WORKER_FEDERATION_ID` to the trust's UUID and `IKI_URL` to the
 deployment. The worker can enroll and refresh with platform-issued tokens
 and an in-memory proof key. A pool that creates short-lived machines can
-use an audited auto-approval registration. A manually operated machine
-can wait for fingerprint comparison. Revoking a federation ends its
+wait for approval like any other: a trust an Organization Admin adds never
+approves its workers itself, and neither its maker nor the registration
+token's maker approves them. A manually operated machine waits for
+fingerprint comparison the same way. Revoking a federation ends its
 workers' access.
 
 ### Device certificates
@@ -485,7 +495,10 @@ system, source address, registration token and labels. **Approve** shows the
 public fingerprint Iki holds, in groups of four, and takes the fingerprint
 the machine printed: Iki refuses an approval whose pasted fingerprint
 differs. Each approval, rejection, release from quarantine and revocation
-takes a reason, which the audit log keeps. A registration token with
+takes a reason, which the audit log keeps. Whoever made a worker's
+registration token, or the workload identity trust it registered through,
+doesn't approve it, release it, or give it more projects' runs: another
+Compute admin does, and the page offers it only to them. A registration token with
 machines waiting offers to approve those listed at once; the batch fits the
 cap or all stay pending, and a machine that registered meanwhile waits for
 its own approval. A quarantined worker has **Release** instead. Each row

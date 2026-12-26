@@ -11,6 +11,7 @@ from iki_server.org import permissions, services
 from iki_server.org.models import OrgRole, ProjectRole
 from iki_server.org.permissions import Action
 from iki_server.scim import services as scim
+from iki_server.scim.models import ScimToken
 from iki_server.scim.services import Profile, ScimError
 
 pytestmark = pytest.mark.django_db
@@ -80,8 +81,9 @@ def test_deactivating_removes_all_access(world: World) -> None:
 
 def test_scim_cannot_take_one_over(world: World) -> None:
     account = service_accounts.create("Pipeline", "", by=world.users["org_admin"])
+    token = ScimToken.objects.create(token_hash="0" * 64, hint="test")
     with pytest.raises(ScimError):
-        scim.provision(Profile(user_name=account.email, email=account.email))
+        scim.provision(Profile(user_name=account.email, email=account.email), token=token)
     account.refresh_from_db()
     assert not account.is_provisioned
 

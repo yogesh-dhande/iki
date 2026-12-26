@@ -8,6 +8,7 @@ import pytest
 from api_client import Api
 from fake_idp import FakeIdP
 from first_party_dependencies import PRODUCT_PLUGINS, ROOT
+from live_scim import live_token
 from org_world import World, build_world
 from test_calculations import _weighing
 from test_plugin_migrations import iki, migrate, sync
@@ -18,14 +19,13 @@ from test_states import ANALYST, roles
 from iki_server.org import permissions
 from iki_server.org.models import LabRoleGrant
 from iki_server.runs import calculations
-from iki_server.scim import tokens
 
 CALCULATION = "acme/protein.compute_properties"
 CALCULATION_REASON = "The laboratory is validating a new calculation."
 
 
 def enable_scim(world: World) -> str:
-    return tokens.create(by=world.users["org_admin"])
+    return live_token(world.users["org_admin"])
 
 
 def require_second_factor(world: World, idp: FakeIdP) -> None:

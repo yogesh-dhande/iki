@@ -96,6 +96,9 @@ class User(AbstractBaseUser):
     scim_user_name = models.CharField(max_length=254, blank=True, db_collation=CASE_INSENSITIVE)
     #: The SCIM name parts (``givenName``, ``familyName``, ...) the name is built from.
     scim_name = models.JSONField(default=dict, blank=True)
+    #: The SCIM token that provisioned them. Until they first sign in, only it changes who
+    #: they are at the provider (ADR 0404). Kept when they're deprovisioned.
+    scim_token = models.UUIDField(null=True, blank=True)
     #: A placeholder's: the deployment their records were imported from (ADR 0096). They
     #: can't sign in until the person they stand for does, and takes them over (ADR 0382).
     imported_from = models.TextField(blank=True, default="")

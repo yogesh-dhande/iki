@@ -14,6 +14,7 @@ from browser import Browser, complete_saml_setup, complete_setup, post_saml_resp
 from django.test import Client
 from fake_idp import FakeIdP
 from fake_saml_idp import EMAIL_FORMAT, FakeSamlIdP
+from live_scim import live_token
 from org_world import World
 from test_api_entities import api_as
 from test_saml import start_sign_in
@@ -22,7 +23,6 @@ from test_signatures import at_idp, lab, lot, oidc, start, world  # noqa: F401 -
 from iki_server.accounts.live_capture import EMAIL, GROUP_ID, OBJECT_ID, TENANT_ID, USER_ID
 from iki_server.accounts.models import IdentityProvider, User
 from iki_server.audit.models import AuditEvent
-from iki_server.scim import tokens
 
 pytestmark = pytest.mark.django_db
 FIXTURES = Path(__file__).parent / "data" / "live_idp"
@@ -72,7 +72,7 @@ def provision(external_id: str) -> str:
             "displayName": "Fixture Person",
             "externalId": external_id,
         },
-        tokens.create(by=admin),
+        live_token(admin),
         {},
     )
     assert answer.status_code == 201
@@ -240,7 +240,7 @@ def scim_fixtures() -> Iterator[tuple[list[dict[str, Any]], str]]:
 )
 def test_scim_requests_replay_in_order(steps: list[dict[str, Any]]) -> None:
     admin = User.objects.create_user(ADMIN["email"], ADMIN["name"])
-    token = tokens.create(by=admin)
+    token = live_token(admin)
     ids: dict[str, str] = {}
     for step in steps:
         path = substitute(step["path"], ids)

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-11
+- Amended by [0404](0404-org-roles-reach-project-data-only-with-a-second-person.md): the operator makes the backend pool's registration token
 - Refines: [0043](0043-workers-lease-jobs.md), [0047](0047-workers-run-only-the-code-a-run-was-launched-with.md)
 
 ## Context

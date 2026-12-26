@@ -19,6 +19,7 @@ from iki_server.entities.models import Entity, Revision
 from iki_server.org import registries
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.scim import services as scim
+from iki_server.scim.models import ScimToken
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]
@@ -45,7 +46,12 @@ def test_changed_author_matches_require_confirmation_with_the_same_placeholder_c
         return [entity]
 
     path = bundle_of(world, tmp_path, authors, source=SOURCE)
-    scim.update(second, scim.Profile(user_name="staff-2", email="staff-2@lab.example"))
+    # The identity provider provisioned them, with its token.
+    token = ScimToken.objects.create(token_hash="0" * 64, hint="test")
+    User.objects.filter(pk__in=[first.pk, second.pk]).update(scim_token=token.pk)
+    first.refresh_from_db()
+    second.refresh_from_db()
+    scim.update(second, scim.Profile(user_name="staff-2", email="staff-2@lab.example"), token=token)
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)
 
@@ -58,8 +64,8 @@ def test_changed_author_matches_require_confirmation_with_the_same_placeholder_c
     before = matches(made)
     assert before[first_email] == str(first.pk) and before[second_email] is None
     assert made["plan"]["counts"]["placeholders"] == 1
-    scim.update(first, scim.Profile(user_name="staff-1", email="staff-1@lab.example"))
-    scim.update(second, scim.Profile(email=second_email))
+    scim.update(first, scim.Profile(user_name="staff-1", email="staff-1@lab.example"), token=token)
+    scim.update(second, scim.Profile(email=second_email), token=token)
     people, records, revisions = (
         User.objects.count(),
         Entity.objects.count(),
