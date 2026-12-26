@@ -38,7 +38,8 @@ The sign-in is kept in your system's keychain: macOS Keychain, Windows
 Credential Manager, or the Secret Service on Linux. Where there's none, as on
 many servers and clusters, it's kept in a file only you can read
 (`~/.config/iki/credentials.json`). Access tokens last an hour and are renewed
-as needed.
+as needed. A sign-in lasts 30 days, or as long as your deployment sets; then
+`iki.NotSignedIn` asks you to run `iki.login()` again.
 
 For scripts and pipelines, set `IKI_URL` and `IKI_TOKEN` (a service account's
 token, say) instead. Nothing is stored then.

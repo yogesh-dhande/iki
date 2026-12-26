@@ -34,6 +34,12 @@ class Approval(models.TextChoices):
     BLOCKED = "blocked", "Blocked"
 
 
+#: What a client registers for itself (RFC 7591), as Iki stores it. A change is audited.
+REGISTERED = ("name", "redirect_uris", "authorization_grant_type", "client_type")
+#: What an Org Admin approves a client as: the name people see and where it sends them.
+APPROVED_AS = frozenset({"name", "redirect_uris"})
+
+
 class Client(AbstractApplication):
     approval = models.CharField(max_length=16, choices=Approval.choices, default=Approval.PENDING)
     approval_changed_by = models.ForeignKey(
@@ -79,8 +85,12 @@ class Client(AbstractApplication):
     @classmethod
     def from_db(cls, db: Any, field_names: Any, values: Any, **kwargs: Any) -> "Client":  # noqa: ANN401
         instance: Client = super().from_db(db, field_names, values, **kwargs)
-        instance._loaded_redirect_uris = instance.__dict__.get("redirect_uris")
+        instance._registered = instance._registration()
         return instance
+
+    def _registration(self) -> dict[str, Any]:
+        """What the client registered for itself, as stored: :data:`REGISTERED`."""
+        return {f: self.__dict__[f] for f in REGISTERED if f in self.__dict__}
 
     def clean(self) -> None:
         super().clean()
@@ -93,23 +103,29 @@ class Client(AbstractApplication):
             )
 
     def save(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
+        from iki_server.audit import log as audit
         from iki_server.oauth.services import initial_approval
 
         registering = self._state.adding and self.is_self_registered
+        loaded: dict[str, Any] = getattr(self, "_registered", {})
+        changed = {
+            f: [loaded[f], value]
+            for f, value in self._registration().items()
+            if f in loaded and loaded[f] != value
+        }
         if registering:
             self.approval = initial_approval()
         elif (
             self.is_self_registered
             and self.approval == Approval.APPROVED
-            and getattr(self, "_loaded_redirect_uris", self.redirect_uris) != self.redirect_uris
+            and changed.keys() & APPROVED_AS
         ):
-            # A client that changes where it sends people needs approving again.
+            # A client that changes the name people see or where it sends them needs
+            # approving again.
             self.approval = initial_approval()
         super().save(*args, **kwargs)
-        self._loaded_redirect_uris = self.redirect_uris
+        self._registered = self._registration()
         if registering:
-            from iki_server.audit import log as audit
-
             audit.record(
                 "oauth.client_registered",
                 target=self,
@@ -118,6 +134,12 @@ class Client(AbstractApplication):
                     "redirect_uris": self.redirect_uris.split(),
                     "approval": self.approval,
                 },
+            )
+        elif self.is_self_registered and changed:
+            audit.record(
+                "oauth.client_registration_changed",
+                target=self,
+                data={"changes": changed, "approval": self.approval},
             )
 
     @property
@@ -186,6 +208,24 @@ class Consent(models.Model):
         from django.utils import timezone
 
         return self.expires_at is not None and self.expires_at <= timezone.now()
+
+
+class TokenFamily(models.Model):
+    """When a chain of refresh tokens began: the sign-in that issued its first token.
+
+    Each refresh replaces the token but keeps its family, so a client that refreshes
+    every hour still signs in again once the family is as old as the refresh lifetime
+    (ADR 0403).
+    """
+
+    family = models.UUIDField(primary_key=True)
+    started_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "iki_oauth_token_family"
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["started_at"], name="iki_oauth_token_family_start")
+        ]
 
 
 class GrantRestriction(models.Model):

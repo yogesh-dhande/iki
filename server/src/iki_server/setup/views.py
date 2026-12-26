@@ -240,6 +240,7 @@ def _oidc_provider(
             "display_name": current.display_name,
             "issuer": current.issuer,
             "google_workspace_domains": ", ".join(current.google_workspace_domains),
+            "cilogon_allowed": ", ".join(current.cilogon_allowed),
             "client_id": current.client_id,
         }
         if current
@@ -274,6 +275,7 @@ def _oidc_provider(
                     provider.client_secret = data["client_secret"]
                 provider.token_auth_method = metadata.token_auth_method
                 provider.google_workspace_domains = data["google_workspace_domains"]
+                provider.cilogon_allowed = data["cilogon_allowed"]
                 provider.authorization_endpoint = metadata.authorization_endpoint
                 if existing:
                     provider.save(
@@ -284,6 +286,7 @@ def _oidc_provider(
                             "client_secret_encrypted",
                             "token_auth_method",
                             "google_workspace_domains",
+                            "cilogon_allowed",
                             "authorization_endpoint",
                             "updated_at",
                         ],

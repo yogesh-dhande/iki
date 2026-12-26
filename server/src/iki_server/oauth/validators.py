@@ -8,7 +8,7 @@ from oauth2_provider.models import get_device_grant_model
 from oauth2_provider.oauth2_validators import OAuth2Validator
 from oauthlib.oauth2.rfc8628.grant_types.device_code import DeviceCodeGrant
 
-from iki_server.oauth import exchange, redirects
+from iki_server.oauth import exchange, families, redirects
 
 #: Polling this much sooner than the interval allows for network jitter.
 POLL_TOLERANCE = timedelta(seconds=1)
@@ -95,6 +95,20 @@ class IkiValidator(OAuth2Validator):
         return bool(
             super().validate_redirect_uri(client_id, redirect_uri, request, *args, **kwargs)
         )
+
+    def validate_refresh_token(
+        self,
+        refresh_token: str,
+        client: Any,  # noqa: ANN401
+        request: Any,  # noqa: ANN401
+        *args: object,
+        **kwargs: object,
+    ) -> bool:
+        """A refresh token refreshes until its family is as old as the refresh lifetime
+        (ADR 0403). After that the person signs in again, at their identity provider."""
+        if not super().validate_refresh_token(refresh_token, client, request, *args, **kwargs):
+            return False
+        return not families.ended(request.refresh_token_instance)
 
     def save_bearer_token(self, token: Any, request: Any, *args: object, **kwargs: object) -> None:  # noqa: ANN401
         super().save_bearer_token(token, request, *args, **kwargs)

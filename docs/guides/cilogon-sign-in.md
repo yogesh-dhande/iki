@@ -33,17 +33,34 @@ configuration, copy the address already shown by the wizard.
 [Galaxy’s localhost registration example](https://galaxyproject.org/authnz/config/oidc/idps/cilogon/)
 
 After CILogon approves the registration, enter its client ID and secret
-into Iki’s setup wizard with the issuer `https://cilogon.org`. Iki uses
-authorization code with PKCE. Finish setup using an account CILogon can
-authenticate with an email address.
+into Iki’s setup wizard with the issuer `https://cilogon.org`, and say who
+can sign in (below). Iki uses authorization code with PKCE. Finish setup
+using an account CILogon can authenticate with an email address, from an
+institution you listed.
 
 ## Choose which institutions can sign in
 
-For a service limited to named institutions, ask CILogon to enforce a
-server-side authorization for your client using the institutions’
-entity IDs. This centralized restriction is available to CILogon subscribers.
-`idphint` changes the institutions people see in discovery. The signed
-token’s `idp` is the asserted institution.
+CILogon signs in people from thousands of institutions, and from personal
+Google, GitHub and ORCID accounts. Iki lets in only the ones you name in
+**Who can sign in**, separated by commas:
+
+- **An institution's identity provider ID**, as CILogon sends it in the
+  `idp` claim: usually its SAML entity ID, such as
+  `https://idp.example.edu/idp/shibboleth` or `urn:mace:incommon:example.edu`.
+  The institution’s IT team can tell you its entity ID.
+- **An email domain**, such as `example.edu`. Someone at that domain signs
+  in when CILogon’s ID token verifies their address. A domain doesn't
+  include its subdomains: list `med.example.edu` too if you need it.
+
+Setup needs at least one; there is no setting that lets everyone in.
+Anyone else sees a page asking them to contact an Iki administrator, and
+the audit log records the refusal. To add an institution later, run the
+setup link again. For operator bootstrap, set `cilogon_allowed` to the same
+comma-separated list.
+
+CILogon subscribers can also have CILogon enforce a server-side
+authorization for the client, and `idphint` changes the institutions people
+see in discovery. The signed token’s `idp` is the asserted institution.
 [CILogon’s FAQ on restricting institutions](https://sites.google.com/a/cilogon.org/www/faq)
 
 Iki takes the account key from CILogon’s `sub`. `idp`, `eppn`, `eptid`

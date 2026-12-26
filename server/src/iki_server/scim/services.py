@@ -117,7 +117,8 @@ def provision(profile: Profile) -> User:
     """Creates a person, or takes over the matching account Iki already has.
 
     Someone who signed in before SCIM was turned on keeps their account,
-    roles and history; it becomes managed by the identity provider.
+    roles and history; it becomes managed by the identity provider. It takes
+    over only an account the provider vouches for (:func:`_adoption_refused`).
     """
     if not profile.user_name:
         raise invalid("userName is required.")
@@ -145,29 +146,68 @@ def provision(profile: Profile) -> User:
         ):
             raise conflict(f"A person with userName or email {email} already exists.")
         adopted = bool(matches)
-        user = matches[0] if adopted else User(email=email)
-        if not adopted:
-            user.set_unusable_password()
-        user.email = email
-        user.email_verified_by = provider
-        user.scim_user_name = profile.user_name
-        user.scim_external_id = profile.external_id or ""
-        user.scim_name = _names(profile)
-        user.name = _full_name(user.scim_name) or user.name
-        user.provisioned_at = timezone.now()
-        if claim is not None and user == claim.account:
-            claim_placeholder(user, claim.matched_by)
-        was_active = user.is_active
-        user.is_active = True if not adopted else was_active
-        user.save()
-        audit.record(
-            "user.provisioned",
-            target=user,
-            data={"adopted": adopted, "external_id": user.scim_external_id},
+        claimed = adopted and matches[0] == getattr(claim, "account", None)
+        refusal = (
+            _adoption_refused(matches[0], provider, profile.external_id)
+            if adopted and not claimed
+            else ""
         )
-        if profile.active is not None:
-            _set_active(user, profile.active)
-    return user
+        if not refusal:
+            user = matches[0] if adopted else User(email=email)
+            if not adopted:
+                user.set_unusable_password()
+            user.email = email
+            user.email_verified_by = provider
+            user.scim_user_name = profile.user_name
+            user.scim_external_id = profile.external_id or ""
+            user.scim_name = _names(profile)
+            user.name = _full_name(user.scim_name) or user.name
+            user.provisioned_at = timezone.now()
+            if claim is not None and claimed:
+                claim_placeholder(user, claim.matched_by)
+            was_active = user.is_active
+            user.is_active = True if not adopted else was_active
+            user.save()
+            audit.record(
+                "user.provisioned",
+                target=user,
+                data={"adopted": adopted, "external_id": user.scim_external_id},
+            )
+            if profile.active is not None:
+                _set_active(user, profile.active)
+            return user
+    # Recorded on its own: the refusal changes nothing else.
+    audit.record(
+        "user.provisioning_refused",
+        target=matches[0],
+        data={"reason": refusal, "external_id": profile.external_id or ""},
+    )
+    raise conflict(
+        f"Someone already signs in to Iki as {email}, and the identity provider hasn't "
+        "verified that address for them. Send the person's ID at the provider as "
+        "externalId, or have them sign in once with a verified address."
+    )
+
+
+def _adoption_refused(
+    account: User, provider: IdentityProvider | None, external_id: str | None
+) -> str:
+    """Why SCIM can't take over ``account``, which someone already signs in to; "" if it can.
+
+    It can when the identity provider vouches that the account is this person's: it
+    verified the account's address itself, or the identity the account signs in with is
+    the provider's ID for the person, sent as ``externalId`` (ADR 0402). Anyone who put an
+    unverified address on their account gets no one else's.
+    """
+    if provider is None:
+        return "no_provider"
+    if account.email_verified_by_id == provider.pk:
+        return ""
+    if external_id:
+        signs_in_as = linking.identified_at(provider.issuer, [external_id])
+        if User.objects.filter(pk=account.pk).filter(signs_in_as).exists():
+            return ""
+    return "not_vouched"
 
 
 #: What SCIM can change about a person; a change to any of them is audited.

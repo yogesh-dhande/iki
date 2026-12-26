@@ -5,7 +5,9 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.core.validators import DomainNameValidator
 
+from iki_server.accounts import cilogon
 from iki_server.accounts.google_workspace import is_google
+from iki_server.accounts.oidc import CILOGON_ISSUER
 from iki_server.org.calendar import ZONE_LENGTH, validate_zone, zone_label, zone_names
 
 
@@ -86,6 +88,22 @@ class IdentityProviderForm(forms.Form):
         widget=forms.TextInput(attrs={"spellcheck": "false", "placeholder": "example.edu"}),
         help_text="For Google, enter the Workspace domains that can sign in, separated by commas.",
     )
+    cilogon_allowed = forms.CharField(
+        label="Who can sign in",
+        max_length=20_000,
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 3,
+                "spellcheck": "false",
+                "placeholder": "https://idp.example.edu/idp/shibboleth, example.edu",
+            }
+        ),
+        help_text=(
+            "Institutions’ identity provider IDs, or email domains, separated by commas. "
+            "Nobody else can sign in."
+        ),
+    )
     client_id = forms.CharField(
         label="Client ID",
         max_length=255,
@@ -148,6 +166,24 @@ class IdentityProviderForm(forms.Form):
             )
         else:
             data["google_workspace_domains"] = []
+        raw_allowed = data.get("cilogon_allowed", "")
+        if issuer == CILOGON_ISSUER:
+            try:
+                allowed = cilogon.parse(raw_allowed)
+            except ValidationError as error:
+                self.add_error("cilogon_allowed", error)
+            else:
+                if allowed:
+                    data["cilogon_allowed"] = allowed
+                else:
+                    self.add_error(
+                        "cilogon_allowed",
+                        "Enter at least one identity provider ID or email domain.",
+                    )
+        elif issuer and raw_allowed:
+            self.add_error("cilogon_allowed", "These apply only to CILogon.")
+        else:
+            data["cilogon_allowed"] = []
         return data
 
 
