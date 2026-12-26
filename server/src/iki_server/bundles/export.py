@@ -5,7 +5,9 @@ then ``bundle.json.sig``, this deployment's Ed25519 signature of ``bundle.json``
 then the NDJSON members ``bundle.json`` lists with their SHA-256s, ``contents.ndjson`` last;
 then the members ``contents.ndjson`` lists with theirs, each file's bytes once. Every part is
 bounded however large the project: a record's revisions are lines of their own, and the
-files' bytes are listed in ``contents.ndjson``, not ``bundle.json``.
+files' bytes are listed in ``contents.ndjson``, not ``bundle.json``. What writes them is
+bounded too (ADR 0401): it holds one record's history at a time, and writes each line as
+it reads it.
 """
 
 from __future__ import annotations
@@ -15,11 +17,13 @@ import datetime as dt
 import hashlib
 import io
 import json
+import sys
 import tarfile
 import tempfile
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, ItemsView, Iterable, Iterator, Mapping, ValuesView
 from dataclasses import asdict, dataclass, field
+from itertools import batched
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
@@ -101,16 +105,80 @@ class Exported:
     scanned_blobs: set[uuid.UUID]
 
 
+class _Records(Mapping[uuid.UUID, Entity]):
+    """Records going, by ID, in the order they were found. What's held of each is its ID,
+    type and who made it (ADR 0401): the records themselves are read again, a few hundred
+    at a time (:data:`_RECORDS`), as they're wanted, from the export's one snapshot."""
+
+    def __init__(self, entities: Iterable[Entity] = ()) -> None:
+        self._held: dict[uuid.UUID, tuple[str, Any]] = {}
+        for entity in entities:
+            self.add(entity)
+
+    def add(self, entity: Entity) -> None:
+        self._held[entity.pk] = (sys.intern(entity.type), entity.created_by_id)
+
+    def __getitem__(self, pk: uuid.UUID) -> Entity:
+        if pk not in self._held:
+            raise KeyError(pk)
+        return Entity.objects.select_related("entry").get(pk=pk)
+
+    def __iter__(self) -> Iterator[uuid.UUID]:
+        return iter(self._held)
+
+    def __len__(self) -> int:
+        return len(self._held)
+
+    def __contains__(self, pk: object) -> bool:
+        return pk in self._held
+
+    def values(self) -> ValuesView[Entity]:
+        return _Read(self)
+
+    def items(self) -> ItemsView[uuid.UUID, Entity]:
+        return _ReadItems(self)
+
+    def types(self) -> set[str]:
+        return {t for t, _ in self._held.values()}
+
+    def typed(self, which: Callable[[str], bool]) -> list[uuid.UUID]:
+        """Those of the types ``which`` picks, by ID."""
+        return [pk for pk, (t, _) in self._held.items() if which(t)]
+
+    def makers(self) -> set[Any]:
+        """Who made them: their users' IDs."""
+        return {made_by for _, made_by in self._held.values()}
+
+    def read(self, ids: Iterable[uuid.UUID] | None = None) -> Iterator[Entity]:
+        """The records ``ids``, or all of them, in that order."""
+        for chunk in batched(self._held if ids is None else ids, _RECORDS):
+            got = Entity.objects.select_related("entry").in_bulk(chunk)
+            for pk in chunk:
+                yield got[pk]
+
+
+class _Read(ValuesView[Entity]):
+    _mapping: _Records
+
+    def __iter__(self) -> Iterator[Entity]:
+        return self._mapping.read()
+
+
+class _ReadItems(ItemsView[uuid.UUID, Entity]):
+    _mapping: _Records
+
+    def __iter__(self) -> Iterator[tuple[uuid.UUID, Entity]]:
+        return ((e.pk, e) for e in self._mapping.read())
+
+
 @dataclass
 class _Found:
     """What the picked entities, and what they refer to, come to."""
 
-    entities: dict[uuid.UUID, Entity] = field(default_factory=dict)
+    entities: _Records = field(default_factory=_Records)
     #: The registry entries of the records going (ADR 0115): their values go, and their
     #: history when the project is told all of it (:func:`_entry_histories`).
-    entries: dict[uuid.UUID, Entity] = field(default_factory=dict)
-    #: Each entity's history rows, by table, oldest first.
-    history: dict[uuid.UUID, list[tuple[Part, dict[str, Any]]]] = field(default_factory=dict)
+    entries: _Records = field(default_factory=_Records)
     files: set[uuid.UUID] = field(default_factory=set)
     #: Whom their values name (ADR 0122): they go as the bundle's people.
     named: set[uuid.UUID] = field(default_factory=set)
@@ -311,10 +379,6 @@ def _collect(
     from iki_server.entities import notebook_amendments
 
     whole = picked is None
-    if picked is None:
-        picked = list(
-            Entity.objects.filter(owner_project=project, purged_at__isnull=True).order_by("pk")
-        )
     named: set[uuid.UUID] = set()
     if whole:
         for member in members.registered():
@@ -322,39 +386,40 @@ def _collect(
                 with cursors.consuming(member.names(project)) as ids:
                     named.update(ids)
     found = _find(project, picked, named)
-    entry_histories = _entry_histories(project, found)
-    amendments = notebook_amendments.chains(by, found.entities.values())
+    kept = _entry_histories(project, found)
+    amendments = notebook_amendments.chains(
+        by, found.entities.read(found.entities.typed(notebooks.is_entry))
+    )
     # Only a selection needs records. A whole project goes even with none yet: its setup,
     # saved searches and collection rules are its lab's work too (ADR 0378), and a move
     # leaves no project behind (ADR 0380).
     if not found.entities and not whole:
         raise ExportError("There's nothing to export: pick at least one entity.")
-    listed: list[dict[str, Any]] = []
-    revisions = list(
-        Revision.objects.filter(entity_id__in=found.entities).order_by("entity_id", "number")
-    )
     files = list(File.objects.filter(id__in=found.files).select_related("blob"))
-    signed = list(
-        Signature.objects.filter(entity_id__in=found.entities)
-        .select_related("withdrawal", "entity")
-        .order_by("entity_id", "signed_at", "pk")
-    )
     from iki_server.signatures import services as signatures
 
-    runs = _run_lines(found)
     references = found.outside.keys() | found.entities.keys() | found.entries.keys()
     # An imported trigger's recorded reason can identify its firing subject even
     # when the input remained on the source deployment.
     for run in found.runs.values():
         if run.via == "trigger" and run.imported:
             references.update(uuid.UUID(p["entity"]) for p in run.imported.get("inputs") or [])
+    # Each member's lines are written as they're read (ADR 0401): what they name is
+    # gathered as they go, and nothing holds them all.
+    written: dict[str, dict[str, Any]] = {}
+    named_by = _Named()
+    runs = _Lines(work / "runs.ndjson", "runs.ndjson")
     try:
-        for line in runs:
-            for pin in line.get("included", []):
-                references.update(uuid.UUID(i) for i in pin.get("covered_materials", []))
-            for attempt in line["attempts"]:
-                if output := attempt["output"]:
-                    references.update(output_refs.dependencies(output["document"]))
+        with contextlib.closing(runs):
+            for line in _run_lines(found):
+                for pin in line.get("included", []):
+                    references.update(uuid.UUID(i) for i in pin.get("covered_materials", []))
+                for attempt in line["attempts"]:
+                    if output := attempt["output"]:
+                        references.update(output_refs.dependencies(output["document"]))
+                named_by.people |= _run_people([line])
+                named_by.agents |= _run_agents([line])
+                runs.add(line)
         for compared in output_refs.comparison_dependencies(list(found.runs.values())).values():
             if compared is None:
                 raise output_refs.Unavailable
@@ -363,11 +428,30 @@ def _collect(
         raise ExportError(
             "Exporting these run results requires their reference types and source outputs."
         ) from error
+    written[runs.name] = runs.listed
+    signed = _Lines(work / "signatures.ndjson", "signatures.ndjson")
+    keys_used: set[str] = set()
     try:
-        for signature in signed:
-            references.update(signatures.signed_references(signature))
+        with (
+            cursors.rows(
+                Signature.objects.filter(entity_id__in=found.entities)
+                .select_related("withdrawal", "entity")
+                .order_by("entity_id", "signed_at", "pk"),
+                _ROWS,
+            ) as stream,
+            contextlib.closing(signed),
+        ):
+            for signature in stream:
+                references.update(signatures.signed_references(signature))
+                line = _signature(signature)
+                signed.add(line)
+                keys_used |= _keys_of(line)
+                named_by.people.add(signature.signer_id)
+                if (withdrawal := _withdrawal_of(signature)) is not None:
+                    named_by.people.add(withdrawal.by_id)
     except proof.Unexplained as error:
         raise ExportError("A signature in this bundle needs verified reference history.") from error
+    written[signed.name] = signed.listed
     # The optional members (ADR 0378), before the people and agents their lines name go
     # with the bundle's others, and the records they identify are checked with the rest.
     exporting = members.Exporting(
@@ -391,79 +475,43 @@ def _collect(
             scan.require_usable()
     except Problem as error:
         raise ExportError(error.detail) from error
-    withdrawals = [w for s in signed if (w := _withdrawal_of(s)) is not None]
-    entry_revisions = [r for revisions, _ in entry_histories.values() for r in revisions]
+    # A record's line, and each of its revisions a line of its member's history (ADR 0397),
+    # a record's history at a time.
+    for name, records in (
+        ("entries.ndjson", _entry_lines(found, kept, named_by)),
+        ("entities.ndjson", _entity_lines(found, amendments, named_by)),
+    ):
+        for m in _write_records(work, name, records):
+            written[m["path"]] = m
     people = (
         {by.pk}
-        | _run_people(runs)
         | {
             u
             for u in [
-                *(e.created_by_id for e in found.entities.values()),
-                *(r.user_id for r in revisions),
+                *found.entities.makers(),
                 *(f.created_by_id for f in files),
-                *(s.signer_id for s in signed),
-                *(w.by_id for w in withdrawals),
-                *(found.entries[e].created_by_id for e in entry_histories),
-                *(r.user_id for r in entry_revisions),
             ]
             if u is not None
         }
+        | {u for u in named_by.people if u is not None}
         | found.named
         | exporting.people
     )
     agents = (
-        {
-            a
-            for a in [
-                *(r.agent_id for r in [*revisions, *entry_revisions]),
-                *(f.agent_id for f in files),
-            ]
-            if a
-        }
-        | _run_agents(runs)
+        {a for a in (f.agent_id for f in files) if a}
+        | {a for a in named_by.agents if a}
         | exporting.agents
     )
-    by_entity: dict[uuid.UUID, list[Revision]] = {}
-    for r in revisions:
-        by_entity.setdefault(r.entity_id, []).append(r)
-    signature_lines = [_signature(s) for s in signed]
-    # A record's line, and each of its revisions a line of its member's history (ADR 0397).
     lines = {
         "people.ndjson": _people(people),
         "agents.ndjson": (_agent(a) for a in Agent.objects.filter(pk__in=agents).order_by("pk")),
         "files.ndjson": (_file(f) for f in sorted(files, key=lambda f: f.pk)),
-        "entries.ndjson": (
-            _entry(e, entry_histories.get(e.pk))
-            for e in sorted(found.entries.values(), key=lambda e: e.pk)
-        ),
-        "entities.ndjson": (
-            {
-                **_entity(e, by_entity.get(e.pk, []), found.history[e.pk]),
-                **(
-                    {"amendment_chain": _json(asdict(amendments[e.pk]))}
-                    if e.pk in amendments
-                    else {}
-                ),
-            }
-            for e in sorted(found.entities.values(), key=lambda e: e.pk)
-        ),
         "outside.ndjson": iter(_outside_lines(found, by)),
-        "runs.ndjson": iter(runs),
-        "signatures.ndjson": iter(signature_lines),
     }
-    paths = {}
     for name, rows in lines.items():
-        for m in (
-            _write_records(work, name, rows)
-            if name in reading.HISTORY
-            else [_write_lines(work / name, name, rows)]
-        ):
-            paths[m["path"]] = work / m["path"]
-            listed.append(m)
-    for member, written, _ in optional:
-        paths[member.path] = work / member.path
-        listed.append(written)
+        written[name] = _write_lines(work / name, name, rows)
+    listed = [*(written[name] for name in _MEMBERS), *(entry for _, entry, _ in optional)]
+    paths = {m["path"]: work / m["path"] for m in listed}
     blobs = sorted(
         {f.blob for f in files if not f.blob.registered_external}, key=lambda b: b.sha256
     )
@@ -493,15 +541,15 @@ def _collect(
         "selection": selection[:2000],
         **({"not_carried": coverage.not_carried(project)} if whole else {}),
         "plugins": _plugins(found),
-        "signing_keys": _signing_keys(signature_lines),
+        "signing_keys": _signing_keys(keys_used),
         "counts": {
             "entities": len(found.entities),
             "entries": len(found.entries),
-            "revisions": len(revisions),
+            "revisions": named_by.revisions,
             "files": len(files),
             "outside": len(found.outside) + len(found.outside_other),
-            "runs": len(runs),
-            "signatures": len(signed),
+            "runs": runs.count,
+            "signatures": signed.count,
             **{m.name: count for m, _, count in optional},
         },
         # The NDJSON members: contents.ndjson, listing the files' bytes, joins them as the
@@ -514,12 +562,20 @@ def _collect(
 # --- What goes ----------------------------------------------------------------------------------
 
 
-def _find(project: Project, picked: list[Entity], named: set[uuid.UUID]) -> _Found:
-    """What goes: ``picked``, what they refer to, and what the optional members' lines
-    ``named`` for a whole project (:attr:`members.Member.names`)."""
-    from iki_plugin_iki__core.models import NotebookEntry_amendment
+def _find(project: Project, picked: list[Entity] | None, named: set[uuid.UUID]) -> _Found:
+    """What goes: ``picked``, or every record the project owns that isn't purged if it's
+    None, what they refer to, and what the optional members' lines ``named`` for a whole
+    project (:attr:`members.Member.names`)."""
 
     found = _Found()
+    if picked is None:
+        queue = list(
+            Entity.objects.filter(owner_project=project, purged_at__isnull=True)
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
+        found.value_refs |= set(queue)
+        return _found(project, found, queue, named)
     for entity in picked:
         if entity.owner_project_id != project.pk:
             raise ExportError(
@@ -529,6 +585,15 @@ def _find(project: Project, picked: list[Entity], named: set[uuid.UUID]) -> _Fou
             raise ExportError(f"{entity.hrid}'s plugin was purged: only its tombstone is left.")
     queue = [e.pk for e in picked]
     found.value_refs |= set(queue)
+    return _found(project, found, queue, named)
+
+
+def _found(
+    project: Project, found: _Found, queue: list[uuid.UUID], named: set[uuid.UUID]
+) -> _Found:
+    """:func:`_find`, from the records ``queue`` picks."""
+    from iki_plugin_iki__core.models import NotebookEntry_amendment
+
     if named:
         records = _documents_named(project, found, named)
         queue.extend(records)
@@ -553,65 +618,78 @@ def _find(project: Project, picked: list[Entity], named: set[uuid.UUID]) -> _Fou
         # records, files and runs.
         writing: set[uuid.UUID] = set()
         written: set[uuid.UUID] = set()
-        for entity in Entity.objects.filter(pk__in=batch).select_related("entry"):
-            if entity.purged_at is not None:
-                found.outside[entity.pk] = "purged"
-                continue
-            if entity.registry_id is not None:
-                # A reference to a registry entry: the project's own record of it goes,
-                # and the entry's values with it.
-                record = Entity.objects.filter(entry=entity, owner_project=project).first()
-                if (
-                    record is None
-                    and entity.registry_id == project.registry_id
-                    and registry.is_lab_list(entity.type)
-                ):
-                    # A lab list's option (ADR 0270): the project's records name it without
-                    # holding it, and it goes by its code, which the importing registry's
-                    # list must have.
-                    found.entries[entity.pk] = entity
-                    queue.extend(_entry_refs(entity, found))
+        # A few hundred records are read at a time, and what they are is kept of each
+        # (:class:`_Records`), not the records themselves (ADR 0401).
+        for chunk in batched(sorted(batch), _RECORDS):
+            histories: list[Entity] = []
+            for entity in Entity.objects.filter(pk__in=chunk).select_related("entry"):
+                if entity.purged_at is not None:
+                    found.outside[entity.pk] = "purged"
                     continue
-                if record is None:
+                if entity.registry_id is not None:
+                    # A reference to a registry entry: the project's own record of it goes,
+                    # and the entry's values with it.
+                    record = Entity.objects.filter(entry=entity, owner_project=project).first()
+                    if (
+                        record is None
+                        and entity.registry_id == project.registry_id
+                        and registry.is_lab_list(entity.type)
+                    ):
+                        # A lab list's option (ADR 0270): the project's records name it without
+                        # holding it, and it goes by its code, which the importing registry's
+                        # list must have.
+                        found.entries.add(entity)
+                        queue.extend(_entry_refs(entity, found))
+                        continue
+                    if record is None:
+                        found.outside[entity.pk] = "another-project"
+                        continue
+                    found.entries.add(entity)
+                    queue.extend(_entry_refs(entity, found))
+                    queue.append(record.pk)
+                    continue
+                if entity.owner_project_id != project.pk:
                     found.outside[entity.pk] = "another-project"
                     continue
-                found.entries[entity.pk] = entity
-                queue.extend(_entry_refs(entity, found))
-                queue.append(record.pk)
-                continue
-            if entity.owner_project_id != project.pk:
-                found.outside[entity.pk] = "another-project"
-                continue
-            found.entities[entity.pk] = entity
-            if entity.entry is not None and entity.entry.pk not in found.entries:
-                found.entries[entity.entry.pk] = entity.entry
-                queue.extend(_entry_refs(entity.entry, found))
-            rows = _history(shape(entity.type), entity.pk)
-            found.history[entity.pk] = rows
-            latest: dict[str, dict[str, Any]] = {}
-            for part, values in rows:
-                latest[part.name] = values
-                written |= _in_document(part, values)
-                found.named |= {p for f, value in _named(part, values) for p in _uuids(value)}
-                for f, value in _of(part, values):
-                    targets = _uuids(value)
-                    if f.type == "file" or (f.items is not None and f.items.type == "file"):
-                        found.files |= targets
-                    else:
-                        referred |= targets
-            parts = {part.name: part for part in shape(entity.type).parts}
-            current = {
-                target
-                for part in parts.values()
-                if part.name in latest
-                for f, value in _of(part, latest[part.name])
-                if f.type == "ref" or (f.items is not None and f.items.type == "ref")
-                if not f.removed
-                for target in _uuids(value)
-            }
-            queue.extend(current)
-            found.value_refs |= current
-            writing |= {i for p, values in latest.items() for i in _in_document(parts[p], values)}
+                found.entities.add(entity)
+                if entity.entry is not None and entity.entry.pk not in found.entries:
+                    found.entries.add(entity.entry)
+                    queue.extend(_entry_refs(entity.entry, found))
+                histories.append(entity)
+            # What each one's history names, read a record's history at a time and not kept:
+            # the bundle's lines read it again as they're written (:func:`_with_history`).
+            with cursors.consuming(
+                _with_history(sorted(histories, key=lambda e: e.pk), revisions=False)
+            ) as streamed:
+                for entity, _, rows in streamed:
+                    latest: dict[str, dict[str, Any]] = {}
+                    for part, values in rows:
+                        latest[part.name] = values
+                        written |= _in_document(part, values)
+                        found.named |= {
+                            p for f, value in _named(part, values) for p in _uuids(value)
+                        }
+                        for f, value in _of(part, values):
+                            targets = _uuids(value)
+                            if f.type == "file" or (f.items is not None and f.items.type == "file"):
+                                found.files |= targets
+                            else:
+                                referred |= targets
+                    parts = {part.name: part for part in shape(entity.type).parts}
+                    current = {
+                        target
+                        for part in parts.values()
+                        if part.name in latest
+                        for f, value in _of(part, latest[part.name])
+                        if f.type == "ref" or (f.items is not None and f.items.type == "ref")
+                        if not f.removed
+                        for target in _uuids(value)
+                    }
+                    queue.extend(current)
+                    found.value_refs |= current
+                    writing |= {
+                        i for p, values in latest.items() for i in _in_document(parts[p], values)
+                    }
         if written:
             records = _documents_named(project, found, written)
             queue.extend(writing & records)
@@ -796,6 +874,82 @@ def _history(
     return sorted(rows, key=lambda r: r[1]["revision"])
 
 
+#: How many records' histories are read together, and how many rows each of their
+#: cursors holds at a time: what a bundle's writer holds doesn't grow with the project.
+_RECORDS = 500
+_ROWS = 100
+
+
+class _Rows:
+    """A query's rows, ordered by the entity they're of, taken an entity's at a time."""
+
+    def __init__(self, rows: Iterator[Any], entity: Callable[[Any], uuid.UUID]) -> None:
+        self._rows = rows
+        self._entity = entity
+        self._next = next(rows, None)
+
+    def of(self, entity_id: uuid.UUID) -> list[Any]:
+        """The rows of ``entity_id``: ask for each entity in the rows' order."""
+        taken = []
+        while self._next is not None and self._entity(self._next) == entity_id:
+            taken.append(self._next)
+            self._next = next(self._rows, None)
+        return taken
+
+
+def _with_history(
+    entities: Iterable[Entity],
+    *,
+    revisions: bool = True,
+    having: Callable[[Entity], bool] | None = None,
+) -> Iterator[tuple[Entity, list[Revision], list[tuple[Part, dict[str, Any]]]]]:
+    """Each of ``entities``, given in order of ID, with its revisions, if ``revisions``,
+    and its history's rows as :func:`_history` gives them: ``having`` says which have any to
+    read. A few hundred records' are read together, from cursors that each hold a fixed
+    number of rows, and one record's history is held at a time."""
+    for chunk in batched(entities, _RECORDS):
+        read = [e for e in chunk if having is None or having(e)]
+        of_table: dict[Any, list[uuid.UUID]] = {}
+        for e in read:
+            for part in shape(e.type).parts:
+                of_table.setdefault(part.history, []).append(e.pk)
+        with contextlib.ExitStack() as stack:
+
+            def streamed(query: Any, entity: Callable[[Any], uuid.UUID]) -> _Rows:  # noqa: ANN401 - a query
+                return _Rows(stack.enter_context(cursors.rows(query, _ROWS)), entity)
+
+            made = (
+                streamed(
+                    Revision.objects.filter(entity_id__in=[e.pk for e in read]).order_by(
+                        "entity_id", "number"
+                    ),
+                    lambda r: r.entity_id,
+                )
+                if revisions and read
+                else None
+            )
+            tables = {
+                history: streamed(
+                    history._default_manager.filter(entity_id__in=ids)
+                    .order_by("entity_id", "revision")
+                    .values(),
+                    lambda row: row["entity_id"],
+                )
+                for history, ids in of_table.items()
+            }
+            for e in chunk:
+                if having is not None and not having(e):
+                    yield e, [], []
+                    continue
+                rows = [
+                    (part, row)
+                    for part in shape(e.type).parts
+                    for row in tables[part.history].of(e.pk)
+                ]
+                rows.sort(key=lambda r: r[1]["revision"])
+                yield e, made.of(e.pk) if made is not None else [], rows
+
+
 def _of(part: Part, row: dict[str, Any]) -> Iterator[tuple[Field, Any]]:
     """Each ref or file field of a history row, with its value; a list of rows' (ADR 0137)
     as each such row field with its values in every row."""
@@ -834,8 +988,8 @@ def _uuids(value: Any) -> set[uuid.UUID]:  # noqa: ANN401 - a column's value
 def _plugins(found: _Found) -> list[dict[str, Any]]:
     """Each plugin with types or extensions in the bundle, as installed."""
     types: dict[str, dict[str, Any]] = {}
-    for entity in found.entities.values():
-        for name in registry.effective(entity.type).chain:
+    for type_name in sorted(found.entities.types()):
+        for name in registry.effective(type_name).chain:
             t = registry.types()[name]
             types[name] = {
                 "schema_version": t.schema_version,
@@ -1130,20 +1284,82 @@ def _since(s: Signature) -> dict[str, str] | None:
     return signatures.read_through(of, changes) or None
 
 
-def _signing_keys(lines: list[dict[str, Any]]) -> list[dict[str, str]]:
+def _keys_of(line: dict[str, Any]) -> set[str]:
+    """The keys a signature's line names: its own, and the one vouching for ``since``."""
+    return {line["key"], *([line["since"]["key"]] if line["since"] else [])}
+
+
+def _signing_keys(keys: Iterable[str]) -> list[dict[str, str]]:
     """The keys that signed the bundle's signatures, and vouch for what was done to their
-    records' history since, each with the deployment this one trusts it as: signed into
-    ``bundle.json``, so as trusted as the bundle."""
+    records' history since (:func:`_keys_of`), each with the deployment this one trusts
+    it as: signed into ``bundle.json``, so as trusted as the bundle."""
     trusted = signing_keys.trusted()
     ids = signing_keys.trusted_ids()
-    used = sorted(
-        {line["key"] for line in lines} | {line["since"]["key"] for line in lines if line["since"]}
-    )
     return [
         {"key": k, "deployment": trusted[k], **({"deployment_id": ids[k]} if ids.get(k) else {})}
-        for k in used
+        for k in sorted(set(keys))
         if k in trusted
     ]
+
+
+@dataclass
+class _Named:
+    """Whom the lines named so far, as they're written, and how many revisions of records
+    they held."""
+
+    people: set[uuid.UUID | None] = field(default_factory=set)
+    agents: set[uuid.UUID | None] = field(default_factory=set)
+    revisions: int = 0
+
+
+#: The NDJSON members every bundle has, in the order ``bundle.json`` lists them, before
+#: the optional members' (ADR 0378) and ``contents.ndjson``.
+_MEMBERS = (
+    "people.ndjson",
+    "agents.ndjson",
+    "files.ndjson",
+    "entries.ndjson",
+    "entry-history.ndjson",
+    "entities.ndjson",
+    "entity-history.ndjson",
+    "outside.ndjson",
+    "runs.ndjson",
+    "signatures.ndjson",
+)
+
+
+def _entity_lines(
+    found: _Found, amendments: dict[uuid.UUID, Any], named: _Named
+) -> Iterator[dict[str, Any]]:
+    """Each entity going, in order of ID, with its revisions and history, read as it's
+    written: who made its revisions are noted in ``named``."""
+    entities = found.entities.read(sorted(found.entities))
+    with cursors.consuming(_with_history(entities)) as streamed:
+        for e, revisions, rows in streamed:
+            named.revisions += len(revisions)
+            named.people.update(r.user_id for r in revisions)
+            named.agents.update(r.agent_id for r in revisions)
+            chain = amendments.get(e.pk)
+            yield {
+                **_entity(e, revisions, rows),
+                **({"amendment_chain": _json(asdict(chain))} if chain is not None else {}),
+            }
+
+
+def _entry_lines(found: _Found, kept: set[uuid.UUID], named: _Named) -> Iterator[dict[str, Any]]:
+    """Each registry entry going, in order of ID, with its history if it goes
+    (:func:`_entry_histories`): who registered it and made its revisions are noted in
+    ``named``."""
+    entries = found.entries.read(sorted(found.entries))
+    with cursors.consuming(_with_history(entries, having=lambda e: e.pk in kept)) as streamed:
+        for e, revisions, rows in streamed:
+            if e.pk not in kept:
+                yield _entry(e)
+                continue
+            named.people.add(e.created_by_id)
+            named.people.update(r.user_id for r in revisions)
+            named.agents.update(r.agent_id for r in revisions)
+            yield _entry(e, (revisions, rows))
 
 
 def _entry(
@@ -1170,13 +1386,12 @@ def _entry(
     return line
 
 
-def _entry_histories(
-    project: Project, found: _Found
-) -> dict[uuid.UUID, tuple[list[Revision], list[tuple[Part, dict[str, Any]]]]]:
-    """The history that goes with each registry entry (ADR 0378), by its ID: its revisions
-    and its tables' rows, as an entity's go. The files its past values named go too, and
-    the people they named, and what else they referred to is listed as outside, as an
-    entity's history's is.
+def _entry_histories(project: Project, found: _Found) -> set[uuid.UUID]:
+    """The registry entries whose history goes with them (ADR 0378), by ID: their
+    revisions and their tables' rows, as an entity's go. The files their past values named
+    go too, and the people they named, and what else they referred to is listed as outside,
+    as an entity's history's is. The history is read here a record's at a time and not
+    kept: :func:`_entry_lines` reads it again as it writes it.
 
     An entry goes without its history, as before, when the history isn't the project's to
     give:
@@ -1193,45 +1408,61 @@ def _entry_histories(
         if entry.superseded_by_id is None and not registry.is_lab_list(entry.type)
     ]
     if not ids:
-        return {}
+        return set()
     withheld = set(
         Revision.objects.filter(entity_id__in=ids)
         .exclude(entity_services.disclosing([project.pk]))
         .values_list("entity_id", flat=True)
+        .distinct()
     )
-    revisions: dict[uuid.UUID, list[Revision]] = {}
-    for r in Revision.objects.filter(entity_id__in=set(ids) - withheld).order_by(
-        "entity_id", "number"
-    ):
-        revisions.setdefault(r.entity_id, []).append(r)
-    out: dict[uuid.UUID, tuple[list[Revision], list[tuple[Part, dict[str, Any]]]]] = {}
+    kept = set(
+        Revision.objects.filter(entity_id__in=set(ids) - withheld)
+        .values_list("entity_id", flat=True)
+        .distinct()
+    )
     referred: set[uuid.UUID] = set()
-    for pk, made in revisions.items():
-        rows = _history(shape(found.entries[pk].type), pk)
-        out[pk] = (made, rows)
-        for part, values in rows:
-            found.named |= {p for _, value in _named(part, values) for p in _uuids(value)}
-            for f, value in _of(part, values):
-                if f.type == "file" or (f.items is not None and f.items.type == "file"):
-                    found.files |= _uuids(value)
-                else:
-                    referred |= _uuids(value)
+    entries = found.entries.read(sorted(kept))
+    with cursors.consuming(_with_history(entries, revisions=False)) as streamed:
+        for _, _, rows in streamed:
+            for part, values in rows:
+                found.named |= {p for _, value in _named(part, values) for p in _uuids(value)}
+                for f, value in _of(part, values):
+                    if f.type == "file" or (f.items is not None and f.items.type == "file"):
+                        found.files |= _uuids(value)
+                    else:
+                        referred |= _uuids(value)
     for target in referred - set(found.entities) - set(found.outside) - set(found.entries):
         found.outside[target] = "history"
-    return out
+    return kept
 
 
-def _run_lines(found: _Found) -> list[dict[str, Any]]:
+#: How many runs' lines are read and written together.
+_RUNS = 100
+
+
+def _run_lines(found: _Found) -> Iterator[dict[str, Any]]:
     """Each run, with what it read, its attempts and their logs, and what it did to what's
-    going, oldest first."""
-    ids = sorted(found.runs)
-    if not ids:
-        return []
-    going = set(found.entities)
-    runs = (
-        ActionRun.objects.filter(pk__in=ids)
-        .select_related("batch", "workflow", "reused_from", "reproduces", "approval", "consent")
+    going, oldest first: read a few runs at a time (:data:`_RUNS`)."""
+    if not found.runs:
+        return
+    ordered = list(
+        ActionRun.objects.filter(pk__in=list(found.runs))
         .order_by("created_at", "id")
+        .values_list("pk", flat=True)
+    )
+    for chunk in batched(ordered, _RUNS):
+        yield from _run_chunk(found, list(chunk))
+
+
+def _run_chunk(found: _Found, ids: list[uuid.UUID]) -> list[dict[str, Any]]:
+    """The lines of the runs ``ids``, in that order."""
+    going = found.entities
+    order = {pk: n for n, pk in enumerate(ids)}
+    runs = sorted(
+        ActionRun.objects.filter(pk__in=ids).select_related(
+            "batch", "workflow", "reused_from", "reproduces", "approval", "consent"
+        ),
+        key=lambda run: order[run.pk],
     )
     inputs: dict[uuid.UUID, list[dict[str, Any]]] = {}
     for i in RunInput.objects.filter(run_id__in=ids).order_by("run_id", "name", "position"):
@@ -1264,12 +1495,16 @@ def _run_lines(found: _Found) -> list[dict[str, Any]]:
             }
         )
     effects: dict[uuid.UUID, list[dict[str, Any]]] = {}
-    for e in RunEffect.objects.filter(run_id__in=ids, entity_id__in=going).order_by("id"):
+    for e in RunEffect.objects.filter(run_id__in=ids).order_by("id"):
+        if e.entity_id not in going:
+            continue
         effects.setdefault(e.run_id, []).append(
             {"entity": str(e.entity_id), "kind": e.kind, "revision": e.revision}
         )
     lineage: dict[uuid.UUID, list[dict[str, Any]]] = {}
-    for row in Lineage.objects.filter(run_id__in=ids, entity_id__in=going).order_by("id"):
+    for row in Lineage.objects.filter(run_id__in=ids).order_by("id"):
+        if row.entity_id not in going:
+            continue
         lineage.setdefault(row.run_id, []).append(
             {
                 "entity": str(row.entity_id),
@@ -1279,7 +1514,9 @@ def _run_lines(found: _Found) -> list[dict[str, Any]]:
             }
         )
     origins: dict[uuid.UUID, list[dict[str, Any]]] = {}
-    for o in ExternalOrigin.objects.filter(run_id__in=ids, entity_id__in=going).order_by("id"):
+    for o in ExternalOrigin.objects.filter(run_id__in=ids).order_by("id"):
+        if o.entity_id not in going:
+            continue
         origins.setdefault(o.run_id, []).append(
             {
                 "entity": str(o.entity_id),
@@ -1296,9 +1533,9 @@ def _run_lines(found: _Found) -> list[dict[str, Any]]:
             }
         )
     made_with: dict[uuid.UUID, list[dict[str, Any]]] = {}
-    for m in EntityMaking.objects.filter(
-        run_id__in=ids, entity_id__in=going, by=MadeBy.IKI
-    ).order_by("id"):
+    for m in EntityMaking.objects.filter(run_id__in=ids, by=MadeBy.IKI).order_by("id"):
+        if m.entity_id not in going:
+            continue
         made_with.setdefault(m.run_id, []).append(
             {
                 "entity": str(m.entity_id),
@@ -1309,9 +1546,9 @@ def _run_lines(found: _Found) -> list[dict[str, Any]]:
         )
     # The files each read or made, and how, of those going (ADR 0177).
     used: dict[uuid.UUID, list[dict[str, str]]] = {}
-    for f in RunFile.objects.filter(run_id__in=ids, file_id__in=found.files).order_by(
-        "run_id", "file_id", "role"
-    ):
+    for f in RunFile.objects.filter(run_id__in=ids).order_by("run_id", "file_id", "role"):
+        if f.file_id not in found.files:
+            continue
         used.setdefault(f.run_id, []).append({"file": str(f.file_id), "role": f.role})
     attempts: dict[uuid.UUID, list[dict[str, Any]]] = {}
     # Each attempt's output, as its command sent it: one that parked on an outside API's job
@@ -1475,7 +1712,7 @@ def _ref(row: Any) -> dict[str, str] | None:  # noqa: ANN401 - a batch or a run
     return {"id": str(row.pk), "hrid": row.hrid} if row is not None else None
 
 
-def _run_people(runs: list[dict[str, Any]]) -> set[uuid.UUID]:
+def _run_people(runs: Iterable[dict[str, Any]]) -> set[uuid.UUID]:
     found = {r["requested_by"] for r in runs} | {
         p
         for r in runs
@@ -1485,7 +1722,7 @@ def _run_people(runs: list[dict[str, Any]]) -> set[uuid.UUID]:
     return {uuid.UUID(p) for p in found if p}
 
 
-def _run_agents(runs: list[dict[str, Any]]) -> set[uuid.UUID]:
+def _run_agents(runs: Iterable[dict[str, Any]]) -> set[uuid.UUID]:
     found = {r["agent"] for r in runs} | {r["approval"]["agent"] for r in runs if r["approval"]}
     return {uuid.UUID(a) for a in found if a}
 
