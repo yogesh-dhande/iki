@@ -123,7 +123,8 @@ same either way.
   mass spectrometry raw files. Also use it when the facility must keep its
   data in its own bucket under its own retention and access rules. Before
   using it, have an administrator approve the bucket's prefix for registering
-  in place (`IKI_FILES_REGISTER_LOCATIONS`), and make sure the bucket keeps
+  in place for the project's team or the project itself
+  (`IKI_FILES_REGISTER_LOCATIONS`), and make sure the bucket keeps
   object versions. The PC writes with its own cloud credentials: an AWS
   profile, or Application Default Credentials.
 - **Auto** (`mode = "auto"`, the default when a `[bucket]` is set) registers

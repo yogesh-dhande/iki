@@ -13,10 +13,13 @@ included). Workbooks are untrusted, so before anything parses one:
   a workbook doesn't use, are refused.
 - Its XML declares no document type: OOXML never does, and a DTD is how XML's entity
   expansion attacks (the billion laughs) start.
+- In the same pass, its XML is parsed for how far each part's cells reach, as calamine
+  places them, so a sheet spanning over :data:`MAX_CELLS` cells is refused before
+  calamine builds the whole grid of it in memory, however few cells it holds.
 
 Then `python-calamine` (Rust's calamine) reads the cells. A sheet has at most
-:data:`MAX_ROWS` rows and :data:`MAX_COLUMNS` columns; a cell, at most Excel's 32,767
-characters.
+:data:`MAX_ROWS` rows, :data:`MAX_COLUMNS` columns and :data:`MAX_CELLS` cells from its
+first to its last; a cell, at most Excel's 32,767 characters.
 
 A CSV file is UTF-8 (with or without its byte order mark), UTF-16 with its mark, or
 failing those Windows-1252, as Excel writes it on Windows. Its separator is a comma, a
@@ -28,14 +31,18 @@ from __future__ import annotations
 import codecs
 import csv
 import datetime as dt
+import functools
 import io
+import re
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from pyexpat import ExpatError, ParserCreate
 from typing import IO, Any
 
 __all__ = [
+    "MAX_CELLS",
     "MAX_COLUMNS",
     "MAX_ROWS",
     "MAX_SIZE",
@@ -64,6 +71,9 @@ MAX_PARTS = 10_000
 MAX_ROWS = 1_000_000
 #: The most columns: more than any table of records has.
 MAX_COLUMNS = 1_000
+#: The most cells a sheet may span, its rows times its columns from A1 to its last cell:
+#: calamine holds them all in memory, empty ones too, at 32 bytes each.
+MAX_CELLS = 10_000_000
 #: The longest cell, as Excel allows.
 MAX_CELL = 32_767
 #: The most sheets a workbook may have.
@@ -74,6 +84,12 @@ SAMPLE_ROWS = 30
 SAMPLE_COLUMNS = 60
 
 _ZIP = b"PK\x03\x04"
+#: In a part's bytes as they are: the start of a row's or a cell's tag, prefixed or not; an
+#: ``r`` attribute's cell reference or row number; and one that may go on past them.
+_ROW_OR_CELL_TAG = re.compile(rb"[<:](row|c)(?=[ \t\r\n/>])")
+_REFERENCE = re.compile(rb"r[ \t\r\n]*=[ \t\r\n]*[\"']([A-Za-z]*)([0-9]+)[\"']")
+_OPEN_REFERENCE = re.compile(rb"r[ \t\r\n]*(?:=[ \t\r\n]*(?:[\"'][A-Za-z]*[0-9]*)?)?\Z")
+_DOCTYPE = "Its XML declares a document type, which workbooks don't: it isn't a workbook Iki reads."
 _OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _READ = 1024 * 1024
 _SEPARATORS = ",;\t|"
@@ -402,6 +418,9 @@ def _check_zip(path: Path) -> None:
             grown = 0
             xml = part.filename.endswith((".xml", ".rels"))
             tail = b""
+            # Every part, whatever its name: calamine reads a sheet wherever the workbook
+            # says it is.
+            extent = _Extent()
             try:
                 with archive.open(part) as stream:
                     while block := stream.read(_READ):
@@ -415,15 +434,137 @@ def _check_zip(path: Path) -> None:
                         if xml:
                             window = tail + block
                             if b"<!DOCTYPE" in window or b"<!ENTITY" in window:
-                                raise Unreadable(
-                                    "Its XML declares a document type, which workbooks don't: "
-                                    "it isn't a workbook Iki reads."
-                                )
+                                raise Unreadable(_DOCTYPE)
                             tail = block[-16:]
+                        extent.feed(block)
+                if not extent.close():
+                    # calamine reads XML leniently: past what's well-formed, count what the
+                    # cells could reach.
+                    reach = _Reach()
+                    with archive.open(part) as again:
+                        while block := again.read(_READ):
+                            reach.feed(block)
+                    if reach.cells() > MAX_CELLS:
+                        raise _too_many_cells()
             except (zipfile.BadZipFile, EOFError, OSError, ValueError) as error:
                 raise Unreadable(f"It's damaged: {_first(error)}") from None
             except RuntimeError as error:  # an encrypted part, as zipfile says it
                 raise Unreadable(f"It can't be read: {_first(error)}") from None
+
+
+class _Extent:
+    """How far a part's cells reach, as calamine places them: a row at its ``r``, or one
+    past the row before; a cell at its ``r``, or one column past the cell before it in its
+    row. Raises :class:`Unreadable` once they span over :data:`MAX_CELLS`, for a part that's
+    well-formed XML; one that isn't is measured by :class:`_Reach`."""
+
+    def __init__(self) -> None:
+        self.row = -1
+        self.column = -1
+        self.rows = 0
+        self.columns = 0
+        self._parser: Any = ParserCreate()
+        self._parser.buffer_text = True
+        self._parser.StartElementHandler = self._start
+        self._parser.StartDoctypeDeclHandler = self._doctype
+        self._well_formed = True
+
+    def feed(self, block: bytes) -> None:
+        if self._well_formed:
+            try:
+                self._parser.Parse(block, False)
+            except ExpatError:
+                self._well_formed = False
+
+    def close(self) -> bool:
+        """Whether the part was well-formed XML, and so measured."""
+        if self._well_formed:
+            try:
+                self._parser.Parse(b"", True)
+            except ExpatError:
+                self._well_formed = False
+        return self._well_formed
+
+    def _doctype(self, *_: object) -> None:
+        raise Unreadable(_DOCTYPE)
+
+    def _start(self, name: str, attributes: dict[str, str]) -> None:
+        # calamine finds cells by their local names, whatever their prefix, and reads only
+        # an unprefixed `r`. This runs for every element, so it's quick for the rest.
+        if name != "c" and name != "row":
+            if ":" not in name:
+                return
+            name = name.rpartition(":")[2]
+            if name != "c" and name != "row":
+                return
+        found = attributes.get("r", "")
+        letters = found.rstrip("0123456789")
+        number = found[len(letters) :]
+        if name == "row":
+            self.row = int(number) - 1 if number and not letters else self.row + 1
+            self.column = -1
+            row = self.row
+        elif number and letters.isalpha() and letters.isascii():
+            row, self.column = int(number) - 1, _column_index(letters)
+        else:
+            row, self.column = self.row, self.column + 1
+        if row >= self.rows or self.column >= self.columns:
+            self.rows = max(self.rows, row + 1)
+            self.columns = max(self.columns, self.column + 1)
+            if self.rows * self.columns > MAX_CELLS:
+                raise _too_many_cells()
+
+
+class _Reach:
+    """The most rows and columns a part's cells could reach, read from its bytes as they
+    are, however calamine tokenizes them: past its furthest ``r``, as many more as it has
+    row and cell tags. That's few for an image or other binary part."""
+
+    def __init__(self) -> None:
+        self.row = self.column = self.row_tags = self.cell_tags = 0
+        self._tail: bytes | None = b""
+
+    def feed(self, block: bytes) -> None:
+        if self._tail is None:
+            return
+        found = self._tail + block
+        # What may go on in the next block is read again with it: a tag's last bytes, or an
+        # `r` whose value hasn't ended yet, unless it's longer than any workbook's would be.
+        open_reference = _OPEN_REFERENCE.search(found)
+        references_end = open_reference.start() if open_reference else len(found)
+        if len(found) - references_end > _READ:
+            self.row = self.column = MAX_CELLS
+            self._tail = None
+            return
+        held = max(0, min(references_end, len(found) - 4))
+        tags = _ROW_OR_CELL_TAG.findall(found, 0, held + 4)
+        rows = tags.count(b"row")
+        self.row_tags += rows
+        self.cell_tags += len(tags) - rows
+        if references := _REFERENCE.findall(found, 0, references_end):
+            letters, numbers = zip(*references, strict=True)
+            self.row = max(self.row, max(map(int, numbers)))
+            self.column = max(self.column, max(_column_index(c.decode()) + 1 for c in set(letters)))
+        self._tail = found[held:]
+
+    def cells(self) -> int:
+        return (self.row + self.row_tags + 1) * (self.column + self.cell_tags + 1)
+
+
+def _too_many_cells() -> Unreadable:
+    return Unreadable(
+        f"A sheet in it spans over {MAX_CELLS:,} cells, from A1 to its last: split it into "
+        "smaller sheets."
+    )
+
+
+@functools.lru_cache(maxsize=4096)
+def _column_index(letters: str) -> int:
+    """``A`` → 0, ``Z`` → 25, ``AA`` → 26."""
+    index = 0
+    for letter in letters.upper():
+        index = index * 26 + ord(letter) - ord("A") + 1
+    return index - 1
 
 
 def _is_utf8(path: Path) -> bool:

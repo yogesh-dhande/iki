@@ -160,7 +160,9 @@ module "access" {
     historical_kms_key_arns = module.storage.historical_file_key_arns
     prefix                  = var.files_prefix
   }
-  register_locations = var.register_locations
+  register_locations = [
+    for l in var.register_locations : { bucket_arn = l.bucket_arn, prefix = l.prefix, kms_key_arn = l.kms_key_arn }
+  ]
   external_secrets = {
     secret_arns = values(module.secrets.secret_arns)
     kms_key_arn = module.secrets.kms_key_arn

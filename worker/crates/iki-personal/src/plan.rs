@@ -8,9 +8,12 @@ use crate::release::Laptops;
 /// Iki's own port on the laptop, and its files' at the next one.
 pub const PORT: u16 = 8460;
 /// The guest's floor: what the guest's own preflight needs (deploy/installer/preflight.py),
-/// 8 GiB available after Ubuntu's own use, 4 CPUs and 40 GiB for data after the system.
+/// 10.5 GiB of memory with 10 GiB available after Ubuntu's own use, 4 CPUs and 40 GiB for
+/// data after the system. The guest's kernel keeps about a third of a GiB of what it's
+/// given, so the guest gets 11 GiB: with the 4 GiB its own system keeps, a 16 GB laptop,
+/// which reports 15.5 GiB or more, runs it (ADR 0402).
 pub const MIN_CPUS: u32 = 4;
-pub const MIN_MEMORY_GIB: u64 = 10;
+pub const MIN_MEMORY_GIB: u64 = 11;
 pub const MIN_DISK_GIB: u64 = 56;
 /// What macOS or Windows keeps for itself beside the guest.
 const HOST_MEMORY_GIB: u64 = 4;
@@ -482,6 +485,35 @@ mod tests {
         );
     }
 
+    /// A 16 GB laptop reports 16 GiB, or a little less when its firmware or graphics keep
+    /// some: from 15.5 GiB it runs Iki's guest, keeping 4 GiB for itself.
+    #[test]
+    fn a_16_gb_laptop_runs_the_guest_and_keeps_its_own_4_gib() {
+        let half = GIB / 2;
+        for memory in [16 * GIB, 15 * GIB + half] {
+            let mut mac = mac();
+            mac.memory = memory;
+            assert_eq!(failed(&run(&mac, Kind::Lima)), Vec::<&str>::new());
+            let mut windows = windows();
+            windows.memory = memory;
+            windows.wsl.as_mut().expect("wsl").memory = Some(MIN_MEMORY_GIB * GIB);
+            assert_eq!(failed(&run(&windows, Kind::Wsl)), Vec::<&str>::new());
+            // WSL's own default is half the computer's memory, which is too little.
+            windows.wsl.as_mut().expect("wsl").memory = None;
+            let found = run(&windows, Kind::Wsl);
+            assert_eq!(failed(&found), ["memory"]);
+            assert!(found.iter().any(|c| c.detail.contains("memory=11GB")));
+        }
+        // Below 15 GiB, macOS or Windows would keep less than its 4 GiB.
+        let mut small = mac();
+        small.memory = 15 * GIB - 1;
+        assert_eq!(failed(&run(&small, Kind::Lima)), ["memory"]);
+        let mut small = windows();
+        small.memory = 15 * GIB - 1;
+        small.wsl.as_mut().expect("wsl").memory = Some(MIN_MEMORY_GIB * GIB);
+        assert_eq!(failed(&run(&small, Kind::Wsl)), ["memory"]);
+    }
+
     #[test]
     fn a_mac_is_refused_for_what_it_lacks_and_told_why() {
         let mut facts = mac();
@@ -549,7 +581,7 @@ mod tests {
         );
         let memory = found.iter().find(|c| c.id == "memory").expect("memory");
         assert!(
-            memory.detail.contains("memory=10GB under [wsl2]"),
+            memory.detail.contains("memory=11GB under [wsl2]"),
             "{}",
             memory.detail
         );
@@ -566,7 +598,7 @@ mod tests {
         // Its .wslconfig can give WSL enough, on a computer that can spare it.
         facts = windows();
         facts.memory = 16 * GIB;
-        facts.wsl.as_mut().expect("wsl").memory = Some(10 * GIB);
+        facts.wsl.as_mut().expect("wsl").memory = Some(11 * GIB);
         assert!(failed(&run(&facts, Kind::Wsl)).is_empty());
         facts.memory = 13 * GIB;
         let found = run(&facts, Kind::Wsl);

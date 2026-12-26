@@ -61,7 +61,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.server-wasm.outputs.artifact-id }}
           path: ${{ runner.temp }}/server-wasm
-      - name: Build the server images and both installer archives
+      - name: Build the first-party images and both installer archives
         env:
           ARCH: ${{ matrix.arch }}
         run: |
@@ -83,8 +83,8 @@ jobs:
           printf '%s\n' 'subjectAltName=IP:127.0.0.1' 'extendedKeyUsage=serverAuth' > "$work/mirror.ext"
           openssl x509 -req -in "$work/mirror.csr" -CA mirror-ca.crt -CAkey "$work/mirror-ca.key" \
             -CAcreateserial -days 3 -extfile "$work/mirror.ext" -out mirror.crt 2>/dev/null
-          python3 -IB -c 'import json, sys; print(json.dumps(dict(zip(["version", "next_version", "owner", "repository"], sys.argv[1:]))))' \
-            "$version" "$next_version" "$owner" "$repository" > inputs.json
+          python3 -IB -c 'import json, sys; print(json.dumps(dict(zip(["version", "next_version", "owner", "repository", "worker_repository"], sys.argv[1:]))))' \
+            "$version" "$next_version" "$owner" "$repository" "$worker_repository" > inputs.json
           ls -la
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

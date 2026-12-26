@@ -1,8 +1,8 @@
 name: Publish images
 
 # Builds the server and worker images, first-party plugins' images (ADR 0065), and
-# the first-party server image, the server with every first-party plugin, that the
-# installer runs (ADR 0400), for amd64 and arm64 on native runners, scans each
+# the first-party server and worker images, each with every first-party plugin, that
+# the installer runs (ADRs 0400 and 0402), for amd64 and arm64 on native runners, scans each
 # platform image, then publishes each as a multi-arch image that is:
 #   - signed with cosign (keyless: the signature is bound to this workflow's
 #     GitHub OIDC identity, so there is no signing key to leak);
@@ -207,14 +207,16 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  # The server image just built, with every plugin in plugins/ at this commit, as a lab's
-  # config repository adds its plugins (scripts/ci/first-party-image.sh).
+  # The server and worker images just built, each with every plugin in plugins/ at this
+  # commit, as a lab's config repository adds its plugins (scripts/ci/first-party-image.sh).
   build-first-party:
-    name: Build iki-server-first-party ${{ matrix.platform }}
+    name: Build iki-${{ matrix.kind }}-first-party ${{ matrix.platform }}
     needs: [server-wasm, build]
     strategy:
       fail-fast: true
       matrix:
+        kind: [server, worker]
+        arch: [amd64, arm64]
         include:
           - arch: amd64
             platform: linux/amd64
@@ -223,7 +225,8 @@ jobs:
             platform: linux/arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    # The worker builds every plugin's environments.
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write # push the platform image by digest
@@ -236,19 +239,20 @@ jobs:
         with:
           artifact-ids: ${{ needs.server-wasm.outputs.artifact-id }}
           path: ${{ runner.temp }}/server-wasm
-      - name: Download the server image's digest for this platform
+      - name: Download the stock image's digest for this platform
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: built-${{ matrix.arch }}-iki-server
-          path: ${{ runner.temp }}/server
+          name: built-${{ matrix.arch }}-iki-${{ matrix.kind }}
+          path: ${{ runner.temp }}/stock
       - name: Image names
         id: name
         env:
           OWNER: ${{ github.repository_owner }}
           ARCH: ${{ matrix.arch }}
+          KIND: ${{ matrix.kind }}
         run: |
-          echo "image=ghcr.io/${OWNER,,}/iki-server-first-party" >> "$GITHUB_OUTPUT"
-          echo "server=ghcr.io/${OWNER,,}/iki-server@$(cat "$RUNNER_TEMP/server/digest-$ARCH")" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${OWNER,,}/iki-$KIND-first-party" >> "$GITHUB_OUTPUT"
+          echo "stock=ghcr.io/${OWNER,,}/iki-$KIND@$(cat "$RUNNER_TEMP/stock/digest-$ARCH")" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
@@ -263,13 +267,14 @@ jobs:
         id: build
         env:
           IMAGE: ${{ steps.name.outputs.image }}
-          SERVER: ${{ steps.name.outputs.server }}
+          STOCK: ${{ steps.name.outputs.stock }}
+          KIND: ${{ matrix.kind }}
           PLATFORM: ${{ matrix.platform }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
           REVISION: ${{ github.sha }}
         run: |
           # Untagged until the scan below passes and the publish job tags it.
-          IKI_SERVER_WASM="$RUNNER_TEMP/server-wasm" scripts/ci/first-party-image.sh "$SERVER" \
+          IKI_SERVER_WASM="$RUNNER_TEMP/server-wasm" scripts/ci/first-party-image.sh "$KIND" "$STOCK" \
             --platform "$PLATFORM" --metadata-file "$RUNNER_TEMP/image.json" \
             --label "org.opencontainers.image.revision=$REVISION" \
             --label "org.opencontainers.image.source=$SOURCE" \
@@ -293,7 +298,7 @@ jobs:
         run: printf '%s' "$DIGEST" > "digest-$ARCH"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: built-${{ matrix.arch }}-iki-server-first-party
+          name: built-${{ matrix.arch }}-iki-${{ matrix.kind }}-first-party
           path: |
             sbom-${{ matrix.arch }}.cdx.json
             digest-${{ matrix.arch }}
@@ -310,6 +315,7 @@ jobs:
           - iki-server
           - iki-server-first-party
           - iki-worker
+          - iki-worker-first-party
           - iki-protein-structure-tools
           - iki-protein-alignment-tools
           - iki-dna-alignment-tools
@@ -524,9 +530,9 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
-      # The release manifest names this index as the installer's image (ADR 0400).
+      # The release manifest names these indexes as the installer's images (ADRs 0400, 0402).
       - name: Match the signed first-party index to both verified platform builds
-        if: matrix.image == 'iki-server-first-party' && github.ref_type == 'tag'
+        if: endsWith(matrix.image, '-first-party') && github.ref_type == 'tag'
         env:
           REF: ${{ steps.name.outputs.image }}@${{ steps.index.outputs.digest }}
           DIGEST: ${{ steps.index.outputs.digest }}
@@ -538,13 +544,13 @@ jobs:
               ([.manifests[] | [.platform.os, .platform.architecture, .digest]] | sort)
                 == [["linux", "amd64", $amd64], ["linux", "arm64", $arm64]]
             '
-          mkdir verified-first-party-index
-          printf '%s\n' "$DIGEST" > verified-first-party-index/digest
+          mkdir verified-index
+          printf '%s\n' "$DIGEST" > verified-index/digest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.image == 'iki-server-first-party' && github.ref_type == 'tag'
+        if: endsWith(matrix.image, '-first-party') && github.ref_type == 'tag'
         with:
-          name: verified-first-party-index
-          path: verified-first-party-index/
+          name: verified-${{ matrix.image }}-index
+          path: verified-index/
           if-no-files-found: error
           overwrite: true
           retention-days: 7

@@ -1,6 +1,6 @@
 # 0400. A one-machine installation runs every first-party plugin
 
-- Status: Accepted
+- Status: Accepted (a backend run on one machine runs on the installation's own worker, amended by [0402](0402-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md))
 - Date: 2026-12-25
 - Amends: [0357](0357-stock-deployments-record-an-explicit-empty-plugin-lock.md)
   (the installer runs a first-party image, not a stock one),
@@ -77,27 +77,10 @@ a worker, by its size. Self-hosted runs keep `needs_worker`.
 
 ### Next: a backend worker on one machine
 
-The second step runs the backend actions on the same machine, so every
-first-party action that needs no container works there:
-
-- **The worker image.** The release also builds `iki-server-first-party`'s
-  worker, from `deploy/worker.Dockerfile` with the same lock: about 2.8 GB
-  per architecture, with every plugin's built environments. It is scanned,
-  signed, attested and pinned in the manifest's `first_party` block beside
-  the server image.
-- **The token.** The installer makes a backend-tier registration token
-  through `iki-server`, as an approved one, stores it in a Secret, and
-  gives it to the chart's `backendWorkers.registrationToken`. A rotation
-  and a restore make a new one, and an upgrade keeps it.
-- **One worker pod.** `backendWorkers.replicas: 1`, its server URL inside
-  the cluster, sized to the machine: one job at a time.
-- **Memory.** The install preflight adds the worker's memory to what it
-  asks of the machine, which may raise the 8 GiB minimum.
-- **Container-tier actions.** The five first-party environments that run
-  as container images (protein structure and alignment, DNA alignment,
-  antibody numbering and antibody structure) need the container tier. On
-  one machine, a run of one says it needs a deployment with a container
-  tier, rather than waiting.
+The second step runs the backend actions on the same machine, from a
+first-party worker image of the same release, and says that a
+container-tier action needs a deployment with a container tier
+([ADR 0402](0402-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)).
 
 ## Consequences
 

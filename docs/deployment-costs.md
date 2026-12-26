@@ -50,13 +50,15 @@ allow for that extra 512 MiB per deployment, cluster services, scheduled
 jobs and spare capacity for rollouts and disruptions.
 
 The one-server installer already reserved 512 MiB for its single tasks pod
-with a 1 GiB limit. Its minimum is 8.5 GiB of RAM, with 8 GiB of it
+with a 1 GiB limit. Its minimum is 10.5 GiB of RAM, with 10 GiB of it
 available. With bundled PostgreSQL, file storage and scanning, the running
-application pods request 4,060 MiB on the smallest machine. The database
-requests its shared_buffers plus 512 MiB, and both grow with the machine
-([ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md)). The
-other pods' limits add up to 8.75 GiB. The database's limit is the RAM that
-Ubuntu, k3s, Iki's other pods and the restore test leave it. Size the server
+application pods request 6,108 MiB on the smallest machine, 2,048 MiB of it
+for the worker that runs backend actions
+([ADR 0402](adr/0402-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)).
+The database requests its shared_buffers plus 512 MiB, and both grow with
+the machine ([ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md)).
+The other pods' limits add up to 10.75 GiB. The database's limit is the RAM
+that Ubuntu, k3s, Iki's other pods, the restore test and the worker leave it. Size the server
 for the load you expect if several services can peak together.
 
 The AWS root uses nine VPC service endpoints and one for RDS. Pricing each at

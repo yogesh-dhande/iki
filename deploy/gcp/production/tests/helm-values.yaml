@@ -36,6 +36,7 @@ files:
   bucketAliases: {}
   bucket: iki-test-files-iki-test-project
   prefix: ""
+  registerLocations: []
 images:
   registryAliases: {}
 ingress:

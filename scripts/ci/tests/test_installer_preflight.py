@@ -3,6 +3,7 @@
 import json
 import os
 import platform
+import re
 from datetime import date
 from pathlib import Path
 from typing import Never
@@ -48,6 +49,9 @@ def write_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 "server_image": (
                     f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server-first-party@sha256:{'a' * 64}"
                 ),
+                "worker_image": (
+                    f"ghcr.io/{OWNER_PLACEHOLDER}/iki-worker-first-party@sha256:{'e' * 64}"
+                ),
                 "plugin_lockfile_sha256": "d" * 64,
                 "plugins": ["iki/dna", "iki/plasmid", "iki/samples"],
             }
@@ -73,7 +77,9 @@ def ubuntu(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(range(4)), raising=False)
     monkeypatch.setattr(preflight, "memory_total", lambda: preflight.MIN_MEMORY_TOTAL)
-    monkeypatch.setattr(preflight, "memory_available", lambda: 8 * preflight.GIB)
+    monkeypatch.setattr(
+        preflight, "memory_available", lambda: preflight.MIN_MEMORY_GIB * preflight.GIB
+    )
     monkeypatch.setattr(preflight, "disk_available", lambda _: 40 * preflight.GIB)
     monkeypatch.setattr(preflight, "conflicting_ports", lambda *_: [])
     monkeypatch.setattr(preflight, "resolves_to", lambda *_: True)
@@ -160,17 +166,17 @@ GIB, MIB = preflight.GIB, preflight.MIB
 @pytest.mark.parametrize(
     ("total", "limit", "kept", "settings"),
     [
-        # The smallest machine: 6.5 GiB for everything else, and the floor.
-        (8.5 * GIB, 2048, 1024, ("512MB", "1536MB", "4MB", "128MB", "1024MB")),
-        # The drill's smallest guest, and the managed laptop guests' 10 GiB.
-        (9 * GIB, 2560, 1152, ("640MB", "1920MB", "4MB", "160MB", "1280MB")),
-        (10 * GIB, 3584, 1408, ("896MB", "2688MB", "6MB", "224MB", "1792MB")),
-        (16 * GIB, 9728, 2944, ("2432MB", "7296MB", "18MB", "608MB", "4096MB")),
-        (32 * GIB, 26112, 7040, ("6528MB", "19584MB", "48MB", "1024MB", "4096MB")),
+        # The smallest machine: 8.5 GiB for everything else, and the floor.
+        (10.5 * GIB, 2048, 1024, ("512MB", "1536MB", "4MB", "128MB", "1024MB")),
+        # The drill's smallest guest, and the managed laptop guests' 12 GiB.
+        (11 * GIB, 2560, 1152, ("640MB", "1920MB", "4MB", "160MB", "1280MB")),
+        (12 * GIB, 3584, 1408, ("896MB", "2688MB", "6MB", "224MB", "1792MB")),
+        (16 * GIB, 7680, 2432, ("1920MB", "5760MB", "14MB", "480MB", "3840MB")),
+        (32 * GIB, 24064, 6528, ("6016MB", "18048MB", "45MB", "1024MB", "4096MB")),
         # shared_buffers reaches its cap at a 32 GiB database.
-        (38.5 * GIB, 32768, 8704, ("8192MB", "24576MB", "61MB", "1024MB", "4096MB")),
-        (64 * GIB, 58880, 8704, ("8192MB", "44160MB", "64MB", "1024MB", "4096MB")),
-        (256 * GIB, 255488, 8704, ("8192MB", "191616MB", "64MB", "1024MB", "4096MB")),
+        (40.5 * GIB, 32768, 8704, ("8192MB", "24576MB", "61MB", "1024MB", "4096MB")),
+        (64 * GIB, 56832, 8704, ("8192MB", "42624MB", "64MB", "1024MB", "4096MB")),
+        (256 * GIB, 253440, 8704, ("8192MB", "190080MB", "64MB", "1024MB", "4096MB")),
     ],
 )
 def test_the_database_is_sized_from_the_machine(
@@ -212,16 +218,16 @@ def test_the_restore_tests_database_is_the_floor_on_every_machine() -> None:
 @pytest.mark.parametrize(
     ("total", "available", "passed", "detail"),
     [
-        (8.5 * GIB, 8.1 * GIB, True, "8.5 GiB of RAM, 8.1 GiB available. PostgreSQL gets "
-         "2.00 GiB of memory, with shared_buffers 512 MiB."),
-        (64 * GIB, 62 * GIB, True, "PostgreSQL gets 57.50 GiB of memory, with shared_buffers "
+        (10.5 * GIB, 10.1 * GIB, True, "10.5 GiB of RAM, 10.1 GiB available. PostgreSQL "
+         "gets 2.00 GiB of memory, with shared_buffers 512 MiB."),
+        (64 * GIB, 62 * GIB, True, "PostgreSQL gets 55.50 GiB of memory, with shared_buffers "
          "8192 MiB."),
-        # An 8 GiB machine: its kernel leaves less than Iki needs.
-        (7.7 * GIB, 7.4 * GIB, False, "This machine has 7.7 GiB of memory, and Iki needs 8.5 "
-         "GiB: 6.5 GiB for Ubuntu, k3s, Iki's own pods and its restore test, and 2 GiB for its "
-         "PostgreSQL. Add memory, or use a larger machine."),
+        # A 10 GiB machine: its kernel leaves less than Iki needs.
+        (9.7 * GIB, 9.4 * GIB, False, "This machine has 9.7 GiB of memory, and Iki needs 10.5 "
+         "GiB: 8.5 GiB for Ubuntu, k3s, Iki's own pods, its restore test and the worker that "
+         "runs actions, and 2 GiB for its PostgreSQL. Add memory, or use a larger machine."),
         # Enough memory, but something else uses it.
-        (16 * GIB, 6 * GIB, False, "16.0 GiB of RAM, 6.0 GiB available. Need 8 GiB "
+        (16 * GIB, 8 * GIB, False, "16.0 GiB of RAM, 8.0 GiB available. Need 10 GiB "
          "available: stop what else is running, or add memory."),
     ],
 )  # fmt: skip
@@ -390,3 +396,20 @@ def test_a_managed_guests_plan_says_iki_stays_on_the_laptop(
             parser, parser.parse_args([*options(tmp_path), "--managed-guest", "lima"])
         )
     assert parser.errors == ["Use --managed-guest only with --loopback."]
+
+
+def test_the_laptop_guest_holds_the_servers_minimum_and_fits_a_16_gb_laptop() -> None:
+    """iki-personal gives its guest the server's minimum, in whole GiB, beside what macOS or
+    Windows keeps; a 16 GB laptop reports 15.5 GiB or more (ADR 0402)."""
+    root = Path(__file__).resolve().parents[3]
+    plan = (root / "worker/crates/iki-personal/src/plan.rs").read_text()
+    guest = int(re.search(r"pub const MIN_MEMORY_GIB: u64 = (\d+);", plan)[1])  # type: ignore[index]
+    host = int(re.search(r"const HOST_MEMORY_GIB: u64 = (\d+);", plan)[1])  # type: ignore[index]
+    # A guest's kernel keeps some of what it's given: 328 MiB of a 12 GiB drill guest.
+    kernel = 384 * preflight.MIB
+    assert guest * preflight.GIB - kernel >= preflight.MIN_MEMORY_TOTAL
+    assert (guest + host) * preflight.GIB <= 15.5 * preflight.GIB
+    # The Windows laptop drill and the guide give WSL that much.
+    drill = (root / "scripts/ci/laptop-drill-windows.ps1").read_text()
+    assert f"\nmemory={guest}GB\n" in drill
+    assert f"\nmemory={guest}GB\n" in (root / "docs/installer.md").read_text()

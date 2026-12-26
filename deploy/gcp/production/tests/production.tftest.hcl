@@ -122,6 +122,24 @@ run "files_reach_cloud_storage_as_the_server_with_no_key" {
   }
 }
 
+run "register_locations_reach_the_chart_with_whom_each_serves" {
+  variables {
+    register_locations = [{ bucket = "lab-data", prefix = "runs/", teams = ["chemistry"] }]
+  }
+  assert {
+    condition     = yamldecode(output.helm_values).files.registerLocations == [{ uri = "gs://lab-data/runs/", teams = ["chemistry"], projects = [] }]
+    error_message = "The chart should register files only from the locations Iki may read, for the teams and projects each serves (ADR 0401)."
+  }
+}
+
+run "a_register_location_serves_someone" {
+  command = plan
+  variables {
+    register_locations = [{ bucket = "lab-data", prefix = "runs/" }]
+  }
+  expect_failures = [var.register_locations]
+}
+
 run "the_load_balancer_speaks_only_modern_tls" {
   assert {
     condition     = google_compute_ssl_policy.web[0].min_tls_version == "TLS_1_2" && google_compute_ssl_policy.web[0].profile == "RESTRICTED"

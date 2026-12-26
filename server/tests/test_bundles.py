@@ -1,11 +1,13 @@
 """Bundles: a project's entities, with their history, files and authors, signed (ADR 0096)."""
 
+import gzip
 import hashlib
 import io
 import json
 import re
 import tarfile
 import threading
+import tracemalloc
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -539,6 +541,42 @@ def test_a_changed_bundle_is_refused(lab: dict[str, Any], tmp_path: Path) -> Non
     assert refused(bad).startswith("It isn't a bundle Iki can read")
     with pytest.raises(reading.BundleError, match="more than 10 bytes uncompressed"):
         reading.read(out, TRUSTED, limit=10)
+
+
+@pytest.mark.parametrize("kind", [tarfile.GNUTYPE_LONGNAME, tarfile.XHDTYPE])
+def test_a_members_extended_header_is_refused_over_its_limit_before_its_read(
+    tmp_path: Path, kind: bytes
+) -> None:
+    """A long name or pax records of 128 MiB, in a few kilobytes of gzip, are refused
+    unread, so reading a bundle holds a fixed amount however its headers are written."""
+    size = 128 * 1024 * 1024
+    path = tmp_path / "bundle.tar.gz"
+    with gzip.open(path, "wb") as out:
+        header = tarfile.TarInfo("././@LongLink" if kind == tarfile.GNUTYPE_LONGNAME else "pax")
+        header.size, header.type = size, kind
+        out.write(header.tobuf(format=tarfile.USTAR_FORMAT))
+        # One pax record of `size` bytes, or a name as long.
+        record = f"{size} comment=".encode() if kind == tarfile.XHDTYPE else b""
+        out.write(record)
+        for _ in range(size // reading.CHUNK - 1):
+            out.write(b"a" * reading.CHUNK)
+        out.write(b"a" * (reading.CHUNK - len(record) - 1) + b"\n")
+        body = tarfile.TarInfo("bundle.json")
+        body.size = 2
+        out.write(body.tobuf(format=tarfile.USTAR_FORMAT) + b"{}" + b"\0" * 1534)
+    assert path.stat().st_size < 256 * 1024
+    tracemalloc.start()
+    try:
+        with pytest.raises(reading.BundleError) as error:
+            reading.read(path, TRUSTED, limit=1024**3)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert str(error.value) == (
+        "A member's header is over 64 KiB, more than any bundle's: it isn't a bundle Iki reads."
+    )
+    # What tarfile holds of the stream it decompresses, but none of the header.
+    assert peak < size // 2
 
 
 def test_what_only_the_signing_key_could_change_is_still_checked(
