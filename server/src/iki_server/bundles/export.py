@@ -541,7 +541,7 @@ def _collect(
         "selection": selection[:2000],
         **({"not_carried": coverage.not_carried(project)} if whole else {}),
         "plugins": _plugins(found),
-        "signing_keys": _signing_keys(keys_used),
+        "signing_keys": signing_keys.bindings(keys_used),
         "counts": {
             "entities": len(found.entities),
             "entries": len(found.entries),
@@ -1285,21 +1285,10 @@ def _since(s: Signature) -> dict[str, str] | None:
 
 
 def _keys_of(line: dict[str, Any]) -> set[str]:
-    """The keys a signature's line names: its own, and the one vouching for ``since``."""
+    """The keys a signature's line names: its own, and the one vouching for ``since``. The
+    bundle lists each with the deployment this one trusts it as (``signing_keys``), signed
+    into ``bundle.json``, so as trusted as the bundle."""
     return {line["key"], *([line["since"]["key"]] if line["since"] else [])}
-
-
-def _signing_keys(keys: Iterable[str]) -> list[dict[str, str]]:
-    """The keys that signed the bundle's signatures, and vouch for what was done to their
-    records' history since (:func:`_keys_of`), each with the deployment this one trusts
-    it as: signed into ``bundle.json``, so as trusted as the bundle."""
-    trusted = signing_keys.trusted()
-    ids = signing_keys.trusted_ids()
-    return [
-        {"key": k, "deployment": trusted[k], **({"deployment_id": ids[k]} if ids.get(k) else {})}
-        for k in sorted(set(keys))
-        if k in trusted
-    ]
 
 
 @dataclass

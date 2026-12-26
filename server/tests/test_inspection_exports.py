@@ -136,6 +136,30 @@ def test_copy_paginates_notebook_content_and_embeds_the_checked_image(
     assert AuditEvent.objects.filter(action="inspection.downloaded").count() == 1
 
 
+@pytest.mark.parametrize("filler", [0, 150])
+def test_a_copy_keeps_record_text_that_looks_like_a_page_count(world: World, filler: int) -> None:
+    """Record text is drawn as stored on every page, and the page count is drawn apart from it."""
+    entry = make(
+        world,
+        title="Lot {nb} release",
+        body=[
+            section(),
+            prose("Lot {nb} control, template {nb}/{nb}."),
+            *([prose("Seeded 2e5 cells per well in DMEM. " * filler)] if filler else []),
+            prose("Closing note for lot {nb}."),
+        ],
+    )
+    api, url = start(world, [{"record": entry["id"]}], "copy", user="viewer")
+    content, _ = download(api, url)
+    pages = PdfReader(io.BytesIO(content)).pages
+    assert (len(pages) == 1) is (filler == 0)
+    text = _text(content)
+    for literal in ("Lot {nb} release", "Lot {nb} control, template {nb}/{nb}.", "lot {nb}."):
+        assert literal in text, literal
+    for number, page in enumerate(pages, start=1):
+        assert f"Page {number} of {len(pages)}" in page.extract_text()
+
+
 def test_copy_matches_a_protocol_outcome_to_the_instruction(protocol_world: World) -> None:
     world = protocol_world
     source = new_protocol(world, "1", body=[step("Use the primary instrument.")])[1]

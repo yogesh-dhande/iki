@@ -3,7 +3,9 @@
 import hashlib
 import json
 import shutil
+from html import unescape
 from pathlib import Path
+from typing import Any
 
 from api_client import Api, problem
 from org_world import build_world
@@ -223,11 +225,71 @@ def test_an_issued_report_still_exports_after_its_fields_are_renamed(
         "exported_now()",
     )
     assert after.returncode == 0, after.stdout + after.stderr
-    packet = json.loads(after.stdout.strip().splitlines()[-1])
+    *_, line, printable, anchors = after.stdout.strip().splitlines()
+    packet, trusted = json.loads(line), json.loads(anchors)
+    # The printable copy carries the same proofs.
+    assert json.loads(printable) == packet
     assert packet["report_field"] == "findings"
     assert packet["report"] == before["report"] == {"title": "Potency", "ec50_nm": 12.5}
     assert packet["record"] == before["record"]
-    assert packet["signatures"] == before["signatures"]
+    proved = ("manifestation", "carried_by", "key", "signature", "document", "content")
+    assert [{k: p[k] for k in proved} for p in packet["signatures"]] == [
+        {k: p[k] for k in proved} for p in before["signatures"]
+    ]
+    assert [p["report_field"] for p in before["signatures"]] == ["report"] * 3
+    assert [p["since"] for p in before["signatures"]] == [None] * 3
+    # Each proof names the report field as it signed it, and carries the rename since.
+    assert [p["report_field"] for p in packet["signatures"]] == ["report"] * 3
+    assert all(p["since"] for p in packet["signatures"])
+    assert {k["key"] for k in packet["signing_keys"]} <= set(trusted)
+    assert all(k["deployment"] == trusted[k["key"]] for k in packet["signing_keys"])
+
+    # The file alone verifies, with the keys its recipient trusts.
+    assert verified(packet, trusted) == [True] * 3
+    # Without what was done since, the signed values hold no `findings`.
+    absent = {**packet, "signatures": [{**p, "since": None} for p in packet["signatures"]]}
+    assert verified(absent, trusted) == [False] * 3
+    # Another signature's read-through, or one no trusted key vouches for, explains nothing.
+    first, second, third = packet["signatures"]
+    swapped = {**packet, "signatures": [{**first, "since": second["since"]}, second, third]}
+    assert verified(swapped, trusted) == [False, True, True]
+    assert (
+        verified(packet, {k: v for k, v in trusted.items() if k != first["since"]["key"]})
+        == [False] * 3
+    )
+
+
+def verified(packet: dict[str, Any], trusted: dict[str, str]) -> list[bool]:
+    """Whether each proof verifies from the file alone, as ADR 0171's recipient checks it:
+    the document with a trusted key, the content with its hash, and the report through
+    what was done since, vouched for by a trusted key."""
+    out = []
+    for item in packet["signatures"]:
+        document = json.loads(item["document"])
+        ok = all(
+            c.ok
+            for c in proof.check_document(item["document"], proof.unb64(item["signature"]), trusted)
+        )
+        ok = ok and proof.check_content(document, item["content"]).ok
+        signed = json.loads(item["content"])
+        of = {
+            "id": document["id"],
+            "record": packet["record"]["id"],
+            "revision": signed["revision"],
+        }
+        try:
+            changes = proof.vouched(item["since"], of, trusted)
+        except proof.Unexplained:
+            out.append(False)
+            continue
+        now = proof.migrated(signed, changes)["values"]
+        out.append(
+            ok
+            and item["report_field"] in signed["values"]
+            and proof.canonical(now.get(packet["report_field"]))
+            == proof.canonical(packet["report"])
+        )
+    return out
 
 
 def issue_one() -> None:
@@ -269,4 +331,10 @@ def exported_now() -> None:
     record = Entity.objects.get(type=TYPE)
     qa = User.objects.get(email="viewer@example.com")
     downloaded = exports.export(qa, record, "signed-report-json", None)
+    # The same issuance writes the same file each time.
+    assert exports.export(qa, record, "signed-report-json", None).content == downloaded.content
+    printable = exports.export(qa, record, "signed-report-html", None).content.decode()
+    proofs = printable.split("<pre>", 1)[1].split("</pre>", 1)[0]
     print(downloaded.content.decode().replace("\n", ""))  # noqa: T201 - read by the test
+    print(json.dumps(json.loads(unescape(proofs))))  # noqa: T201 - read by the test
+    print(json.dumps(signing_keys.trusted()))  # noqa: T201 - read by the test

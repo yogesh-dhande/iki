@@ -153,11 +153,36 @@ exports:
 `signed-report-html` writes a printable report with the signature
 manifestations. `signed-report-json` writes the same report and its
 electronic signature proofs for verification. The HTML copy also includes
-the proof in its verification data. Each proof carries the canonical signed
-document, the signature, the public key, the exact content the document
-binds, and the revision at which Iki applied that signature to the state
-change. A recipient verifies the document with the deployment's trusted
-public key and compares the signed content hash and report field.
+the proof in its verification data. Each proof carries:
+
+- the canonical signed document, the signature and the public key;
+- the exact content the document binds;
+- the revision at which Iki applied that signature to the state change;
+- `report_field`, the report field's name as that signature signed it;
+- `since`, what was done to the record's history after it was signed, as a
+  bundle's `signatures.ndjson` carries it: a signed `iki/read-through/v1`
+  document, or null when nothing was
+  ([ADR 0148](0148-a-signature-reads-its-record-through-what-migrations-did-since.md)).
+
+The file lists in `signing_keys` each key that signed a proof or vouches
+for a `since`, with the deployment it signs for and that deployment's ID,
+as a bundle does. The file alone is enough to verify the report. A
+recipient:
+
+1. verifies each document with a key they trust for its deployment, and
+   each `since` the same way;
+2. checks the content against the document's hash;
+3. applies the `since` changes to the content's values, in order;
+4. compares the result under the file's `report_field` with the report.
+
+The signed value is the content's value under the proof's `report_field`,
+which the changes rename to the file's.
+
+The changes are the ones a bundle's verifier applies: a field renamed, a
+quantity converted, a type renamed, and the IDs an import gave. The
+read-through's time is when the newest of them was done, so the export
+stays reproducible. The HTML around the proofs, its labels and the
+envelope's other fields carry no signature of their own.
 [Electronic signatures](0126-an-electronic-signature-is-bound-to-the-revision-it-signs.md)
 
 Before writing a file, Iki checks the issuance and each carried signature

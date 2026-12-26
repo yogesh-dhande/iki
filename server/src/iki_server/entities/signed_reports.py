@@ -77,6 +77,7 @@ def snapshot(user: User, entity: Entity, number: int, export: ReportExport) -> d
         cycle.append(approvals)
     if not access.all_references_readable(user, references):
         raise Unissued("The signed report refers to a record you can't read.")
+    proofs = [item for approvals in reversed(cycle) for item in approvals]
     return {
         "format": FORMAT,
         "record": {
@@ -87,7 +88,12 @@ def snapshot(user: User, entity: Entity, number: int, export: ReportExport) -> d
         },
         "report_field": export.report,
         "report": report,
-        "signatures": [item for approvals in reversed(cycle) for item in approvals],
+        "signatures": proofs,
+        "signing_keys": signing_keys.bindings(
+            key
+            for item in proofs
+            for key in (item["key"], *([item["since"]["key"]] if item["since"] else []))
+        ),
     }
 
 
@@ -118,12 +124,14 @@ def _check(
     if document["change"].get("reversal"):
         return None
     try:
+        changes = services.since(signature, entity)
         # What was signed, named and in the units as the record's fields are now.
-        content = proof.migrated(json.loads(signature.content), services.since(signature, entity))
+        content = proof.migrated(json.loads(signature.content), changes)
     except proof.Unexplained as error:
         raise Unissued("The report needs verified history of what was done to it.") from error
     if proof.canonical(content["values"].get(export.report)) != proof.canonical(report):
         raise Unissued("The report differs from the one signed in its issuance.")
+    of = {"id": signature.pk, "record": signature.entity_id, "revision": signature.revision}
     return {
         "manifestation": services.manifestation(document),
         "carried_by": step.number,
@@ -131,7 +139,20 @@ def _check(
         "signature": proof.b64(bytes(signature.signature)),
         "document": signature.document,
         "content": signature.content,
+        # The report field as this signature signed it, and what was done to the record's
+        # history since, vouched for as a bundle's signatures.ndjson carries it (ADR 0148).
+        "report_field": _as_signed(export.report, changes),
+        "since": services.read_through(of, changes, at=services.last_changed(signature, entity))
+        or None,
     }
+
+
+def _as_signed(name: str, changes: list[dict[str, Any]]) -> str:
+    """Field ``name`` as it was named before ``changes`` renamed it."""
+    for change in reversed(changes):
+        if change.get("kind") == "rename" and change["to"] == name:
+            name = change["from"]
+    return name
 
 
 def json_file(snapshot: dict[str, Any]) -> bytes:

@@ -1363,11 +1363,26 @@ def since(signature: Signature, entity: Entity) -> list[dict[str, Any]]:
     return [*before, *(r.change() for r in kept)]
 
 
-def read_through(signature: Mapping[str, Any], changes: list[dict[str, Any]]) -> dict[str, str]:
+def last_changed(signature: Signature, entity: Entity) -> dt.datetime | None:
+    """When the newest of what :func:`since` reads was done here, or vouched for when the
+    record was imported: an instant that stays the same until something more is done, so a
+    signed report vouching for them reads the same each time it's written (ADR 0171). None
+    if nothing was."""
+    times = [row.made_at for row in history_changes(entity, signature.history_seen)]
+    if signature.read_through:
+        made = json.loads(signature.read_through["document"]).get("made_at")
+        if isinstance(made, str):
+            times.append(dt.datetime.fromisoformat(made))
+    return max(times, default=None)
+
+
+def read_through(
+    signature: Mapping[str, Any], changes: list[dict[str, Any]], *, at: dt.datetime | None = None
+) -> dict[str, str]:
     """``changes``, what was done to a signature's record's history since it was signed,
-    vouched for by this deployment's signing key (:func:`proof.read_through`): for a
-    bundle to carry, or an import to keep. ``signature``: its ``id``, ``record`` and
-    ``revision``. Empty if nothing was done."""
+    vouched for by this deployment's signing key (:func:`proof.read_through`) at ``at``,
+    now unless given: for a bundle or a signed report to carry, or an import to keep.
+    ``signature``: its ``id``, ``record`` and ``revision``. Empty if nothing was done."""
     if not changes:
         return {}
     key, private = signing_keys.current()
@@ -1377,7 +1392,7 @@ def read_through(signature: Mapping[str, Any], changes: list[dict[str, Any]]) ->
             changes=changes,
             deployment=deployment(),
             key=key.public,
-            made_at=_instant(timezone.now()),
+            made_at=_instant(at or timezone.now()),
         )
     )
     return {
