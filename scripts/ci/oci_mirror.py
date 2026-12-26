@@ -1,8 +1,9 @@
 """Serve one image from an OCI layout, read-only and over HTTPS, as a registry mirror.
 
-The installer drill builds the server image locally, so no registry holds its digest.
-The guest's k3s pulls ``ghcr.io/<owner>/iki-server@<digest>`` through this mirror,
-exactly as an institution's registry mirror would serve it, and checks the digest.
+The installer drill builds the first-party server image locally, so no registry holds
+its digest. The guest's k3s pulls ``ghcr.io/<owner>/iki-server-first-party@<digest>``
+through this mirror, exactly as an institution's registry mirror would serve it, and
+checks the digest.
 
     python3 -IB scripts/ci/oci_mirror.py LAYOUT CERT KEY PORT REPOSITORY
 """

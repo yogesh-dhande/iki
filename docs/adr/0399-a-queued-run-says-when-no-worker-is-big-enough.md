@@ -1,6 +1,6 @@
 # 0399. A queued run says when no worker is big enough
 
-- Status: Accepted
+- Status: Accepted (a backend run with no backend worker at all says so, amended by [0400](0400-a-one-machine-installation-runs-every-first-party-plugin.md))
 - Date: 2026-12-25
 - Builds on [0043](0043-workers-lease-jobs.md),
   [0112](0112-self-hosted-workers-belong-to-teams.md) and

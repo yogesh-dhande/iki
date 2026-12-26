@@ -1,7 +1,9 @@
 # ruff: noqa: T201 - the drill reports on the guest console.
 """In the installer drill's guest: Iki answers over HTTPS, the owner enrolls a passkey
-from the installer's one-time link, and a notebook entry written through the API reads back.
-Then the owner adds a file, and Admin → Backup health shows the installer's backups.
+from the installer's one-time link, and a notebook entry and a plasmid written through the
+API read back: the plasmid's type is a first-party plugin's, which every installation has
+(ADR 0400). Then the owner adds a file, and Admin → Backup health shows the installer's
+backups.
 
     python3 -B installer_vm_check.py enroll CA INVITATION STATE
     python3 -B installer_vm_check.py overlap
@@ -10,8 +12,8 @@ Then the owner adds a file, and Admin → Backup health shows the installer's ba
     python3 -B installer_vm_check.py upload CA STATE
     python3 -B installer_vm_check.py health CA STATE passed|failed LOCATION
 
-`enroll` keeps the session and the entry in STATE, so `read` can check them again after
-k3s restarts. Runs with Ubuntu's python3-requests and python3-fido2.
+`enroll` keeps the session, the entry and the plasmid in STATE, so `read` can check them
+again after k3s restarts and upgrades. Runs with Ubuntu's python3-requests and python3-fido2.
 """
 
 from __future__ import annotations
@@ -30,6 +32,8 @@ from deploy.dev.virtual_passkey import VirtualPasskey
 
 ORIGIN = "https://iki.example.org"
 TITLE = "Plasmid miniprep yields, installer drill"
+#: pUC19's multiple cloning site, EcoRI to HindIII, as the drill's small circular vector.
+VECTOR = "GAATTCGAGCTCGGTACCCGGGGATCCTCTAGAGTCGACCTGCAGGCATGCAAGCTT"
 
 
 def check(response: requests.Response, status: int, what: str) -> dict[str, Any]:
@@ -134,11 +138,41 @@ def enroll(ca: str, invitation: Path, state: Path) -> None:
         201,
         "notebook entry",
     )
+    # The plasmid plugin's type: its sequence is the DNA plugin's registry entry.
+    sequence = check(
+        api(
+            session,
+            "POST",
+            "/entities",
+            {
+                "project": project["id"],
+                "type": "iki/dna.DNASequence",
+                "values": {"name": "pUC19 MCS vector", "bases": VECTOR, "topology": "circular"},
+            },
+        ),
+        201,
+        "DNA sequence",
+    )
+    plasmid = check(
+        api(
+            session,
+            "POST",
+            "/entities",
+            {
+                "project": project["id"],
+                "type": "iki/plasmid.Plasmid",
+                "values": {"sequence": sequence["entry"]["id"]},
+            },
+        ),
+        201,
+        "plasmid",
+    )
     state.write_text(
         json.dumps(
             {
                 "cookies": session.cookies.get_dict(),
                 "entry": entry["id"],
+                "plasmid": plasmid["id"],
                 "project": project["id"],
             }
         ),
@@ -162,6 +196,12 @@ def read(ca: str, state: Path) -> None:
     if entry["values"].get("title") != TITLE:
         raise SystemExit(f"The entry read back differs: {entry['values']}")
     print(f"Read back notebook entry {entry['id']}: {TITLE}")
+    plasmid = check(
+        api(session, "GET", f"/entities/{saved['plasmid']}"), 200, "reading the plasmid"
+    )
+    if plasmid["type"] != "iki/plasmid.Plasmid" or not plasmid["hrid"].startswith("PLS"):
+        raise SystemExit(f"The plasmid read back differs: {plasmid['type']} {plasmid['hrid']}")
+    print(f"Read back plasmid {plasmid['hrid']}")
 
 
 YIELDS = b"""prep,plasmid,elution_ul,ng_per_ul,a260_280

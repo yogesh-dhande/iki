@@ -1,6 +1,6 @@
 # 0360. A signed installer runs Iki on one machine
 
-- Status: Accepted
+- Status: Accepted (the installer runs the first-party server image, with every first-party plugin, amended by [0400](0400-a-one-machine-installation-runs-every-first-party-plugin.md))
 - Date: 2026-12-04
 - Amends: [0014](0014-kubernetes-only-deployment.md) (one machine runs Iki on single-node Kubernetes)
 - Builds on ADR 0002,

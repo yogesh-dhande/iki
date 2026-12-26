@@ -279,7 +279,7 @@ def test_ikis_pods_reach_the_store_on_its_endpoints_port(
     options = [part for cidr in networks for part in ("--object-network", cidr)]
     state = install.State.load(external_objects(tmp_path, endpoint, *options).state)
     assert state is not None
-    values = install.iki_values(install.Settings(**state.settings), RELEASE, "lock", file_ca=False)
+    values = install.iki_values(install.Settings(**state.settings), RELEASE, file_ca=False)
     [policy] = [
         doc
         for doc in helm_template(values, tmp_path)

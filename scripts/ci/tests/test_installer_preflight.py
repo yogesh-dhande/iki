@@ -45,7 +45,11 @@ def write_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 "tag": "v0.1.0",
                 "chart": "iki-0.1.0.tgz",
                 "chart_sha256": "a" * 64,
-                "server_image": f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server@sha256:{'a' * 64}",
+                "server_image": (
+                    f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server-first-party@sha256:{'a' * 64}"
+                ),
+                "plugin_lockfile_sha256": "d" * 64,
+                "plugins": ["iki/dna", "iki/plasmid", "iki/samples"],
             }
         )
     )
@@ -113,6 +117,11 @@ def test_plan_identifies_artifacts_and_choices_and_creates_no_data_directory(
     assert result["plan"]["origin"] == "https://iki.example.org"
     assert result["plan"]["object_origin"] == "https://files.example.org"
     assert set(tmp_path.iterdir()) == before
+    # The plan names the plugins the server image carries: every first-party plugin.
+    preflight.print_plan(result["plan"], "Proposed Iki installation")
+    shown = capsys.readouterr().out
+    assert "iki-server-first-party@sha256:" in shown
+    assert "  Plugins: every first-party plugin, 3 in all\n" in shown
 
 
 @pytest.mark.usefixtures("ubuntu")

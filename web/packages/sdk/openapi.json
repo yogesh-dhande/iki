@@ -51733,7 +51733,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why a queued run hasn't started: a file it reads is being scanned (`waiting_for_scan`), no backend or self-hosted worker that could take it is big enough (\"No backend worker has 64 GiB of memory; the largest has 32 GiB.\"), a quota is holding it, or the machine being started for it is waiting (for a node with a GPU, say).",
+            "description": "Why a queued run hasn't started: a file it reads is being scanned (`waiting_for_scan`), no backend or self-hosted worker that could take it is big enough (\"No backend worker has 64 GiB of memory; the largest has 32 GiB.\"), the deployment has no backend worker at all, a quota is holding it, or the machine being started for it is waiting (for a node with a GPU, say).",
             "title": "Waiting"
           },
           "waiting_for_scan": {

@@ -53,7 +53,12 @@ class Release(TypedDict):
     tag: str
     chart: str
     chart_sha256: str
+    #: The server with every first-party plugin, pinned to the release commit (ADR 0400).
     server_image: str
+    #: The SHA-256 of that image's plugin lockfile, which upgrade preflight checks.
+    plugin_lockfile_sha256: str
+    #: The plugins it has, by name.
+    plugins: list[str]
 
 
 @dataclass(frozen=True)
@@ -896,6 +901,7 @@ def print_plan(plan: dict[str, Any], title: str) -> None:
     print(title)
     print(f"  Iki {release['tag']} from {release['chart']}")
     print(f"  Server image {release['server_image']}")
+    print(f"  Plugins: every first-party plugin, {len(release['plugins'])} in all")
     arch = plan["k3s"]["architecture"] or "unsupported architecture"
     print(f"  k3s {plan['k3s']['version']} ({arch})")
     for component, version in plan["component_versions"].items():

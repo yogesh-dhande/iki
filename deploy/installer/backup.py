@@ -1916,7 +1916,7 @@ class Backups(install.ClusterTools):
         )  # fmt: skip
 
     def config_maps(self) -> list[dict[str, Any]]:
-        """The ConfigMaps Iki's web pod mounts, such as the stock plugin lock."""
+        """The ConfigMaps Iki's web pod mounts as volumes, for the restore test's copy."""
         web = self.get("deployment", "-n", NAMESPACE, f"{install.RELEASE}-web")
         volumes = (web or {}).get("spec", {}).get("template", {}).get("spec", {}).get("volumes", [])
         found = []

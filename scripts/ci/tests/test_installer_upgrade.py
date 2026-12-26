@@ -27,13 +27,18 @@ from deploy.installer import backup, install, preflight, upgrade
 
 INSTALLER = Path(install.__file__).resolve().parent
 CHART = INSTALLER.parent / "helm" / "iki"
+PLUGINS = ["iki/dna", "iki/oligo", "iki/plasmid", "iki/samples"]
 SOURCE: preflight.Release = {
     "tag": "v0.4.2",
     "chart": "iki-0.4.2.tgz",
     "chart_sha256": "4" * 64,
-    "server_image": "ghcr.io/yogesh-dhande/iki-server@sha256:" + "a" * 64,
+    "server_image": "ghcr.io/yogesh-dhande/iki-server-first-party@sha256:" + "a" * 64,
+    "plugin_lockfile_sha256": "2" * 64,
+    "plugins": PLUGINS,
 }
-CANDIDATE_IMAGE = "ghcr.io/yogesh-dhande/iki-server@sha256:" + "c" * 64
+CANDIDATE_IMAGE = "ghcr.io/yogesh-dhande/iki-server-first-party@sha256:" + "c" * 64
+#: The candidate's plugins, each pinned to its own release commit: a lockfile of its own.
+CANDIDATE_LOCK = "3" * 64
 MARKER = "0193a2b4-7c1d-7e2f-9a3b-4c5d6e7f8091"
 POINT: dict[str, Any] = {
     "id": "20261206T221500Z-4be1",
@@ -58,28 +63,33 @@ def private(path: Path, content: str) -> Path:
 def candidate_package(tmp_path: Path, tag: str = "v0.5.0", **manifest: Any) -> Path:
     """The next release's extracted installer package."""
     directory = tmp_path / f"iki-installer-{tag}"
-    (directory / "stock-plugins").mkdir(parents=True, exist_ok=True)
+    directory.mkdir(parents=True, exist_ok=True)
     chart = directory / f"iki-{tag[1:]}.tgz"
     chart.write_bytes(b"the packaged chart " + tag.encode())
     image = SOURCE["server_image"] if tag == SOURCE["tag"] else CANDIDATE_IMAGE
+    lock = SOURCE["plugin_lockfile_sha256"] if tag == SOURCE["tag"] else CANDIDATE_LOCK
     release = {
         "tag": tag,
         "chart": chart.name,
         "chart_sha256": install.sha256_file(chart),
         "server_image": image,
+        "plugin_lockfile_sha256": lock,
+        "plugins": PLUGINS,
     }
     (directory / "release.json").write_text(json.dumps(release))
     for name in ("dependencies.json", "install.py", "preflight.py", "systemd.py", "apt-lock.sh",
                  "backup.py", "backup_pod.py", "upgrade.py", "change_settings.py"):  # fmt: skip
         (directory / name).write_bytes((INSTALLER / name).read_bytes())
-    stock = INSTALLER.parent / "stock-plugins"
-    for name in ("stock_package.py", "reconcile.py"):
-        (directory / "stock-plugins" / name).write_bytes((stock / name).read_bytes())
     found = {
         "tag": tag,
         "version": tag[1:],
         "commit": "5" * 40,
-        "migration_anchor": {"server_image_digest": image.rsplit("@", 1)[1]},
+        "migration_anchor": {"server_image_digest": "sha256:" + "b" * 64},
+        "first_party": {
+            "server_image_digest": image.rsplit("@", 1)[1],
+            "plugin_lockfile_sha256": lock,
+            "plugins": PLUGINS,
+        },
         "lts_lines": ["0.4"],
     } | manifest
     (directory / "iki-release-manifest.json").write_text(json.dumps(found))
@@ -345,9 +355,8 @@ class Machine:
     @property
     def values(self) -> dict[str, Any]:
         settings = install.Settings(**install.State.load(self.paths.state).settings)  # type: ignore[union-attr]
-        lock = install.stock_lock_name(SOURCE["server_image"])
         state = self.state()
-        return install.iki_values(settings, SOURCE, lock, False, self.points.key_versions(),
+        return install.iki_values(settings, SOURCE, False, self.points.key_versions(),
                                   install.database_ports(state), state.secret_name)  # fmt: skip
 
     def render(self, command: tuple[str, ...], stdin: bytes | None) -> str:
@@ -474,7 +483,13 @@ def test_a_package_whose_chart_or_manifest_doesnt_match_its_release_is_refused(
     refused(machine, "chart doesn't match its release")
     machine.package = candidate_package(chart.parent.parent, "v0.5.0", commit="6" * 40)
     manifest = json.loads((machine.package / "iki-release-manifest.json").read_bytes())
-    manifest["migration_anchor"]["server_image_digest"] = "sha256:" + "d" * 64
+    manifest["first_party"]["server_image_digest"] = "sha256:" + "d" * 64
+    (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))
+    refused(machine, "release manifest doesn't match")
+    # Nor may the plugin lock it names differ from the one the package's release gives.
+    manifest = json.loads((machine.package / "iki-release-manifest.json").read_bytes())
+    manifest["first_party"]["server_image_digest"] = CANDIDATE_IMAGE.rsplit("@", 1)[1]
+    manifest["first_party"]["plugin_lockfile_sha256"] = "9" * 64
     (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))
     refused(machine, "release manifest doesn't match")
 
@@ -811,6 +826,8 @@ def test_the_preflight_runs_the_candidate_build_read_only_against_the_live_datab
         "plugin_lockfile_sha256": "2" * 64,
     }  # fmt: skip
     assert request["candidate_image_digest"] == "sha256:" + "c" * 64
+    # The candidate image's plugin lock, as its signed manifest gives it (ADR 0400).
+    assert request["candidate_plugin_lockfile_sha256"] == CANDIDATE_LOCK
     assert request["capacity"]["extra_required_bytes"] == 41_000_000
     assert machine.host.ran("delete", "pod", upgrade.PREFLIGHT_POD)
 

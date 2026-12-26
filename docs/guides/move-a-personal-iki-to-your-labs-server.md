@@ -28,6 +28,12 @@ is `https://iki.institute.example.org`.
   of, such as the Ramirez lab's.
 - **The server needs this release of Iki or a later one.** Iki refuses
   bundles from a release it doesn't know.
+- **The server needs the plugins your records use.** Your laptop's Iki has
+  every first-party plugin, so your plasmids, samples and assay results are
+  records of those plugins' types. The server's deployment lists its plugins
+  in its lock. If it lacks one your projects use, that project's plan names
+  the plugin and the release to deploy first, and the project can't be
+  applied until it's there.
 - **Check the server's limits.** Each project bundle must fit the server's
   bundle limit both as uploaded and when expanded. Iki checks the expanded
   total including the manifest and signature as it writes the bundle.

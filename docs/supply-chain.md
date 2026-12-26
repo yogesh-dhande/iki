@@ -9,6 +9,7 @@ The policy is set in [ADR 0017](adr/0017-supply-chain-security.md).
 | Artifact                                        | Where                                                 | Built by      |
 | ----------------------------------------------- | ----------------------------------------------------- | ------------- |
 | Server image (amd64, arm64)                     | `ghcr.io/yogesh-dhande/iki-server`                    | `publish.yml` |
+| First-party server image (amd64, arm64)         | `ghcr.io/yogesh-dhande/iki-server-first-party`        | `publish.yml` |
 | Worker image (amd64, arm64)                     | `ghcr.io/yogesh-dhande/iki-worker`                    | `publish.yml` |
 | Protein plugin's structure tools (amd64, arm64) | `ghcr.io/yogesh-dhande/iki-protein-structure-tools`   | `publish.yml` |
 | Helm chart                                      | `oci://ghcr.io/yogesh-dhande/charts/iki`              | `release.yml` |
@@ -23,6 +24,15 @@ lists every place that names it, so the move is one change.
 The worker image holds the worker and micromamba but no plugins; each
 deployment builds its own worker image on top of it with its plugins' code and
 environments (`deploy/worker.Dockerfile`).
+
+The first-party server image is the server image with every plugin in
+`plugins/`, pinned to the release commit and built with `iki deploy build` and
+`deploy/plugins.Dockerfile`, as a deployment builds its own. The Linux
+installer runs it, and the release manifest's `first_party` block names its
+digest and its plugin lock's SHA-256
+([ADR 0400](adr/0400-a-one-machine-installation-runs-every-first-party-plugin.md)).
+It verifies as the server image does, with
+`IMAGE=ghcr.io/$OWNER/iki-server-first-party`.
 
 First-party plugins whose container-tier actions need more than a Python
 environment, such as the protein plugin's DSSP, have their images built here
@@ -216,10 +226,18 @@ gh attestation verify "oci://$IMAGE" --repo "$REPO" --cert-identity "$PUBLISH_ID
   --source-ref "$REF" --source-digest "$COMMIT" --predicate-type https://slsa.dev/provenance/v1
 docker buildx imagetools inspect --raw "$IMAGE" | jq -e \
   '([.manifests[].platform | [.os, .architecture]] | sort) == [["linux","amd64"],["linux","arm64"]]'
+FIRST_PARTY=$(jq -er '.first_party.server_image_digest | select(test("^sha256:[0-9a-f]{64}$"))' "$FILE")
+cosign verify "ghcr.io/$OWNER/iki-server-first-party@$FIRST_PARTY" \
+  --certificate-identity "$PUBLISH_ID" --certificate-oidc-issuer "$ISSUER"
+gh attestation verify "oci://ghcr.io/$OWNER/iki-server-first-party@$FIRST_PARTY" --repo "$REPO" \
+  --cert-identity "$PUBLISH_ID" --source-ref "$REF" --source-digest "$COMMIT" \
+  --predicate-type https://slsa.dev/provenance/v1
 ```
 
 Read the migration graph from your platform's image and regenerate the
-manifest from the checkout. This checks the migration source in both places
+manifest from the checkout. The regenerated manifest's `first_party` block
+pins every plugin in the checkout's `plugins/` to its commit, so it matches
+only when the plugin lock matches too. This checks the migration source in both places
 and compares every tracked module file and local dependency. The checkout check
 also rejects extra files under the module directories before OpenTofu sees them.
 
@@ -228,8 +246,8 @@ test -z "$(git ls-files --others -- deploy/aws/modules deploy/gcp/modules)"
 docker pull "$IMAGE"
 scripts/ci/server-release-anchor.sh "$IMAGE" > "$WORK/anchor.json"
 uv run --locked --only-group release-manifest python scripts/ci/release_manifest.py \
-  --tag "$TAG" --server-image-digest "$DIGEST" --built-anchor "$WORK/anchor.json" \
-  --output "$WORK/regenerated.json"
+  --tag "$TAG" --server-image-digest "$DIGEST" --first-party-image-digest "$FIRST_PARTY" \
+  --built-anchor "$WORK/anchor.json" --output "$WORK/regenerated.json"
 cmp "$FILE" "$WORK/regenerated.json"
 ```
 

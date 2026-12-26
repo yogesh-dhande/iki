@@ -408,7 +408,7 @@ def _would_cover(worker: Worker, project: Any, team: Any) -> bool:  # noqa: ANN4
     return not listed or project in listed
 
 
-#: What a queued run asks of a worker, for :func:`too_small`: its tier, its project's ID,
+#: What a queued run asks of a worker, for :func:`unfit`: its tier, its project's ID,
 #: its team's, its labels, and its job's resources, as sorted pairs.
 Asks = tuple[str, Any, Any, tuple[str, ...], tuple[tuple[str, Any], ...]]
 #: The tiers whose workers register what they can give a job before any job is queued.
@@ -422,17 +422,27 @@ def asks(
     labels: Iterable[str],
     resources: dict[str, Any],
 ) -> Asks:
-    """What a queued run on `tier` asks of a worker, for :func:`too_small`."""
+    """What a queued run on `tier` asks of a worker, for :func:`unfit`."""
     return (tier, project, team, tuple(labels), tuple(sorted(resources.items())))
 
 
-def too_small(wanted: set[Asks]) -> dict[Asks, str]:
+#: Why a backend run waits on a deployment with no backend worker at all, such as a
+#: one-machine installation (ADR 0400): no pool's size to weigh it against, and nothing to
+#: lease it.
+NO_BACKEND_WORKER = (
+    "No backend worker is registered with this deployment, so nothing can run it yet. A "
+    "Compute admin can register backend workers under Compute → Workers."
+)
+
+
+def unfit(wanted: set[Asks]) -> dict[Asks, str]:
     """For each queued backend or self-hosted run in `wanted`, why no worker that could
-    take it ever could, when every one is too small: the first resource none has enough
-    of, and the most any has. It weighs the same capacity a lease does, offline workers
-    too, since they may come back; and for backend runs, the managed pool's size, which
-    is there even while the pool has scaled to nothing. Runs with no such worker at all,
-    and runs one fits, are left out."""
+    take it ever could: when every one is too small, the first resource none has enough
+    of, and the most any has (ADR 0399); and for a backend run, when the deployment has no
+    backend worker at all (ADR 0400). It weighs the same capacity a lease does, offline
+    workers too, since they may come back; and for backend runs, the managed pool's size,
+    which is there even while the pool has scaled to nothing. Self-hosted runs with no such
+    worker at all say so in `needs_worker` instead, and runs one fits are left out."""
     wanted = {w for w in wanted if w[0] in SIZED_TIERS}
     if not wanted:
         return {}
@@ -468,7 +478,9 @@ def too_small(wanted: set[Asks]) -> dict[Asks, str]:
             ]
             who = "self-hosted worker registered for this project"
             fix = "A Compute admin can register a larger one for its team."
-        if capacities and not any(fits(resources, c) for c in capacities):
+        if tier == "backend" and not capacities:
+            found[asked] = NO_BACKEND_WORKER
+        elif capacities and not any(fits(resources, c) for c in capacities):
             found[asked] = f"{shortfall(resources, capacities, who)} {fix}"
     return found
 

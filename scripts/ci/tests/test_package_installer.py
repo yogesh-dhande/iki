@@ -13,12 +13,14 @@ import pytest
 from package_installer import package_installer, validate_lock
 
 INSTALLER = Path(__file__).resolve().parents[3] / "deploy" / "installer"
-STOCK = INSTALLER.parent / "stock-plugins"
 RELEASE_TIME = datetime(2026, 12, 4, tzinfo=UTC)
 TAG = "v0.1.0"
 OWNER_PLACEHOLDER = "example"
 COMMIT = "a" * 40
 IMAGE_DIGEST = "sha256:" + "b" * 64
+FIRST_PARTY_DIGEST = "sha256:" + "f" * 64
+LOCK_SHA256 = "c" * 64
+PLUGINS = ["iki/dna", "iki/oligo", "iki/plasmid", "iki/samples"]
 
 
 def inputs(tmp_path: Path) -> tuple[Path, Path]:
@@ -31,6 +33,11 @@ def inputs(tmp_path: Path) -> tuple[Path, Path]:
                 "version": TAG[1:],
                 "commit": COMMIT,
                 "migration_anchor": {"server_image_digest": IMAGE_DIGEST},
+                "first_party": {
+                    "server_image_digest": FIRST_PARTY_DIGEST,
+                    "plugin_lockfile_sha256": LOCK_SHA256,
+                    "plugins": PLUGINS,
+                },
                 "lts_lines": ["0.1"],
             }
         )
@@ -72,7 +79,10 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         "tag": TAG,
         "chart": chart.name,
         "chart_sha256": sha256(chart.read_bytes()).hexdigest(),
-        "server_image": f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server@{IMAGE_DIGEST}",
+        # The installer runs the server with every first-party plugin (ADR 0400).
+        "server_image": f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server-first-party@{FIRST_PARTY_DIGEST}",
+        "plugin_lockfile_sha256": LOCK_SHA256,
+        "plugins": PLUGINS,
     }
     # The drill's fault injection is beside the installer in the repository, never in a release.
     assert (INSTALLER / "drill_faults.py").is_file() and "drill_faults.py" not in files
@@ -88,8 +98,6 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         "backup_pod.py": (INSTALLER / "backup_pod.py").read_bytes(),
         "upgrade.py": (INSTALLER / "upgrade.py").read_bytes(),
         "change_settings.py": (INSTALLER / "change_settings.py").read_bytes(),
-        "stock-plugins/reconcile.py": (STOCK / "reconcile.py").read_bytes(),
-        "stock-plugins/stock_package.py": (STOCK / "stock_package.py").read_bytes(),
     }
     package_installer(
         INSTALLER,
@@ -134,6 +142,41 @@ def test_package_refuses_a_manifest_without_the_lts_lines(tmp_path: Path) -> Non
     del data["lts_lines"]
     manifest.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="must list the LTS lines"):
+        package_installer(
+            INSTALLER,
+            chart,
+            manifest,
+            tmp_path,
+            tag=TAG,
+            commit=COMMIT,
+            repo="example/iki",
+            now=RELEASE_TIME,
+        )
+    assert not list(tmp_path.glob("*.tar.gz"))
+
+
+@pytest.mark.parametrize(
+    ("first_party", "message"),
+    [
+        (None, "must name the first-party server image"),
+        ({"server_image_digest": "sha256:" + "0" * 64}, "published first-party image"),
+        ({"plugin_lockfile_sha256": "not-a-digest"}, "plugin lock digest"),
+        ({"plugins": []}, "list the first-party image's plugins"),
+        ({"plugins": ["iki/plasmid", "iki/dna"]}, "list the first-party image's plugins"),
+        ({"plugins": ["acme/assays"]}, "list the first-party image's plugins"),
+    ],
+)
+def test_package_refuses_a_manifest_without_its_first_party_image(
+    tmp_path: Path, first_party: dict[str, object] | None, message: str
+) -> None:
+    chart, manifest = inputs(tmp_path)
+    data = json.loads(manifest.read_bytes())
+    if first_party is None:
+        del data["first_party"]
+    else:
+        data["first_party"] |= first_party
+    manifest.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match=message):
         package_installer(
             INSTALLER,
             chart,
