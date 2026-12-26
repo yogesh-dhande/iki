@@ -1,6 +1,6 @@
 # 0288. Plugins share readers from the runtime each release ships
 
-- Status: Accepted
+- Status: Accepted (amended by [0403](0403-a-releases-packages-are-published-from-tag-only-environments.md): publishing jobs build nothing)
 - Date: 2026-11-27
 - Extends: [0059](0059-workers-fetch-plugin-code-and-build-environments.md),
   [0287](0287-scripts-read-and-write-runs-with-one-vendored-helper.md)

@@ -73,24 +73,84 @@ def workflow(name: str) -> dict[str, Any]:
     ],
 )
 def test_release_npm_dist_tag(tmp_path: Path, version: str, expected: str) -> None:
-    steps = workflow("release.yml")["jobs"]["npm"]["steps"]
+    jobs = workflow("release.yml")["jobs"]
+    steps = jobs["version"]["steps"]
     (select,) = [step for step in steps if step.get("name") == "Select the npm dist-tag"]
     assert "if" not in select
-    assert select["env"]["VERSION"] == "${{ needs.version.outputs.version }}"
-    env_file = tmp_path / "env"
+    assert select["env"]["VERSION"] == "${{ steps.v.outputs.version }}"
+    assert jobs["version"]["outputs"]["npm_tag"] == "${{ steps.npm-tag.outputs.tag }}"
+    output = tmp_path / "output"
     subprocess.run(  # noqa: S603 - run only the workflow's tag selection
         ["/bin/bash", "-eu", "-c", select["run"]],
-        env={"VERSION": version, "GITHUB_ENV": str(env_file)},
+        env={"VERSION": version, "GITHUB_OUTPUT": str(output)},
         check=True,
     )
-    assert env_file.read_text().strip() == f"NPM_TAG={expected}"
-    dry_run, publish = [
-        step for step in steps[steps.index(select) + 1 :] if "npm publish" in step.get("run", "")
-    ]
-    assert "--dry-run" in dry_run["run"]
-    assert publish["if"] == "github.event_name == 'push' && needs.version.outputs.publish == 'true'"
+    assert output.read_text().strip() == f"tag={expected}"
+    (dry_run,) = [s for s in jobs["npm"]["steps"] if "npm publish" in s.get("run", "")]
+    (publish,) = [s for s in jobs["publish-npm"]["steps"] if "npm publish" in s.get("run", "")]
+    assert "--dry-run" in dry_run["run"] and "--dry-run" not in publish["run"]
     for step in (dry_run, publish):
         assert '--tag "$NPM_TAG"' in step["run"]
+        assert step["env"]["NPM_TAG"] == "${{ needs.version.outputs.npm_tag }}"
+
+
+#: What runs a project's own build or test code, or its dependencies'.
+BUILD_OR_TEST = re.compile(
+    r"\b(?:pnpm (?:install|build|test|run|exec)|npm (?:install|ci|run|test|pack)|npx |yarn |"
+    r"cargo (?:build|test|run)|vitest|vite build|uv (?:run|sync)|pytest|make )"
+)
+
+
+@pytest.mark.parametrize("name", ["release.yml", "publish.yml"])
+def test_jobs_that_can_sign_or_publish_run_no_build_or_test_code(name: str) -> None:
+    """A job holding the workflow's identity (id-token) signs, attests and publishes what
+    jobs without one built and checked: no dependency's build or test code runs beside
+    the identity."""
+    allowed = {
+        # The release manifest's own small dependency group, and nothing else.
+        ("release.yml", "sign-release-manifest"): {"uv run"},
+    }
+    found = {}
+    for job_name, job in workflow(name)["jobs"].items():
+        if (job.get("permissions") or {}).get("id-token") != "write":
+            continue
+        runs = " ".join(step.get("run", "") for step in job.get("steps") or [])
+        found[job_name] = {m[0].strip() for m in BUILD_OR_TEST.finditer(runs)}
+    assert {k: v for k, v in found.items() if v - allowed.get((name, k), set())} == {}
+    assert found, "no job signs"
+
+
+def test_publishing_to_each_registry_waits_for_its_tag_only_environment() -> None:
+    """npm, PyPI and crates.io each trust release.yml in one environment, which only v*
+    tags deploy to: an edited workflow dispatched from a branch can't publish."""
+    jobs = workflow("release.yml")["jobs"]
+    publishing = {
+        "publish-npm": ("npm", "npm publish"),
+        "publish-plugin-runtime": ("pypi", "pypa/gh-action-pypi-publish@"),
+        "publish-iki-writer": ("crates-io", "rust-lang/crates-io-auth-action@"),
+    }
+    for name, (environment, publishes) in publishing.items():
+        job = jobs[name]
+        assert job["environment"] == environment, name
+        assert job["if"] == "github.event_name == 'push' && needs.version.outputs.publish == 'true'"
+        assert any(
+            publishes in step.get("run", "") or step.get("uses", "").startswith(publishes)
+            for step in job["steps"]
+        ), name
+    # Only those jobs publish: no other job names a registry's publishing.
+    for name, job in jobs.items():
+        if name in publishing:
+            continue
+        for step in job.get("steps") or []:
+            text = step.get("run", "") + step.get("uses", "")
+            assert "npm publish --ignore-scripts --access" not in text, name
+            assert "crates-io-auth-action" not in text and "gh-action-pypi-publish" not in text
+    # The npm job, whose dependencies' code runs, holds no identity; the job that
+    # publishes its tarball holds nothing else.
+    assert jobs["npm"]["permissions"] == {"contents": "read"}
+    assert jobs["publish-npm"]["permissions"] == {"id-token": "write"}
+    assert not any("actions/checkout@" in s.get("uses", "") for s in jobs["publish-npm"]["steps"])
+    assert jobs["iki-writer"]["permissions"] == {"contents": "read"}
 
 
 def test_release_sets_up_uv_before_building_the_runtime() -> None:

@@ -1,6 +1,6 @@
 # 0191. Web components are published by entry point
 
-- Status: Accepted
+- Status: Accepted (amended by [0403](0403-a-releases-packages-are-published-from-tag-only-environments.md): npm packages publish from the `npm` environment)
 - Date: 2026-11-22
 - Extends [0084](0084-plugin-components-run-in-sandboxed-frames.md).
 - Amended: 2026-11-23 — the primer checks and the plasmid plugin compute the same
