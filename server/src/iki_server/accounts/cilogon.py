@@ -1,4 +1,4 @@
-"""CILogon brokers many upstream identity providers behind one issuer (ADR 0402).
+"""CILogon brokers many upstream identity providers behind one issuer (ADR 0407).
 
 The lab names who can sign in: the upstream providers, by the ``idp`` CILogon sends, and
 email domains whose addresses the ID token verifies. Nobody else gets in.

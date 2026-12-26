@@ -2,7 +2,7 @@
 
 - Status: Accepted (placeholders claimed by the same ladder:
   [0382](0382-people-move-by-what-their-identity-provider-vouched-for.md))
-- Amended by [0402](0402-an-account-answers-only-to-the-identities-iki-linked.md): SCIM
+- Amended by [0407](0407-an-account-answers-only-to-the-identities-iki-linked.md): SCIM
   takes over an existing account only by what the provider vouches for
 - Date: 2026-11-19
 - Amends: [0026](0026-saml-and-scim-provisioning.md)

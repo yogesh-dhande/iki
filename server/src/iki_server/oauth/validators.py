@@ -105,7 +105,7 @@ class IkiValidator(OAuth2Validator):
         **kwargs: object,
     ) -> bool:
         """A refresh token refreshes until its family is as old as the refresh lifetime
-        (ADR 0403). After that the person signs in again, at their identity provider."""
+        (ADR 0408). After that the person signs in again, at their identity provider."""
         if not super().validate_refresh_token(refresh_token, client, request, *args, **kwargs):
             return False
         return not families.ended(request.refresh_token_instance)

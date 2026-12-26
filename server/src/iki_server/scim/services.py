@@ -196,7 +196,7 @@ def _adoption_refused(
 
     It can when the identity provider vouches that the account is this person's: it
     verified the account's address itself, or the identity the account signs in with is
-    the provider's ID for the person, sent as ``externalId`` (ADR 0402). Anyone who put an
+    the provider's ID for the person, sent as ``externalId`` (ADR 0407). Anyone who put an
     unverified address on their account gets no one else's.
     """
     if provider is None:

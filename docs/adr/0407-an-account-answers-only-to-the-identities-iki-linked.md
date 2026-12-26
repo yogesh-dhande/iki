@@ -1,4 +1,4 @@
-# 0402. An account answers only to the identities Iki linked to it
+# 0407. An account answers only to the identities Iki linked to it
 
 - Status: Accepted
 - Date: 2026-12-25

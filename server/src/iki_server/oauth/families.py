@@ -1,4 +1,4 @@
-"""A refresh token's family: the chain of tokens one sign-in began (ADR 0403).
+"""A refresh token's family: the chain of tokens one sign-in began (ADR 0408).
 
 Rotation replaces a refresh token each time it's used, and keeps its family. A family
 refreshes until it is as old as the refresh lifetime, however often its client

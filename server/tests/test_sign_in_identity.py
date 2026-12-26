@@ -1,4 +1,4 @@
-"""An account signs in as the identities Iki linked to it, and no others (ADR 0402)."""
+"""An account signs in as the identities Iki linked to it, and no others (ADR 0407)."""
 
 import pytest
 from allauth.socialaccount.models import SocialAccount

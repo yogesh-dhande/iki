@@ -13,7 +13,7 @@
 - While SCIM provisioning is on, only provisioned people have accounts. A
   sign-in from anyone else is refused and recorded.
 - A provider's callback only signs people in. It never adds another identity
-  to the signed-in person's account (ADR 0402); an identity added any other
+  to the signed-in person's account (ADR 0407); an identity added any other
   way is recorded (:func:`iki_server.accounts.signals.record_identity`).
 - With CILogon, only the upstream providers and email domains the lab named
   sign in (:mod:`iki_server.accounts.cilogon`).

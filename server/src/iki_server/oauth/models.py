@@ -215,7 +215,7 @@ class TokenFamily(models.Model):
 
     Each refresh replaces the token but keeps its family, so a client that refreshes
     every hour still signs in again once the family is as old as the refresh lifetime
-    (ADR 0403).
+    (ADR 0408).
     """
 
     family = models.UUIDField(primary_key=True)

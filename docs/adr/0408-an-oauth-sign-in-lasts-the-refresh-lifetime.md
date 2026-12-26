@@ -1,4 +1,4 @@
-# 0403. An OAuth sign-in lasts the refresh lifetime, and an app is approved as people see it
+# 0408. An OAuth sign-in lasts the refresh lifetime, and an app is approved as people see it
 
 - Status: Accepted
 - Date: 2026-12-25

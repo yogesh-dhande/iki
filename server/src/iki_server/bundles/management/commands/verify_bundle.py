@@ -6,6 +6,7 @@ names, and whether this deployment trusts that key. It changes nothing. It exits
 bundle can't be read, has been changed, or isn't from a deployment this one trusts.
 """
 
+import contextlib
 from pathlib import Path
 from typing import Any
 
@@ -56,15 +57,17 @@ class Command(BaseCommand):
         self.stdout.write(f"  This deployment trusts it as {bundle.trusted_as}.")
         from iki_server.signatures import offline
 
-        verified = offline.verify(bundle)
-        for v in verified:
-            mark = "ok" if v.valid else "FAILED"
-            self.stdout.write(f"  Signature {mark}: {v.hrid}: {v.manifestation} ({v.status})")
-            for check in v.checks:
-                if not check.ok:
-                    self.stdout.write(f"    {check.name}: {check.detail}")
-        if failed := sum(1 for v in verified if not v.valid):
-            raise CommandError(f"{failed} of its {len(verified)} signatures don't verify.")
+        with contextlib.closing(offline.verify(bundle)) as verified:
+            failed = 0
+            for v in verified:
+                mark = "ok" if v.valid else "FAILED"
+                self.stdout.write(f"  Signature {mark}: {v.hrid}: {v.manifestation} ({v.status})")
+                for check in v.checks:
+                    if not check.ok:
+                        self.stdout.write(f"    {check.name}: {check.detail}")
+                failed += not v.valid
+            if failed:
+                raise CommandError(f"{failed} of its {len(verified)} signatures don't verify.")
 
 
 #: The counts the summary's first line gives.
