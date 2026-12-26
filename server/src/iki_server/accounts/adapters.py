@@ -247,7 +247,14 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
             raise sign_in_error(request, "academic_no_email" if academic else "no_email")
         invitation = bootstrap.pending(request) if not provider.is_enabled else None
         if invitation is not None and invitation.provider_id == provider.pk:
-            refusal = bootstrap.claim(request, invitation, sociallogin, email=email, name=name)
+            refusal = bootstrap.claim(
+                request,
+                invitation,
+                sociallogin,
+                email=email,
+                name=name,
+                email_verified=identity.vouched.email_verified,
+            )
             if refusal:
                 raise sign_in_error(request, refusal)
             request.session[LOGIN_PROVIDER_SESSION_KEY] = str(provider.pk)
