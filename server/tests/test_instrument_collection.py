@@ -465,7 +465,7 @@ def test_in_place_collects_only_from_a_location_that_serves_the_project(
     refused = api_as(world, "admin").post(
         rules(world), configuration(mode="in_place", object_prefix=f"s3://{LAB}/{lab['runs']}/")
     )
-    detail = problem(refused, 422, "validation_failed")["errors"][0]["detail"]
+    detail = problem(refused, 409, "refused")["detail"]
     assert detail.startswith(
         "Files can be registered in Kinase Atlas only from the locations your administrators "
         "approved for it (none are set up)."
