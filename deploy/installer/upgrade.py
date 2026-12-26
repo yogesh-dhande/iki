@@ -597,11 +597,13 @@ class Upgrade(install.ClusterTools):
         self.say(f"Checking the Iki {release['tag']} package ...")
         tag = release["tag"]
         version = tag.removeprefix("v")
-        anchor = (self.manifest.get("migration_anchor") or {}).get("server_image_digest")
+        # The image it runs is the release's first-party server image (ADR 0400).
+        first_party = self.manifest.get("first_party") or {}
         if (
             self.manifest.get("tag") != tag
             or self.manifest.get("version") != version
-            or anchor != release["server_image"].rsplit("@", 1)[-1]
+            or first_party.get("server_image_digest") != release["server_image"].rsplit("@", 1)[-1]
+            or first_party.get("plugin_lockfile_sha256") != release["plugin_lockfile_sha256"]
         ):
             raise RefusedError(
                 "This package's release manifest doesn't match its release. Download and "
@@ -783,15 +785,11 @@ class Upgrade(install.ClusterTools):
 
     def preflight(self) -> None:
         self.prepare_preflight_role()
-        lock = self.create_stock_lock(
-            self.package, self.release["server_image"], self.manifest["commit"]
-        )
         request = {
             "source": self.observe_source(),
             "candidate_image_digest": self.release["server_image"].rsplit("@", 1)[1],
-            "candidate_plugin_lockfile_sha256": json.loads(lock["data"]["lock.json"])[
-                "lockfile_sha256"
-            ],
+            # The lock the candidate image carries, which its signed manifest gives.
+            "candidate_plugin_lockfile_sha256": self.release["plugin_lockfile_sha256"],
             "capacity": self.capacity(),
         }
         pod = self.candidate_pod()
@@ -1839,11 +1837,6 @@ class Upgrade(install.ClusterTools):
         bundled = self.settings.database == "bundled"
         if self.record["rollback"]["database"] == "restored" and bundled:
             self.psql(f"DROP DATABASE IF EXISTS {FAILED_DATABASE}", database="postgres")
-        candidate = self.record["candidate"]["server_image"]
-        if candidate != self.record["source"]["server_image"]:
-            lock = install.stock_lock_name(candidate)
-            self.kubectl("-n", NAMESPACE, "delete", "configmap", lock, "--ignore-not-found",
-                         check=False)  # fmt: skip
 
     # -- the database --
 

@@ -1,4 +1,4 @@
-"""What a pass over a bundle must remember about every record, kept on disk (ADR 0400).
+"""What a pass over a bundle must remember about every record, kept on disk (ADR 0401).
 
 A check that a later line needs, such as a signature's of its record's history, or an
 amendment's of its source notebook, can't hold every record it has read: a project of any

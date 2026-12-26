@@ -1011,10 +1011,19 @@ jobs:
           gh attestation verify "oci://$image" --repo "$REPO" \
             --cert-identity "$SERVER_IDENTITY" --source-ref "$REF" --source-digest "$commit" \
             --predicate-type https://slsa.dev/provenance/v1
+          # The installer's image: the server with every first-party plugin (ADR 0400).
+          first_party=$(cat "$server/first-party/digest")
+          [[ "$first_party" =~ ^sha256:[0-9a-f]{64}$ ]]
+          image="ghcr.io/${OWNER,,}/iki-server-first-party@$first_party"
+          cosign verify "$image" --certificate-identity "$SERVER_IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          gh attestation verify "oci://$image" --repo "$REPO" \
+            --cert-identity "$SERVER_IDENTITY" --source-ref "$REF" --source-digest "$commit" \
+            --predicate-type https://slsa.dev/provenance/v1
           mkdir -p dist
           uv run --locked --only-group release-manifest python scripts/ci/release_manifest.py \
-            --tag "$TAG" --server-image-digest "$digest" --built-anchor "$server/anchor.json" \
-            --output dist/iki-release-manifest.json
+            --tag "$TAG" --server-image-digest "$digest" --first-party-image-digest "$first_party" \
+            --built-anchor "$server/anchor.json" --output dist/iki-release-manifest.json
       - name: Download server Wasm for the dry run
         if: inputs.installer_dry_run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1023,22 +1032,33 @@ jobs:
           path: ${{ runner.temp }}/server-wasm
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: inputs.installer_dry_run
-      - name: Build a local server image and generate the dry-run manifest
+      - name: Build local server images and generate the dry-run manifest
         if: inputs.installer_dry_run
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           scripts/verify-server-wasm.sh "$RUNNER_TEMP/server-wasm"
-          docker buildx build --platform linux/amd64 --file server/Dockerfile \
-            --build-context "server-wasm-artifacts=$RUNNER_TEMP/server-wasm" \
-            --build-arg "IKI_BUILD_REVISION=$(git rev-parse HEAD)" \
-            --metadata-file "$RUNNER_TEMP/image.json" --provenance=false --sbom=false \
+          build=(docker buildx build --platform linux/amd64 --file server/Dockerfile
+            --build-context "server-wasm-artifacts=$RUNNER_TEMP/server-wasm"
+            --build-arg "IKI_BUILD_REVISION=$(git rev-parse HEAD)" --provenance=false --sbom=false)
+          "${build[@]}" --metadata-file "$RUNNER_TEMP/image.json" \
             --tag iki-server:installer-dry-run --load .
           digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
           scripts/ci/server-release-anchor.sh iki-server:installer-dry-run > "$RUNNER_TEMP/anchor.json"
+          # The same build again, from the cache, as the layout the first-party image starts
+          # from (ADR 0400).
+          "${build[@]}" --metadata-file "$RUNNER_TEMP/layout.json" \
+            --output "type=oci,dest=$RUNNER_TEMP/server-layout,tar=false" .
+          layout=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/layout.json")
+          IKI_SERVER_WASM="$RUNNER_TEMP/server-wasm" scripts/ci/first-party-image.sh \
+            "oci-layout://$RUNNER_TEMP/server-layout@$layout" --platform linux/amd64 \
+            --metadata-file "$RUNNER_TEMP/first-party.json" \
+            --output "type=oci,dest=$RUNNER_TEMP/first-party.tar"
+          first_party=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/first-party.json")
           mkdir -p dist
           uv run --locked --only-group release-manifest python scripts/ci/release_manifest.py \
             --candidate-version "$VERSION" --server-image-digest "$digest" \
+            --first-party-image-digest "$first_party" \
             --built-anchor "$RUNNER_TEMP/anchor.json" --output dist/iki-release-manifest.json
       - name: Sign the manifest (keyless)
         run: |

@@ -1,4 +1,4 @@
-"""What writing, checking and planning a project's bundle hold (ADR 0400), measured.
+"""What writing, checking and planning a project's bundle hold (ADR 0401), measured.
 
 A project of tubes, each relabelled as it moves through the lab, is copied in bulk as the
 performance seed copies its records. Its whole project is exported, the bundle checked as

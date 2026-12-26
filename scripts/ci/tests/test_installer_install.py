@@ -26,12 +26,14 @@ ROOT = INSTALLER.parents[1]
 CHART = ROOT / "deploy" / "helm" / "iki"
 DIGEST = "sha256:" + "b" * 64
 OWNER_PLACEHOLDER = "example"
-SERVER_IMAGE = f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server@{DIGEST}"
+SERVER_IMAGE = f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server-first-party@{DIGEST}"
 RELEASE: preflight.Release = {
     "tag": "v0.1.0",
     "chart": "iki-0.1.0.tgz",
     "chart_sha256": "a" * 64,
     "server_image": SERVER_IMAGE,
+    "plugin_lockfile_sha256": "d" * 64,
+    "plugins": ["iki/dna", "iki/plasmid", "iki/samples"],
 }
 
 
@@ -174,7 +176,7 @@ def helm_template(values: dict[str, Any], tmp_path: Path) -> list[dict[str, Any]
 
 def test_bundled_values_render_the_production_chart_with_tight_policies(tmp_path: Path) -> None:
     chosen = settings(tmp_path)
-    values = install.iki_values(chosen, RELEASE, "iki-stock-lock-bbbbbbbbbbbb", file_ca=True)
+    values = install.iki_values(chosen, RELEASE, file_ca=True)
     assert "resources" not in values.get("tasks", {})  # Inherit the chart's runner sizing.
     docs = helm_template(values, tmp_path)
     web = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-web")
@@ -217,7 +219,7 @@ def test_installer_keeps_the_explicit_large_file_choice(tmp_path: Path) -> None:
     chosen = settings(tmp_path, "--scan-max-bytes", "536870912", "--scan-oversize-policy", "allow")
     assert install.Settings.from_args(chosen.arguments()) == chosen
     assert install.Settings(**chosen.record()) == chosen
-    values = install.iki_values(chosen, RELEASE, "iki-stock-lock-bbbbbbbbbbbb", file_ca=False)
+    values = install.iki_values(chosen, RELEASE, file_ca=False)
     docs = helm_template(values, tmp_path)
     for name in ("iki-web", "iki-tasks"):
         pod = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == name)
@@ -281,7 +283,7 @@ def test_external_values_use_the_operators_networks_and_ca(tmp_path: Path) -> No
             ]
         )
     )
-    values = install.iki_values(chosen, RELEASE, "lock", file_ca=False)
+    values = install.iki_values(chosen, RELEASE, file_ca=False)
     assert values["database"]["migrator"]["existingSecret"] == "iki-db-migrator"
     assert values["files"]["bucket"] == "lab-iki-files"
     assert values["files"]["endpoint"] == "https://s3.lab.example.org"
@@ -571,33 +573,6 @@ def test_traefik_keeps_access_logs_off_and_waits_for_large_parts(tmp_path: Path)
     assert values["ports"]["websecure"]["transport"]["respondingTimeouts"]["readTimeout"] == "900s"
 
 
-def test_the_stock_lock_matches_the_published_manifest_tool(tmp_path: Path) -> None:
-    image = SERVER_IMAGE
-    revision = "c" * 40
-    package = tmp_path / "package"
-    (package / "stock-plugins").mkdir(parents=True)
-    for name in ("stock_package.py", "reconcile.py"):
-        (package / "stock-plugins" / name).write_bytes(
-            (ROOT / "deploy/stock-plugins" / name).read_bytes()
-        )
-    ours = install.stock_lock(package, image, revision)
-    published = json.loads(
-        subprocess.run(  # noqa: S603 - fixed argv
-            [
-                sys.executable,
-                str(ROOT / "deploy/stock-plugins/manifest.py"),
-                "lock",
-                image,
-                revision,
-            ],
-            capture_output=True,
-            check=True,
-        ).stdout
-    )
-    assert ours["data"] == published["data"]
-    assert ours["immutable"] is True
-
-
 @pytest.fixture
 def ubuntu(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
@@ -884,7 +859,7 @@ def test_connecting_an_external_database_keeps_its_uris_in_secrets_and_installs_
     assert detail["ports"] == [5432]
     recorded = install.State("id", "now", "f", {}, {}, steps={"database": detail})
     values = install.iki_values(
-        subject.settings, RELEASE, "lock", False, None, install.database_ports(recorded)
+        subject.settings, RELEASE, False, None, install.database_ports(recorded)
     )
     assert values["networkPolicy"]["egress"]["database"] == {
         "to": [{"ipBlock": {"cidr": "10.20.0.5/32"}}], "ports": [5432]
@@ -958,7 +933,7 @@ def test_runs_as_a_script_from_the_extracted_package(tmp_path: Path) -> None:
 
 def test_the_chart_gets_key_fingerprints_for_recovery_points(tmp_path: Path) -> None:
     versions = install.secret_fingerprints({"iki-secret-key": {"secret-key": "c2VjcmV0"}})
-    values = install.iki_values(settings(tmp_path), RELEASE, "iki-stock-lock-b", False, versions)
+    values = install.iki_values(settings(tmp_path), RELEASE, False, versions)
     docs = helm_template(values, tmp_path)
     web = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-web")
     env = {
@@ -1025,7 +1000,7 @@ def test_loopback_settings_name_localhost_and_read_back(tmp_path: Path) -> None:
 
 def test_loopback_values_keep_iki_and_its_files_on_this_machine(tmp_path: Path) -> None:
     chosen = loopback(tmp_path)
-    values = install.iki_values(chosen, RELEASE, "iki-stock-lock-bbbbbbbbbbbb", file_ca=False)
+    values = install.iki_values(chosen, RELEASE, file_ca=False)
     assert values["publicUrl"] == "http://localhost:8460"
     assert values["allowedHosts"] == ["localhost"]
     assert values["https"] is False
@@ -1686,9 +1661,7 @@ PERSONAL_KEY = "ed25519:riAtz4Nv0SFcXARze-_ieUqB027N1ie892Fk7U0Ao-4"
 def test_iki_reads_the_bundle_keys_it_trusts_from_the_config_map_the_installer_keeps(
     tmp_path: Path,
 ) -> None:
-    values = install.iki_values(
-        settings(tmp_path), RELEASE, "iki-stock-lock-bbbbbbbbbbbb", file_ca=True
-    )
+    values = install.iki_values(settings(tmp_path), RELEASE, file_ca=True)
     docs = helm_template(values, tmp_path)
     web = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-web")
     env = {e["name"]: e for e in web["spec"]["template"]["spec"]["containers"][0]["env"]}
@@ -1782,7 +1755,6 @@ def test_check_connection_before_installing_the_chart(
     if resumed:
         subject.state.event("resumed")
     monkeypatch.setattr(install, "sha256_file", lambda _: RELEASE["chart_sha256"])
-    monkeypatch.setattr(install, "stock_lock", lambda *_: {"metadata": {"name": "lock"}})
     monkeypatch.setattr(subject, "key_versions", dict)
     monkeypatch.setattr(subject, "trusted_ca", lambda: None)
     with pytest.raises(install.InstallError, match="connection was refused") as caught:
@@ -1821,11 +1793,9 @@ def test_external_database_retry_before_the_first_helm_attempt(
         ],
     )
     monkeypatch.setattr(install, "sha256_file", lambda _: RELEASE["chart_sha256"])
-    monkeypatch.setattr(install, "stock_lock", lambda *_: {"metadata": {"name": "lock"}})
     monkeypatch.setattr(install.Installer, "release_status", lambda _: None)
     monkeypatch.setattr(install.Installer, "key_versions", lambda _: {})
     monkeypatch.setattr(install.Installer, "trusted_ca", lambda _: None)
-    secrets["lock"] = {}
     attempts = []
 
     def probe(
@@ -1900,7 +1870,7 @@ def test_email_through_the_institutes_mail_server_is_set_at_install(tmp_path: Pa
     assert install.Settings(**chosen.record()) == chosen
     # Installations without email keep the fingerprints they had.
     assert "email_server" not in settings(tmp_path).record()
-    values = install.iki_values(chosen, RELEASE, "lock", file_ca=False, email_ca=True)
+    values = install.iki_values(chosen, RELEASE, file_ca=False, email_ca=True)
     assert values["email"] == {
         "existingSecret": install.EMAIL_SECRET, "urlKey": "url",
         "from": "Iki <iki@lab.example.org>", "allowPlaintext": False,
@@ -1932,7 +1902,7 @@ def test_a_relay_inside_the_network_takes_mail_without_a_login(tmp_path: Path) -
                        "iki@lab.example.org", "--email-allow-plaintext",
                        "--email-network", "192.0.2.80/29"),
     )  # fmt: skip
-    values = install.iki_values(chosen, RELEASE, "lock", file_ca=False, email_ca=True)
+    values = install.iki_values(chosen, RELEASE, file_ca=False, email_ca=True)
     assert values["email"]["allowPlaintext"] is True and "caSecret" not in values["email"]
     assert values["networkPolicy"]["egress"]["email"]["ports"] == [25]
     assert chosen.email_server == "smtp://relay.lab.example.org:25"
@@ -1970,8 +1940,6 @@ def test_the_install_sends_a_test_message_before_iki_uses_the_mail_server(
     def runner(*command: str, stdin: bytes | None = None, **_: Any) -> Any:
         if "apply" in command:
             applied.append(json.loads(stdin or b""))
-        elif "create" in command and json.loads(stdin or b"{}").get("kind") == "ConfigMap":
-            order.append("stock lock")
         elif "get" in command:
             return subprocess.CompletedProcess(command, 1, b"", b"")
         return subprocess.CompletedProcess(command, 0, b"", b"")
@@ -1987,14 +1955,10 @@ def test_the_install_sends_a_test_message_before_iki_uses_the_mail_server(
     keys = [step.key for step in subject.steps()]
     assert keys.index("email") == keys.index("iki") - 1
     subject._state = install.State("id", "now", "f", {}, {})
-    monkeypatch.setattr(
-        install, "stock_lock", lambda *_: {"kind": "ConfigMap", "metadata": {"name": "lock"}}
-    )
     monkeypatch.setattr(subject, "key_versions", dict)
     monkeypatch.setattr(subject, "trusted_ca", lambda: None)
 
     def check_email(chart: Path, path: Path, chosen: install.Settings, to: str) -> str:
-        # The check's pod mounts the stock plugins' lock, as Iki's pods do.
         order.append("check")
         checked.append(json.loads(path.read_text()))
         assert to == MAIL_TO
@@ -2011,7 +1975,7 @@ def test_the_install_sends_a_test_message_before_iki_uses_the_mail_server(
         assert "do-not-show" not in json.dumps(detail)
     assert [s["metadata"]["name"] for s in applied] == [install.EMAIL_SECRET, install.EMAIL_CA]
     assert checked[0]["email"]["existingSecret"] == install.EMAIL_SECRET
-    assert order == ["stock lock", "check"]
+    assert order == ["check"]
     # The check's values were only for the check.
     assert not (subject.paths.state_dir / "email-check-values.json").exists()
 
@@ -2029,7 +1993,7 @@ def test_every_pod_built_from_ikis_has_the_mail_servers_settings_whole(tmp_path:
     )
     renamed = {install.EMAIL_SECRET: "iki-email-20261221t080000z-0a1b2c"}
     values = install.iki_values(
-        chosen, RELEASE, "iki-stock-lock-bbbbbbbbbbbb", file_ca=True,
+        chosen, RELEASE, file_ca=True,
         secret_name=lambda name: renamed.get(name, name), email_ca=True,
     )  # fmt: skip
     docs = {f"{d['kind']}/{d['metadata']['name']}": d for d in helm_template(values, tmp_path)}
@@ -2064,9 +2028,9 @@ def test_every_pod_built_from_ikis_has_the_mail_servers_settings_whole(tmp_path:
 
 
 def test_the_database_check_pod_mounts_only_the_databases_ca() -> None:
-    # The install and an upgrade check the database before the release's stock plugins'
-    # lock exists, so its pod mounts nothing else of the web pod's.
-    mounts = [{"name": n, "mountPath": f"/{n}"} for n in ("db-ca", "stock-lock", "email-ca")]
+    # The install and an upgrade check the database before anything else of the release's
+    # exists, so its pod mounts nothing else of the web pod's.
+    mounts = [{"name": n, "mountPath": f"/{n}"} for n in ("db-ca", "files-ca", "email-ca")]
     template = {
         "metadata": {"labels": {"app.kubernetes.io/component": "web"}},
         "spec": {

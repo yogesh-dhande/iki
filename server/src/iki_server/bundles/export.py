@@ -6,7 +6,7 @@ then the NDJSON members ``bundle.json`` lists with their SHA-256s, ``contents.nd
 then the members ``contents.ndjson`` lists with theirs, each file's bytes once. Every part is
 bounded however large the project: a record's revisions are lines of their own, and the
 files' bytes are listed in ``contents.ndjson``, not ``bundle.json``. What writes them is
-bounded too (ADR 0400): it holds one record's history at a time, and writes each line as
+bounded too (ADR 0401): it holds one record's history at a time, and writes each line as
 it reads it.
 """
 
@@ -107,7 +107,7 @@ class Exported:
 
 class _Records(Mapping[uuid.UUID, Entity]):
     """Records going, by ID, in the order they were found. What's held of each is its ID,
-    type and who made it (ADR 0400): the records themselves are read again, a few hundred
+    type and who made it (ADR 0401): the records themselves are read again, a few hundred
     at a time (:data:`_RECORDS`), as they're wanted, from the export's one snapshot."""
 
     def __init__(self, entities: Iterable[Entity] = ()) -> None:
@@ -404,7 +404,7 @@ def _collect(
     for run in found.runs.values():
         if run.via == "trigger" and run.imported:
             references.update(uuid.UUID(p["entity"]) for p in run.imported.get("inputs") or [])
-    # Each member's lines are written as they're read (ADR 0400): what they name is
+    # Each member's lines are written as they're read (ADR 0401): what they name is
     # gathered as they go, and nothing holds them all.
     written: dict[str, dict[str, Any]] = {}
     named_by = _Named()
@@ -619,7 +619,7 @@ def _found(
         writing: set[uuid.UUID] = set()
         written: set[uuid.UUID] = set()
         # A few hundred records are read at a time, and what they are is kept of each
-        # (:class:`_Records`), not the records themselves (ADR 0400).
+        # (:class:`_Records`), not the records themselves (ADR 0401).
         for chunk in batched(sorted(batch), _RECORDS):
             histories: list[Entity] = []
             for entity in Entity.objects.filter(pk__in=chunk).select_related("entry"):

@@ -33,8 +33,8 @@
 # that is cut off; on 18, the S3 store's endpoint, key and CA, and a move of the database to
 # another server. Every later step runs on the changed settings.
 #
-# The server images are built here from this commit: the installed release, under a
-# revision of its own, and the next one. The guest's k3s pulls them by digest
+# The first-party server images are built here from this commit: the installed release,
+# on a server image under a revision of its own, and the next one. The guest's k3s pulls them by digest
 # through a local HTTPS registry mirror, as an institution's mirror would serve it; every
 # other pinned input comes from its upstream. Arm requires KVM. On amd64, QEMU can
 # also run in software. Without QEMU here, QEMU runs in a container.
@@ -123,7 +123,7 @@ openssl x509 -req -in mirror.csr -CA mirror-ca.crt -CAkey mirror-ca.key -CAcreat
   -days 2 -extfile mirror.ext -out mirror.crt >/dev/null 2>&1
 port=$(python3 -IB -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 python3 -IB "$root/scripts/ci/oci_mirror.py" "$work/server" mirror.crt mirror.key "$port" \
-  "$owner/iki-server" 2> mirror.log &
+  "$repository" 2> mirror.log &
 mirror_pid=$!
 for _ in {1..50}; do
   curl -fsS --cacert mirror-ca.crt "https://127.0.0.1:$port/v2/" >/dev/null 2>&1 && break
@@ -131,7 +131,7 @@ for _ in {1..50}; do
 done
 for served in "$previous_digest" "$digest"; do
   curl -fsS --cacert mirror-ca.crt -o /dev/null \
-    "https://127.0.0.1:$port/v2/$owner/iki-server/manifests/$served"
+    "https://127.0.0.1:$port/v2/$repository/manifests/$served"
 done
 
 # The browser the personal guest drives, pinned by the hashes in uv.lock.

@@ -1,4 +1,4 @@
-# 0400. Writing, checking and planning a bundle hold a bounded amount
+# 0401. Writing, checking and planning a bundle hold a bounded amount
 
 - Status: Accepted
 - Date: 2026-12-25

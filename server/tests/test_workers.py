@@ -666,7 +666,13 @@ def test_a_queued_run_no_worker_is_big_enough_for_says_why(world: World, setting
     def why() -> Any:
         return editor.get(f"/runs/{run['hrid']}").json()["waiting"]
 
-    assert why() is None  # no worker yet to weigh it against
+    # No backend worker at all, as on one machine: nothing can lease it (ADR 0400).
+    assert why() == workers.NO_BACKEND_WORKER
+    assert "Compute → Workers" in why()
+    # A managed pool that has scaled to nothing is a backend worker's room all the same.
+    settings.IKI_BACKEND_DEMAND_CAPACITY = {"cpu": 2, "memory": 64 * GI, "scratch_disk": GI}
+    assert why() is None
+    settings.IKI_BACKEND_DEMAND_CAPACITY = {}
     small = worker(world, {"cpu": 4, "memory": 32 * GI}, name="small")
     worker(world, {"cpu": 8, "memory": 16 * GI}, name="smaller")
     assert why() == f"No backend worker has 64 GiB of memory; the largest has 32 GiB. {fix}"

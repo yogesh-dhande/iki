@@ -103,7 +103,7 @@ class _Notebook:
 class Notebooks:
     """The notebooks of a bundle's records, as they're read, one record at a time: each
     one's links are checked as it comes, and what the checks of every chain need is kept on
-    disk (ADR 0400), then :meth:`check` checks the chains."""
+    disk (ADR 0401), then :meth:`check` checks the chains."""
 
     def __init__(self, store: spool.Spool, *, partial: bool = False) -> None:
         self.partial = partial

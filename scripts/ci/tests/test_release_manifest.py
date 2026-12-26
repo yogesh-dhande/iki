@@ -6,6 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
+import first_party_lock
 import pytest
 import yaml
 from release_manifest import ANCHOR_TABLE, DRY_RUN_DIGEST, SERVER_PROJECT, generate, git, inventory
@@ -16,6 +17,7 @@ AWS = "deploy/aws/modules"
 GCP = "deploy/gcp/modules"
 TAG = "v0.2.0"
 DIGEST = "sha256:" + "a" * 64
+FIRST_PARTY = "sha256:" + "f" * 64
 SOURCE = "server/src/iki_server/anchors/migrations/0002_iki_0_2.py"
 REPORT = {
     "version": "0.2.0",
@@ -66,17 +68,31 @@ def repo(tmp_path: Path) -> Path:
     write(tmp_path, f"{AWS}/network/main.tf", 'resource "fake" "one" {}')
     write(tmp_path, f"{AWS}/network/tests/exact bytes.dat", b"\x00\r\n\xff")
     write(tmp_path, f"{GCP}/network/main.tf", "")
+    # Two of Iki's plugins, and a directory with no manifest, which isn't one.
+    write(tmp_path, "plugins/plasmid/plugin.yaml", "name: iki/plasmid\n")
+    write(tmp_path, "plugins/dna/plugin.yaml", "name: iki/dna\n")
+    write(tmp_path, "plugins/README.md", "Iki's plugins\n")
     commit(tmp_path)
     git(tmp_path, "tag", "--annotate", TAG, "-m", TAG)
     return tmp_path
 
 
 def test_exact_bytes_and_sorted_paths_are_deterministic(repo: Path) -> None:
-    first = generate(repo, REPORT, TAG, DIGEST)
+    first = generate(repo, REPORT, TAG, DIGEST, first_party_image_digest=FIRST_PARTY)
     write(repo, f"{AWS}/network/ignored.tf", "this file is untracked")
     write(repo, f"{AWS}/not-a-module/README.md", "this directory has no configuration")
-    assert generate(repo, dict(reversed(list(REPORT.items()))), TAG, DIGEST) == first
+    assert (
+        generate(
+            repo,
+            dict(reversed(list(REPORT.items()))),
+            TAG,
+            DIGEST,
+            first_party_image_digest=FIRST_PARTY,
+        )
+        == first
+    )
     manifest = json.loads(first)
+    lock = first_party_lock.lock_text(repo, manifest["commit"])
     assert manifest == {
         "schema_version": 1,
         "tag": TAG,
@@ -88,6 +104,11 @@ def test_exact_bytes_and_sorted_paths_are_deterministic(repo: Path) -> None:
             "path": SOURCE,
             "sha256": REPORT["sha256"],
             "server_image_digest": DIGEST,
+        },
+        "first_party": {
+            "server_image_digest": FIRST_PARTY,
+            "plugin_lockfile_sha256": first_party_lock.sha256(lock),
+            "plugins": ["iki/dna", "iki/plasmid"],
         },
         "lts_lines": ["0.1"],
         "modules": [
@@ -151,6 +172,7 @@ def test_dependencies_come_from_effective_module_calls(repo: Path) -> None:
     assert modules[base]["dependencies"] == [f"{AWS}/another", f"{AWS}/sibling"]
     assert f"{base}/child" not in modules
     assert unsigned["migration_anchor"]["server_image_digest"] == DRY_RUN_DIGEST
+    assert unsigned["first_party"]["server_image_digest"] == DRY_RUN_DIGEST
 
 
 @pytest.mark.parametrize(
@@ -191,7 +213,7 @@ def test_rejects_a_modified_checkout_even_with_an_unchanged_index(repo: Path) ->
     git(repo, "update-index", "--assume-unchanged", "--", path)
     write(repo, path, "# modified\n")
     with pytest.raises(ValueError, match="differs from HEAD"):
-        generate(repo, REPORT, TAG, DIGEST)
+        generate(repo, REPORT, TAG, DIGEST, first_party_image_digest=FIRST_PARTY)
 
 
 def test_prerelease_uses_the_tag_spelling_and_accepts_normalized_image_metadata(repo: Path) -> None:
@@ -200,7 +222,15 @@ def test_prerelease_uses_the_tag_spelling_and_accepts_normalized_image_metadata(
     write(repo, SERVER_PROJECT, f'[project]\nversion = "{version}"\n')
     commit(repo)
     git(repo, "tag", tag)
-    manifest = json.loads(generate(repo, {**REPORT, "version": "0.2.0rc1"}, tag, DIGEST))
+    manifest = json.loads(
+        generate(
+            repo,
+            {**REPORT, "version": "0.2.0rc1"},
+            tag,
+            DIGEST,
+            first_party_image_digest=FIRST_PARTY,
+        )
+    )
     assert manifest["version"] == version
     assert manifest["tag"] == tag
 
@@ -209,13 +239,37 @@ def test_rejects_a_tag_pointing_at_another_commit(repo: Path) -> None:
     write(repo, "README.md", "New commit")
     commit(repo)
     with pytest.raises(ValueError, match="does not point to HEAD"):
-        generate(repo, REPORT, TAG, DIGEST)
+        generate(repo, REPORT, TAG, DIGEST, first_party_image_digest=FIRST_PARTY)
 
 
 @pytest.mark.parametrize("digest", [None, "sha256:bad", DRY_RUN_DIGEST])
 def test_tag_requires_a_real_digest(repo: Path, digest: str | None) -> None:
     with pytest.raises(ValueError, match="signed server OCI index"):
-        generate(repo, REPORT, TAG, digest)
+        generate(repo, REPORT, TAG, digest, first_party_image_digest=FIRST_PARTY)
+
+
+@pytest.mark.parametrize("digest", [None, "sha256:bad", DRY_RUN_DIGEST])
+def test_tag_requires_a_real_first_party_digest(repo: Path, digest: str | None) -> None:
+    with pytest.raises(ValueError, match="signed first-party server OCI index"):
+        generate(repo, REPORT, TAG, DIGEST, first_party_image_digest=digest)
+
+
+def test_the_first_party_lock_pins_every_plugin_to_the_release_commit(repo: Path) -> None:
+    head = git(repo, "rev-parse", "HEAD").decode().strip()
+    lock = yaml.safe_load(first_party_lock.lock_text(repo, head))
+    assert lock["apiVersion"] == "iki/v1" and lock["kind"] == "PluginLock"
+    assert lock["plugins"] == [
+        {
+            "name": f"iki/{name}",
+            "git": first_party_lock.REPOSITORY,
+            "path": f"plugins/{name}",
+            "sha": head,
+            "state": "active",
+        }
+        for name in ("dna", "plasmid")
+    ]
+    with pytest.raises(ValueError, match="full commit"):
+        first_party_lock.lock_text(repo, head[:12])
 
 
 @pytest.mark.parametrize(
@@ -233,7 +287,7 @@ def test_rejects_a_different_anchor_in_the_release_build(
     repo: Path, change: dict[str, object]
 ) -> None:
     with pytest.raises(ValueError, match="Built server migration anchor does not match"):
-        generate(repo, {**REPORT, **change}, TAG, DIGEST)
+        generate(repo, {**REPORT, **change}, TAG, DIGEST, first_party_image_digest=FIRST_PARTY)
 
 
 def test_an_lts_release_lists_its_own_line_after_the_earlier_ones(repo: Path) -> None:
@@ -243,10 +297,14 @@ def test_an_lts_release_lists_its_own_line_after_the_earlier_ones(repo: Path) ->
     commit(repo)
     git(repo, "tag", "--force", "--annotate", TAG, "-m", TAG)
     lines = ["0.1", "0.2"]
-    manifest = json.loads(generate(repo, {**REPORT, "lts_lines": lines}, TAG, DIGEST))
+    manifest = json.loads(
+        generate(
+            repo, {**REPORT, "lts_lines": lines}, TAG, DIGEST, first_party_image_digest=FIRST_PARTY
+        )
+    )
     assert manifest["lts_lines"] == lines
     with pytest.raises(ValueError, match="Built server migration anchor does not match"):
-        generate(repo, REPORT, TAG, DIGEST)
+        generate(repo, REPORT, TAG, DIGEST, first_party_image_digest=FIRST_PARTY)
 
 
 @pytest.mark.parametrize("lts", [None, "yes"])
@@ -276,13 +334,36 @@ def test_rejects_an_anchor_table_from_a_previous_release(repo: Path) -> None:
 
 def test_candidate_manifest_binds_the_dry_run_version_to_the_built_anchor(repo: Path) -> None:
     candidate = "0.0.0-dryrun.17"
-    release = json.loads(generate(repo, REPORT, TAG, DIGEST))
-    manifest = json.loads(generate(repo, REPORT, None, DIGEST, candidate_version=candidate))
+    release = json.loads(generate(repo, REPORT, TAG, DIGEST, first_party_image_digest=FIRST_PARTY))
+    manifest = json.loads(
+        generate(
+            repo,
+            REPORT,
+            None,
+            DIGEST,
+            candidate_version=candidate,
+            first_party_image_digest=FIRST_PARTY,
+        )
+    )
     assert manifest == {**release, "tag": f"v{candidate}", "version": candidate}
     with pytest.raises(ValueError, match="installer dry-run version"):
-        generate(repo, REPORT, None, DIGEST, candidate_version="0.2.0")
+        generate(
+            repo,
+            REPORT,
+            None,
+            DIGEST,
+            candidate_version="0.2.0",
+            first_party_image_digest=FIRST_PARTY,
+        )
     with pytest.raises(ValueError, match="SHA-256 digest"):
-        generate(repo, REPORT, None, DRY_RUN_DIGEST, candidate_version=candidate)
+        generate(
+            repo,
+            REPORT,
+            None,
+            DRY_RUN_DIGEST,
+            candidate_version=candidate,
+            first_party_image_digest=FIRST_PARTY,
+        )
 
 
 def test_manifest_signing_is_shared_by_releases_and_installer_dry_runs() -> None:
@@ -304,6 +385,12 @@ def test_manifest_signing_is_shared_by_releases_and_installer_dry_runs() -> None
         "release_manifest.py"
     )
     assert '--source-ref "$REF" --source-digest "$commit"' in generate["run"]
+    # The first-party server image is verified as the server's is, before the manifest
+    # names it (ADR 0400).
+    run = generate["run"]
+    assert run.count("cosign verify") == 2 and run.count("gh attestation verify") == 2
+    assert run.index("iki-server-first-party@") < run.rindex("cosign verify")
+    assert run.rindex("gh attestation verify") < run.index("--first-party-image-digest")
     sign = next(step for step in steps if "cosign sign-blob" in step.get("run", ""))
     candidate = next(
         step for step in steps if '--candidate-version "$VERSION"' in step.get("run", "")
@@ -353,6 +440,28 @@ def test_server_handoff_follows_native_graph_checks_and_index_verification() -> 
     )
     assert verify_at < compare_at < upload_at
     assert publish[upload_at]["if"] == check["if"]
+    # The first-party server's index, which the manifest names as the installer's image.
+    first_party = "matrix.image == 'iki-server-first-party' && github.ref_type == 'tag'"
+    match_at = next(
+        i
+        for i, step in enumerate(publish)
+        if step.get("if") == first_party and "imagetools inspect --raw" in step.get("run", "")
+    )
+    handoff_at = next(
+        i
+        for i, step in enumerate(publish)
+        if step.get("with", {}).get("name") == "verified-first-party-index"
+    )
+    assert verify_at < match_at < handoff_at
+    assert publish[handoff_at]["if"] == first_party
+    assert "iki-server-first-party" in jobs["publish"]["strategy"]["matrix"]["image"]
+    assert set(jobs["publish"]["needs"]) == {"build", "build-first-party"}
+    built = jobs["build-first-party"]
+    assert set(built["needs"]) == {"server-wasm", "build"}
+    assert {row["arch"] for row in built["strategy"]["matrix"]["include"]} == {"amd64", "arm64"}
+    [script] = [s for s in built["steps"] if "scripts/ci/first-party-image.sh" in s.get("run", "")]
+    assert "push-by-digest=true" in script["run"]
+    assert '"$SERVER"' in script["run"]
 
 
 def test_pull_requests_generate_an_unsigned_manifest_from_the_ci_server() -> None:
@@ -372,7 +481,7 @@ def test_handoff_only_downloads_from_the_matching_tag_and_commit(tmp_path: Path)
     gh = tmp_path / "gh"
     gh.write_text(
         "#!/bin/bash\n"
-        'if [[ "$1" == api ]]; then cat "$RUNS"; else printf "%s\\n" "$@" > "$DOWNLOAD"; fi\n'
+        'if [[ "$1" == api ]]; then cat "$RUNS"; else printf "%s\\n" "$@" >> "$DOWNLOAD"; fi\n'
     )
     gh.chmod(0o755)
     sha = "b" * 40
@@ -401,6 +510,7 @@ def test_handoff_only_downloads_from_the_matching_tag_and_commit(tmp_path: Path)
             "DOWNLOAD": str(download),
         },
     )
+    # The server's index and graph, then the first-party server's index (ADR 0400).
     assert download.read_text().splitlines() == [
         "run",
         "download",
@@ -411,6 +521,15 @@ def test_handoff_only_downloads_from_the_matching_tag_and_commit(tmp_path: Path)
         "verified-server-index",
         "--dir",
         args[3],
+        "run",
+        "download",
+        "3",
+        "--repo",
+        args[0],
+        "--name",
+        "verified-first-party-index",
+        "--dir",
+        f"{args[3]}/first-party",
     ]
 
 

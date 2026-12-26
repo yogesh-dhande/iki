@@ -1,5 +1,5 @@
 """Writing, checking and planning a bundle hold a bounded amount however long its records'
-histories (ADR 0400): ten times the revisions of each record leave every step's peak memory
+histories (ADR 0401): ten times the revisions of each record leave every step's peak memory
 where it was. What a step keeps of every record is at most a few of its IDs, never its
 history, so ten times the records raise it by little more than those."""
 

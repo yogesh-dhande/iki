@@ -34,7 +34,9 @@ RELEASE = {
     "tag": "v0.1.0",
     "chart": "iki-0.1.0.tgz",
     "chart_sha256": "a" * 64,
-    "server_image": f"ghcr.io/yogesh-dhande/iki-server@{DIGEST}",
+    "server_image": f"ghcr.io/yogesh-dhande/iki-server-first-party@{DIGEST}",
+    "plugin_lockfile_sha256": "d" * 64,
+    "plugins": ["iki/dna", "iki/plasmid"],
 }
 MARKER = "7d1f0c56-3b8e-4f7a-9a51-2f4c8e6b9d10"
 KEYS = {
@@ -547,7 +549,7 @@ def web_deployment(*secret_names: str) -> dict[str, Any]:
                     "volumes": [
                         {"name": "db-ca", "secret": {"secretName": "iki-db-ca"}},
                         {"name": "files-ca", "secret": {"secretName": "iki-files-ca"}},
-                        {"name": "stock-lock", "configMap": {"name": "iki-stock-lock-bbbb"}},
+                        {"name": "site-config", "configMap": {"name": "iki-site-config"}},
                     ],
                 }
             }
@@ -1196,7 +1198,7 @@ def test_the_verifier_runs_the_same_build_against_the_copy(tmp_path: Path) -> No
     assert container["command"] == ["sleep"] and "readinessProbe" not in container
     assert "initContainers" not in pod["spec"]
     assert pod["spec"]["serviceAccountName"] == "default"
-    assert [v["name"] for v in pod["spec"]["volumes"]] == ["db-ca", "stock-lock", "work"]
+    assert [v["name"] for v in pod["spec"]["volumes"]] == ["db-ca", "site-config", "work"]
     cluster.on("get", "deployment")(json.dumps(web_deployment("iki-oidc-client")))
     with pytest.raises(install.InstallError, match="iki-oidc-client"):
         subject.restore_pod("iki-restore-verify", versions)
@@ -1207,7 +1209,7 @@ def test_the_copy_sends_no_email_with_the_installations_mail_server(tmp_path: Pa
     from test_installer_install import helm_template
 
     chosen = install.Settings(**state(tmp_path).settings)
-    values = install.iki_values(chosen, INSTALLED, "iki-stock-lock-bbbb", file_ca=False)
+    values = install.iki_values(chosen, INSTALLED, file_ca=False)
     values["email"] = {
         "existingSecret": "iki-email",
         "from": "Iki <iki@kinase-lab.example.org>",

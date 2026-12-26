@@ -27,7 +27,7 @@ history derives (``bundles.amendments``, ADR 0361), and each registry entry's hi
 carries must be whole and agree with the entry's values (``bundles.entry_history``, ADR
 0378), as an import checks them, or the bundle doesn't check out.
 
-It holds one record's history at a time however large the bundle (ADR 0400): what the
+It holds one record's history at a time however large the bundle (ADR 0401): what the
 checks of later lines need is kept on disk (``bundles.spool``), and so are the results.
 
 No Django: this module, ``proof``, ``bundles.reading`` and ``bundles.spool`` run anywhere
@@ -84,7 +84,7 @@ class Verified:
 
 class Verification(Sequence[Verified]):
     """Each of a bundle's signatures, checked, in the order ``signatures.ndjson`` lists
-    them. They're kept on disk (ADR 0400), and read back one at a time: close it, or let go
+    them. They're kept on disk (ADR 0401), and read back one at a time: close it, or let go
     of it, and they're deleted."""
 
     def __init__(self, store: spool.Spool, verdicts: spool.Map) -> None:
@@ -120,7 +120,7 @@ def verify(bundle: reading.Bundle, keys: Mapping[str, str] | None = None) -> Ver
     to the deployment it's trusted as. The keys ``bundle.json`` lists are trusted only if
     the bundle is (``bundle.trusted_as``).
 
-    It holds a fixed amount however large the bundle (ADR 0400): one record's history at a
+    It holds a fixed amount however large the bundle (ADR 0401): one record's history at a
     time. The signatures, and what their checks need of the files and registry entries
     before them, are kept on disk; each record's signatures are checked as it's read."""
     trusted: dict[str, str] = dict(keys or {})

@@ -4,24 +4,37 @@
 # two worker modules and the standard library report beside them; and the modules
 # first-party plugins' actions call, which `iki deploy build` puts in their bundles
 # (ADR 0200). The dev cluster's builds run it first, so they need no Rust here.
-#   deploy/dev/build-wasm.sh
+#   deploy/dev/build-wasm.sh [ARTIFACT]
+# ARTIFACT is a folder of the server's Wasm that build-server-wasm.yml exported: its files
+# are checked and staged instead of building them, as on an arm64 machine, which can't
+# emulate the amd64 build.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-image=$(scripts/build-wasm-image.sh)
+artifact=${1:-}
 # The server's and the worker's builds may run it at once: each writes its own copy,
 # then moves it into place.
-container="$(docker create --platform linux/amd64 "$image")"
 tmp="$(mktemp -d spec/src/iki_spec/iki_wasm.XXXXXX)"
-trap 'docker rm "$container" >/dev/null; rm -rf "$tmp"' EXIT
-for file in /src/worker/target/wasm32-unknown-unknown/release/iki_wasm.wasm \
-  /src/worker/target/wasm32-unknown-unknown/release/iki_previews.wasm \
-  /src/worker/oligo-measurement.wasm /src/worker/dna-annotation.wasm \
-  /src/worker/rust-standard-library.html /src/plugins/plasmid/data/plasmid-tools.wasm \
-  /src/plugins/dna/data/oligo-checks.wasm; do
-  name="${file##*/}"
-  docker cp "$container:$file" - | tar -xO > "$tmp/$name"
-  chmod 644 "$tmp/$name"
-done
+container=""
+trap '[[ -z "$container" ]] || docker rm "$container" >/dev/null; rm -rf "$tmp"' EXIT
+names=(iki_wasm.wasm iki_previews.wasm oligo-measurement.wasm dna-annotation.wasm
+  rust-standard-library.html plasmid-tools.wasm oligo-checks.wasm)
+if [[ -n "$artifact" ]]; then
+  for name in "${names[@]}"; do
+    install -m 0644 "$artifact/$name" "$tmp/$name"
+  done
+else
+  image=$(scripts/build-wasm-image.sh)
+  container="$(docker create --platform linux/amd64 "$image")"
+  for file in /src/worker/target/wasm32-unknown-unknown/release/iki_wasm.wasm \
+    /src/worker/target/wasm32-unknown-unknown/release/iki_previews.wasm \
+    /src/worker/oligo-measurement.wasm /src/worker/dna-annotation.wasm \
+    /src/worker/rust-standard-library.html /src/plugins/plasmid/data/plasmid-tools.wasm \
+    /src/plugins/dna/data/oligo-checks.wasm; do
+    name="${file##*/}"
+    docker cp "$container:$file" - | tar -xO > "$tmp/$name"
+    chmod 644 "$tmp/$name"
+  done
+fi
 # Verify the staged canonical bytes before replacing any installed resource.
 scripts/verify-server-wasm.sh --portable-only "$tmp"
 mkdir -p spec/src/iki_spec/modules

@@ -1,4 +1,4 @@
-"""Load test (ADR 0400): a project's bundle is written, checked offline and planned for
+"""Load test (ADR 0401): a project's bundle is written, checked offline and planned for
 import holding a bounded amount, however many revisions the project has.
 
 A project holds ``IKI_SCALE_BUNDLE_RECORDS`` tubes (100,000 by default) of

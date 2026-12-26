@@ -2020,7 +2020,6 @@ def fetch_pinned(paths: Paths, url: str, digest: str) -> Path:
 def iki_values(
     settings: Settings,
     release: preflight.Release,
-    stock_lock: str,
     file_ca: bool,
     key_versions: dict[str, str] | None = None,
     database_ports: Sequence[int] = (),
@@ -2120,7 +2119,6 @@ def iki_values(
         # On this machine alone, browsers reach Iki at http://localhost, which they treat as
         # a secure context; nothing travels over a network.
         "https": not settings.loopback,
-        "plugins": {"stockLockConfigMap": stock_lock},
         "secretKey": {"existingSecret": "iki-secret-key"},
         "encryptionKeys": {"existingSecret": "iki-encryption-keys"},
         # The deployments whose bundles and moves it imports (ADR 0380), which an operator
@@ -2154,39 +2152,6 @@ def iki_values(
     if email:
         values["email"] = email
     return values
-
-
-def stock_lock_name(image: str) -> str:
-    return f"iki-stock-lock-{image.split('@', 1)[1].removeprefix('sha256:')[:12]}"
-
-
-def stock_lock(package: Path, image: str, revision: str) -> dict[str, Any]:
-    """The immutable lock for the stock image (docs/upgrade-preflight.md)."""
-    directory = package / "stock-plugins"
-    lock_text = "apiVersion: iki/v1\nkind: PluginLock\nplugins: []\n"
-    digest = image.split("@", 1)[1]
-    return {
-        "apiVersion": "v1",
-        "kind": "ConfigMap",
-        "metadata": {
-            "name": stock_lock_name(image),
-            "namespace": NAMESPACE,
-        },
-        "immutable": True,
-        "data": {
-            "__init__.py": (directory / "stock_package.py").read_text("utf-8"),
-            "reconcile.py": (directory / "reconcile.py").read_text("utf-8"),
-            "image.json": json.dumps({"digest": digest, "revision": revision}),
-            "plugins.lock.yaml": lock_text,
-            "lock.json": json.dumps(
-                {
-                    "lockfile_sha256": sha256_bytes(lock_text.encode()),
-                    "lock": {"apiVersion": "iki/v1", "kind": "PluginLock", "plugins": []},
-                    "plugins": [],
-                }
-            ),
-        },
-    }
 
 
 # --- The installer ------------------------------------------------------------------------------
@@ -2490,14 +2455,6 @@ class ClusterTools:
     paths: Paths
     run: Runner
 
-    def create_stock_lock(self, package: Path, image: str, revision: str) -> dict[str, Any]:
-        """The release's stock plugins' lock, made if it's missing. Iki's pods mount it, and
-        so does every pod the installer builds from theirs, such as a check's."""
-        lock = stock_lock(package, image, revision)
-        if self.get("configmap", "-n", NAMESPACE, lock["metadata"]["name"]) is None:
-            self.kubectl("create", "-f", "-", stdin=json.dumps(lock).encode())
-        return lock
-
     def kubectl(
         self, *args: str, stdin: bytes | None = None, timeout: float = 300, check: bool = True
     ) -> subprocess.CompletedProcess[bytes]:
@@ -2684,7 +2641,6 @@ class ClusterTools:
         return iki_values(
             settings,
             release,
-            stock_lock_name(release["server_image"]),
             file_ca is not None,
             key_versions,
             database_ports(state),
@@ -3611,7 +3567,6 @@ class Installer(ClusterTools):
             detail["ca_sha256"] = sha256_bytes(ca)
         else:
             self.kubectl("-n", NAMESPACE, "delete", "secret", EMAIL_CA, "--ignore-not-found")
-        self.create_stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
         path = self.paths.state_dir / "email-check-values.json"
         write_private(path, json.dumps(self.iki_values(), indent=2).encode())
         problem = self.check_email(self.package / self.release["chart"], path, self.settings,
@@ -3628,7 +3583,6 @@ class Installer(ClusterTools):
         return capacity_of(self.data)
 
     def iki_values(self) -> dict[str, Any]:
-        lock = stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
         # After a change of settings, the CA's Secret has the change's name.
         email_ca = bool(self.settings.email_server) and (
             self.get("secret", "-n", NAMESPACE, self.state.secret_name(EMAIL_CA)) is not None
@@ -3636,7 +3590,6 @@ class Installer(ClusterTools):
         return iki_values(
             self.settings,
             self.release,
-            lock["metadata"]["name"],
             self.trusted_ca() is not None,
             self.key_versions(),
             database_ports(self.state),
@@ -3658,7 +3611,6 @@ class Installer(ClusterTools):
         chart = self.package / self.release["chart"]
         if sha256_file(chart) != self.release["chart_sha256"]:
             raise InstallError("The packaged chart does not match the release. Verify the archive.")
-        self.create_stock_lock(self.package, self.release["server_image"], self.manifest["commit"])
         values = self.iki_values()
         path = self.paths.state_dir / "iki-values.json"
         write_private(path, json.dumps(values, indent=2, sort_keys=True).encode())

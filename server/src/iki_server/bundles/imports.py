@@ -75,7 +75,7 @@ MEDIA_TYPE = "application/gzip"
 #: Entities planned at a time.
 BATCH = 500
 #: A batch of records also closes once it holds this many of their revisions, so a
-#: project of long-lived records plans in what a project of new ones does (ADR 0400).
+#: project of long-lived records plans in what a project of new ones does (ADR 0401).
 BATCH_REVISIONS = 50_000
 #: What ``outside.ndjson`` lists (ADR 0378).
 OUTSIDE_KINDS = ("record", "file", "run")
@@ -439,7 +439,7 @@ class _Planner:
 
     def plan(self) -> dict[str, Any]:
         """The plan. What it must remember of every record, their IDs and the rows of the
-        plan it replaces, is kept on disk (ADR 0400), and a batch of records is held at a
+        plan it replaces, is kept on disk (ADR 0401), and a batch of records is held at a
         time, without their history's values."""
         with spool.Spool() as store:
             self.records = store.map("records")
