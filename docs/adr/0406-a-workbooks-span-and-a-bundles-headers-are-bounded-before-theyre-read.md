@@ -46,8 +46,8 @@ nothing.
 
 **A member's extended header is at most 64 KiB.** Every pass over a bundle
 reads it with one tar reader, which refuses a GNU long name or pax records
-over 64 KiB before reading them, and refuses global pax headers and sparse
-members, which no bundle has. A bundle's names are under 100 bytes.
+over 64 KiB before reading them: far more than the names Iki writes need. It
+also refuses global pax headers and sparse members, which no bundle has.
 
 ## Consequences
 
