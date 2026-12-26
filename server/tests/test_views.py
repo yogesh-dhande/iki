@@ -371,7 +371,7 @@ def test_hidden_matches_do_not_consume_a_grid_page(world: World) -> None:
         response = view(editor, world, target["id"], name=f"Following {exact} {n}")
         assert response.status_code == 201, response.content
         visible.append(response.json()["hrid"])
-    for q in ("VIEW-", exact):
+    for q in ("", "VIEW-", exact):
         body = {
             "type": "iki/core.View",
             "project": str(world.project.pk),

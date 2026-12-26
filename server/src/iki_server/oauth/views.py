@@ -19,6 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -135,6 +136,11 @@ class AuthorizeView(dot.AuthorizationView):
         client = _resolve(request, request.GET.get("client_id", ""))
         if client is not None and not client.is_approved:
             return not_allowed_yet(request, client)
+        # The consent page shows on every request (ADR 0028): a client can't ask to skip it.
+        query = request.GET.copy()
+        query.pop("approval_prompt", None)
+        query._mutable = False
+        request.GET = query  # type: ignore[assignment]  # the stubs' immutable QueryDict
         return super().get(request, *args, **kwargs)
 
     def _requested(self) -> list[str]:
@@ -342,6 +348,20 @@ class RegistrationManagementView(dot.DynamicClientRegistrationManagementView):
         if refused is not None:
             return refused
         response: HttpResponse = super().put(request, *args, **kwargs)
+        return response
+
+    def delete(
+        self, request: HttpRequest, client_id: str, *args: object, **kwargs: object
+    ) -> HttpResponse:
+        client = Client.objects.filter(client_id=client_id).first()
+        with transaction.atomic():
+            response: HttpResponse = super().delete(request, client_id, *args, **kwargs)
+            if response.status_code == 204 and client is not None:
+                audit.record(
+                    "oauth.client_registration_deleted",
+                    target=client,
+                    data={"source": client.registration_source, "name": client.name},
+                )
         return response
 
 

@@ -164,6 +164,42 @@ def test_signature_checks_during_the_first_import(rows: int, fresh: bool) -> Non
         transaction.set_rollback(True)
 
 
+@pytest.mark.django_db(transaction=True)
+def test_scoped_page_with_four_estimated_links() -> None:
+    """The page has the same keys when ANALYZE sees links but misses Entity."""
+    world = build_world()
+    made = services.create(
+        world.users["admin"], TYPE, world.project, {"sequence": "MLEICLKLVG", "name": "Control"}
+    )
+    copies = _copies(Entity.objects.get(pk=made.entity.pk))
+    _insert_copies(copies, 1, 3)
+    viewer = Api(world.browser("viewer"))
+    grid = {"type": TYPE, "project": str(world.project.pk), "sort": {"field": "hrid"}}
+    with CaptureQueriesContext(connection) as calls:
+        response = viewer.post("/entities/search", grid)
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 4
+    (page,) = [call["sql"] for call in calls if "WITH authorized" in call["sql"]]
+    with transaction.atomic():
+        # Replay the real page from the reader's connection. Only the physical
+        # sizes change. The writer's copies remain invisible to this reader.
+        tables = {"iki_entity", "iki_entity_project"}
+        _insert_copies([c for c in copies if c[0] in tables], 4, 10_003)
+        with closing(connection.copy()) as reader, reader.cursor() as cursor:
+            cursor.execute("ANALYZE iki_entity_project")
+            cursor.execute(
+                "SELECT reltuples FROM pg_class WHERE oid='iki_entity_project'::regclass"
+            )
+            assert cursor.fetchone() == (4,)
+            cursor.execute("SET default_statistics_target=1")
+            _near_empty(cursor)
+            cursor.execute("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + page)
+            plan = cursor.fetchone()[0][0]["Plan"]
+            assert plan["Actual Rows"] == 4
+            _primary_probes(plan, 4)
+        transaction.set_rollback(True)
+
+
 def _check(
     plan: dict[str, Any],
     indexes: dict[str, str],
@@ -277,6 +313,9 @@ def _blocks(statements: list[str], indexed: bool, *, partial: bool = False) -> i
                 continue
             ((result,),) = _sql("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + sql)
             plan = result[0]["Plan"]
+            if not partial and "WITH authorized" in sql:
+                # A sequential scan can move the bound ID list out of Index Cond.
+                _primary_probes(plan, 1)
             _check(plan, indexes, keys=1001 if partial else 1, partial=partial)
             blocks += _shared(plan)
     assert blocks

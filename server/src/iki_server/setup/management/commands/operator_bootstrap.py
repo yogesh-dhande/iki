@@ -82,6 +82,7 @@ def _provider(config: dict[str, str]) -> IdentityProvider:
             provider.client_id = data["client_id"]
             provider.client_secret = data["client_secret"]
             provider.google_workspace_domains = data["google_workspace_domains"]
+            provider.cilogon_allowed = data["cilogon_allowed"]
         else:
             url = data["metadata_url"]
             if url:

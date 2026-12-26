@@ -85,7 +85,11 @@ provisioned each person. A change to the `externalId`, `userName` or email of
 someone who has never signed in is refused with 403 from any other token,
 and so is provisioning a never-signed-in account again from another token
 after it was deprovisioned. Once they have signed in, their sign-in is
-linked, and any live token keeps their profile current.
+linked, and any live token keeps their profile current. This holds beside
+[ADR 0407](0407-an-account-answers-only-to-the-identities-iki-linked.md):
+SCIM takes over an account someone already signs in to only when the
+provider vouches for it, and an account SCIM provisioned answers only to the
+token that provisioned it until that first sign-in.
 
 **The same on every deployment.** A one-machine installation, the dev
 cluster, and the GCP and AWS deployments all make their pools' tokens the

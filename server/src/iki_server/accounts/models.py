@@ -265,6 +265,9 @@ class IdentityProvider(models.Model):
     authorization_endpoint = models.URLField(max_length=500)
     #: Allowed ID-token hosted domains when the OIDC issuer is Google.
     google_workspace_domains = models.JSONField(default=list, blank=True)
+    #: Who can sign in when the OIDC issuer is CILogon: upstream provider IDs (its ``idp``
+    #: claim) and email domains (:mod:`iki_server.accounts.cilogon`).
+    cilogon_allowed = models.JSONField(default=list, blank=True)
     # SAML
     #: The identity provider's signing certificate (PEM). Responses must be
     #: signed with its key; it changes only through the setup wizard.
@@ -337,6 +340,12 @@ class IdentityProvider(models.Model):
         from iki_server.accounts.google_workspace import is_google
 
         return not self.is_saml and is_google(self.issuer)
+
+    @property
+    def is_cilogon(self) -> bool:
+        from iki_server.accounts.oidc import CILOGON_ISSUER
+
+        return not self.is_saml and self.issuer == CILOGON_ISSUER
 
     @property
     def client_secret(self) -> str:

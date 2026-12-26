@@ -2,7 +2,7 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_accounts", "0012_whole_deployment_labels")]
+    dependencies = [("iki_accounts", "0013_cilogon_allowed")]
 
     operations = [
         migrations.AddField(

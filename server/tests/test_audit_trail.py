@@ -298,8 +298,9 @@ def test_csv_includes_decisions_even_when_no_state_was_set(lab: World) -> None:
 
 @pytest.mark.usefixtures("s3")
 def test_recorded_and_current_identity_after_provisioning(world: World) -> None:
-    from test_scim import Scim, okta_user
+    from test_scim import Scim, enabled_provider, okta_user
 
+    from iki_server.accounts.models import User
     from iki_server.audit import log
     from iki_server.entities.models import Entity, Revision
 
@@ -308,6 +309,8 @@ def test_recorded_and_current_identity_after_provisioning(world: World) -> None:
     event = log.record(
         "entity.linked", actor=editor, target=Entity.objects.get(pk=ref), project=world.project
     )
+    # The editor signed in before SCIM, with an address the provider verified.
+    User.objects.filter(pk=editor.pk).update(email_verified_by=enabled_provider())
     scim = Scim(live_token(world.users["org_admin"]))
     assert scim.post("/Users", okta_user(editor.email)).status_code == 201
     assert (
