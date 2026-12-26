@@ -717,7 +717,7 @@ class _Planner:
                         "the file at its source and export the bundle again."
                     )
                 try:
-                    files.registration_location(f["registered"]["uri"])
+                    files.registration_location(f["registered"]["uri"], self.made.project)
                 except Refused as error:
                     self.problems.append(f"{label}: {error}")
             elif sha not in carried and sha not in blobs:

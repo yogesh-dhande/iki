@@ -7,9 +7,9 @@ uninstall, as the person would run it, and checks of what it promises.
 
 DIR holds what the drill installs, built from one commit (laptop-drill.yml's build job):
 iki-personal (or iki-personal.exe), two installer archives with their .sha256 files (the
-release installed first and the one it upgrades to), the server images as an OCI layout
-(server-oci.tar) with the registry mirror's certificate and key, and inputs.json naming
-the two versions and the image repository.
+release installed first and the one it upgrades to), the first-party server and worker
+images as an OCI layout (server-oci.tar) with the registry mirror's certificate and key, and
+inputs.json naming the two versions and the images' repositories.
 
 Each step is timed and recorded in FILE (JSON) as it ends; the drill stops at the first
 failure, then uninstalls and removes everything it made all the same. What it checks:
@@ -30,7 +30,7 @@ failure, then uninstalls and removes everything it made all the same. What it ch
 - uninstall refuses without the installation's ID, then removes the guest and leaves the
   backups, and no listener stays behind.
 
-The registry mirror that serves the server images runs inside the guest, on its loopback,
+The registry mirror that serves the images runs inside the guest, on its loopback,
 so the drill opens nothing on this computer's network to serve them.
 """
 
@@ -512,6 +512,7 @@ timeout 3s k3s kubectl -n iki exec deploy/iki-tasks -c tasks -- \
             "/root/drill/mirror.key",
             str(MIRROR_PORT),
             self.info["repository"],
+            self.info["worker_repository"],
         )
 
     def start_mirror_when_the_guest_is_up(self, stop: threading.Event, errors: list[str]) -> None:

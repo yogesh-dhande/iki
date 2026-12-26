@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The installer drills' inputs, built from this commit: the first-party server image for
-# ARCH twice (ADR 0400), as the release installed first (on a server image under a revision
-# of its own, so the two images differ) and the next one it upgrades to, in one OCI layout
-# (OUT/server) as one registry would serve them; and the installer archive of each release,
-# with its .sha256.
+# The installer drills' inputs, built from this commit: the first-party server and worker
+# images for ARCH twice (ADRs 0400 and 0402), as the release installed first (on images
+# under a revision of its own, so each pair differs) and the next one it upgrades to, in
+# one OCI layout (OUT/server) as one registry would serve them; and the installer archive
+# of each release, with its .sha256.
 #   installer-drill-inputs.sh OUT amd64|arm64
 # OUT/inputs.env names the versions, digests and image repository for the drill to source.
 # IKI_SERVER_WASM names a folder of the server's verified Wasm (build-server-wasm.yml's
@@ -22,6 +22,7 @@ version=0.0.0-dryrun.1
 next_version=0.0.0-dryrun.2
 owner=yogesh-dhande
 repository=$owner/iki-server-first-party
+worker_repository=$owner/iki-worker-first-party
 
 wasm=()
 if [[ -n "${IKI_SERVER_WASM:-}" ]]; then
@@ -46,16 +47,26 @@ build() {
     --output "type=oci,dest=$out/$2-base.tar" . >&2
   layout "$2-base" > "$out/$2.base"
   echo "Building the first-party server image on $(cat "$out/$2.base")" >&2
-  scripts/ci/first-party-image.sh "oci-layout://$(cd "$out" && pwd)/$2-base@$(cat "$out/$2.base")" \
+  scripts/ci/first-party-image.sh server \
+    "oci-layout://$(cd "$out" && pwd)/$2-base@$(cat "$out/$2.base")" \
     --platform "linux/$arch" --output "type=oci,dest=$out/$2.tar" >&2
   python3 -IB -c 'import shutil, sys; shutil.rmtree(sys.argv[1])' "$out/$2-base"
   layout "$2"
 }
-previous_digest=$(build "$previous_commit" server)
-digest=$(build "$commit" next)
-echo "First-party server images $previous_digest (installed first) and $digest (the upgrade)"
-# One layout serves both, as one registry would.
-python3 -IB - "$out/server" "$out/next" <<'PY'
+# build_worker REVISION NAME: the first-party worker image on the worker image, labelled
+# with REVISION so each release's differs, as the OCI layout OUT/NAME; prints its digest.
+build_worker() {
+  echo "Building the first-party worker image for linux/$arch at revision $1" >&2
+  scripts/ci/first-party-image.sh worker \
+    "oci-layout://$(cd "$out" && pwd)/worker-base@$(cat "$out/worker.base")" \
+    --platform "linux/$arch" --label "org.opencontainers.image.revision=$1" \
+    --output "type=oci,dest=$out/$2.tar" >&2
+  layout "$2"
+}
+# merge NAME: OUT/NAME's images into OUT/server, which then serves them all, as one
+# registry would.
+merge() {
+  python3 -IB - "$out/server" "$out/$1" <<'PY'
 import json
 import shutil
 import sys
@@ -70,12 +81,28 @@ index["manifests"] += json.loads((other / "index.json").read_text())["manifests"
 (into / "index.json").write_text(json.dumps(index))
 shutil.rmtree(other)
 PY
+}
+previous_digest=$(build "$previous_commit" server)
+digest=$(build "$commit" next)
+echo "First-party server images $previous_digest (installed first) and $digest (the upgrade)"
+merge next
+echo "Building the worker image for linux/$arch" >&2
+docker buildx build --platform "linux/$arch" --file worker/Dockerfile \
+  --provenance=false --sbom=false --output "type=oci,dest=$out/worker-base.tar" . >&2
+layout worker-base > "$out/worker.base"
+previous_worker_digest=$(build_worker "$previous_commit" worker)
+worker_digest=$(build_worker "$commit" next-worker)
+python3 -IB -c 'import shutil, sys; shutil.rmtree(sys.argv[1])' "$out/worker-base"
+echo "First-party worker images $previous_worker_digest (installed first) and $worker_digest"
+merge worker
+merge next-worker
 
-# package VERSION COMMIT DIGEST BASE: the installer archive of that release, whose
-# first-party server image DIGEST is built on the server image BASE.
+# package VERSION COMMIT DIGEST BASE WORKER: the installer archive of that release, whose
+# first-party server image DIGEST is built on the server image BASE, and whose first-party
+# worker image is WORKER.
 package() {
   helm package deploy/helm/iki --version "$1" --app-version "$1" -d "$out"
-  python3 -B - "$out/manifest-$1.json" "$1" "$2" "$3" "$4" <<'PY'
+  python3 -B - "$out/manifest-$1.json" "$1" "$2" "$3" "$4" "$5" <<'PY'
 import json
 import subprocess
 import sys
@@ -84,7 +111,7 @@ from pathlib import Path
 sys.path.insert(0, "scripts/ci")
 import first_party_lock
 
-path, version, commit, digest, base = sys.argv[1:]
+path, version, commit, digest, base, worker = sys.argv[1:]
 head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 lock = first_party_lock.lock_text(Path("."), head)
 # Both images come from this checkout, so they list its table's LTS lines, as a release does.
@@ -97,6 +124,7 @@ Path(path).write_text(json.dumps({
     "migration_anchor": {"server_image_digest": base},
     "first_party": {
         "server_image_digest": digest,
+        "worker_image_digest": worker,
         "plugin_lockfile_sha256": first_party_lock.sha256(lock),
         "plugins": first_party_lock.plugins(Path("."), head),
     },
@@ -107,14 +135,18 @@ PY
     --manifest "$out/manifest-$1.json" --output "$out" --repo "$owner/iki" \
     --tag "v$1" --commit "$2"
 }
-package "$version" "$previous_commit" "$previous_digest" "$(cat "$out/server.base")"
-package "$next_version" "$commit" "$digest" "$(cat "$out/next.base")"
+package "$version" "$previous_commit" "$previous_digest" "$(cat "$out/server.base")" \
+  "$previous_worker_digest"
+package "$next_version" "$commit" "$digest" "$(cat "$out/next.base")" "$worker_digest"
 
 cat > "$out/inputs.env" <<ENV
 version=$version
 next_version=$next_version
 owner=$owner
 repository=$repository
+worker_repository=$worker_repository
 previous_digest=$previous_digest
 digest=$digest
+previous_worker_digest=$previous_worker_digest
+worker_digest=$worker_digest
 ENV

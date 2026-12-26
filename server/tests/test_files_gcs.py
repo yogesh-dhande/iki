@@ -90,7 +90,9 @@ def test_a_registered_file_is_pinned_to_its_generation(
     world: World, gcs: FakeGcs, settings: Any
 ) -> None:
     gcs.bucket(LAB)
-    settings.IKI_FILES_REGISTER_LOCATIONS = [f"gs://{LAB}/runs/"]
+    settings.IKI_FILES_REGISTER_LOCATIONS = [
+        {"uri": f"gs://{LAB}/runs/", "teams": [world.team.slug]}
+    ]
     key = f"runs/{uuid.uuid4().hex}/plate-7.csv"
     first = gcs.write(LAB, key, b"well,od600\nA1,0.42\n", "text/csv")
     api = Api(world.browser("editor"))

@@ -58,8 +58,10 @@ files:
     existingSecret: seaweedfs-s3
     accessKeyIdKey: access-key
     secretAccessKeyKey: secret-key
-  # Tilt's storage-setup makes this versioned bucket, to try registering in place.
-  registerLocations: [s3://lab-data/runs/]
+  # Tilt's storage-setup makes this versioned bucket, to try registering in place
+  # from a team named Structural Biology.
+  registerLocations:
+    - { uri: "s3://lab-data/runs/", teams: [structural-biology] }
   # The dev cluster scans a few small files. CPU requests only place pods, and the
   # whole cluster, with a run pod of container-alignments' one CPU, must place on
   # CI's four-CPU runner.

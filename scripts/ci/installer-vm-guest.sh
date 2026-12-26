@@ -422,11 +422,16 @@ tar --no-same-owner -xzf "$next_name.tar.gz"
 test ! -e "$next_name/drill_faults.py"
 installed=$PWD/$name
 next=$PWD/$next_name
-image_of() { python3 -IB -c 'import json, sys; print(json.load(open(sys.argv[1]))["server_image"])' "$1/release.json"; }
-previous_image=$(image_of "$installed")
-next_image=$(image_of "$next")
+image_of() { python3 -IB -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1/release.json" "$2"; }
+previous_image=$(image_of "$installed" server_image)
+next_image=$(image_of "$next" server_image)
+previous_worker_image=$(image_of "$installed" worker_image)
+next_worker_image=$(image_of "$next" worker_image)
 web_image() {
   kubectl -n iki get deploy iki-web -o jsonpath='{.spec.template.spec.containers[?(@.name=="web")].image}'
+}
+worker_image() {
+  kubectl -n iki get deploy iki-worker -o jsonpath='{.spec.template.spec.containers[?(@.name=="worker")].image}'
 }
 audit() {
   local pod
@@ -458,6 +463,7 @@ grep -F 'nothing was lost' ../upgrade-failed.log
 grep -F 'PostgreSQL settings 2.00 GiB, shared_buffers 128 MiB, 0 of 11 settings → ' ../upgrade-failed.log
 python3 -IB "$drill_dir"/installer_vm_memory.py database
 test "$(web_image)" = "$previous_image"
+test "$(worker_image)" = "$previous_worker_image"
 test -z "$(audit "SELECT datname FROM pg_database WHERE datname LIKE 'iki\_%'")"
 audit "$upgrades" | tee ../audit-1.txt
 grep -E '^deployment\.upgrade_rolled_back rolled_back true [1-9]' ../audit-1.txt
@@ -486,6 +492,7 @@ grep -F "is running at https://iki.example.org and open for changes" ../upgrade.
 if grep -F 'PostgreSQL settings' ../upgrade.log; then exit 1; fi
 python3 -IB "$drill_dir"/installer_vm_memory.py database
 test "$(web_image)" = "$next_image"
+test "$(worker_image)" = "$next_worker_image"
 audit "$upgrades" | tee ../audit-2.txt
 grep -E '^deployment\.upgraded upgraded - 0$' ../audit-2.txt
 timeout 900 python3 -B ../installer_vm_check.py read /root/drill/ca.crt ../session.json

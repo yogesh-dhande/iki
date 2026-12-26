@@ -1,11 +1,11 @@
-"""Serve one image from an OCI layout, read-only and over HTTPS, as a registry mirror.
+"""Serve the images of an OCI layout, read-only and over HTTPS, as a registry mirror.
 
-The installer drill builds the first-party server image locally, so no registry holds
-its digest. The guest's k3s pulls ``ghcr.io/<owner>/iki-server-first-party@<digest>``
-through this mirror, exactly as an institution's registry mirror would serve it, and
-checks the digest.
+The installer drill builds the first-party server and worker images locally, so no
+registry holds their digests. The guest's k3s pulls
+``ghcr.io/<owner>/iki-server-first-party@<digest>`` and the worker's through this mirror,
+exactly as an institution's registry mirror would serve them, and checks the digests.
 
-    python3 -IB scripts/ci/oci_mirror.py LAYOUT CERT KEY PORT REPOSITORY
+    python3 -IB scripts/ci/oci_mirror.py LAYOUT CERT KEY PORT REPOSITORY...
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 PATH = re.compile(r"/v2/(?P<name>.+)/(?P<kind>manifests|blobs)/(?P<digest>sha256:[0-9a-f]{64})")
 
 
-def handler(layout: Path, repository: str) -> type[BaseHTTPRequestHandler]:
+def handler(layout: Path, repositories: set[str]) -> type[BaseHTTPRequestHandler]:
     index = json.loads((layout / "index.json").read_text())
     media = {entry["digest"]: entry["mediaType"] for entry in index["manifests"]}
 
@@ -44,7 +44,7 @@ def handler(layout: Path, repository: str) -> type[BaseHTTPRequestHandler]:
             match = PATH.fullmatch(path)
             blob = (
                 layout / "blobs" / "sha256" / match["digest"].removeprefix("sha256:")
-                if match and match["name"] == repository
+                if match and match["name"] in repositories
                 else None
             )
             if blob is None or not blob.is_file():
@@ -73,8 +73,10 @@ def handler(layout: Path, repository: str) -> type[BaseHTTPRequestHandler]:
 
 
 def main() -> None:
-    layout, cert, key, port, repository = sys.argv[1:]
-    server = ThreadingHTTPServer(("127.0.0.1", int(port)), handler(Path(layout), repository))
+    layout, cert, key, port, *repositories = sys.argv[1:]
+    if not repositories:
+        raise SystemExit(__doc__)
+    server = ThreadingHTTPServer(("127.0.0.1", int(port)), handler(Path(layout), set(repositories)))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
     server.socket = context.wrap_socket(server.socket, server_side=True)

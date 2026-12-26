@@ -21,7 +21,7 @@ from typing import Any, Never, TypedDict, cast
 
 GIB = 1024**3
 MIN_CPUS = 4
-MIN_MEMORY_GIB = 8
+MIN_MEMORY_GIB = 10
 MIN_DISK_GIB = 40
 TCP_PORTS = (80, 443, 6443, 10250)
 UDP_PORTS = (8472,)
@@ -55,6 +55,8 @@ class Release(TypedDict):
     chart_sha256: str
     #: The server with every first-party plugin, pinned to the release commit (ADR 0400).
     server_image: str
+    #: Its backend worker, with the same plugins and their environments built (ADR 0402).
+    worker_image: str
     #: The SHA-256 of that image's plugin lockfile, which upgrade preflight checks.
     plugin_lockfile_sha256: str
     #: The plugins it has, by name.
@@ -410,6 +412,9 @@ IKI_PODS_HEADROOM = 3072 * MIB
 #: The restore test's pods, which run beside Iki: its database at the floor, its object
 #: store, and the pod that verifies the copy.
 RESTORE_HEADROOM = 2048 * MIB
+#: The backend worker, which runs one action at a time (ADR 0402): the memory its pod is
+#: limited to, the most a first-party backend action asks for.
+BACKEND_WORKER_MEMORY = 2 * GIB
 #: The least a database gets, and the restore test's database: what the installer's drills
 #: qualified before sizing (ADR 0360).
 DATABASE_FLOOR = 2 * GIB
@@ -524,7 +529,7 @@ class DatabaseMemory:
 #: The restore test's database, whatever the machine: a copy restored and checked once.
 RESTORE_DATABASE_MEMORY = DatabaseMemory(DATABASE_FLOOR)
 #: Everything but Iki's database.
-HEADROOM = SYSTEM_HEADROOM + IKI_PODS_HEADROOM + RESTORE_HEADROOM
+HEADROOM = SYSTEM_HEADROOM + IKI_PODS_HEADROOM + RESTORE_HEADROOM + BACKEND_WORKER_MEMORY
 #: The smallest machine Iki installs on: its headroom and the database's floor.
 MIN_MEMORY_TOTAL = HEADROOM + DATABASE_FLOOR
 
@@ -540,8 +545,9 @@ def database_memory(total: int) -> DatabaseMemory:
         raise MachineTooSmallError(
             f"This machine has {total / GIB:.1f} GiB of memory, and Iki needs "
             f"{MIN_MEMORY_TOTAL / GIB:.1f} GiB: {HEADROOM / GIB:.1f} GiB for Ubuntu, k3s, "
-            f"Iki's own pods and its restore test, and {DATABASE_FLOOR / GIB:.0f} GiB for "
-            "its PostgreSQL. Add memory, or use a larger machine."
+            f"Iki's own pods, its restore test and the worker that runs actions, and "
+            f"{DATABASE_FLOOR / GIB:.0f} GiB for its PostgreSQL. Add memory, or use a "
+            "larger machine."
         )
     return DatabaseMemory((total - HEADROOM) // STEP * STEP)
 
@@ -901,6 +907,7 @@ def print_plan(plan: dict[str, Any], title: str) -> None:
     print(title)
     print(f"  Iki {release['tag']} from {release['chart']}")
     print(f"  Server image {release['server_image']}")
+    print(f"  Worker image {release['worker_image']}")
     print(f"  Plugins: every first-party plugin, {len(release['plugins'])} in all")
     arch = plan["k3s"]["architecture"] or "unsupported architecture"
     print(f"  k3s {plan['k3s']['version']} ({arch})")

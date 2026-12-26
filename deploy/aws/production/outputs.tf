@@ -35,6 +35,12 @@ output "helm_values" {
       region = module.storage.region
       # Recovering: records name the lost bucket; its objects are in this one (ADR 0099).
       bucketAliases = local.lost == null ? {} : { (local.lost.files) = module.storage.bucket }
+      # Where files may be registered in place, and whom each location serves (ADR 0401).
+      registerLocations = [
+        for l in var.register_locations : {
+          uri = "s3://${split(":::", l.bucket_arn)[1]}/${l.prefix}", teams = l.teams, projects = l.projects
+        }
+      ]
     }
     backupHealth = merge({
       provider           = "aws"

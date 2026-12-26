@@ -480,8 +480,29 @@
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "type": "string",
-            "pattern": "^(s3|gs)://[a-z0-9][a-z0-9._-]{1,61}[a-z0-9](/[^,]*)?$"
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["uri"],
+            "anyOf": [
+              { "required": ["teams"], "properties": { "teams": { "minItems": 1 } } },
+              { "required": ["projects"], "properties": { "projects": { "minItems": 1 } } }
+            ],
+            "properties": {
+              "uri": {
+                "type": "string",
+                "pattern": "^(s3|gs)://[a-z0-9][a-z0-9._-]{1,61}[a-z0-9](/.*)?$"
+              },
+              "teams": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "type": "string", "pattern": "^[a-z0-9_-]{1,60}$" }
+              },
+              "projects": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "type": "string", "pattern": "^[a-z0-9_-]{1,60}$" }
+              }
+            }
           }
         },
         "registrationPolicy": { "enum": ["warn", "refuse", "copy"] },

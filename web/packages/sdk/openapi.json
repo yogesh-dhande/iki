@@ -120544,7 +120544,7 @@
     },
     "/api/v1/registrations/locations": {
       "get": {
-        "description": "The approved buckets and prefixes, set by your administrators, by URI.",
+        "description": "The approved buckets and prefixes, set by your administrators, that serve a\nproject you can see, by URI.",
         "operationId": "iki_server_api_files_registration_locations",
         "parameters": [
           {

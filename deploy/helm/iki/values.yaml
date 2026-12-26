@@ -278,13 +278,17 @@ files:
   artifactMinRetention: ""
   # How long an unused draft attachment remains in Files once discarded.
   draftGrace: 30d
-  # Where files may be registered in place rather than uploaded, such as
-  # s3://lab-data/runs/ (gs:// with backend gcs, where the pods' service
-  # account needs storage.buckets.get, storage.objects.get and
-  # storage.objects.list). Each bucket must keep versions: a registered file is
-  # pinned to one version of its object. The pods' IAM role needs
-  # s3:GetObject, s3:GetObjectVersion, s3:GetBucketVersioning, s3:GetObjectRetention,
-  # s3:GetBucketLocation and s3:ListBucket there.
+  # Where files may be registered in place rather than uploaded, and the teams
+  # and projects each location serves, by their slugs (ADR 0401):
+  #   - uri: s3://lab-data/runs/
+  #     teams: [chemistry]          # every project of these teams
+  #     projects: [kinase-atlas]    # these projects; a listed team gets only these
+  # gs:// with backend gcs, where the pods' service account needs
+  # storage.buckets.get, storage.objects.get and storage.objects.list. Each
+  # bucket must keep versions: a registered file is pinned to one version of
+  # its object. The pods' IAM role needs s3:GetObject, s3:GetObjectVersion,
+  # s3:GetBucketVersioning, s3:GetObjectRetention, s3:GetBucketLocation and
+  # s3:ListBucket there. Iki's own files bucket is never a location.
   registerLocations: []
   # warn and refuse retain pinned external versions. copy keeps the bytes in Iki.
   registrationPolicy: warn

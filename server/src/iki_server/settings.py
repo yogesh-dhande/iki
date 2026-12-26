@@ -1060,27 +1060,65 @@ if IKI_FILES_REGISTRATION_POLICY == "refuse" and IKI_RECOVERY_WINDOW_DAYS == 0:
         "The refuse policy needs a positive IKI_RECOVERY_WINDOW_DAYS."
     )
 
-#: Where files may be registered: ``s3://bucket/prefix/`` entries (``gs://`` on Cloud Storage).
-IKI_FILES_REGISTER_LOCATIONS: list[str] = []
-for _location in env.list("IKI_FILES_REGISTER_LOCATIONS", default=[]):
-    import re as _re
-
-    _found = _re.fullmatch(
-        rf"{_FILES_SCHEME}://([a-z0-9][a-z0-9._-]{{1,61}}[a-z0-9])(/.*)?", _location.strip()
+#: Where files may be registered (ADR 0401): each a ``s3://bucket/prefix/`` location
+#: (``gs://`` on Cloud Storage) and the teams and projects it serves, by slug, as
+#: ``[{"uri": "s3://lab-data/runs/", "teams": ["chemistry"], "projects": []}]``.
+IKI_FILES_REGISTER_LOCATIONS: list[dict[str, Any]] = []
+_LOCATION_EXAMPLE = f'[{{"uri": "{_FILES_SCHEME}://lab-data/runs/", "teams": ["chemistry"]}}]'
+_raw_locations = os.environ.get("IKI_FILES_REGISTER_LOCATIONS", "").strip()
+try:
+    _locations = json.loads(_raw_locations) if _raw_locations else []
+except ValueError:
+    _locations = None
+if not isinstance(_locations, list) or not all(
+    isinstance(_location, dict) for _location in _locations
+):
+    raise environ.ImproperlyConfigured(
+        f"IKI_FILES_REGISTER_LOCATIONS must be a JSON list of locations, such as "
+        f"{_LOCATION_EXAMPLE}"
     )
-    if _found is None:
+_IKI_OWN_BUCKETS = {IKI_FILES_BUCKET, *IKI_FILES_BUCKET_ALIASES, *IKI_FILES_BUCKET_ALIASES.values()}
+for _location in _locations:
+    _uri = _location.get("uri")
+    _found = isinstance(_uri, str) and re.fullmatch(
+        rf"{_FILES_SCHEME}://([a-z0-9][a-z0-9._-]{{1,61}}[a-z0-9])(/.*)?", _uri.strip()
+    )
+    if set(_location) - {"uri", "teams", "projects"} or not _found:
         raise environ.ImproperlyConfigured(
             f"IKI_FILES_REGISTER_LOCATIONS: {_location!r} isn't a location such as "
-            f"{_FILES_SCHEME}://lab-data/runs/"
+            f"{_LOCATION_EXAMPLE}"
         )
     _prefix = (_found.group(2) or "/").lstrip("/")
     if ".." in _prefix.split("/"):
         raise environ.ImproperlyConfigured(
-            f"IKI_FILES_REGISTER_LOCATIONS: {_location!r} can't contain `..`"
+            f"IKI_FILES_REGISTER_LOCATIONS: {_uri!r} can't contain `..`"
+        )
+    if _found.group(1) in _IKI_OWN_BUCKETS:
+        raise environ.ImproperlyConfigured(
+            f"IKI_FILES_REGISTER_LOCATIONS: {_uri!r} is in Iki's own files bucket: name a "
+            "lab's bucket instead"
         )
     if _prefix and not _prefix.endswith("/"):
         _prefix += "/"  # s3://lab/runs is the runs folder, not every key starting "runs"
-    IKI_FILES_REGISTER_LOCATIONS.append(f"{_FILES_SCHEME}://{_found.group(1)}/{_prefix}")
+    _serves = {}
+    for _kind in ("teams", "projects"):
+        _slugs = _location.get(_kind, [])
+        if not isinstance(_slugs, list) or not all(
+            isinstance(_slug, str) and re.fullmatch(r"[a-z0-9_-]{1,60}", _slug) for _slug in _slugs
+        ):
+            raise environ.ImproperlyConfigured(
+                f"IKI_FILES_REGISTER_LOCATIONS: {_uri!r} {_kind} must be a list of their slugs, "
+                "as in their addresses, such as chemistry"
+            )
+        _serves[_kind] = sorted(set(_slugs))
+    if not _serves["teams"] and not _serves["projects"]:
+        raise environ.ImproperlyConfigured(
+            f"IKI_FILES_REGISTER_LOCATIONS: {_uri!r} serves no one: name the teams or "
+            "projects that may register files from it"
+        )
+    IKI_FILES_REGISTER_LOCATIONS.append(
+        {"uri": f"{_FILES_SCHEME}://{_found.group(1)}/{_prefix}", **_serves}
+    )
 for _name, _url in (
     ("IKI_FILES_ENDPOINT_URL", IKI_FILES_ENDPOINT_URL),
     ("IKI_FILES_PUBLIC_ENDPOINT_URL", IKI_FILES_PUBLIC_ENDPOINT_URL),

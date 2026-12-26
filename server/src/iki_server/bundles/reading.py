@@ -1,13 +1,15 @@
 """Reads a bundle, trusting nothing in it until its bytes and signature check out (ADR 0096).
 
 An archive could come from anywhere, so nothing is extracted to disk, and it's read
-forward, holding a fixed amount however large it is (ADR 0397). ``bundle.json`` must be
-its first member, and ``bundle.json.sig``, a valid signature of ``bundle.json`` by the key
-it names, its second; that key must be one this deployment trusts for the deployment it
-names. Then come the NDJSON members ``bundle.json`` lists, in its order, each with its
-SHA-256 and size, ``contents.ndjson`` last; then the members ``contents.ndjson`` lists, in
-its order, each with its SHA-256 and size: each file's bytes, whose name is its own
-SHA-256, and an inspection pack's copies. Nothing else may be in the archive.
+forward, holding a fixed amount however large it is (ADR 0397): a member's extended header
+(a long name, or pax records) is refused over :data:`HEADER_LIMIT` before it's read.
+``bundle.json`` must be its first member, and ``bundle.json.sig``, a valid signature of
+``bundle.json`` by the key it names, its second; that key must be one this deployment
+trusts for the deployment it names. Then come the NDJSON members ``bundle.json`` lists, in
+its order, each with its SHA-256 and size, ``contents.ndjson`` last; then the members
+``contents.ndjson`` lists, in its order, each with its SHA-256 and size: each file's
+bytes, whose name is its own SHA-256, and an inspection pack's copies. Nothing else may be
+in the archive.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ import zlib
 from collections.abc import Collection, Generator, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, cast
 
 from iki_server.bundles import keys, members
 from iki_spec import schemas
@@ -33,6 +35,9 @@ MANIFEST_LIMIT = 16 * 1024 * 1024
 #: The most one NDJSON line may be.
 LINE_LIMIT = 64 * 1024 * 1024
 CHUNK = 1024 * 1024
+#: The most a member's extended header may be: its GNU long name, or its pax records. A
+#: bundle's names are short, so this is plenty.
+HEADER_LIMIT = 64 * 1024
 #: The member that lists every member after it, in order: ``bundle.json`` lists it last.
 CONTENTS = "contents.ndjson"
 #: The members of records whose revisions are lines of another (ADR 0397), and that one.
@@ -112,7 +117,7 @@ class Bundle:
             return
         if optional and self.manifest.get("counts", {}).get(member.removesuffix(".ndjson")) == 0:
             return  # signed as having none: no pass over the archive to find so
-        with tarfile.open(self.path, "r|gz") as tar:
+        with _archive(self.path) as tar:
             stream = _open(tar, member)
             for number, line in enumerate(_split(stream, member), start=1):
                 try:
@@ -182,7 +187,7 @@ class Bundle:
         if not left:
             return
         try:
-            with tarfile.open(self.path, "r|gz") as tar:
+            with _archive(self.path) as tar:
                 for info in tar:
                     if info.name not in left:
                         continue
@@ -209,7 +214,7 @@ def read(path: Path, trusted: Mapping[str, tuple[str, ...]], *, limit: int) -> B
     """
     try:
         with contextlib.ExitStack() as stack:
-            tar = stack.enter_context(tarfile.open(path, "r|gz"))
+            tar = stack.enter_context(_archive(path))
             admitted = _Admitted(limit)
             found = (admitted.check(info) for info in tar)
             manifest_bytes = _control(tar, next(found, None), "bundle.json", MANIFEST_LIMIT)
@@ -264,6 +269,42 @@ def trusted_as(source: Mapping[str, Any], trusted: Mapping[str, tuple[str, ...]]
         if name and key in trusted.get(name, ()):
             return str(name)
     return None
+
+
+class _Header(tarfile.TarInfo):
+    """A member's header, whose extended header is refused over :data:`HEADER_LIMIT`
+    before it's read, as are those a bundle never has: global or sparse ones."""
+
+    def _proc_gnulong(self, archive: tarfile.TarFile) -> tarfile.TarInfo:
+        self._limit()
+        return cast(tarfile.TarInfo, super()._proc_gnulong(archive))  # type: ignore[misc]
+
+    def _proc_pax(self, archive: tarfile.TarFile) -> tarfile.TarInfo:
+        if self.type == tarfile.XGLTYPE:
+            raise BundleError("It has a global pax header, which no bundle has.")
+        self._limit()
+        return cast(tarfile.TarInfo, super()._proc_pax(archive))  # type: ignore[misc]
+
+    def _proc_sparse(self, archive: tarfile.TarFile) -> tarfile.TarInfo:
+        raise BundleError("It has a sparse member, which no bundle has.")
+
+    def _proc_gnusparse_00(self, *_: object) -> None:
+        raise BundleError("It has a sparse member, which no bundle has.")
+
+    _proc_gnusparse_01 = _proc_gnusparse_10 = _proc_gnusparse_00
+
+    def _limit(self) -> None:
+        if self.size > HEADER_LIMIT:
+            raise BundleError(
+                f"A member's header is over {HEADER_LIMIT // 1024} KiB, more than any "
+                "bundle's: it isn't a bundle Iki reads."
+            )
+
+
+def _archive(path: Path) -> tarfile.TarFile:
+    """The archive at ``path``, to read forward, each member's header as :class:`_Header`
+    reads it."""
+    return tarfile.open(path, "r|gz", tarinfo=_Header)
 
 
 class _Admitted:
@@ -341,7 +382,7 @@ def _listed(path: Path, manifest: Mapping[str, Any]) -> Generator[dict[str, Any]
     than the one before, so none is listed twice."""
     inspection = "inspection" in manifest
     before = ""
-    with tarfile.open(path, "r|gz") as tar:
+    with _archive(path) as tar:
         stream = _open(tar, CONTENTS)
         for number, line in enumerate(_split(stream, CONTENTS), start=1):
             try:

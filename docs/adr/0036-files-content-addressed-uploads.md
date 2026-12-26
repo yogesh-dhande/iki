@@ -1,6 +1,7 @@
 # 0036. Files: checked uploads straight to object storage, stored once per content
 
-- Status: Accepted
+- Status: Accepted (each registration location serves the teams and projects it names, amended by
+  [0405](0405-a-registration-location-serves-the-teams-and-projects-its-operator-names.md))
 - Date: 2026-11-10
 - Refines: [0005](0005-postgres-only-data-infrastructure.md),
   [0007](0007-typed-table-per-type-entity-storage.md),
