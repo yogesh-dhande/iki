@@ -95,13 +95,19 @@ variable "files_prefix" {
 }
 
 variable "register_locations" {
-  description = "Buckets (and prefixes) where files may be registered in place: the access module's register_locations."
+  description = "Buckets (and prefixes) where files may be registered in place, and the teams and projects each serves, by their slugs (ADR 0401). Iki reads them (the access module's register_locations), and helm_values carries them as the chart's files.registerLocations."
   type = list(object({
     bucket_arn  = string
     prefix      = optional(string, "")
     kms_key_arn = optional(string)
+    teams       = optional(list(string), [])
+    projects    = optional(list(string), [])
   }))
   default = []
+  validation {
+    condition     = alltrue([for l in var.register_locations : length(l.teams) + length(l.projects) > 0])
+    error_message = "Each register location serves the teams or projects it names: name at least one."
+  }
 }
 
 variable "optional_secrets" {

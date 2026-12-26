@@ -353,7 +353,9 @@ def test_every_operation_beyond_its_projects_is_refused(
     ):
         request.getfixturevalue("s3")
         settings = request.getfixturevalue("settings")
-        settings.IKI_FILES_REGISTER_LOCATIONS = ["s3://lab-data/runs/"]
+        settings.IKI_FILES_REGISTER_LOCATIONS = [
+            {"uri": "s3://lab-data/runs/", "teams": ["structural-biology"]}
+        ]
     if template.startswith("/compute/slurm-clusters"):
         from test_slurm import with_cluster
 

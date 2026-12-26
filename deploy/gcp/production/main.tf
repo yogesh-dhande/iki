@@ -248,7 +248,7 @@ module "access" {
     bucket = module.storage.bucket
     prefix = var.files_prefix
   }
-  register_locations = var.register_locations
+  register_locations = [for l in var.register_locations : { bucket = l.bucket, prefix = l.prefix }]
   external_secrets = {
     secret_ids = module.secrets.secret_ids
   }

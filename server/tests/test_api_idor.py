@@ -160,7 +160,9 @@ def test_another_projects_objects_are_never_reached(
     ):
         request.getfixturevalue("s3")
         settings = request.getfixturevalue("settings")
-        settings.IKI_FILES_REGISTER_LOCATIONS = ["s3://lab-data/runs/"]
+        settings.IKI_FILES_REGISTER_LOCATIONS = [
+            {"uri": "s3://lab-data/runs/", "teams": ["structural-biology"]}
+        ]
     world = build_world()
     foreign: World = build_world(prefix="foreign-")
     path, body, *headers = build(world)
@@ -223,7 +225,12 @@ def test_lists_and_searches_never_show_another_projects_objects(
     every list and search, plain and filtered to the foreign project."""
     request.getfixturevalue("s3")
     settings = request.getfixturevalue("settings")
-    settings.IKI_FILES_REGISTER_LOCATIONS = ["s3://lab-data/runs/"]
+    settings.IKI_FILES_REGISTER_LOCATIONS = [
+        {
+            "uri": "s3://lab-data/runs/",
+            "teams": ["structural-biology", "foreign-structural-biology"],
+        }
+    ]
     world = build_world()
     foreign: World = build_world(prefix="foreign-")
     for _, _, build, _ in CASES:
