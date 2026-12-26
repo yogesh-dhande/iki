@@ -331,9 +331,9 @@ size each page. An unreadable or unknown file raises `iki.NotFound`.
 ### Register an object in place
 
 Use `register` with the `write` scope and Editor access to the destination
-project. Use an object under a prefix your administrator approved in
-`IKI_FILES_REGISTER_LOCATIONS`. Its bucket must keep versions and the object
-must have a version. Iki pins the current version by default. Supply
+project. Use an object under a prefix your administrator approved for that
+project in `IKI_FILES_REGISTER_LOCATIONS`. Its bucket must keep versions and
+the object must have a version. Iki pins the current version by default. Supply
 `version=` to select a particular one. Later writes to the key leave the
 registered file pinned to the selected version.
 

@@ -368,7 +368,7 @@ and the server refuses to start without them.
 | `IKI_CLAMD_HOST`                      | `localhost`   | Private hostname of the ClamAV daemon                                                  |
 | `IKI_CLAMD_PORT`                      | `3310`        | clamd TCP port                                                                         |
 | `IKI_CLAMD_TIMEOUT_SECONDS`           | `120`         | Timeout for connect and socket operations                                              |
-| `IKI_FILES_REGISTER_LOCATIONS`        | (none)        | Comma-separated `s3://bucket/prefix/` (`gs://` on Cloud Storage) locations to register |
+| `IKI_FILES_REGISTER_LOCATIONS`        | (none)        | JSON list of locations to register files from, with the teams and projects each serves |
 | `IKI_WEBHOOK_ALLOW_HTTP`              | `false`       | Development only: plain `http://` receivers; refused with HTTPS on                     |
 | `IKI_TASKS_CONCURRENCY`               | `4`           | `iki-server tasks`: tasks one runner runs at once, at most half of them long ones      |
 | `IKI_TASKS_GRACE_SECONDS`             | `25`          | `iki-server tasks`: time running tasks get to finish after SIGTERM                     |
@@ -689,9 +689,14 @@ its SHA-256, and checks every upload against the hash its sender declared.
 - Uploads left unfinished for a day are cancelled by `iki-server maintain`.
 
 Files already in a lab's own bucket can be **registered in place** instead
-of uploaded. Administrators approve the locations
-(`IKI_FILES_REGISTER_LOCATIONS`, such as `s3://lab-data/runs/`), and each
-bucket must keep versions. `POST /api/v1/registrations` with the project and
+of uploaded. Administrators approve the locations, and name the teams and
+projects each one serves by their slugs (`IKI_FILES_REGISTER_LOCATIONS`, such
+as `[{"uri": "s3://lab-data/runs/", "teams": ["chemistry"], "projects":
+["kinase-atlas"]}]`, ADR 0401). A location serves the projects it lists and
+every project of the teams it lists, but a team some of whose projects it
+lists gets only those. A project registers files only from a location that
+serves it, and Iki's own files bucket is never a location. Each bucket must
+keep versions. `POST /api/v1/registrations` with the project and
 the object's `s3://` URI (and, optionally, a `version`) pins that version.
 Iki then reads it once to learn its SHA-256, and the registration becomes
 `ready` with its `file`. `registration.finished` arrives on
@@ -700,7 +705,7 @@ refused, since they could still be overwritten. Copying one onto itself
 gives it a version. Give the pods' IAM role `s3:GetObject`,
 `s3:GetObjectVersion`, `s3:GetBucketVersioning`, `s3:GetBucketLocation` and
 `s3:ListBucket` on those locations. `GET /api/v1/registrations/locations`
-lists them.
+lists those that serve a project you can see.
 
 - On AWS, give the pods' service account an IAM role with `s3:GetObject`,
   `s3:PutObject`, `s3:DeleteObject`, `s3:ListMultipartUploadParts` and

@@ -17,7 +17,8 @@ from iki_server.audit.models import AuditEvent
 from iki_server.files import services, storage
 from iki_server.files.models import Blob, Registration
 from iki_server.oauth import services as oauth
-from iki_server.org.models import ProjectMembership
+from iki_server.org.models import Project, ProjectMembership, ProjectRole
+from iki_server.org.services import Refused
 from iki_server.tasks.runner import Runner
 
 pytestmark = pytest.mark.django_db
@@ -38,7 +39,10 @@ def lab(s3: Any, settings: Any) -> dict[str, Any]:
         with contextlib.suppress(s3.exceptions.BucketAlreadyOwnedByYou):
             s3.create_bucket(Bucket=name)
     s3.put_bucket_versioning(Bucket=LAB, VersioningConfiguration={"Status": "Enabled"})
-    settings.IKI_FILES_REGISTER_LOCATIONS = [f"s3://{LAB}/runs/", f"s3://{PLAIN}/"]
+    settings.IKI_FILES_REGISTER_LOCATIONS = [
+        {"uri": f"s3://{LAB}/runs/", "teams": ["structural-biology"]},
+        {"uri": f"s3://{PLAIN}/", "teams": ["structural-biology"]},
+    ]
     return {"s3": s3, "runs": f"runs/{uuid.uuid4().hex}"}
 
 
@@ -217,7 +221,9 @@ def test_only_approved_versioned_objects_can_be_registered(
 
     uri, _ = put(lab, "plate.csv", CSV)
     elsewhere = uri.replace("/runs/", "/private/")
-    assert "locations your administrators approved (s3://lab-data/runs/" in refused(elsewhere)
+    assert "locations your administrators approved for it (s3://lab-data/runs/" in refused(
+        elsewhere
+    )
     assert "approved" in refused(f"s3://{LAB}/runs/../private/plate.csv")
     assert "approved" in refused(f"s3://{LAB}-other/runs/plate.csv")
     assert "Name an object" in refused(f"s3://{LAB}/runs/")
@@ -236,7 +242,7 @@ def test_objects_from_before_versioning_must_get_a_version_first(
     lab["s3"].create_bucket(Bucket=bucket)
     old, _ = put(lab, "old.csv", CSV, bucket=bucket)
     lab["s3"].put_bucket_versioning(Bucket=bucket, VersioningConfiguration={"Status": "Enabled"})
-    settings.IKI_FILES_REGISTER_LOCATIONS = [f"s3://{bucket}/"]
+    settings.IKI_FILES_REGISTER_LOCATIONS = [{"uri": f"s3://{bucket}/", "teams": [world.team.slug]}]
     body = problem(register(api_as(world), world, old), 422, "validation_failed")
     assert "stored before the bucket kept versions" in body["errors"][0]["detail"]
 
@@ -253,6 +259,85 @@ def test_registering_takes_editor_and_registrations_are_their_makers(
         {"uri": f"s3://{LAB}/runs/"},
         {"uri": f"s3://{PLAIN}/"},
     ]
+
+
+def rival(world: World) -> Project:
+    """A project of another team, whose Editor is `outsider`, who has no role in world.project."""
+    made = Project.objects.create(team=world.other_team, name="Fragment Screens")
+    ProjectMembership.objects.create(
+        project=made, user=world.users["outsider"], role=ProjectRole.EDITOR
+    )
+    return made
+
+
+def test_a_location_serves_only_the_teams_and_projects_it_names(
+    world: World, lab: dict[str, Any], settings: Any
+) -> None:
+    """Another team's Editor can't register, and so read, an object under this team's
+    location: whether another project registered it, nobody did, or there's none."""
+    owner = api_as(world)
+    uri, _ = put(lab, "plate-7.csv", CSV)
+    mine = register(owner, world, uri)
+    assert mine.status_code == 202, mine.content
+    run_tasks()
+    assert owner.get(f"/registrations/{mine.json()['id']}").json()["state"] == "ready"
+
+    other = rival(world)
+    outsider = api_as(world, "outsider")
+    unregistered, _ = put(lab, "plate-8.csv", CSV)
+    answers = [
+        outsider.post("/registrations", {"project": str(other.pk), "uri": tried})
+        for tried in (uri, unregistered, uri.replace("plate-7", "plate-9"))
+    ]
+    details = {
+        problem(answer, 422, "validation_failed")["errors"][0]["detail"] for answer in answers
+    }
+    assert details == {
+        "Files can be registered in Fragment Screens only from the locations your "
+        "administrators approved for it (none are set up). Upload this file instead, or ask "
+        "them to add its location."
+    }
+    assert not Registration.objects.filter(project=other).exists()
+    assert outsider.every("/registrations/locations") == []
+
+    # Named, the project registers from the location; its team's other projects still can't.
+    settings.IKI_FILES_REGISTER_LOCATIONS = [
+        {"uri": f"s3://{LAB}/runs/", "teams": [world.team.slug], "projects": [other.slug]}
+    ]
+    theirs = outsider.post("/registrations", {"project": str(other.pk), "uri": unregistered})
+    assert theirs.status_code == 202, theirs.content
+    assert outsider.every("/registrations/locations") == [{"uri": f"s3://{LAB}/runs/"}]
+    sibling = Project.objects.create(team=world.other_team, name="Covalent Hits")
+    with pytest.raises(Refused, match="approved for it"):
+        services.registration_location(unregistered, sibling)
+    assert services.registration_location(unregistered, world.project)
+
+    # A team some of whose projects are named gets only those.
+    settings.IKI_FILES_REGISTER_LOCATIONS = [
+        {"uri": f"s3://{LAB}/runs/", "teams": [world.team.slug], "projects": [world.archived.slug]}
+    ]
+    with pytest.raises(Refused, match="approved for it"):
+        services.registration_location(unregistered, world.project)
+    assert services.registration_location(unregistered, world.archived)
+
+
+def test_iki_s_own_files_bucket_is_never_a_location(
+    world: World, lab: dict[str, Any], settings: Any
+) -> None:
+    files_bucket = settings.IKI_FILES_BUCKET
+    lab["s3"].put_object(Bucket=files_bucket, Key="runs/plate.csv", Body=CSV)
+    team = [world.team.slug]
+    for named, aliases in (
+        (files_bucket, {}),
+        ("iki-files-use1", {"iki-files-use1": files_bucket}),
+    ):
+        settings.IKI_FILES_BUCKET_ALIASES = aliases
+        settings.IKI_FILES_REGISTER_LOCATIONS = [{"uri": f"s3://{named}/", "teams": team}]
+        refused = register(api_as(world), world, f"s3://{named}/runs/plate.csv")
+        assert (
+            "approved for it" in problem(refused, 422, "validation_failed")["errors"][0]["detail"]
+        )
+    assert not Registration.objects.exists()
 
 
 def test_registration_history_uses_the_tokens_current_projects(

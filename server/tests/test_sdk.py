@@ -3,6 +3,7 @@ in with a code entered in the browser, finding and changing entities, running an
 waiting for it, downloading a file, and renewing and ending the sign-in."""
 
 import hashlib
+import json
 import re
 from collections.abc import Callable, Iterator
 from datetime import date, timedelta
@@ -373,7 +374,12 @@ def test_a_notebook_registers_only_an_approved_versioned_object(
         **server.env,
         "IKI_PORT": port,
         "IKI_PUBLIC_URL": f"http://127.0.0.1:{port}",
-        "IKI_FILES_REGISTER_LOCATIONS": f"s3://{LAB}/runs/,s3://{PLAIN}/",
+        "IKI_FILES_REGISTER_LOCATIONS": json.dumps(
+            [
+                {"uri": f"s3://{LAB}/runs/", "teams": [world.team.slug]},
+                {"uri": f"s3://{PLAIN}/", "teams": [world.team.slug]},
+            ]
+        ),
     }
     uri, version = put(lab, "plate.csv", CSV)
     put(lab, "plate.csv", b"newer bytes\n")

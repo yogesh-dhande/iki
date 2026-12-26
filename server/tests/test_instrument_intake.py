@@ -105,7 +105,9 @@ def deployment(
         # The test store speaks plain HTTP, which a deployment allows only in development.
         "IKI_HTTPS": "false",
         "IKI_FILES_PUBLIC_ENDPOINT_URL": _s3_endpoint,
-        "IKI_FILES_REGISTER_LOCATIONS": f"s3://{FACILITY_BUCKET}/{prefix}",
+        "IKI_FILES_REGISTER_LOCATIONS": json.dumps(
+            [{"uri": f"s3://{FACILITY_BUCKET}/{prefix}", "teams": ["genomics-core"]}]
+        ),
         "IKI_FILES_SCANNER": "test_instrument_intake.scan",
         "IKI_INTAKE_ENDPOINT": _s3_endpoint,
         "IKI_INTAKE_PREFIX": prefix,

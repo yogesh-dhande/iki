@@ -29,7 +29,7 @@ import structlog
 from botocore.exceptions import ClientError
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from iki_server.accounts.models import User
@@ -687,30 +687,72 @@ def expire(*, cleanup: Cleanup | None = None) -> int:
 REGISTRATION_LIFETIME = timedelta(hours=24)
 
 
-def locations() -> list[str]:
-    """Where files may be registered: ``s3://bucket/prefix/``, or ``gs://`` (see settings)."""
-    return list(settings.IKI_FILES_REGISTER_LOCATIONS)
+class Location(NamedTuple):
+    """An approved place to register files from, and whom it serves (ADR 0401): the
+    projects it lists, and every project of the teams it lists, except that a team some
+    of whose projects it lists gets only those."""
+
+    uri: str
+    teams: tuple[str, ...]
+    projects: tuple[str, ...]
+
+    def served(self, projects: QuerySet[Project]) -> QuerySet[Project]:
+        """Those of `projects` that may register files from here."""
+        narrowed = Project.objects.filter(slug__in=self.projects).values("team_id")
+        return projects.filter(
+            Q(slug__in=self.projects) | (Q(team__slug__in=self.teams) & ~Q(team_id__in=narrowed))
+        )
+
+    def serves(self, project: Project) -> bool:
+        return self.served(Project.objects.filter(pk=project.pk)).exists()
 
 
-def registration_location(uri: str) -> tuple[str, str]:
-    """The bucket and key of an object the deployment allows registering."""
+def locations() -> list[Location]:
+    """Where files may be registered, and for whom (see settings)."""
+    return [
+        Location(entry["uri"], tuple(entry.get("teams", ())), tuple(entry.get("projects", ())))
+        for entry in settings.IKI_FILES_REGISTER_LOCATIONS
+    ]
+
+
+def _own_bucket(uri: str) -> bool:
+    """Whether `uri` is in Iki's own files bucket, by its name or an alias of it."""
+    named = uri.partition("://")[2].partition("/")[0]
+    aliases = settings.IKI_FILES_BUCKET_ALIASES
+    return bool(
+        {named, storage.split_uri(uri)[0]}
+        & {settings.IKI_FILES_BUCKET, *aliases, *aliases.values()}
+    )
+
+
+def registration_location(uri: str, project: Project) -> tuple[str, str]:
+    """The bucket and key of an object `project` may register. Whether or not the object
+    exists, a location that doesn't serve the project gets the same answer."""
     bucket_name, key = storage.split_uri(uri)
     scheme = storage.scheme()
     if not uri.startswith(f"{scheme}://") or not bucket_name or not key or key.endswith("/"):
         raise Refused(f"Name an object, such as {scheme}://lab-data/runs/plate-7.csv.", field="uri")
-    if ".." in key.split("/") or not any(uri.startswith(place) for place in locations()):
-        places = ", ".join(locations()) or "none are set up"
+    places = [place.uri for place in locations() if place.serves(project)]
+    if (
+        ".." in key.split("/")
+        or _own_bucket(uri)
+        or not any(uri.startswith(place) for place in places)
+    ):
         raise Refused(
-            f"Files can be registered only from the locations your administrators approved "
-            f"({places}). Upload this file instead, or ask them to add its location.",
+            f"Files can be registered in {project.name} only from the locations your "
+            f"administrators approved for it ({', '.join(places) or 'none are set up'}). "
+            "Upload this file instead, or ask them to add its location.",
             field="uri",
         )
     return bucket_name, key
 
 
-def registration_object(uri: str, version: str, *, for_copy: bool = False) -> dict[str, Any]:
-    """Resolve an approved object to an immutable version and its storage metadata."""
-    bucket_name, key = registration_location(uri)
+def registration_object(
+    uri: str, version: str, project: Project, *, for_copy: bool = False
+) -> dict[str, Any]:
+    """Resolve an object `project` may register to an immutable version and its storage
+    metadata."""
+    bucket_name, key = registration_location(uri, project)
     versioned = storage.versioned(bucket_name)
     if not versioned and not for_copy:
         raise Refused(
@@ -775,7 +817,7 @@ def register(
     uri = uri.strip()
     acquired_at = clean_acquired(acquired_at, project)
     for_copy = settings.IKI_FILES_REGISTRATION_POLICY == "copy"
-    found = registration_object(uri, version.strip(), for_copy=for_copy)
+    found = registration_object(uri, version.strip(), project, for_copy=for_copy)
     _require_scan_size(found["size"], field="uri")
     pinned = found["version"]
     recovery, warning = _registration_recovery(uri, pinned, for_copy=for_copy)
