@@ -1,4 +1,4 @@
-# 0402. Requests in and out of Iki name only what Iki trusts
+# 0409. Requests in and out of Iki name only what Iki trusts
 
 - Status: Accepted
 - Date: 2026-12-25

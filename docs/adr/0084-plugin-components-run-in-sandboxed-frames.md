@@ -1,6 +1,6 @@
 # 0084. Plugin components run in sandboxed frames
 
-- Status: Accepted (amended by [0402](0402-requests-in-and-out-of-iki-name-only-what-iki-trusts.md): frames turn off DNS prefetching)
+- Status: Accepted (amended by [0409](0409-requests-in-and-out-of-iki-name-only-what-iki-trusts.md): frames turn off DNS prefetching)
 - Date: 2026-11-14
 - Refines: [0029](0029-react-web-app.md),
   [0047](0047-workers-run-only-the-code-a-run-was-launched-with.md)
@@ -81,7 +81,7 @@ may read it, and offered to the run page as the grid's is.
   person did. It can't read other data, change anything, or send data out
   by network requests. Browsers leave a few channels that no policy closes:
   a frame can open another page in itself, with data in its address. Frames
-  take WebRTC away (ADR 0102) and turn off DNS prefetching (ADR 0402). The
+  take WebRTC away (ADR 0102) and turn off DNS prefetching (ADR 0409). The
   page notices a frame
   that opens another page, stops talking to it and takes it away, saying
   which plugin did it; but what was in the address has gone. So plugin
