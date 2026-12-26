@@ -12,7 +12,6 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 from pydantic import (
     BaseModel,
-    ConfigDict,
     StrictBool,
     StrictFloat,
     StrictInt,
@@ -33,6 +32,7 @@ from iki_server.api.entities import (
     _invalid,
     _searching,
 )
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, named_first, page, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -88,10 +88,6 @@ Mark = Literal["bold", "italic", "underline", "code", "subscript", "superscript"
 Caption = Annotated[str, StringConstraints(min_length=1, max_length=2000)]
 
 
-class _Closed(Schema):
-    model_config = ConfigDict(extra="forbid")
-
-
 def stored(given: BaseModel) -> dict[str, Any]:
     """A block, or a request holding blocks, as a document stores it: an optional field
     left out when it's null, and a required one kept, as a named value still being typed
@@ -118,7 +114,7 @@ def _keep_required_nulls(given: object, dumped: object) -> None:
             _keep_required_nulls(each, out)
 
 
-class ProseSpan(_Closed):
+class ProseSpan(RequestBody):
     text: str = Field(
         min_length=1, max_length=10000, description="Literal text, including line breaks."
     )
@@ -132,12 +128,12 @@ class ProseSpan(_Closed):
     )
 
 
-class ChecklistItem(_Closed):
+class ChecklistItem(RequestBody):
     text: str = Field(min_length=1, max_length=1000)
     checked: StrictBool
 
 
-class _Block(_Closed):
+class _Block(RequestBody):
     block_id: UUID | None = Field(
         None, description="Returned by Iki. Preserve it for a kept block and omit it for a new one."
     )
@@ -171,7 +167,7 @@ class ImageBlock(_Block):
     caption: Caption
 
 
-class NotebookRecordPin(_Closed):
+class NotebookRecordPin(RequestBody):
     record_id: UUID
     record_revision: int = Field(ge=1, le=2147483647, description="Set by Iki.")
     entry_revision: int | None = Field(None, ge=1, le=2147483647, description="Set by Iki.")
@@ -207,7 +203,7 @@ CellScalar = CellText | StrictInt | StrictFloat | StrictBool | None
 CellValue = CellScalar | Annotated[list[CellScalar], Field(max_length=100)]
 
 
-class NotebookResultColumn(_Closed):
+class NotebookResultColumn(RequestBody):
     field: str = Field(min_length=1, max_length=112, description="The target type's field name.")
     unit: str | None = Field(
         None,
@@ -216,7 +212,7 @@ class NotebookResultColumn(_Closed):
     )
 
 
-class NotebookResultRow(_Closed):
+class NotebookResultRow(RequestBody):
     id: UUID = Field(
         description="Client-generated stable row ID. Keep it when editing or retrying."
     )
@@ -227,7 +223,7 @@ class NotebookResultRow(_Closed):
     )
 
 
-class NotebookResultTable(_Closed):
+class NotebookResultTable(RequestBody):
     type: str = Field(min_length=1, max_length=112, description="The qualified record type name.")
     step_id: UUID | None = Field(
         None,
@@ -253,7 +249,7 @@ WorkingNumber = StrictInt | StrictFloat
 WorkingText = Annotated[StrictStr, StringConstraints(min_length=1, max_length=200)]
 
 
-class WorkingValue(_Closed):
+class WorkingValue(RequestBody):
     value: WorkingNumber | None
     unit: str | None = Field(None, max_length=80)
 
@@ -263,7 +259,7 @@ class WorkingValuesBlock(_Block):
     working_values: dict[WorkingName, WorkingValue] = Field(max_length=LIMITS["values"])
 
 
-class WorkingColumn(_Closed):
+class WorkingColumn(RequestBody):
     name: WorkingName
     label: str = Field(min_length=1, max_length=200)
     type: Literal["number", "text"] | None = Field(
@@ -285,11 +281,11 @@ class WorkingColumn(_Closed):
     )
 
 
-class WorkingRecord(_Closed):
+class WorkingRecord(RequestBody):
     record_id: UUID
 
 
-class WorkingRow(_Closed):
+class WorkingRow(RequestBody):
     id: UUID = Field(description="Client-generated stable row ID.")
     cells: dict[WorkingName, WorkingNumber | WorkingRecord | WorkingText | None] = Field(
         max_length=LIMITS["columns"],
@@ -303,7 +299,7 @@ class WorkingRow(_Closed):
     )
 
 
-class WorkingTable(_Closed):
+class WorkingTable(RequestBody):
     columns: list[WorkingColumn] = Field(min_length=1, max_length=LIMITS["columns"])
     rows: list[WorkingRow] = Field(max_length=LIMITS["rows"])
 
@@ -316,7 +312,7 @@ class WorkingTableBlock(_Block):
 WorkingBlock = Annotated[WorkingTableBlock | WorkingValuesBlock, Field(discriminator="kind")]
 
 
-class NotebookWorkingPreview(_Closed):
+class NotebookWorkingPreview(RequestBody):
     blocks: list[WorkingBlock] = Field(max_length=200)
 
 
@@ -497,7 +493,7 @@ class NotebookAutosaveOut(_NotebookDraftState):
 _NOTEBOOK_BLOCK: TypeAdapter[NotebookBlock] = TypeAdapter(NotebookBlock)
 
 
-class NotebookAutosaveIn(_Closed):
+class NotebookAutosaveIn(RequestBody):
     edit: int = Field(ge=0, description="The draft version you read.")
     body: list[NotebookBlock] = Field(
         max_length=200,
@@ -512,7 +508,7 @@ class NotebookAutosaveIn(_Closed):
     )
 
 
-class NotebookCheckpointIn(_Closed):
+class NotebookCheckpointIn(RequestBody):
     edit: int = Field(ge=0, description="The draft version you read.")
     kind: CheckpointKind = Field(
         "checkpoint",
@@ -532,7 +528,7 @@ class NotebookResultColumnsOut(Schema):
     fields: list[FieldTargetOut]
 
 
-class NotebookCaptureCheckIn(_Closed):
+class NotebookCaptureCheckIn(RequestBody):
     block_id: UUID | None = Field(
         None,
         description="Existing table block ID. Omit to check a new table before autosave.",
@@ -540,7 +536,7 @@ class NotebookCaptureCheckIn(_Closed):
     table: NotebookResultTable
 
 
-class NotebookCaptureSubmitIn(_Closed):
+class NotebookCaptureSubmitIn(RequestBody):
     edit: int = Field(ge=1, description="The saved draft edit containing the table to submit.")
     idempotency_key: UUID = Field(
         description="Generate once for this table submission. Reuse it after a timeout "
@@ -666,7 +662,7 @@ class NotebookEntryFilters(PageParams):
     archived: bool = Field(False, description="Archived entries instead of active ones.")
 
 
-class NotebookStartFromIn(_Closed):
+class NotebookStartFromIn(RequestBody):
     project: UUID
     title: str = Field(min_length=1, max_length=200)
     section_date: date = Field(description="The date to put on the copied sections.")
@@ -743,7 +739,7 @@ def _entry(request: HttpRequest, ref: str, *, draft: bool = False) -> Entity:
     return entity
 
 
-class NotebookAmendmentIn(_Closed):
+class NotebookAmendmentIn(RequestBody):
     title: str = Field(min_length=1, max_length=200)
     reason: str = Field(min_length=1, max_length=2000)
     body: list[NotebookBlock] = Field(default_factory=list, max_length=200)
@@ -933,7 +929,7 @@ def save_notebook_draft(
     }
 
 
-class NotebookFileAttach(_Closed):
+class NotebookFileAttach(RequestBody):
     edit: int = Field(ge=0, description="The saved draft edit. Use zero for a new entry.")
     file: UUID
     block_id: UUID | None = Field(
@@ -1143,7 +1139,10 @@ def attach_notebook_file(
     summary="List available actions that accept a file",
 )
 def list_file_actions(
-    request: HttpRequest, file_id: UUID, project_id: UUID, params: Query[PageParams]
+    request: HttpRequest,
+    file_id: UUID,
+    project_id: Annotated[UUID, Query(alias="project")],
+    params: Query[PageParams],
 ) -> dict[str, Any]:
     """Return matching file parameters for actions the caller can launch in this project."""
     user = caller(request)
@@ -1890,7 +1889,11 @@ class NotebookCopyPreview(Schema):
     summary="Preview reusable content from a notebook entry",
 )
 def preview_notebook_copy(
-    request: HttpRequest, ref: str, number: int, project_id: UUID, section_date: date
+    request: HttpRequest,
+    ref: str,
+    number: int,
+    project_id: Annotated[UUID, Query(alias="project")],
+    section_date: date,
 ) -> dict[str, Any]:
     """Preview the columns, prompts and method layout that carry over, and the effective
     protocol that would start. Creation checks the effective version again."""

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Amends: [0027](0027-rest-api-conventions-and-service-accounts.md)
+- Amended by [0410](0410-api-operations-keep-their-names-and-accept-only-declared-inputs.md) for query names and the project filter.
 
 ## Context
 

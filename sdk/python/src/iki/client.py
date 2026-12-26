@@ -1272,7 +1272,7 @@ class Notebooks(_Part):
                     ref=ref,
                     number=revision,
                 ),
-                params={"project_id": project, "section_date": section_date},
+                params={"project": project, "section_date": section_date},
             ),
         )
 
@@ -1295,7 +1295,7 @@ class Notebooks(_Part):
         self, project: str, *, limit: int = DEFAULT_LIMIT
     ) -> Results[NotebookProtocolOut]:
         """List a project's own and shared protocols."""
-        return _pages(self._client, "/notebook-protocols", {"project_id": project}, limit=limit)
+        return _pages(self._client, "/notebook-protocols", {"project": project}, limit=limit)
 
     def protocol(self, ref: str, *, project: str | None = None) -> NotebookProtocolOut:
         """Read a catalogue protocol. Supply the receiving project when shared."""
@@ -1304,7 +1304,7 @@ class Notebooks(_Part):
             self._client.request(
                 "GET",
                 _path("/notebook-protocols/{ref}", ref=ref),
-                params={"project_id": project} if project else None,
+                params={"project": project} if project else None,
             ),
         )
 
@@ -1337,7 +1337,7 @@ class Notebooks(_Part):
         return _pages(
             self._client,
             _path("/notebook-protocols/{ref}/versions", ref=ref),
-            {"project_id": project} if project else None,
+            {"project": project} if project else None,
             limit=limit,
         )
 
@@ -1348,7 +1348,7 @@ class Notebooks(_Part):
             self._client.request(
                 "GET",
                 _path("/notebook-protocol-versions/{ref}", ref=ref),
-                params={"project_id": project} if project else None,
+                params={"project": project} if project else None,
             ),
         )
 
@@ -1451,7 +1451,7 @@ class Notebooks(_Part):
         return _pages(
             self._client,
             "/notebook-templates",
-            {"project_id": project, "q": q, "show": show},
+            {"project": project, "q": q, "show": show},
             limit=limit,
         )
 
@@ -1462,7 +1462,7 @@ class Notebooks(_Part):
             self._client.request(
                 "GET",
                 _path("/notebook-templates/{ref}", ref=ref),
-                params={"project_id": project} if project else None,
+                params={"project": project} if project else None,
             ),
         )
 
@@ -1525,7 +1525,7 @@ class Notebooks(_Part):
             self._client.request(
                 "GET",
                 _path("/notebook-templates/{ref}/revisions/{number}", ref=ref, number=revision),
-                params={"project_id": project} if project else None,
+                params={"project": project} if project else None,
             ),
         )
 

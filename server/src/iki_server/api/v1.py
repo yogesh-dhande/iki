@@ -14,6 +14,7 @@ from django.http import Http404, HttpRequest, HttpResponse
 from ninja import NinjaAPI
 from ninja.errors import AuthenticationError, HttpError, ValidationError
 from ninja.openapi.schema import OpenAPISchema
+from ninja.operation import Operation
 
 from iki_server.api import (
     amounts,
@@ -76,6 +77,7 @@ from iki_server.api import (
     work,
     workflows,
 )
+from iki_server.api.inputs import strict_queries
 from iki_server.api.problems import Problem, documented, from_validation, response
 from iki_server.api.security import BearerAuth, SessionAuth
 from iki_server.files.storage import StorageError
@@ -87,6 +89,9 @@ logger = structlog.get_logger("iki.api")
 
 class _Api(NinjaAPI):
     """The API, whose OpenAPI document says how each operation answers an error."""
+
+    def get_openapi_operation_id(self, operation: Operation) -> str:
+        return operation.view_func.__name__
 
     def get_openapi_schema(
         self, *, path_prefix: str | None = None, path_params: dict[str, Any] | None = None
@@ -101,7 +106,9 @@ api = _Api(
     title="Iki API",
     version="1",
     description=(
-        "Iki's REST API. Errors are RFC 9457 problem details; lists use cursors. "
+        "Iki's REST API. Lists use cursors. Errors are RFC 9457 problem details. "
+        "Send only the query parameters and request members the operation declares. "
+        "An unknown name gives 422 validation_failed with the parameter or JSON Pointer. "
         "Every response to a signed-in request, or one counted against its address, has "
         "RateLimit and RateLimit-Policy headers: what's left of the caller's allowance. "
         "Live updates (Server-Sent Events) come from GET /api/v1/events."
@@ -174,6 +181,7 @@ for module in (
     notifications,
     webhooks,
 ):
+    strict_queries(module.router)
     api.add_router("", module.router)
 
 

@@ -369,7 +369,7 @@ def documented(schema: dict[str, Any]) -> dict[str, Any]:
                 "429": bool(operation.get("security")),
                 "404": any(p.get("in") == "path" for p in parameters),
                 "409": method != "get",
-                "422": bool(parameters) or "requestBody" in operation,
+                "422": True,
             }
             for status, applies in implied.items():
                 if applies:
@@ -397,7 +397,8 @@ def from_validation(errors: list[dict[str, Any]]) -> Problem:
             return Problem(400, "The request body isn’t valid JSON.", code="invalid_json")
         if loc and loc[0] == "body":
             # django-ninja nests the body under the parameter's name.
-            items.append({"pointer": "#/" + "/".join(loc[2:]), "detail": message})
+            parts = (part.replace("~", "~0").replace("/", "~1") for part in loc[2:])
+            items.append({"pointer": "#/" + "/".join(parts), "detail": message})
         else:
             items.append({"parameter": loc[-1] if loc else "", "detail": message})
     return Problem(422, "Some fields are invalid.", errors=items)

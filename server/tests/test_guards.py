@@ -340,7 +340,7 @@ def _page_queries(world: World, refs: list[str]) -> int:
     assert page.status_code == 200, page.content
     rows = {row["id"]: row for row in page.json()["items"]}
     assert set(rows) == set(refs)
-    found = api.post("/entities/search", {"type": BATCH}, limit=100)
+    found = api.post("/entities/search", {"type": BATCH, "limit": 100})
     assert found.status_code == 200, found.content
     for row in found.json()["items"]:
         assert row["can"] == rows[row["id"]]["can"], row["hrid"]

@@ -6,9 +6,9 @@ from uuid import UUID
 
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema
-from pydantic import ConfigDict
 
 from iki_server.api import common
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
@@ -124,8 +124,7 @@ class StarterOut(Schema):
     )
 
 
-class StarterSetupIn(Schema):
-    model_config = ConfigDict(extra="forbid")
+class StarterSetupIn(RequestBody):
     version: str = Field(min_length=1, description="Installed starter version shown at setup.")
     project: UUID = Field(description="The project to set up. Requires its Admin role.")
     flow: StarterFlow
@@ -139,8 +138,7 @@ class StarterSetupIn(Schema):
     )
 
 
-class StarterDefaultIn(Schema):
-    model_config = ConfigDict(extra="forbid")
+class StarterDefaultIn(RequestBody):
     version: str = Field(min_length=1, description="Installed starter version shown at setup.")
     flow: StarterFlow
     slots: dict[str, str] = Field(
@@ -155,8 +153,7 @@ class StarterDefaultIn(Schema):
     )
 
 
-class StarterDefaultClearIn(Schema):
-    model_config = ConfigDict(extra="forbid")
+class StarterDefaultClearIn(RequestBody):
     reason: str = Field(min_length=1, max_length=2000)
 
 

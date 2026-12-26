@@ -119,7 +119,7 @@ export function FileBlockCard({
         unwrap(
           await iki.GET("/api/v1/files/{file_id}/actions", {
             signal,
-            params: { path: { file_id: id }, query: { ...page, project_id: project?.id ?? "" } },
+            params: { path: { file_id: id }, query: { ...page, project: project?.id ?? "" } },
           }),
         ),
       ),

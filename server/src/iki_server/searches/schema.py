@@ -2,9 +2,9 @@
 
 from typing import Any, Literal
 
-from ninja import Field, Schema
-from pydantic import ConfigDict
+from ninja import Field
 
+from iki_server.api.inputs import RequestBody
 from iki_server.entities import search
 
 OPERATOR = Literal[
@@ -25,11 +25,9 @@ OPERATOR = Literal[
 ]
 
 
-class Condition(Schema):
+class Condition(RequestBody):
     """A condition on a field, or a group of them: exactly one of ``field`` (with ``op`` and
     ``value``), ``all``, ``any`` or ``not``."""
-
-    model_config = ConfigDict(extra="forbid")
 
     field: str | None = Field(None, description="A field of the type, or of every entity.")
     op: OPERATOR | None = None
@@ -39,7 +37,7 @@ class Condition(Schema):
     not_: "Condition | None" = Field(None, alias="not", description="Not this.")
 
 
-class SortIn(Schema):
+class SortIn(RequestBody):
     field: str = Field(
         description="A field to sort by: text, numbers, dates or yes/no; or a request's "
         "`asked_by` or `sent_to`, by the project's name (ADR 0232)."
@@ -47,7 +45,7 @@ class SortIn(Schema):
     descending: bool = False
 
 
-class QueryIn(Schema):
+class QueryIn(RequestBody):
     """A search, as ``POST /entities/search`` takes it, without its project or paging."""
 
     type: str | None = None

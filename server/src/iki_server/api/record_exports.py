@@ -8,11 +8,11 @@ from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
 from ninja import Field, Query, Router, Schema
 from ninja.responses import Status
-from pydantic import ConfigDict
 
 from iki_server.api.common import caller, project
 from iki_server.api.entities import _searching
 from iki_server.api.files import ContentUrlOut, _storage
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
@@ -30,12 +30,8 @@ router = Router(tags=["entities"])
 ManyFormat = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[a-z0-9][a-z0-9._/-]*$")]
 
 
-class ExportSearchIn(Schema):
+class ExportSearchIn(RequestBody):
     """The records a table shows, as ``POST /entities/search`` finds them, in its order."""
-
-    # A part of the table's search this didn't take would export other records, or the
-    # same ones in another order, than the table shows: refused, never left out.
-    model_config = ConfigDict(extra="forbid")
 
     type: str | None = Field(None, description="This type and its subtypes.")
     exact_type: bool = Field(False, description="Only the type itself, not its subtypes.")
@@ -53,7 +49,7 @@ class ExportSearchIn(Schema):
     )
 
 
-class RecordExportIn(Schema):
+class RecordExportIn(RequestBody):
     format: ManyFormat = Field(
         description="A format every record's type exports, as its `exports` list them, of "
         "which many records make one file (`many: file`), or a ZIP of one file each (`many: "

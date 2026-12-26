@@ -29,12 +29,12 @@ from django.db import transaction
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema
 from ninja.responses import Status
-from pydantic import ConfigDict
 
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.files import _storage
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch, ReadIfMatch
 from iki_server.api.problems import Problem
@@ -72,12 +72,12 @@ State = Literal[
 Outcome = Literal["create", "register", "add", "reuse", "same", "problem"]
 
 
-class SpreadsheetImportIn(Schema):
+class SpreadsheetImportIn(RequestBody):
     file: UUID = Field(description="The workbook: a file added to the project.")
     type: str = Field(description="The entity type its rows become, such as acme/dna.Plasmid.")
 
 
-class SheetColumnIn(Schema):
+class SheetColumnIn(RequestBody):
     index: int = Field(ge=0, description="The column, from 0 for A.")
     field: str | None = Field(None, description="The field its cells set; null to leave it out.")
     unit: str | None = Field(
@@ -105,7 +105,7 @@ class SheetColumnIn(Schema):
     )
 
 
-class SheetLocaleIn(Schema):
+class SheetLocaleIn(RequestBody):
     """How the sheet's text writes numbers and dates. Until it's said, a cell that reads
     two ways (1,234; 03/04/2026) is a problem, never a guess."""
 
@@ -144,7 +144,7 @@ class ColumnReadingOut(Schema):
     cells: list[CellReadingOut]
 
 
-class SpreadsheetImportChange(Schema):
+class SpreadsheetImportChange(RequestBody):
     sheet: str | None = None
     header_row: int | None = Field(None, ge=0, description="From 1; 0 when there's none.")
     first_row: int | None = Field(None, ge=1, description="The first row imported, from 1.")
@@ -159,24 +159,18 @@ class SpreadsheetImportChange(Schema):
     locale: SheetLocaleIn | None = None
 
 
-class SpreadsheetCommitIn(Schema):
+class SpreadsheetCommitIn(RequestBody):
     skip_problems: bool = Field(
         False, description="Leave out the rows with problems, and import the rest."
     )
     reason: str = Field("", max_length=2000, description="Why, for its run and the audit trail.")
 
 
-class SavedMappingIn(Schema):
-    # A member it doesn't take is refused: `replace` and `target_revision` replaced a
-    # mapping here once, and now would save a new one (ADR 0289).
-    model_config = ConfigDict(extra="forbid")
-
+class SavedMappingIn(RequestBody):
     name: str = Field(min_length=1, max_length=100)
 
 
-class ReplacedMappingIn(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class ReplacedMappingIn(RequestBody):
     name: str = Field(min_length=1, max_length=100)
     import_: UUID = Field(
         alias="import", description="The spreadsheet import whose mapping replaces it."
@@ -605,7 +599,7 @@ def _has_default(type_name: str, name: str) -> bool:
     response={201: SpreadsheetImportOut},
     summary="Import a spreadsheet",
 )
-def start_import(
+def start_spreadsheet_import(
     request: HttpRequest, project_id: UUID, payload: SpreadsheetImportIn, response: HttpResponse
 ) -> Status[Any]:
     """Starts importing an Excel workbook (.xlsx or .xlsm), CSV, TSV or delimited text
@@ -623,7 +617,7 @@ def start_import(
     response=Page[SpreadsheetImportOut],
     summary="The project's spreadsheet imports",
 )
-def list_imports(
+def list_spreadsheet_imports(
     request: HttpRequest, project_id: UUID, params: Query[PageParams]
 ) -> dict[str, Any]:
     """Yours, and those committed, newest first."""
@@ -646,7 +640,9 @@ def list_imports(
     summary="A spreadsheet import",
     openapi_extra=preconditions.reads(),
 )
-def get_import(request: HttpRequest, import_id: UUID, response: HttpResponse) -> dict[str, Any]:
+def get_spreadsheet_import(
+    request: HttpRequest, import_id: UUID, response: HttpResponse
+) -> dict[str, Any]:
     """Its ``ETag`` is its revision: send it back as If-Match to change it."""
     me = caller(request)
     return _one(me, _find(me, import_id), response)
@@ -796,7 +792,9 @@ def commit_import(
     summary="Discard a spreadsheet import",
     openapi_extra=preconditions.changes(204),
 )
-def discard_import(request: HttpRequest, import_id: UUID, if_match: IfMatch = None) -> Status[None]:
+def discard_spreadsheet_import(
+    request: HttpRequest, import_id: UUID, if_match: IfMatch = None
+) -> Status[None]:
     """Before it's committed, from the revision you read (If-Match). The workbook stays in
     the project."""
     me = caller(request)

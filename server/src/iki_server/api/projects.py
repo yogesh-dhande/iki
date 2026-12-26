@@ -10,6 +10,7 @@ from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.api.common import caller, person, project, require, team
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import (
@@ -43,7 +44,7 @@ from iki_server.setup.models import Installation
 router = Router(tags=["projects"])
 
 
-class DeploymentCalendar(Schema):
+class DeploymentCalendar(RequestBody):
     time_zone: str = Field(description="The IANA time zone assigned to new projects by default.")
 
 
@@ -292,7 +293,7 @@ def _memberships(found: Project) -> QuerySet[ProjectMembership]:
 @router.get(
     "/projects/{project_id}/members", response=Page[ProjectMemberOut], summary="Who has access"
 )
-def list_members(
+def list_project_members(
     request: HttpRequest, project_id: UUID, params: Query[PageParams]
 ) -> dict[str, Any]:
     """Each grant goes to one person (or service account) or to a whole team."""
@@ -392,7 +393,9 @@ def set_lab_roles(
     response={204: None},
     summary="Remove a grant",
 )
-def remove_member(request: HttpRequest, project_id: UUID, membership_id: UUID) -> Status[None]:
+def remove_project_member(
+    request: HttpRequest, project_id: UUID, membership_id: UUID
+) -> Status[None]:
     me = caller(request)
     found = project(me, project_id, Action.PROJECT_MEMBERS_MANAGE)
     membership = _memberships(found).filter(pk=membership_id).first()

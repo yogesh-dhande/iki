@@ -2158,6 +2158,12 @@ writes it.
 `iki/core.NotebookEntry` holds a title, an optional same-project `part_of` entry
 and its ordered `body` blocks. Project folders reference notebook entries and
 other records through the folders API.
+Use `GET /notebook-templates?project={uuid}` and
+`GET /notebook-protocols?project={uuid}` to list a project's own and shared
+templates and protocols. The same `project` query parameter identifies the
+receiving project when reading a shared edition or version, the destination
+of a notebook copy preview and the project for `GET /files/{file_id}/actions`.
+
 Experiments use `entry_kind: experiment` on the same notebook entry type.
 A project Template manager can create a reusable Experiment template with
 `POST /notebook-templates` and `entry_kind: experiment`. Omitting its body

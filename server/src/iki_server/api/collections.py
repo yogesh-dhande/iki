@@ -10,11 +10,12 @@ from typing import Any, Literal
 from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse
-from ninja import Field, Router, Schema, Status
+from ninja import Field, Router, Status
 
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import CreatedOut, EntityOut, _one, _searching
+from iki_server.api.inputs import RequestBody
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.entities import collections, resolve, services
@@ -26,7 +27,7 @@ from iki_server.searches.schema import Condition
 router = Router(tags=["collections"])
 
 
-class CollectionSearch(Schema):
+class CollectionSearch(RequestBody):
     """A search, as ``POST /entities/search`` takes it, without paging."""
 
     project: UUID | None = Field(None, description="Only entities in this project.")
@@ -39,7 +40,7 @@ class CollectionSearch(Schema):
     descending: bool = False
 
 
-class CollectionIn(Schema):
+class CollectionIn(RequestBody):
     project: UUID = Field(description="The project it belongs to. It needs you as an Editor.")
     name: str = Field(max_length=200)
     description: str | None = Field(None, max_length=10000)
@@ -52,7 +53,7 @@ class CollectionIn(Schema):
     reason: str = Field("", max_length=2000, description="Why, for the record.")
 
 
-class FreezeIn(Schema):
+class FreezeIn(RequestBody):
     reason: str = Field("", max_length=2000, description="Why, for the record.")
 
 

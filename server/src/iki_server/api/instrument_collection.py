@@ -11,6 +11,7 @@ from django.utils import timezone
 from ninja import Field, Query, Router, Schema
 
 from iki_server.api.common import caller, project, require
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef, ProjectRef
@@ -34,7 +35,7 @@ router = Router(tags=["instrument collection"])
 MANAGE = Action.PROJECT_MANAGE
 
 
-class CollectionRuleUpdate(Schema):
+class CollectionRuleUpdate(RequestBody):
     version: int = Field(
         ge=1, description="The current rule version, to check for concurrent edits."
     )
@@ -518,7 +519,7 @@ def link_collected_file(
         raise Problem(404, str(error)) from error
 
 
-class CollectionRuleControl(Schema):
+class CollectionRuleControl(RequestBody):
     version: int = Field(ge=1)
     change: Literal["approve", "preview", "start", "stop"]
 

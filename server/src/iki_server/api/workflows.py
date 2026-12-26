@@ -18,6 +18,7 @@ from ninja import Field, Query, Router, Schema, Status
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project
 from iki_server.api.entities import field_out
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.runs import (
@@ -243,7 +244,7 @@ def get_workflow(request: HttpRequest, name: str) -> dict[str, Any]:
 # --- Workflow runs -----------------------------------------------------------------------------
 
 
-class WorkflowRunIn(Schema):
+class WorkflowRunIn(RequestBody):
     project: UUID = Field(description="Where its steps run. Entities they create belong to it.")
     inputs: dict[str, UUID | list[UUID]] = Field(
         default_factory=dict,
@@ -641,11 +642,11 @@ def cancel_workflow_run(request: HttpRequest, ref: str, payload: CancelIn) -> di
     return _runs_out(me, [find(me, ref)])[0]
 
 
-class ApproveIn(Schema):
+class ApproveIn(RequestBody):
     note: str = Field("", max_length=2000, description="What you checked, for the record.")
 
 
-class DeclineStepIn(Schema):
+class DeclineStepIn(RequestBody):
     note: str = Field(
         min_length=1,
         max_length=2000,
@@ -713,7 +714,7 @@ def decline_workflow_step(
     return _runs_out(me, [find(me, ref)])[0]
 
 
-class RerunIn(Schema):
+class RerunIn(RequestBody):
     reason: str = Field("", max_length=2000, description="Why, for the record.")
     consent: list[str] = Field(
         default_factory=list,

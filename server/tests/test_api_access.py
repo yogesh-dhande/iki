@@ -734,7 +734,7 @@ def notebook(
         if suffix.endswith("/start-from"):
             payload = {"project": str(w.project.pk), "title": "Copy", "section_date": "2026-12-01"}
         elif suffix.endswith("/copy-preview"):
-            query = f"?project_id={w.project.pk}&section_date=2026-12-01"
+            query = f"?project={w.project.pk}&section_date=2026-12-01"
         elif checkpoint:
             notebooks.autosave(author, made, [], revision=made.revision, edit=1, reason="")
             payload = {"edit": 2}
@@ -1819,7 +1819,7 @@ def collection_rule(suffix: str = "", body: Any = None) -> Build:
 
 def file_actions(w: World) -> tuple[Any, ...]:
     path, body = file("/actions")(w)
-    return f"{path}?project_id={w.project.pk}", body
+    return f"{path}?project={w.project.pk}", body
 
 
 OUTSIDE_API = "acme/protein.fold"
@@ -3646,7 +3646,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     (
         "GET",
         "/notebook-protocols",
-        lambda w: (f"/notebook-protocols?project_id={w.project.pk}", None),
+        lambda w: (f"/notebook-protocols?project={w.project.pk}", None),
         visible(200, org_admin=403),
     ),
     (
@@ -3723,7 +3723,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     (
         "GET",
         "/notebook-templates",
-        lambda w: (f"/notebook-templates?project_id={w.project.pk}", None),
+        lambda w: (f"/notebook-templates?project={w.project.pk}", None),
         visible(200, org_admin=403),
     ),
     ("POST", "/notebook-templates", new_notebook_template, visible(403, editor=201)),
@@ -3912,6 +3912,54 @@ def test_no_two_schemas_share_a_name(ninja: NinjaAPI) -> None:
         if len(classes) > 1
     }
     assert shared == {}
+
+
+def test_operation_ids_are_unique_function_names() -> None:
+    expected = [
+        operation.view_func.__name__
+        for _, router in api._routers
+        for view in router.path_operations.values()
+        for operation in view.operations
+        if operation.include_in_schema
+    ]
+    published = [
+        op["operationId"]
+        for methods in api.get_openapi_schema()["paths"].values()
+        for op in methods.values()
+    ]
+    assert len(published) == len(set(published))
+    assert sorted(published) == sorted(expected)
+
+
+def test_only_declared_inputs_are_accepted() -> None:
+    document = api.get_openapi_schema()
+    schemas = document["components"]["schemas"]
+    seen = set()
+
+    def check(schema: dict[str, Any]) -> None:
+        if "$ref" in schema:
+            name = schema["$ref"].rsplit("/", 1)[-1]
+            if name in seen:
+                return
+            seen.add(name)
+            schema = schemas[name]
+        if "properties" in schema:
+            assert schema.get("additionalProperties") is False, schema.get("title")
+            for field in schema["properties"].values():
+                check(field)
+        for key in ("anyOf", "oneOf", "allOf"):
+            for branch in schema.get(key, []):
+                check(branch)
+        if "items" in schema:
+            check(schema["items"])
+
+    for methods in document["paths"].values():
+        for op in methods.values():
+            assert all(
+                p["name"] != "project_id" for p in op.get("parameters", []) if p["in"] == "query"
+            ), op["operationId"]
+            if "requestBody" in op:
+                check(op["requestBody"]["content"]["application/json"]["schema"])
 
 
 def test_every_operation_documents_its_summary() -> None:

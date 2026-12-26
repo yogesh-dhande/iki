@@ -12,11 +12,11 @@ from uuid import UUID
 from django.http import HttpRequest
 from django.urls import reverse
 from ninja import Field, Query, Router, Schema
-from pydantic import ConfigDict
 
 from iki_server.api.common import caller, project, require_scope
 from iki_server.api.entities import RefOut, _searching
 from iki_server.api.entities import _out as entities_out
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import CalendarDateOut, Page, ProjectRef
@@ -138,10 +138,8 @@ def list_components(request: HttpRequest, params: Query[PageParams]) -> dict[str
     return {**found, "items": [_out(c) for c in found["items"]]}
 
 
-class PlaceSearchIn(Schema):
+class PlaceSearchIn(RequestBody):
     """A search, as ``POST /entities/search`` takes it, without its paging."""
-
-    model_config = ConfigDict(extra="forbid")
 
     type: str = Field(description="The component's type, or one that extends it.")
     exact_type: bool = False
@@ -153,10 +151,8 @@ class PlaceSearchIn(Schema):
     sort: SortIn | None = None
 
 
-class RefineIn(Schema):
+class RefineIn(RequestBody):
     """What the component asked for: it can only narrow the place's search."""
-
-    model_config = ConfigDict(extra="forbid")
 
     where: Condition | None = Field(
         None,
@@ -171,9 +167,7 @@ class RefineIn(Schema):
     )
 
 
-class ComponentEntitiesIn(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class ComponentEntitiesIn(RequestBody):
     entity: UUID | None = Field(
         None, description="An entity's tab: the record whose page it's on, by ID."
     )

@@ -1286,7 +1286,7 @@ export function templateEditionQuery(project: string, edition: Schemas["Notebook
         await iki.GET("/api/v1/notebook-templates/{ref}/revisions/{number}", {
           params: {
             path: { ref: edition.record_id, number: edition.record_revision },
-            query: { project_id: project },
+            query: { project },
           },
           signal,
         }),

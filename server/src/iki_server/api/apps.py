@@ -15,6 +15,7 @@ from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.api.common import caller, project, require_scope
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef, ProjectRef
@@ -63,7 +64,7 @@ class AppGuideOut(Schema):
     example: dict[str, Any] = Field(description="A spec that saves.")
 
 
-class AppCheckIn(Schema):
+class AppCheckIn(RequestBody):
     spec: Any = Field(description="A spec, as an app's `spec` value would be.")
 
 
@@ -121,7 +122,7 @@ class DashboardOut(Schema):
     set_at: datetime | None
 
 
-class DashboardIn(Schema):
+class DashboardIn(RequestBody):
     app: str = Field(
         description="An app in the project, by ID or HRID, that isn't about an entity.",
         min_length=1,
@@ -189,7 +190,7 @@ def dashboard_choices(
     return {**choices, "items": [_app_out(app) for app in choices["items"]]}
 
 
-class AppDraftIn(Schema):
+class AppDraftIn(RequestBody):
     project: UUID = Field(description="The project it's for. It needs you as Editor there.")
     name: str = Field(min_length=1, max_length=200)
     spec: dict[str, Any] = Field(description="Its spec, which check_app found nothing wrong with.")

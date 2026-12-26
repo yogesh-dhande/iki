@@ -9,6 +9,7 @@ from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.api.common import caller, person, require, team
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import (
@@ -124,7 +125,9 @@ def patch_team(request: HttpRequest, team_id: UUID, payload: TeamPatch) -> Team:
 
 
 @router.get("/teams/{team_id}/members", response=Page[TeamMemberOut], summary="A team's members")
-def list_members(request: HttpRequest, team_id: UUID, params: Query[PageParams]) -> dict[str, Any]:
+def list_team_members(
+    request: HttpRequest, team_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
     found = team(caller(request), team_id)
     return page(found.memberships.select_related("user", "added_by"), params)
 
@@ -147,7 +150,7 @@ def add_member(
 @router.delete(
     "/teams/{team_id}/members/{user_id}", response={204: None}, summary="Remove someone from a team"
 )
-def remove_member(
+def remove_team_member(
     request: HttpRequest, team_id: UUID, user_id: UUID, plan: Reviewed = None
 ) -> Status[None]:
     me = caller(request)
@@ -161,7 +164,7 @@ def remove_member(
     return Status(204, None)
 
 
-class TeamRoleIn(Schema):
+class TeamRoleIn(RequestBody):
     role: TeamRoleName
 
 
@@ -182,7 +185,7 @@ def set_member_role(
     return membership
 
 
-class TeamRosterPreviewIn(Schema):
+class TeamRosterPreviewIn(RequestBody):
     operation: RosterOperation
     assignment_cursor: str | None = Field(
         None, description="The previous preview’s next_assignment_cursor.", max_length=1024

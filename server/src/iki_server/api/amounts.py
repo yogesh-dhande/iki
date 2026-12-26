@@ -28,6 +28,7 @@ from iki_server.amounts.models import Amount, DrawPurpose, Movement, MovementKin
 from iki_server.api import preconditions
 from iki_server.api.common import caller
 from iki_server.api.entities import AmountIn, AmountOut, RefOut, _amount, _invalid, _plain
+from iki_server.api.inputs import RequestBody
 from iki_server.api.notebook_steps import step_of
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.preconditions import IfMatch, IfNoneMatch
@@ -111,7 +112,7 @@ class MovementsOut(Page[MovementOut]):
     )
 
 
-class AmountTakeIn(Schema):
+class AmountTakeIn(RequestBody):
     amount: QuantityIn = Field(
         description="How much to draw: in its unit, one that converts to it, or (for a type "
         "with a concentration) a mass of a volume or a volume of a mass."
@@ -145,12 +146,12 @@ class TransferIn(AmountTakeIn):
     to: str = Field(max_length=64, description="The record it goes to, by ID or HRID.")
 
 
-class AdjustIn(Schema):
+class AdjustIn(RequestBody):
     amount: QuantityIn = Field(description="How much there is: what it was found to be.")
     reason: str = Field(min_length=1, max_length=2000, description="Why: a recount, a spill.")
 
 
-class SplitIn(Schema):
+class SplitIn(RequestBody):
     count: int = Field(ge=1, le=services.MAX_ALIQUOTS, description="How many aliquots.")
     each: QuantityIn = Field(description="How much each holds.")
     values: list[dict[str, Any]] | dict[str, Any] | None = Field(

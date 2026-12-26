@@ -21,6 +21,7 @@ from ninja import Field, Query, Router, Schema, Status
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import FieldOut, RunRefOut, field_out
+from iki_server.api.inputs import RequestBody
 from iki_server.api.notebook_steps import step_of
 from iki_server.api.pagination import PageParams, cursor_after, page, page_by, page_sorted
 from iki_server.api.problems import Problem, downloads
@@ -409,7 +410,7 @@ def output_review(
 # --- Runs --------------------------------------------------------------------------------------
 
 
-class RunCheckIn(Schema):
+class RunCheckIn(RequestBody):
     project: UUID = Field(description="Where it runs. Entities it creates belong to it.")
     inputs: dict[str, UUID | list[UUID]] = Field(
         default_factory=dict,
@@ -464,7 +465,7 @@ class RunIn(RunCheckIn):
     )
 
 
-class CancelIn(Schema):
+class CancelIn(RequestBody):
     reason: str = Field("", max_length=2000, description="Why, for the record.")
 
 
@@ -592,7 +593,7 @@ class ReproductionOut(Schema):
     more_fetched_again: int = Field(description="How many more records were.")
 
 
-class ReproduceIn(Schema):
+class ReproduceIn(RequestBody):
     reason: str = Field("", max_length=2000, description="Why, for the record.")
     consent: list[str] = Field(
         default_factory=list,
@@ -1722,7 +1723,7 @@ def launch_run(request: HttpRequest, name: str, payload: RunIn, response: HttpRe
 MAX_BATCH = 1000
 
 
-class RunBatchIn(Schema):
+class RunBatchIn(RequestBody):
     project: UUID = Field(description="Where they run. Entities they create belong to it.")
     each: str = Field(description="The input each run takes one of `entities` for.")
     entities: list[UUID] = Field(
@@ -2096,7 +2097,7 @@ def _decide(me: User, approval: RunApproval) -> None:
         raise Problem(403, "Only the person the app or trigger asked for can decide.")
 
 
-class DeclineIn(Schema):
+class DeclineIn(RequestBody):
     note: str = Field(
         "", max_length=2000, description="Required. Why, for the record and for the agent."
     )

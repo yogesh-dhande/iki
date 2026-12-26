@@ -493,6 +493,11 @@ your administrator. Its subclasses let you catch what you'd handle differently:
 | `iki.RunFailed`            | A run you waited for didn't succeed                           |
 | `iki.TimedOut`             | The wait expired while the run or file check was in progress  |
 
+An unknown query parameter or request member raises `iki.Invalid` with
+`code="validation_failed"`. Each entry in `errors` identifies the parameter
+by name or the member by JSON Pointer. For example, a request to
+`/notebook-templates` takes the project's UUID in `project`.
+
 Requests that Iki asks you to slow down for are sent again after waiting as
 long as it says.
 

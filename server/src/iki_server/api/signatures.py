@@ -24,6 +24,7 @@ from iki_server.accounts.models import SigningAssurance, User
 from iki_server.accounts.signing import requires_second_factor
 from iki_server.api import preconditions
 from iki_server.api.common import caller, person, require
+from iki_server.api.inputs import RequestBody
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import DateRuleOut, PersonRef
@@ -189,7 +190,7 @@ class SignaturesOut(Schema):
     )
 
 
-class SigningIn(Schema):
+class SigningIn(RequestBody):
     field: str = Field(
         max_length=63,
         description="The state field (ADR 0125), such as status: a key of `can.states`.",
@@ -274,7 +275,7 @@ class CertificationState(Schema):
     )
 
 
-class CertificationIn(Schema):
+class CertificationIn(RequestBody):
     submitted_on: date = Field(description="When the organization sent its letter to the FDA.")
     reference: str = Field(
         min_length=1,
@@ -297,7 +298,7 @@ class SigningKeysOut(Schema):
     )
 
 
-class WithdrawalIn(Schema):
+class WithdrawalIn(RequestBody):
     reason: str = Field(max_length=2000, description="Why you withdraw the pending signature.")
 
 
@@ -701,7 +702,7 @@ def my_signing(request: HttpRequest) -> dict[str, Any]:
     }
 
 
-class UnlockIn(Schema):
+class UnlockIn(RequestBody):
     reason: str = Field(
         max_length=2000, description="Why it's safe to unlock: who made the failed attempts."
     )

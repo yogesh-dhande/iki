@@ -22,6 +22,7 @@ from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from iki_server import __version__
+from iki_server.api.inputs import RequestBody
 from iki_server.audit.models import AuditEvent
 from iki_server.core import recovery
 from iki_server.core.postgresql import version as postgres_version
@@ -49,20 +50,20 @@ class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class UpgradeBuild(Contract):
+class UpgradeBuild(RequestBody):
     image_digest: Digest
     version: Annotated[str, Field(min_length=1, max_length=80)]
     build_revision: Annotated[str, Field(pattern=REVISION)]
     plugin_lockfile_sha256: Hash
 
 
-class CapacityMeasurement(Contract):
+class CapacityMeasurement(RequestBody):
     available_bytes: Bytes
     evidence: Annotated[str, Field(min_length=1, max_length=500, pattern=r"\S")]
     extra_required_bytes: Bytes | None = None
 
 
-class DeploymentPreflightRequest(Contract):
+class DeploymentPreflightRequest(RequestBody):
     source: UpgradeBuild
     candidate_image_digest: Digest
     candidate_plugin_lockfile_sha256: Hash

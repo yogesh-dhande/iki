@@ -31,13 +31,13 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema, Status
-from pydantic import ConfigDict
 
 from iki_server.accounts.models import User
 from iki_server.amounts import services as amounts
 from iki_server.api import preconditions
 from iki_server.api.common import caller
 from iki_server.api.entities import AmountOut, RefOut, _amount, _invalid
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -477,7 +477,7 @@ def list_events(request: HttpRequest, ref: str, params: Query[PageParams]) -> di
 # --- Moves --------------------------------------------------------------------------------------
 
 
-class MoveItemIn(Schema):
+class MoveItemIn(RequestBody):
     record: str = Field(max_length=64, description="By ID or HRID.")
     to: str | None = Field(
         max_length=200,
@@ -493,10 +493,8 @@ class MoveItemIn(Schema):
     )
 
 
-class IkiIdConfirmationIn(Schema):
+class IkiIdConfirmationIn(RequestBody):
     """The operator independently entered the HRID printed on the selected record."""
-
-    model_config = ConfigDict(extra="forbid")
 
     mode: Literal["iki_id"]
     code: str = Field(min_length=1, max_length=200)
@@ -505,7 +503,7 @@ class IkiIdConfirmationIn(Schema):
 ConfirmationIn = Annotated[str, Field(max_length=200)] | IkiIdConfirmationIn
 
 
-class MovesIn(Schema):
+class MovesIn(RequestBody):
     moves: list[MoveItemIn] = Field(min_length=1, max_length=storage.MAX_MOVES)
     reason: str = Field("", max_length=2000, description="Why: required to change anything.")
     confirmations: dict[str, ConfirmationIn] = Field(
@@ -672,13 +670,13 @@ def _previewed(me: User, planned: Sequence[storage.Planned]) -> dict[str, Any]:
     }
 
 
-class CheckOutIn(Schema):
+class CheckOutIn(RequestBody):
     records: list[str] = Field(min_length=1, max_length=storage.MAX_MOVES)
     to: UUID | None = Field(None, description="Who has them: you, if null.")
     reason: str = Field("", max_length=2000)
 
 
-class CheckInItemIn(Schema):
+class CheckInItemIn(RequestBody):
     record: str = Field(max_length=64)
     to: str | None = Field(
         None,
@@ -690,13 +688,13 @@ class CheckInItemIn(Schema):
     position: str | None = Field(None, max_length=8)
 
 
-class CheckInIn(Schema):
+class CheckInIn(RequestBody):
     check_ins: list[CheckInItemIn] = Field(min_length=1, max_length=storage.MAX_MOVES)
     reason: str = Field("", max_length=2000)
     confirmations: dict[str, ConfirmationIn] = Field(default_factory=dict)
 
 
-class HandOverIn(Schema):
+class HandOverIn(RequestBody):
     record: str = Field(max_length=64)
     to: UUID
     reason: str = Field("", max_length=2000)
@@ -1226,7 +1224,7 @@ def _patch_note(payload: ReceiptIn | ReceiptLineIn | ResolveIn) -> str | None:
     return (payload.note or "").strip()
 
 
-class ReceiptIn(Schema):
+class ReceiptIn(RequestBody):
     reason: str | None = Field(
         None,
         max_length=2000,
@@ -1269,7 +1267,7 @@ def update_receipt(
         return _tagged(response, _receipt_out(me, changed, locked=True))
 
 
-class ReceiptScanIn(Schema):
+class ReceiptScanIn(RequestBody):
     code: str = Field(min_length=1, max_length=receipts.MAX_SCAN_CODE)
     mode: scan_identity.ScanMode = Field(default_factory=lambda: "label")
     choice: UUID | None = None
@@ -1303,7 +1301,7 @@ def scan_receipt(request: HttpRequest, receipt_id: UUID, payload: ReceiptScanIn)
         }
 
 
-class ReceiptLineIn(Schema):
+class ReceiptLineIn(RequestBody):
     outcome: Outcome | None = Field(
         description="Null clears an expected line, which takes its If-Match."
     )
@@ -1361,7 +1359,7 @@ def check_line(
         }
 
 
-class ExtraReasonIn(Schema):
+class ExtraReasonIn(RequestBody):
     reason: str = Field(min_length=1, max_length=2000)
 
 
@@ -1427,7 +1425,7 @@ def restore_line(
         return _receipt_out(me, changed, locked=True)
 
 
-class PutAwayIn(Schema):
+class PutAwayIn(RequestBody):
     line: UUID
     to: str = Field(max_length=200, description="The destination container's ID, HRID or label.")
     to_mode: scan_identity.ScanMode = Field(default_factory=lambda: "label")
@@ -1435,9 +1433,7 @@ class PutAwayIn(Schema):
     position: str | None = Field(None, max_length=8, description="Null: its next free one.")
 
 
-class ReceiptPlacementIn(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class ReceiptPlacementIn(RequestBody):
     put_away: list[PutAwayIn] = Field(default_factory=list, max_length=storage.MAX_MOVES)
 
 
@@ -1488,9 +1484,7 @@ def preview_receipt_placement(
     return _previewed(me, planned)
 
 
-class ReceiptBoxIn(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class ReceiptBoxIn(RequestBody):
     box: str = Field(max_length=200, description="The box's ID, HRID or label.")
     box_mode: scan_identity.ScanMode = Field(default_factory=lambda: "label")
     box_choice: UUID | None = None
@@ -1568,7 +1562,7 @@ def complete_receipt(
         return _tagged(response, _receipt_out(me, changed, locked=True))
 
 
-class CancelReceiptIn(Schema):
+class CancelReceiptIn(RequestBody):
     reason: str = Field(min_length=1, max_length=2000)
 
 
@@ -1849,13 +1843,11 @@ def reconciliation_history(
     return _observation_history(me, _reconciliation(me, reconciliation_id), line_id, params)
 
 
-class AdditionalUnregisteredIn(Schema):
-    model_config = ConfigDict(extra="forbid")
+class AdditionalUnregisteredIn(RequestBody):
     action: Literal["additional"]
 
 
-class MoveUnregisteredIn(Schema):
-    model_config = ConfigDict(extra="forbid")
+class MoveUnregisteredIn(RequestBody):
     action: Literal["move"]
     line_id: UUID = Field(description="The prior unregistered observation the operator saw move.")
 
@@ -1865,7 +1857,7 @@ UnregisteredChoiceIn = Annotated[
 ]
 
 
-class ScanIn(Schema):
+class ScanIn(RequestBody):
     position: str = Field(max_length=8)
     code: str | None = Field(None, max_length=200, description="Null: it's empty.")
     mode: scan_identity.ScanMode = Field(
@@ -1890,12 +1882,12 @@ class ScanIn(Schema):
         return reconciliations.Scan(self.position, self.code, self.mode, self.choice, intent)
 
 
-class ReviewedCountLine(Schema):
+class ReviewedCountLine(RequestBody):
     line_id: UUID
     revision: int = Field(ge=1, strict=True, description="The line's revision you reviewed.")
 
 
-class ScansIn(Schema):
+class ScansIn(RequestBody):
     reviewed_lines: list[ReviewedCountLine] = Field(
         default_factory=list,
         max_length=3072,
@@ -1952,7 +1944,7 @@ def scan_positions(
         return _reconciliation_out(me, r, locked=True)
 
 
-class ResolveIn(Schema):
+class ResolveIn(RequestBody):
     reason: str | None = Field(
         None,
         max_length=2000,
@@ -2000,7 +1992,7 @@ def resolve_line(
         return _reconciliation_out(me, r, locked=True)
 
 
-class CompleteReconciliationIn(Schema):
+class CompleteReconciliationIn(RequestBody):
     missing_rest: bool = Field(
         default_factory=bool,
         description="Treat unscanned occupants as missing and remove them. Defaults to false.",
@@ -2042,7 +2034,7 @@ def complete_reconciliation(
         return _tagged(response, _reconciliation_out(me, r, locked=True))
 
 
-class CancelReconciliationIn(Schema):
+class CancelReconciliationIn(RequestBody):
     reason: str = Field(
         min_length=1, max_length=2000, description="Why this count is being cancelled."
     )
@@ -2096,7 +2088,7 @@ def label_sizes(request: HttpRequest) -> dict[str, Any]:
     return {"sizes": labelling.describe(), "dpis": list(labelling.DPIS)}
 
 
-class LabelsIn(Schema):
+class LabelsIn(RequestBody):
     records: list[str] = Field(min_length=1, max_length=labelling.MAX_LABELS)
     size: str = Field(max_length=32, description="One of `GET /storage/labels`' sizes.")
     format: Literal["print", "zpl"] = Field(

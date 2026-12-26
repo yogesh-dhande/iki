@@ -18,10 +18,10 @@ from django.db.models import Count, Prefetch, Q, QuerySet
 from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
 from ninja import Field, Query, Router, Schema, Status
-from pydantic import ConfigDict
 
 from iki_server.accounts.models import User
 from iki_server.api.common import SCOPE_ORDER, by_scope, caller, require
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
@@ -233,7 +233,7 @@ Labels = Annotated[
 ]
 
 
-class ScopeIn(Schema):
+class ScopeIn(RequestBody):
     teams: list[UUID] = Field(
         default_factory=list,
         max_length=100,
@@ -250,8 +250,6 @@ class ScopeIn(Schema):
 class WorkerRegistrationIn(ScopeIn):
     """A token for some teams' own machines. The operator makes the tokens backend,
     container and VM pools register with (`iki-server create_registration_token`)."""
-
-    model_config = ConfigDict(extra="forbid")
 
     label: str = Field(
         min_length=1, max_length=100, description="What it's for, such as `Lab 3 HPLC PCs`."
@@ -282,7 +280,7 @@ class ProjectScopeOut(Schema):
     team: ScopeOut
 
 
-class WorkerFleetIn(Schema):
+class WorkerFleetIn(RequestBody):
     max_self_hosted: int | None = Field(ge=0, le=2**31 - 1, description="Null lifts the limit.")
 
 
@@ -389,7 +387,7 @@ OPERATOR_TOKENS = (
     response=Page[WorkerRegistrationOut],
     summary="Worker registration tokens",
 )
-def list_registrations(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
+def list_worker_registrations(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
     """Newest first, revoked ones included."""
     require(caller(request), Action.COMPUTE_MANAGE)
     result = page(_registrations(), params, newest_first=True)
@@ -433,7 +431,7 @@ def create_registration(
     return Status(201, {**_registration_out(created), "token": value})
 
 
-class RevokeIn(Schema):
+class RevokeIn(RequestBody):
     workers: bool = Field(False, description="Also revoke the workers that registered with it.")
 
 
@@ -459,7 +457,7 @@ def revoke_registration(request: HttpRequest, token_id: UUID, payload: RevokeIn)
     return _registration_out(_registration(token_id))
 
 
-class WorkerFederationIn(Schema):
+class WorkerFederationIn(RequestBody):
     registration_id: UUID
     issuer: str = Field(min_length=1, max_length=500)
     keys_url: str = Field(min_length=1, max_length=500)
@@ -692,7 +690,7 @@ def _worker(worker_id: UUID) -> Worker:
     return found
 
 
-class WorkerDecisionIn(Schema):
+class WorkerDecisionIn(RequestBody):
     reason: str = Field(
         min_length=1,
         max_length=2000,
@@ -769,7 +767,7 @@ def approve_token_workers(
         raise Problem(409, str(exc), code="worker_fleet_full") from None
 
 
-class WorkerPatch(Schema):
+class WorkerPatch(RequestBody):
     labels: Labels | None = Field(None, description="Its labels, all of them.")
     teams: list[UUID] | None = Field(
         None, max_length=100, description="Whose runs it takes, all of them."
@@ -832,7 +830,7 @@ class QuotaOut(Schema):
     updated_at: datetime
 
 
-class QuotaIn(Schema):
+class QuotaIn(RequestBody):
     team: UUID | None = Field(
         None, description="A team's runs. Leave out team and project for the organization's."
     )
@@ -842,7 +840,7 @@ class QuotaIn(Schema):
     max_queued: int | None = Field(None, ge=0, le=1_000_000)
 
 
-class QuotaPatch(Schema):
+class QuotaPatch(RequestBody):
     max_running: int | None = Field(None, ge=0, le=100_000)
     max_queued: int | None = Field(None, ge=0, le=1_000_000)
 
@@ -1166,7 +1164,7 @@ class SlurmAccountOut(Schema):
     set_at: datetime
 
 
-class SlurmAccountIn(Schema):
+class SlurmAccountIn(RequestBody):
     account: str = Field(
         min_length=1,
         max_length=64,

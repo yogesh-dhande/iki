@@ -198,7 +198,7 @@ describe("a project's templates", () => {
     expect(within(dialog).getByRole("heading", { level: 3 })).toHaveTextContent(
       `Experiment · edition ${String(template().edition)}`,
     );
-    expect(calls("GET", editionPath(TEMPLATE_ID, 3))[0]?.query.get("project_id")).toBe(KINASE.id);
+    expect(calls("GET", editionPath(TEMPLATE_ID, 3))[0]?.query.get("project")).toBe(KINASE.id);
     // The folder is optional, said once.
     const labels = [...dialog.querySelectorAll("label")].map((l) => l.textContent);
     expect(labels.filter((l) => l.startsWith("Folder"))).toEqual(["Folder (optional)"]);

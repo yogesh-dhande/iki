@@ -81,7 +81,7 @@ def test_templates_have_review_history_and_require_a_manager(world: World) -> No
     assert response(client.get(f"{ref}/revisions/1"))["title"] == payload["title"]
     assert services.current_values(services.specific(template))["review"] == "recorded"
 
-    params = {"project_id": str(world.project.pk)}
+    params = {"project": str(world.project.pk)}
     own_library = response(client.get("/notebook-templates", **params))["items"]
     assert [item["id"] for item in own_library] == [row["id"]]
     assert own_library[0]["approved_revision"] is None and not own_library[0]["can_start"]
@@ -128,7 +128,7 @@ def test_shared_template_starts_an_entry_and_keeps_its_pin_when_retired(world: W
         201,
     )
     route = f"/notebook-templates/{created['id']}"
-    params = {"project_id": str(receiver.project.pk)}
+    params = {"project": str(receiver.project.pk)}
     assert response(open_target.get("/notebook-templates", **params))["items"] == []
     approved = publish_template(world, created["id"])
     assert (
@@ -140,7 +140,7 @@ def test_shared_template_starts_an_entry_and_keeps_its_pin_when_retired(world: W
     assert open_target.get(f"{route}/revisions").status_code == 404
     assert open_target.get(f"{route}/editions").status_code == 404
     assert (
-        response(blocked_target.get("/notebook-templates", project_id=str(another.project.pk)))[
+        response(blocked_target.get("/notebook-templates", project=str(another.project.pk)))[
             "items"
         ]
         == []
@@ -183,7 +183,7 @@ def test_shared_template_starts_an_entry_and_keeps_its_pin_when_retired(world: W
     assert (
         response(
             blocked_target.get(
-                "/notebook-templates", project_id=str(another.project.pk), show="retired"
+                "/notebook-templates", project=str(another.project.pk), show="retired"
             )
         )["items"]
         == []
@@ -206,7 +206,7 @@ def test_shared_template_starts_an_entry_and_keeps_its_pin_when_retired(world: W
     assert open_target.get(f"{route}/revisions/1", **params).status_code == 404
     assert (
         blocked_target.get(
-            f"{route}/revisions/{approved}", project_id=str(another.project.pk)
+            f"{route}/revisions/{approved}", project=str(another.project.pk)
         ).status_code
         == 404
     )
@@ -337,7 +337,7 @@ def test_research_author_publishes_and_a_successor_supersedes_the_edition(world:
     reader = Api(world.browser("via_team"))
     library = "/notebook-templates"
     project = str(world.project.pk)
-    parameters = {"project_id": project}
+    parameters = {"project": project}
     payload = {"project": project, "title": "Run form", "section_date": date_in()}
     first = response(
         author.post(library, {"project": project, "title": "Original blank form"}), 201
@@ -441,7 +441,7 @@ def test_editions_are_numbered_listed_to_who_may_read_them_and_name_the_current_
         (2, "signed", True, True),
         (1, "signed", False, True),
     ]
-    [listed] = response(author.get("/notebook-templates", project_id=project))["items"]
+    [listed] = response(author.get("/notebook-templates", project=project))["items"]
     assert (listed["id"], listed["edition"]) == (second["id"], 2)
     old = response(author.get(f"{ref}/revisions/{approval}"))
     assert (old["edition"], old["current"]) == (
@@ -516,7 +516,7 @@ def test_regulated_template_requires_independent_approval_and_supports_signed_re
     # A signed return isn't an approval: its editions and the library list say so too.
     [row] = response(author.get(f"{ref}/editions"))["items"]
     assert (row["approved_revision"], row["approved_at"], row["current"]) == (None, None, False)
-    [listed] = response(author.get(library, project_id=project))["items"]
+    [listed] = response(author.get(library, project=project))["items"]
     assert (listed["approved_revision"], listed["can_start"]) == (None, False)
     assert (
         author.patch(
@@ -578,7 +578,7 @@ def test_regulated_destination_cannot_run_a_research_edition(world: World) -> No
     publish_template(world, created["id"])
     project_id = str(target.project.pk)
     # It can't start entries here, so the library doesn't offer it.
-    assert response(user.get("/notebook-templates", project_id=project_id))["items"] == []
+    assert response(user.get("/notebook-templates", project=project_id))["items"] == []
     refused = user.post(
         f"/notebook-templates/{created['id']}/start-from",
         {"project": project_id, "title": "Regulated run", "section_date": date_in()},
@@ -656,7 +656,7 @@ def kinase_assay(world: World) -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def listed(api: Api, world: World, **query: str) -> list[tuple[str, str]]:
-    rows = response(api.get("/notebook-templates", project_id=str(world.project.pk), **query))
+    rows = response(api.get("/notebook-templates", project=str(world.project.pk), **query))
     return [(row["hrid"], row["availability"]) for row in rows["items"]]
 
 
@@ -684,7 +684,7 @@ def test_a_retired_template_is_listed_under_retired_with_why_and_found_by_search
         assert listed(api, world) == []
         # ...but under Retired, by the edition retired, with why, when and who.
         [row] = response(
-            api.get("/notebook-templates", project_id=str(world.project.pk), show="retired")
+            api.get("/notebook-templates", project=str(world.project.pk), show="retired")
         )["items"]
         assert (row["hrid"], row["edition"], row["family_id"]) == (second["hrid"], 2, first["id"])
         assert (row["availability"], row["can_start"]) == ("retired", False)
@@ -722,7 +722,7 @@ def test_a_retired_template_is_listed_under_retired_with_why_and_found_by_search
     exact = response(
         reader.get(
             f"/notebook-templates/{pin['record_id']}/revisions/{pin['record_revision']}",
-            project_id=str(world.project.pk),
+            project=str(world.project.pk),
         )
     )
     assert exact["current"] is None
@@ -771,7 +771,7 @@ def test_only_those_who_read_a_template_learn_of_it_and_the_counts_match_the_lis
     for who in ("outsider", "anonymous"):
         api = Api(world.browser(who))
         for show in ("in_use", "retired", "archived"):
-            assert api.get("/notebook-templates", project_id=project, show=show).status_code in (
+            assert api.get("/notebook-templates", project=project, show=show).status_code in (
                 401,
                 403,
                 404,
@@ -780,13 +780,13 @@ def test_only_those_who_read_a_template_learn_of_it_and_the_counts_match_the_lis
     other = Api(outsider.browser("editor"))
     assert (
         response(
-            other.get("/notebook-templates", project_id=str(outsider.project.pk), show="retired")
+            other.get("/notebook-templates", project=str(outsider.project.pk), show="retired")
         )["items"]
         == []
     )
     assert (
         response(
-            other.get("/notebook-templates", project_id=str(outsider.project.pk), q=first["hrid"])
+            other.get("/notebook-templates", project=str(outsider.project.pk), q=first["hrid"])
         )["items"]
         == []
     )
@@ -828,7 +828,7 @@ def test_a_project_needing_independent_approval_lists_its_own_published_template
     )
     publish_template(world, created["id"])
     choose(world, "regulated_qc")
-    [row] = response(author.get("/notebook-templates", project_id=project))["items"]
+    [row] = response(author.get("/notebook-templates", project=project))["items"]
     assert (row["id"], row["can_start"]) == (created["id"], False)
 
 

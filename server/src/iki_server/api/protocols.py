@@ -15,6 +15,7 @@ from iki_plugin_iki__core.models import NotebookProtocol
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import ChangeReasons, CreatedOut, _created, _invalid
+from iki_server.api.inputs import RequestBody
 from iki_server.api.notebook_library import NotebookSharing
 from iki_server.api.notebooks import (
     NotebookBlock,
@@ -23,7 +24,6 @@ from iki_server.api.notebooks import (
     NotebookStartOut,
     ProtocolBlock,
     _blocks,
-    _Closed,
     _entry,
     _start_in_folder,
     _started,
@@ -54,7 +54,7 @@ VersionLabel = Annotated[str, Field(min_length=1, max_length=100)]
 Reason = Annotated[str, Field(max_length=2000)]
 
 
-class NotebookProtocolPatch(_Closed):
+class NotebookProtocolPatch(RequestBody):
     reason: Reason | None = None
     title: str | None = Field(None, min_length=1, max_length=200)
     sharing: NotebookSharing | None = Field(
@@ -76,7 +76,7 @@ class NotebookProtocolOut(Schema):
     )
 
 
-class ProtocolVersionIn(_Closed):
+class ProtocolVersionIn(RequestBody):
     version: VersionLabel = Field(description="The version identifier, unique within this method.")
     effective_from: date = Field(
         description="The UTC date when the approved and published method can start being used."
@@ -86,7 +86,7 @@ class ProtocolVersionIn(_Closed):
     )
 
 
-class NotebookProtocolIn(_Closed):
+class NotebookProtocolIn(RequestBody):
     project: UUID
     title: str = Field(min_length=1, max_length=200)
     sharing: NotebookSharing | None = None
@@ -96,7 +96,7 @@ class NotebookProtocolIn(_Closed):
     )
 
 
-class ProtocolVersionPatch(_Closed):
+class ProtocolVersionPatch(RequestBody):
     version: VersionLabel | None = None
     effective_from: date | None = None
     body: list[ProtocolBlock] | None = Field(
@@ -109,7 +109,7 @@ class ProtocolVersionPatch(_Closed):
     )
 
 
-class ProtocolPublicationIn(_Closed):
+class ProtocolPublicationIn(RequestBody):
     state: Literal["published", "withdrawn"] = Field(
         description="Publish a signed version, or permanently withdraw a publication."
     )
@@ -149,7 +149,7 @@ class NotebookProtocolCreatedOut(Schema):
     )
 
 
-class ProtocolStepIn(_Closed):
+class ProtocolStepIn(RequestBody):
     status: protocols.Outcome
     reason: Reason = Field(
         "",
@@ -276,7 +276,9 @@ def _catalogued_family(request: HttpRequest, ref: str, project_id: UUID | None) 
 
 @router.get("/notebook-protocols", response=Page[NotebookProtocolOut], summary="List protocols")
 def list_notebook_protocols(
-    request: HttpRequest, project_id: UUID, params: Query[PageParams]
+    request: HttpRequest,
+    project_id: Annotated[UUID, Query(alias="project")],
+    params: Query[PageParams],
 ) -> dict[str, Any]:
     """List the project's protocols and the active protocols shared with it."""
     user = caller(request)
@@ -331,7 +333,10 @@ def create_notebook_protocol(
     openapi_extra=preconditions.reads(),
 )
 def get_notebook_protocol(
-    request: HttpRequest, ref: str, response: HttpResponse, project_id: UUID | None = None
+    request: HttpRequest,
+    ref: str,
+    response: HttpResponse,
+    project_id: Annotated[UUID | None, Query(alias="project")] = None,
 ) -> dict[str, Any]:
     """Read a catalogue record. Supply the receiving project to read a shared protocol."""
     entity = _catalogued_family(request, ref, project_id)
@@ -399,10 +404,13 @@ def _summary(
     summary="List a protocol's versions",
 )
 def list_notebook_protocol_versions(
-    request: HttpRequest, ref: str, params: Query[PageParams], project_id: UUID | None = None
+    request: HttpRequest,
+    ref: str,
+    params: Query[PageParams],
+    project_id: Annotated[UUID | None, Query(alias="project")] = None,
 ) -> dict[str, Any]:
     """List versions for the owning project, or the current effective publication for
-    a receiving project supplied as project_id."""
+    a receiving project supplied as `project`."""
     family = _catalogued_family(request, ref, project_id)
     user = caller(request)
     current = (
@@ -486,7 +494,7 @@ def get_notebook_protocol_version(
     request: HttpRequest,
     ref: str,
     response: HttpResponse,
-    project_id: UUID | None = None,
+    project_id: Annotated[UUID | None, Query(alias="project")] = None,
 ) -> dict[str, Any]:
     """Read the method and its publication status. Supply the receiving project to read
     a shared effective version. The owner can read review transitions and history."""
@@ -692,7 +700,7 @@ def record_notebook_protocol_step(
     return _run(request, entity, revision, response)
 
 
-class FinishProtocolStepsIn(_Closed):
+class FinishProtocolStepsIn(RequestBody):
     reason: Reason = Field(
         "",
         description="Required for a regulated correction, a reopened entry or a pending signature.",

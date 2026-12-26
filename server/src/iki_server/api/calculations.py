@@ -20,6 +20,7 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.preconditions import IfMatch, IfNoneMatch
 from iki_server.api.problems import Problem
@@ -206,7 +207,7 @@ def project_calculation(
     return _one(me, found, name, response)
 
 
-class CalculationDisableIn(Schema):
+class CalculationDisableIn(RequestBody):
     reason: str = Field(
         min_length=1,
         max_length=2000,

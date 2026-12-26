@@ -24,6 +24,7 @@ from iki_server.api import preconditions
 from iki_server.api import registries as registries_api
 from iki_server.api.common import caller, require
 from iki_server.api.entities import _invalid
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import MAX_LIMIT, PageParams, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -297,7 +298,7 @@ def get_option(
     return _options_out(me, found, entity_type, [option])[0]
 
 
-class OptionIn(Schema):
+class OptionIn(RequestBody):
     code: str = Field(
         min_length=1,
         max_length=64,
@@ -350,7 +351,7 @@ def add_option(
     return Status(201, _options_out(me, found, entity_type, [option])[0])
 
 
-class OptionPatch(Schema):
+class OptionPatch(RequestBody):
     label: str | None = Field(None, min_length=1, max_length=200)
     description: str | None = Field(None, max_length=2000, description="Empty clears it.")
     values: dict[str, Any] = Field(
@@ -402,7 +403,7 @@ def patch_option(
     return _options_out(me, found, entity_type, [fresh])[0]
 
 
-class Reason(Schema):
+class Reason(RequestBody):
     reason: str = Field(
         min_length=1, max_length=2000, description="Why: every project in the registry sees it."
     )
@@ -484,7 +485,7 @@ def _archive(
     return _options_out(me, found, entity_type, [fresh])[0]
 
 
-class OrderIn(Schema):
+class OrderIn(RequestBody):
     codes: list[str] = Field(
         min_length=1,
         max_length=10000,
@@ -553,7 +554,7 @@ def reorder_list(
     return _options_out(me, found, entity_type, lists.options(found.pk, name, archived=True))
 
 
-class OptionSupersedeIn(Schema):
+class OptionSupersedeIn(RequestBody):
     replacement: str = Field(description="The option that replaces it, by its code.")
     reason: str = Field(
         min_length=1, max_length=2000, description="Why: projects that name it are told."
@@ -614,7 +615,7 @@ def supersede_option(
     return _options_out(me, found, entity_type, [fresh])[0]
 
 
-class OptionMoveIn(Schema):
+class OptionMoveIn(RequestBody):
     project: UUID = Field(description="The project whose records move, by ID.")
     reason: str = Field(
         min_length=1, max_length=2000, description="Why: each record's history keeps it."

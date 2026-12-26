@@ -10,6 +10,7 @@ from django.utils import timezone
 from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.api.common import caller
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.schemas import Page, PersonRef
 from iki_server.runs import budgets, preauthorisations
@@ -19,7 +20,7 @@ router = Router(tags=["runs"])
 Kind = Literal["container", "vm", "outside_api"]
 
 
-class PreauthorisationIn(Schema):
+class PreauthorisationIn(RequestBody):
     amount: Decimal = Field(gt=0, lt=Decimal("1e12"), decimal_places=2)
     expires_at: datetime | None = Field(None, description="At most the credential’s own lifetime.")
     kinds: list[Kind] = Field(

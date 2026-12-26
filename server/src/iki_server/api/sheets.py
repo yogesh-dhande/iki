@@ -36,6 +36,7 @@ from iki_server.api.entities import (
     _table_rows,
     _type_out,
 )
+from iki_server.api.inputs import RequestBody
 from iki_server.api.problems import Problem
 from iki_server.entities import access, registry, search_exports
 from iki_server.entities.values import Invalid
@@ -47,7 +48,7 @@ router = Router(tags=["sheets"])
 Kind = Literal["edited", "unchanged", "created", "registered", "added", "blank", "failed"]
 
 
-class SheetEditLocaleIn(Schema):
+class SheetEditLocaleIn(RequestBody):
     """How the sheet's text writes numbers and dates, as the person says (ADR 0178). Until
     it's said, a cell that reads two ways (1,234; 03/04/2026) is a problem, never a guess."""
 
@@ -68,7 +69,7 @@ class SheetEditLocaleIn(Schema):
     )
 
 
-class SheetEditCheckRowIn(Schema):
+class SheetEditCheckRowIn(RequestBody):
     key: str = Field(min_length=1, max_length=64, description="The row, as the caller names it.")
     entity: UUID | None = Field(None, description="The record it is; none for a new one.")
     revision: int | None = Field(
@@ -92,7 +93,7 @@ class SheetEditCheckRowIn(Schema):
     )
 
 
-class SheetEditCheckIn(Schema):
+class SheetEditCheckIn(RequestBody):
     type: str = Field(description="The type of the sheet's records, such as acme/protein.Sample.")
     locale: SheetEditLocaleIn | None = None
     rows: list[SheetEditCheckRowIn] = Field(max_length=sheets.MAX_CHECK_ROWS)
@@ -109,7 +110,7 @@ class SheetEditProblemOut(Schema):
     )
 
 
-class SheetEditPlaceIn(Schema):
+class SheetEditPlaceIn(RequestBody):
     container: UUID = Field(description="The container it goes in.")
     position: str | None = Field(
         max_length=20,
@@ -155,7 +156,7 @@ class SheetEditCheckOut(Schema):
     rows: list[SheetEditRowOut]
 
 
-class SheetEditSaveRowIn(Schema):
+class SheetEditSaveRowIn(RequestBody):
     key: str = Field(min_length=1, max_length=64)
     entity: UUID | None = Field(None, description="The record it changes; none for a new one.")
     revision: int | None = Field(
@@ -171,7 +172,7 @@ class SheetEditSaveRowIn(Schema):
     amount: AmountIn | None = None
 
 
-class SheetEditSaveIn(Schema):
+class SheetEditSaveIn(RequestBody):
     type: str
     reason: str = Field(
         min_length=1, max_length=2000, description="Why, for each revision and the audit trail."

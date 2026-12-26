@@ -32,6 +32,7 @@ from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.problems import Problem, downloads
 from iki_server.api.schemas import AgentOut, FileScanOut, Page, ProjectRef, UserOut, agent_out
@@ -185,7 +186,7 @@ class QuarantineFilters(PageParams):
     )
 
 
-class ReleaseQuarantineIn(Schema):
+class ReleaseQuarantineIn(RequestBody):
     reason: str = Field(min_length=1, max_length=2000, description="Why the finding is false.")
 
 
@@ -397,7 +398,7 @@ class StartedOut(UploadOut):
     parts: list[PartOut] = Field(description="Every part, with where to send it.")
 
 
-class UploadIn(Schema):
+class UploadIn(RequestBody):
     project: UUID = Field(description="The project to add it to. It needs you as an Editor.")
     name: str = Field(max_length=1000, description="Its file name, such as 1abc.pdb.")
     media_type: str = Field(max_length=255, description="Such as chemical/x-pdb.")
@@ -418,13 +419,13 @@ class UploadIn(Schema):
     )
 
 
-class PartsIn(Schema):
+class PartsIn(RequestBody):
     numbers: list[int] | None = Field(
         None, max_length=1000, description="The parts to sign again; all of them if left out."
     )
 
 
-class RegistrationIn(Schema):
+class RegistrationIn(RequestBody):
     project: UUID = Field(description="The project to add it to. It needs you as an Editor.")
     uri: str = Field(
         max_length=2048, description="The object, such as s3://lab-data/runs/plate-7.csv."
@@ -515,7 +516,7 @@ class FileFilters(PageParams):
     )
 
 
-class DraftDiscardIn(Schema):
+class DraftDiscardIn(RequestBody):
     discarded: bool = Field(description="Set false to keep a file still within its grace period.")
 
 
@@ -998,7 +999,7 @@ def register_file(request: HttpRequest, payload: RegistrationIn) -> Status[dict[
     response=Page_RegistrationOut_,
     summary="Your registrations",
 )
-def list_registrations(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
+def list_file_registrations(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
     """Newest first."""
     me = caller(request)
     result = page(Registration.objects.filter(created_by=me), params, newest_first=True)

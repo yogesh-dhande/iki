@@ -43,6 +43,7 @@ from iki_server.api.entities import (
     revision_states,
     undisclosed,
 )
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -86,7 +87,7 @@ class RegistryOut(RegistryRef):
     can: RegistryCan
 
 
-class RegistryIn(Schema):
+class RegistryIn(RequestBody):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field("", max_length=2000)
     all_teams: bool = Field(False, description="Every team's projects may be in it.")
@@ -95,7 +96,7 @@ class RegistryIn(Schema):
     )
 
 
-class RegistryPatch(Schema):
+class RegistryPatch(RequestBody):
     name: str | None = Field(None, min_length=1, max_length=100)
     description: str | None = Field(None, max_length=2000)
     all_teams: bool | None = None
@@ -238,7 +239,7 @@ class RegistryRoleOut(Schema):
     granted_at: datetime
 
 
-class RegistryRoleIn(Schema):
+class RegistryRoleIn(RequestBody):
     role: RoleName
     list: str | None = Field(
         None, description="The lab list, for a list curator; none for a registrar."
@@ -637,7 +638,7 @@ def get_entry(request: HttpRequest, ref: str, response: HttpResponse) -> dict[st
     return _entry_out(me, entry, curates)
 
 
-class EntryPatch(Schema):
+class EntryPatch(RequestBody):
     values: dict[str, Any] = Field(description="Only the facts to change; null clears one.")
     reason: str = Field(min_length=1, max_length=2000, description="Why: every holder is told.")
 
@@ -679,7 +680,7 @@ def patch_entry(
     return _entry_out(me, fresh, curates)
 
 
-class SupersedeIn(Schema):
+class SupersedeIn(RequestBody):
     replacement: str | None = Field(
         None,
         description="The entry that replaces it, by ID or HRID: one of its type, or of "
@@ -888,7 +889,7 @@ def get_entry_revision(request: HttpRequest, ref: str, number: int) -> dict[str,
     }
 
 
-class EntryRecordIn(Schema):
+class EntryRecordIn(RequestBody):
     project: UUID = Field(description="The project to add it to. It needs you as an Editor.")
     values: dict[str, Any] = Field(
         default_factory=dict, description="The record's own values, as creating it takes."
@@ -920,7 +921,7 @@ def add_entry_record(
 # --- Moving a record -----------------------------------------------------------------------------
 
 
-class MoveIn(Schema):
+class MoveIn(RequestBody):
     reason: str = Field(min_length=1, max_length=2000, description="Why the holder is moving it.")
     values: dict[str, Any] = Field(
         default_factory=dict,

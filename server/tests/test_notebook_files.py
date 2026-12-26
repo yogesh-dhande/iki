@@ -141,10 +141,10 @@ def test_uploaded_format_fires_once_attaching_and_replacing_fire_nothing(
     picked = response(attach(api, url, initial, existing["id"], caption="Instrument trace"))
     assert TriggerFiring.objects.count() == 0
     actions = f"/files/{existing['id']}/actions"
-    offered = api.every(actions, project_id=world.project.pk)
+    offered = api.every(actions, project=world.project.pk)
     assert {action["name"]: action["params"] for action in offered}[spec.action] == ["file"]
     viewer = Api(world.browser("viewer"))
-    assert viewer.every(actions, project_id=world.project.pk) == []
+    assert viewer.every(actions, project=world.project.pk) == []
 
     uploaded = add(api, world, CSV, name="new.csv", media_type="text/csv")["file"]
     firing = TriggerFiring.objects.get()

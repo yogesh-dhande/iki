@@ -21,11 +21,11 @@ from uuid import UUID
 
 from django.http import HttpRequest
 from ninja import Field, Router, Schema
-from pydantic import ConfigDict
 
 from iki_server.accounts.models import User
 from iki_server.api import common
 from iki_server.api.entities import FlowFieldOut, _flow_field
+from iki_server.api.inputs import RequestBody
 from iki_server.api.problems import Problem
 from iki_server.entities import registry
 from iki_server.org import lab_roles, permissions
@@ -41,9 +41,7 @@ Meaning = Literal[
 ]
 
 
-class CompositionStage(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class CompositionStage(RequestBody):
     label: str = Field(max_length=200, description="Its name, such as “Statistical review”.")
     role: str = Field(max_length=200, description="The lab role whose holders sign it.")
     meaning: Meaning = Field(
@@ -51,9 +49,7 @@ class CompositionStage(Schema):
     )
 
 
-class CompositionStep(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class CompositionStep(RequestBody):
     key: str = Field(
         min_length=1,
         max_length=63,
@@ -80,9 +76,7 @@ class CompositionStep(Schema):
     )
 
 
-class CompositionDraft(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class CompositionDraft(RequestBody):
     label: str = Field(max_length=200, description="The flow's name, such as “Regulated QC”.")
     summary: str = Field(
         "", max_length=500, description="What it asks of people; written from its steps if empty."
@@ -90,15 +84,11 @@ class CompositionDraft(Schema):
     steps: list[CompositionStep] = Field(max_length=compose.MAX_STEPS + 1)
 
 
-class CompositionCheckIn(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class CompositionCheckIn(RequestBody):
     draft: CompositionDraft
 
 
-class CompositionSaveIn(Schema):
-    model_config = ConfigDict(extra="forbid")
-
+class CompositionSaveIn(RequestBody):
     draft: CompositionDraft
     reason: str = Field(max_length=choices.MAX_REASON, description="Why it's changed.")
     based_on: str = Field(
