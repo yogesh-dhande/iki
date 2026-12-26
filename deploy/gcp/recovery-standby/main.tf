@@ -296,6 +296,15 @@ resource "google_sql_database_instance" "standby" {
       name  = "password_encryption"
       value = "scram-sha-256"
     }
+
+    # As on the database it stands by for, once it serves (ADR 0395): normalized query
+    # text only, and Iki binds every value, so none is kept.
+    insights_config {
+      query_insights_enabled  = true
+      query_string_length     = 1024
+      record_application_tags = true
+      record_client_address   = true
+    }
   }
 
   lifecycle {

@@ -76,6 +76,15 @@ run "private_recovery_owned_copy" {
     error_message = "The standby's server log must keep record values out, as its publisher's does (ADR 0395)."
   }
   assert {
+    condition = (
+      one(one(google_sql_database_instance.standby.settings).insights_config).query_insights_enabled &&
+      one(one(google_sql_database_instance.standby.settings).insights_config).query_string_length == 1024 &&
+      one(one(google_sql_database_instance.standby.settings).insights_config).record_application_tags &&
+      one(one(google_sql_database_instance.standby.settings).insights_config).record_client_address
+    )
+    error_message = "The standby's Query Insights should time queries by normalized text as its publisher's does (ADR 0395)."
+  }
+  assert {
     condition     = google_backup_dr_backup_vault.standby.access_restriction == "WITHIN_PROJECT" && google_backup_dr_backup_vault.standby.backup_minimum_enforced_retention_duration == "${var.window_days * 86400}s"
     error_message = "The vault must enforce retention within the recovery project."
   }

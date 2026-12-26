@@ -124,6 +124,18 @@ run "record_values_stay_out_of_the_server_log" {
   }
 }
 
+# ADR 0395: Performance Insights keeps the text of running statements beside their digests.
+# Iki sends every value as a bind parameter, so that text carries $1, never a value; it's kept
+# 7 days, encrypted with the database's key.
+run "performance_insights_keeps_a_week_of_statement_text" {
+  command = plan
+
+  assert {
+    condition     = aws_db_instance.this.performance_insights_enabled && aws_db_instance.this.performance_insights_retention_period == 7
+    error_message = "Performance Insights should keep 7 days of load, waits and statement text (ADR 0395)."
+  }
+}
+
 run "a_standby_publisher_keeps_record_values_out_of_the_server_log_too" {
   command = plan
 

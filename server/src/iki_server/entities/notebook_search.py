@@ -869,7 +869,7 @@ def _scoped(
     passage = (
         "p.file_id IS NULL AND p.passage ILIKE %s"
         if scoped or not short
-        else "false AND %s IS NOT NULL"
+        else "false AND %s::text IS NOT NULL"
     )
     ctes.append(
         (
@@ -905,7 +905,7 @@ def _scoped(
     else:
         notes = """
             FROM iki_notebook_search_note n
-            WHERE false AND %s IS NOT NULL"""
+            WHERE false AND %s::text IS NOT NULL"""
     ctes.append(
         (
             "note_hits AS MATERIALIZED",
