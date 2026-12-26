@@ -36,6 +36,7 @@
   "bucketAliases": {}
   "prefix": ""
   "region": "eu-west-1"
+  "registerLocations": []
 "ingress":
   "annotations":
     "alb.ingress.kubernetes.io/certificate-arn": "arn:aws:acm:eu-west-1:123456789012:certificate/abc"

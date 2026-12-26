@@ -84,7 +84,7 @@ def configure(
 ) -> CollectionRule:
     _validate_link(config.linking)
     if config.object_prefix is not None:
-        services.registration_location(f"{config.object_prefix}example")
+        services.registration_location(f"{config.object_prefix}example", project)
     if config.worker_id is not None and not any(
         workers.covers(worker, project.pk)
         for worker in Worker.objects.filter(

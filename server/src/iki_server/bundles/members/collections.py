@@ -240,7 +240,7 @@ def _needs(line: dict[str, Any], collectors: _Collectors, source: str) -> tuple[
     config = CollectionRuleConfig.model_validate(current["config"])
     if config.object_prefix is not None:
         try:
-            services.registration_location(f"{config.object_prefix}example")
+            services.registration_location(f"{config.object_prefix}example", collectors.project)
         except Refused:
             return (
                 f"Iki here doesn't register files at {config.object_prefix}, where the rule "
