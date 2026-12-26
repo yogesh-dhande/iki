@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Wait for the verified server index and graph report from Publish images for this tag, and
-# the verified first-party server index (ADR 0400), which goes in OUTPUT/first-party.
+# the verified first-party server and worker indexes (ADRs 0400 and 0402), which go in
+# OUTPUT/first-party-server and OUTPUT/first-party-worker.
 set -euo pipefail
 
 repo=${1:?Pass the GitHub repository as OWNER/NAME.}
@@ -17,12 +18,14 @@ for ((attempt = 0; attempt < 80; attempt++)); do
   if [[ -n "$run" ]]; then
     id=$(jq -r '.id' <<< "$run")
     if gh run download "$id" --repo "$repo" --name verified-server-index --dir "$output" &&
-      gh run download "$id" --repo "$repo" --name verified-first-party-index \
-        --dir "$output/first-party"; then
+      gh run download "$id" --repo "$repo" --name verified-iki-server-first-party-index \
+        --dir "$output/first-party-server" &&
+      gh run download "$id" --repo "$repo" --name verified-iki-worker-first-party-index \
+        --dir "$output/first-party-worker"; then
       exit 0
     fi
     if [[ $(jq -r '.status' <<< "$run") == completed ]]; then
-      echo "Publish images run $id ended without both downloadable verified server indexes." >&2
+      echo "Publish images run $id ended without every downloadable verified index." >&2
       exit 1
     fi
   fi

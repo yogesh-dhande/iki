@@ -1,7 +1,9 @@
+import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -254,6 +256,11 @@ def test_plugins_from_a_mirror_the_deployment_doesnt_name_are_refused(tmp_path: 
         assert result.returncode == 0, (named, result.stderr)
 
 
+def _located(location: dict[str, Any]) -> dict[str, str]:
+    """The environment approving one location to register files from."""
+    return {"IKI_FILES_REGISTER_LOCATIONS": json.dumps([{"teams": ["chemistry"], **location}])}
+
+
 def _files_settings(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return run_manage(
         "shell",
@@ -286,15 +293,23 @@ def test_pages_may_connect_to_the_file_store_and_nowhere_else() -> None:
     )
 
 
-def test_register_locations_name_folders() -> None:
+def test_register_locations_name_folders_and_whom_each_serves() -> None:
+    given = [
+        {"uri": "s3://lab-data/runs", "teams": ["chemistry", "biology", "chemistry"]},
+        {"uri": "s3://archive", "projects": ["kinase-atlas"]},
+    ]
     result = run_manage(
         "shell",
         "-c",
-        "from django.conf import settings as s; print(s.IKI_FILES_REGISTER_LOCATIONS)",
-        env={**PROD_ENV, "IKI_FILES_REGISTER_LOCATIONS": "s3://lab-data/runs,s3://archive"},
+        "import json; from django.conf import settings as s; "
+        "print(json.dumps(s.IKI_FILES_REGISTER_LOCATIONS))",
+        env={**PROD_ENV, "IKI_FILES_REGISTER_LOCATIONS": json.dumps(given)},
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines()[-1] == "['s3://lab-data/runs/', 's3://archive/']"
+    assert json.loads(result.stdout.splitlines()[-1]) == [
+        {"uri": "s3://lab-data/runs/", "teams": ["biology", "chemistry"], "projects": []},
+        {"uri": "s3://archive/", "teams": [], "projects": ["kinase-atlas"]},
+    ]
 
 
 def test_bucket_aliases_name_where_each_buckets_objects_are_now() -> None:
@@ -378,9 +393,24 @@ def test_image_registry_aliases_are_checked(aliases: str, message: str) -> None:
         ({"IKI_FILES_SCANNER": ""}, "IKI_FILES_SCANNER must be a dotted path"),
         ({"IKI_CLAMD_PORT": "70000"}, "IKI_CLAMD_PORT must name a TCP endpoint"),
         ({"IKI_CLAMD_TIMEOUT_SECONDS": "0"}, "IKI_CLAMD_TIMEOUT_SECONDS must be positive"),
-        ({"IKI_FILES_REGISTER_LOCATIONS": "lab-data/runs"}, "isn't a location such as"),
-        ({"IKI_FILES_REGISTER_LOCATIONS": "s3://Lab_Data/"}, "isn't a location such as"),
-        ({"IKI_FILES_REGISTER_LOCATIONS": "s3://lab/runs/../"}, "can't contain `..`"),
+        ({"IKI_FILES_REGISTER_LOCATIONS": "s3://lab-data/runs/"}, "must be a JSON list"),
+        ({"IKI_FILES_REGISTER_LOCATIONS": '["s3://lab-data/runs/"]'}, "must be a JSON list"),
+        (_located({"uri": "lab-data/runs"}), "isn't a location such as"),
+        (_located({"uri": "s3://Lab_Data/"}), "isn't a location such as"),
+        (_located({"uri": "s3://lab/runs/../"}), "can't contain `..`"),
+        (_located({"uri": "s3://lab/runs/", "team": ["chemistry"]}), "isn't a location such as"),
+        (_located({"uri": "s3://lab/runs/", "teams": "chemistry"}), "teams must be a list"),
+        (_located({"uri": "s3://lab/runs/", "projects": ["Kinase Atlas"]}), "projects must be"),
+        (_located({"uri": "s3://lab/runs/", "teams": []}), "serves no one"),
+        # Iki's own files, under their name or an alias's, are never registered in place.
+        (_located({"uri": "s3://iki/runs/", "teams": ["chemistry"]}), "Iki's own files bucket"),
+        (
+            {
+                "IKI_FILES_BUCKET_ALIASES": "iki-files-use1=iki",
+                **_located({"uri": "s3://iki-files-use1/", "teams": ["chemistry"]}),
+            },
+            "Iki's own files bucket",
+        ),
         ({"IKI_FILES_BUCKET_ALIASES": "iki-files-use1"}, "isn't two buckets"),
         ({"IKI_FILES_BUCKET_ALIASES": "iki-files=iki-files"}, "isn't two buckets"),
         ({"IKI_FILES_BUCKET_ALIASES": "s3://old=new-bucket"}, "isn't two buckets"),

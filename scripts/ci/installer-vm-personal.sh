@@ -238,6 +238,9 @@ assert loaded and loaded[-1]["created"] is False and loaded[-1]["archived"] is T
 print("The second load found the archived project and left it.")
 PY
 
+step "A backend action runs on this machine's worker, inside the machine"
+browser compose /root/drill/owner.json
+
 step "Owner reset: a new link replaces the owner's passkey"
 python3 -IB install.py owner-reset --invitation-out /root/drill/reset.link 2>&1 | tee ../reset.log
 test "$(stat -c '%a %U' /root/drill/reset.link)" = "600 root"

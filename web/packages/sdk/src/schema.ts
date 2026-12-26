@@ -6778,7 +6778,8 @@ export interface paths {
         };
         /**
          * Where files can be registered
-         * @description The approved buckets and prefixes, set by your administrators, by URI.
+         * @description The approved buckets and prefixes, set by your administrators, that serve a
+         *     project you can see, by URI.
          */
         get: operations["iki_server_api_files_registration_locations"];
         put?: never;

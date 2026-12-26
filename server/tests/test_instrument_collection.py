@@ -454,6 +454,24 @@ def test_in_place_checks_the_worker_digest_against_a_pinned_version(
     )
 
 
+def test_in_place_collects_only_from_a_location_that_serves_the_project(
+    world: World,
+    lab: dict[str, Any],  # noqa: F811 - fixture name
+    settings: Any,
+) -> None:
+    settings.IKI_FILES_REGISTER_LOCATIONS = [
+        {"uri": f"s3://{LAB}/runs/", "teams": [world.other_team.slug]}
+    ]
+    refused = api_as(world, "admin").post(
+        rules(world), configuration(mode="in_place", object_prefix=f"s3://{LAB}/{lab['runs']}/")
+    )
+    detail = problem(refused, 409, "refused")["detail"]
+    assert detail.startswith(
+        "Files can be registered in Kinase Atlas only from the locations your administrators "
+        "approved for it (none are set up)."
+    )
+
+
 def test_recovery_pauses_collection_dispatch_and_leaves_rules_readable(world: World) -> None:
     from iki_server.core import recovery_mode
 

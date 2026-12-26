@@ -209,7 +209,9 @@ async def test_a_file_link_reads_the_registered_version_until_expiry_and_names_i
 ) -> None:
     bucket, key = "instrument-files", f"runs/{uuid4().hex}/plate.csv"
     uri = f"gs://{bucket}/{key}"
-    settings.IKI_FILES_REGISTER_LOCATIONS = [f"gs://{bucket}/runs/"]
+    settings.IKI_FILES_REGISTER_LOCATIONS = [
+        {"uri": f"gs://{bucket}/runs/", "teams": ["structural-biology"]}
+    ]
     version = str(gcs.write(bucket, key, CSV, "text/csv").generation)
 
     @sync_to_async

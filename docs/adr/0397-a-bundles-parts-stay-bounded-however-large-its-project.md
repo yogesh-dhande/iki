@@ -1,6 +1,7 @@
 # 0397. A bundle's parts stay bounded however large its project
 
-- Status: Accepted
+- Status: Accepted (a member's extended header is at most 64 KiB, amended by
+  [0406](0406-a-workbooks-span-and-a-bundles-headers-are-bounded-before-theyre-read.md))
 - Date: 2026-12-25
 - Amends: [0096](0096-bundles-carry-entities-between-deployments-with-their-history.md)
   and [0378](0378-a-whole-project-moves-in-its-bundle-with-its-history.md)

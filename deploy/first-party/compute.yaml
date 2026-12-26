@@ -1,0 +1,41 @@
+# The machines the first-party images run actions on (ADR 0402): one backend worker, the
+# size of the largest job a first-party backend action asks for (the protein plugin's
+# structure imports, 2 GiB), with a scratch disk for its files. The release builds the
+# first-party server image with this file beside its plugin lock, and the one-machine
+# installer starts that worker. The container-tier environments stay unbound: they run
+# in images of their own, on a deployment with a container tier.
+apiVersion: iki/v1
+kind: ComputeTemplate
+name: backend
+provisioner: backend_pool
+capacity: { cpu: 1, memory: 2Gi, scratch_disk: 10Gi }
+---
+apiVersion: iki/v1
+kind: EnvironmentBinding
+environments:
+  - iki/antibody.antibody-tools
+  - iki/antibody_rearrangements.link-tools
+  - iki/biologics_ms.characterization
+  - iki/cell_lines.cell-line-tools
+  - iki/complex.complex-tools
+  - iki/conjugate.conjugate-tools
+  - iki/dna.sequence-tools
+  - iki/equipment.equipment-tools
+  - iki/inventory.stock-tools
+  - iki/mouse_strains.mouse-catalogue
+  - iki/oligo.oligo-tools
+  - iki/plasmid.plasmid-tools
+  - iki/plasmid_sequencing.long-read-tools
+  - iki/plate_assays.assay-tools
+  - iki/polymer.polymer-tools
+  - iki/protein.protein-tools
+  - iki/proteomics.report-tools
+  - iki/qc.qc-tools
+  - iki/qc_release.qc-tools
+  - iki/reagents.reagent-tools
+  - iki/sequencing.read-tools
+  - iki/sequencing_analysis.analysis-tools
+  - iki/small_molecule.chemistry-tools
+  - iki/stability.stability-tools
+  - iki/strains.strain-tools
+templates: [{ template: backend }]

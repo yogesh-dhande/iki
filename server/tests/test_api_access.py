@@ -3952,7 +3952,9 @@ def test_operation_matrix(
     ):
         request.getfixturevalue("s3")
         settings = request.getfixturevalue("settings")
-        settings.IKI_FILES_REGISTER_LOCATIONS = ["s3://lab-data/runs/"]
+        settings.IKI_FILES_REGISTER_LOCATIONS = [
+            {"uri": "s3://lab-data/runs/", "teams": ["structural-biology"]}
+        ]
     if template.startswith(RUN_BUDGETS):
         from iki_server.runs import budgets
 
