@@ -65,3 +65,26 @@ def test_the_cache_holds_the_commit_where_iki_deploy_build_looks_for_it(tmp_path
         check=True,
     ).stdout.strip()
     assert found == "commit"
+
+
+def test_a_shallow_checkout_seeds_the_cache(tmp_path: Path) -> None:
+    # The publish job checks out only the commit it builds.
+    shallow = tmp_path / "shallow"
+    subprocess.run(  # noqa: S603 - fixed argv
+        ["git", "clone", "--quiet", "--depth=1", f"file://{ROOT}", str(shallow)],  # noqa: S607
+        check=True,
+    )
+    commit = subprocess.run(  # noqa: S603 - fixed argv
+        ["git", "-C", str(shallow), "rev-parse", "HEAD"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    cache = first_party_lock.seed_cache(shallow, commit, tmp_path / "cache")
+    found = subprocess.run(  # noqa: S603 - fixed argv
+        ["git", f"--git-dir={cache}", "cat-file", "-t", commit],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert found == "commit"
