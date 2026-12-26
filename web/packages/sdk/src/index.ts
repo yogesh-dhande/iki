@@ -166,6 +166,15 @@ export interface ClientOptions {
   accessToken?: () => string | undefined | Promise<string | undefined>;
   /** The page's CSRF token, for Iki's own pages signed in with the session. */
   csrfToken?: () => string | undefined;
+  /** Called for a deprecated operation, which stays through the first LTS line
+   * shipping the notice. The path is the template in /api/v1/openapi.json. */
+  onDeprecated?: (notice: {
+    method: string;
+    path: string;
+    deprecation: string;
+    sunset: string | null;
+    link: string | null;
+  }) => void;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -240,6 +249,16 @@ export function createIkiClient(options: ClientOptions = {}): IkiClient {
       return new Request(request, { redirect: "error" });
     },
     async onResponse({ request, response, schemaPath, options: { fetch } }) {
+      const deprecation = response.headers.get("Deprecation");
+      if (deprecation !== null) {
+        options.onDeprecated?.({
+          method: request.method,
+          path: schemaPath,
+          deprecation,
+          sunset: response.headers.get("Sunset"),
+          link: response.headers.get("Link"),
+        });
+      }
       if (!redirectedReads.has(request)) return response;
       if (response.type === "opaqueredirect")
         throw new Error("Iki's redirect could not be checked.");

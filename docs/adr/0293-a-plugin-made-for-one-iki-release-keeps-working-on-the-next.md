@@ -1,6 +1,6 @@
 # 0293. A plugin made for one Iki release keeps working on the next
 
-- Status: Accepted (amended by [0383](0383-plugin-contracts-keep-their-meaning-across-releases.md) for v1 support windows and provisional evolution)
+- Status: Accepted (amended by [0383](0383-plugin-contracts-keep-their-meaning-across-releases.md) for v1 support windows and provisional evolution and by [0411](0411-deprecated-interfaces-stay-through-an-lts-line.md) for REST notices)
 - Date: 2026-11-27
 - Amends: [0016](0016-versioned-specs-compatibility-and-lts.md) (adds a
   provisional tier, and says what of its upgrade path is built),
@@ -75,7 +75,9 @@ readable in its version and across the overlap in [0383](0383-plugin-contracts-k
 the published schemas strike it through. A test refuses a deprecated property
 without its release and replacement. A REST operation that's deprecated
 says so in the OpenAPI document and sends `Deprecation` (the release it
-was deprecated in, as RFC 9745's date) and `Sunset` (when it goes).
+was deprecated in, as RFC 9745's date). Its `Sunset` gives the support end
+of the first LTS line carrying the notice once that line's anchor has a
+publication date ([0411](0411-deprecated-interfaces-stay-through-an-lts-line.md)).
 
 **Provisional forms can evolve in a minor release.** A property marked
 `x-iki-provisional: true` is still gathering evidence for a stable contract.

@@ -1,6 +1,7 @@
 """Entry point for the `iki` console script."""
 
 import argparse
+import warnings
 from collections.abc import Sequence
 
 from iki_cli import __version__, bundle, deploy, move, plugin, starter
@@ -28,5 +29,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if handler is None:
         parser.print_help()
         return 0
-    result: int = handler(args)
+    from iki.client import ApiDeprecationWarning
+
+    with warnings.catch_warnings(action="default", category=ApiDeprecationWarning):
+        result: int = handler(args)
     return result

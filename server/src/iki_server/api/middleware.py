@@ -3,8 +3,8 @@
 - Errors that never reached an endpoint (unknown paths, unsupported
   methods, crashes) become problem details too.
 - Responses carry the caller's rate-limit headers.
-- A deprecated operation's responses say when it was deprecated and when it goes
-  (``Deprecation`` and ``Sunset``, ADR 0293).
+- Deprecated operations publish each date as its anchor records it
+  (``Deprecation`` and ``Sunset``, ADR 0411).
 - 401s say how to authenticate (RFC 9110 requires ``WWW-Authenticate``):
   with a bearer token, and where to find the authorization server (RFC 9728).
 """

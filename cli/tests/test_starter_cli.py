@@ -1,12 +1,14 @@
 """Assay administrators use the same starter contracts from the CLI and the web app."""
 
 import json
+import warnings
 from typing import Any, cast
 from uuid import UUID
 
 import pytest
 
 from iki import Client, Conflict, Forbidden
+from iki.client import ApiDeprecationWarning
 from iki.schema import Problem
 from iki_cli.main import main
 
@@ -370,3 +372,18 @@ def test_a_default_needs_a_reason(capsys: pytest.CaptureFixture[str]) -> None:
         main(["starter", "clear-default", PLUGIN_STARTER])
     assert exc.value.code == 2
     assert "--reason" in capsys.readouterr().err
+
+
+def test_deprecation_warnings_leave_json_intact(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def request(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        warnings.warn("Use the new listing.", ApiDeprecationWarning, stacklevel=2)
+        return {"items": [STARTER], "next_cursor": None}
+
+    monkeypatch.setattr(Client, "request", request)
+    with warnings.catch_warnings(record=True) as notices:
+        warnings.simplefilter("ignore", ApiDeprecationWarning)
+        assert main(["starter", "list", "--json"]) == 0
+    assert [str(n.message) for n in notices] == ["Use the new listing."]
+    assert json.loads(capsys.readouterr().out) == [STARTER]

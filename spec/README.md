@@ -2550,6 +2550,9 @@ Each anchor also says whether its release starts an LTS line, so the
 upgrade preflight knows which releases upgrade directly from one line to
 the next ([ADR 0394](../docs/adr/0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md)).
 
+The minor release's anchor gains `released_on` on publication. This ISO
+date fixes the API contract and dates its deprecation notices.
+
 | Release | LTS line | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------- | -------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0.1     | no       | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0014_user_scim_token`, iki_amounts `0006_project_calendar`, iki_audit `0010_activity_batches`, iki_bundles `0018_whole_deployment_labels`, iki_core `0014_analyze_import`, iki_entities `0067_entity_page_order`, iki_files `0018_collection_worker_names`, iki_graph `0004_used_edges`, iki_notifications `0005_alter_notification_kind_and_more`, iki_oauth `0007_token_family`, iki_org `0012_regulated_projects`, iki_plugins `0010_append_only`, iki_reviews `0004_review_imports`, iki_runs `0075_worker_federation_created_by`, iki_scim `0003_token_approval`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0009_key_deployment_id`, iki_spreadsheets `0006_deferred_attribution_02_data`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0002_long_tasks`, iki_webhooks `0004_payload_version` |
@@ -3802,8 +3805,9 @@ The first deprecation or provisional shape change ships the `iki plugin
 upgrade` runner, its codemod, an upgrade test and release notes together
 ([ADR 0293](../docs/adr/0293-a-plugin-made-for-one-iki-release-keeps-working-on-the-next.md)).
 The runner is planned and there are no deprecated v1 source forms yet.
-A deprecated REST operation also has an OpenAPI deprecation marker and
-`Deprecation` and `Sunset` response headers.
+A deprecated REST operation, parameter or field names its release and
+replacement in OpenAPI. An operation sends `Deprecation` and `Sunset`
+as the release dates become known ([ADR 0411](../docs/adr/0411-deprecated-interfaces-stay-through-an-lts-line.md)).
 
 ### Annotations and `x-` keys
 
