@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import dataclasses
 import io
 import json
 import re
@@ -27,11 +28,13 @@ CHART = ROOT / "deploy" / "helm" / "iki"
 DIGEST = "sha256:" + "b" * 64
 OWNER_PLACEHOLDER = "example"
 SERVER_IMAGE = f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server-first-party@{DIGEST}"
+WORKER_IMAGE = f"ghcr.io/{OWNER_PLACEHOLDER}/iki-worker-first-party@sha256:" + "e" * 64
 RELEASE: preflight.Release = {
     "tag": "v0.1.0",
     "chart": "iki-0.1.0.tgz",
     "chart_sha256": "a" * 64,
     "server_image": SERVER_IMAGE,
+    "worker_image": WORKER_IMAGE,
     "plugin_lockfile_sha256": "d" * 64,
     "plugins": ["iki/dna", "iki/plasmid", "iki/samples"],
 }
@@ -457,10 +460,10 @@ def test_the_database_gets_this_machines_memory_and_runs_with_it(
     spec = postgres.cluster["spec"]  # type: ignore[index]
     sized = preflight.database_memory(32 * preflight.GIB)
     assert spec["resources"] == sized.resources()
-    assert spec["resources"]["limits"]["memory"] == "26112Mi"
+    assert spec["resources"]["limits"]["memory"] == "24064Mi"
     assert spec["postgresql"]["parameters"] == {
         **install.DATABASE_PARAMETERS,
-        "shared_buffers": "6528MB", "effective_cache_size": "19584MB", "work_mem": "48MB",
+        "shared_buffers": "6016MB", "effective_cache_size": "18048MB", "work_mem": "45MB",
         "maintenance_work_mem": "1024MB", "max_wal_size": "4096MB",
     }  # fmt: skip
     # The settings are a quarter, then three quarters, of the pod's limit.
@@ -476,7 +479,7 @@ def test_the_database_gets_this_machines_memory_and_runs_with_it(
     assert install.cluster_settings(spec) == result["settings"]
     assert postgres.restarts >= 1
     said = subject.out.getvalue()  # type: ignore[attr-defined]
-    assert "PostgreSQL gets 25.50 GiB of memory, with shared_buffers 6528 MiB" in said
+    assert "PostgreSQL gets 23.50 GiB of memory, with shared_buffers 6016 MiB" in said
 
 
 def test_the_smallest_machines_database_is_read_back_in_the_api_servers_units(
@@ -501,11 +504,11 @@ def test_the_database_isnt_started_on_a_machine_too_small_for_iki(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(install.Installer, "install_database_operator", lambda _: {})
-    monkeypatch.setattr(preflight, "memory_total", lambda: int(7.7 * preflight.GIB))
+    monkeypatch.setattr(preflight, "memory_total", lambda: int(9.7 * preflight.GIB))
     postgres = Postgres()
     subject = installer(tmp_path, runner=postgres)
     subject._state = install.State("i", "t", "f", {}, {})
-    with pytest.raises(install.InstallError, match=r"7\.7 GiB of memory, and Iki needs 8\.5"):
+    with pytest.raises(install.InstallError, match=r"9\.7 GiB of memory, and Iki needs 10\.5"):
         subject.install_database()
     assert postgres.cluster is None and not postgres.applied
 
@@ -523,7 +526,7 @@ def test_an_installation_from_before_sizing_reads_back_with_its_own_parameters()
         "resources": spec["resources"],
         "parameters": {"log_min_duration_statement": "500ms"},
     }
-    sized = install.database_settings(preflight.database_memory(10 * preflight.GIB))
+    sized = install.database_settings(preflight.database_memory(12 * preflight.GIB))
     # Its one parameter isn't one this release sets as it was.
     assert install.describe_settings(memory, sized) == (
         "2.00 GiB, shared_buffers 128 MiB, 0 of 11 settings"
@@ -631,7 +634,7 @@ def test_a_resumed_install_skips_completed_steps_and_a_finished_one_changes_noth
     for name in (
         "firewall", "install_k3s", "install_helm", "prepare_namespace", "install_cert_manager",
         "install_tls", "install_database", "install_objects", "install_iki", "configure_bucket",
-        "check_readiness", "bootstrap",
+        "check_readiness", "start_worker", "bootstrap",
     ):  # fmt: skip
         monkeypatch.setattr(install.Installer, name, done(name))
     second = installer(tmp_path)
@@ -1778,6 +1781,8 @@ def test_external_database_retry_before_the_first_helm_attempt(
             secrets[obj["metadata"]["name"]] = obj
             return subprocess.CompletedProcess(args, 0, b"", b"")
         if "get" in args:
+            if args[-3] not in secrets:
+                return subprocess.CompletedProcess(args, 1, b"", b"NotFound")
             return subprocess.CompletedProcess(args, 0, json.dumps(secrets[args[-3]]).encode(), b"")
         if "install" in args:
             raise install.InstallError("Helm attempt failed")
@@ -2061,3 +2066,180 @@ def test_a_check_that_doesnt_ask_the_database_says_it_checked_the_settings(
         (install.SETTINGS_CHECK_MESSAGES["start"], install.SETTINGS_CHECK_MESSAGES["also"])
     )
     assert "database" not in problem
+
+
+# --- The backend worker (ADR 0402) ------------------------------------------------------------
+
+
+def worker_of(docs: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, str | None]]:
+    worker = next(
+        d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-worker"
+    )
+    container = worker["spec"]["template"]["spec"]["containers"][0]
+    return worker, {e["name"]: e.get("value") for e in container["env"]}
+
+
+def test_the_worker_reaches_iki_at_its_name_through_traefik(tmp_path: Path) -> None:
+    chosen = settings(tmp_path)
+    # Until the installer has made its token, there is no worker.
+    docs = helm_template(install.iki_values(chosen, RELEASE, file_ca=True), tmp_path)
+    assert not [d for d in docs if d["metadata"]["name"] == "iki-worker"]
+    values = install.iki_values(chosen, RELEASE, file_ca=True, worker=True)
+    docs = helm_template(values, tmp_path)
+    worker, env = worker_of(docs)
+    assert worker["spec"]["replicas"] == 1
+    container = worker["spec"]["template"]["spec"]["containers"][0]
+    assert container["image"] == WORKER_IMAGE
+    assert container["resources"] == {
+        "requests": {"cpu": "1", "memory": "2Gi"},
+        "limits": {"memory": "2Gi"},
+    }
+    assert env["IKI_URL"] == "https://iki.lab.example.org"
+    assert env["IKI_WORKER_CPU"] == "1" and env["IKI_WORKER_SCRATCH_DISK"] == "10Gi"
+    assert "IKI_ALLOW_HTTP" not in env and "SSL_CERT_FILE" not in env
+    token = next(e for e in container["env"] if e["name"] == "IKI_REGISTRATION_TOKEN")
+    assert token["valueFrom"]["secretKeyRef"] == {"name": install.WORKER_TOKEN, "key": "token"}
+    policies = {d["metadata"]["name"]: d for d in docs if d["kind"] == "NetworkPolicy"}
+    rules = policies["iki-worker-egress"]["spec"]["egress"]
+    # DNS, then Iki through Traefik on the port its pods take HTTPS on.
+    assert rules[1] == {
+        "to": [install.TRAEFIK],
+        "ports": [{"protocol": "TCP", "port": install.TRAEFIK_WEBSECURE}],
+    }
+    assert len(rules) == 2
+    # Its name leads to Traefik inside the cluster, as the bundled store's does.
+    data = install.coredns_override(chosen)["data"]
+    assert data["iki-web.override"] == (
+        "rewrite name exact iki.lab.example.org traefik.kube-system.svc.cluster.local answer auto\n"
+    )
+    # A CA of the institution's is the worker's alone to trust.
+    values = install.iki_values(chosen, RELEASE, file_ca=True, worker=True, worker_ca=True)
+    _, env = worker_of(helm_template(values, tmp_path))
+    assert values["backendWorkers"]["caSecret"] == {"name": install.WORKER_CA, "key": "ca.crt"}
+    assert env["SSL_CERT_FILE"] == "/etc/iki/server-ca/ca.crt"
+
+
+def test_on_this_machine_alone_the_worker_reaches_iki_inside_the_cluster(tmp_path: Path) -> None:
+    chosen = loopback(tmp_path)
+    values = install.iki_values(chosen, RELEASE, file_ca=False, worker=True, worker_ca=True)
+    assert "caSecret" not in values["backendWorkers"]
+    assert values["allowedHosts"] == ["localhost", "iki-web.iki.svc"]
+    docs = helm_template(values, tmp_path)
+    _, env = worker_of(docs)
+    assert env["IKI_URL"] == "http://iki-web.iki.svc:8000" and env["IKI_ALLOW_HTTP"] == "1"
+    web = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "iki-web")
+    web_env = {
+        e["name"]: e.get("value") for e in web["spec"]["template"]["spec"]["containers"][0]["env"]
+    }
+    # Signed URLs for the worker name the store inside the cluster; browsers', localhost.
+    assert web_env["IKI_FILES_WORKER_ENDPOINT_URL"] == "http://iki-objects.iki.svc:8333"
+    assert web_env["IKI_FILES_PUBLIC_ENDPOINT_URL"] == "http://localhost:8461"
+    policies = {d["metadata"]["name"]: d for d in docs if d["kind"] == "NetworkPolicy"}
+    assert install.WORKER_PODS in policies["iki-web-ingress"]["spec"]["ingress"][0]["from"]
+    web_pods = {"app.kubernetes.io/name": "iki", "app.kubernetes.io/component": "web"}
+    server = policies["iki-worker-egress"]["spec"]["egress"][1]
+    assert {"podSelector": {"matchLabels": web_pods}} in server["to"]
+    assert server["ports"] == [{"protocol": "TCP", "port": 8000}]
+
+
+def test_the_worker_trusts_the_cas_of_what_it_reaches(tmp_path: Path) -> None:
+    web, store, public = b"WEB CA\n", b"STORE CA", b"PUBLIC CAS\n"
+    roots = lambda: public  # noqa: E731
+    acme = settings(tmp_path)
+    provided = dataclasses.replace(acme, tls="provided")
+    external = dataclasses.replace(acme, object_store="external", object_hostname=None)
+    # Public certificates: the image's CAs.
+    assert install.worker_ca(acme, web, None, roots) is None
+    assert install.worker_ca(external, None, None, roots) is None
+    # Iki's certificate from the institution's CA, which signs the bundled store's too.
+    assert install.worker_ca(provided, web, None, roots) == web
+    # An external store with a CA of its own, beside Iki's public certificate or its own CA.
+    assert install.worker_ca(external, web, store, roots) == b"STORE CA\n" + public
+    both = dataclasses.replace(external, tls="provided")
+    assert install.worker_ca(both, web, store, roots) == web + b"STORE CA\n"
+    assert install.worker_ca(both, web, None, roots) == web + public
+    assert install.worker_ca(both, web, web, roots) == web
+    # Nothing travels over a network on this machine alone.
+    assert install.worker_ca(loopback(tmp_path), web, store, roots) is None
+
+
+class Cluster:
+    """The cluster the worker step runs against: Secrets, iki-server and Helm."""
+
+    def __init__(self, secrets: dict[str, dict[str, Any]] | None = None) -> None:
+        self.secrets = dict(secrets or {})
+        self.commands: list[tuple[str, ...]] = []
+        self.helm: list[dict[str, Any]] = []
+
+    def __call__(self, *args: str, stdin: bytes | None = None, **kw: Any) -> Any:
+        self.commands.append(args)
+        if "apply" in args:
+            made = json.loads(stdin or b"")
+            self.secrets[made["metadata"]["name"]] = made
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+        if "get" in args and "secret" in args:
+            found = self.secrets.get(args[args.index("secret") + 3])
+            code = 0 if found else 1
+            return subprocess.CompletedProcess(args, code, json.dumps(found).encode(), b"")
+        if "create_registration_token" in args:
+            return subprocess.CompletedProcess(args, 0, b"iki_wreg_drill", b"")
+        if "shell" in args:
+            return subprocess.CompletedProcess(args, 0, b"True\n", b"")
+        if "upgrade" in args:
+            values = Path(args[args.index("--values") + 1]).read_text()
+            self.helm.append(json.loads(values))
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+        pytest.fail(f"unexpected command {args}")
+
+
+def test_the_install_makes_the_workers_approved_token_then_starts_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(install.Installer, "key_versions", lambda _: {})
+    monkeypatch.setattr(install.Installer, "trusted_ca", lambda _: None)
+    cluster = Cluster()
+    subject = installer(tmp_path, runner=cluster)
+    subject._state = install.State("i", "t", "f", {}, {})
+    detail = subject.start_worker()
+    token = cluster.secrets[install.WORKER_TOKEN]
+    assert base64.b64decode(token["data"]["token"]) == b"iki_wreg_drill"
+    [made] = [c for c in cluster.commands if "create_registration_token" in c]
+    at = made.index("iki-server")
+    assert made[at:] == (
+        "iki-server", "create_registration_token", "--operator", install.operator(), "--tier",
+        "backend", "--auto-approve", "--label", install.WORKER_LABEL,
+    )  # fmt: skip
+    # Then Iki's release gains the worker, with nothing to migrate.
+    [upgrade] = [c for c in cluster.commands if "upgrade" in c]
+    assert "--no-hooks" in upgrade and "--wait" in upgrade
+    [values] = cluster.helm
+    assert values["backendWorkers"]["registrationToken"]["existingSecret"] == install.WORKER_TOKEN
+    assert "caSecret" not in values["backendWorkers"]
+    assert detail["image"] == WORKER_IMAGE and detail["ca_sha256"] is None
+    # A resumed step keeps the token it made.
+    cluster.commands.clear()
+    subject.start_worker()
+    assert not [c for c in cluster.commands if "create_registration_token" in c]
+
+
+def test_the_worker_gets_the_ca_iki_was_installed_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(install.Installer, "key_versions", lambda _: {})
+    monkeypatch.setattr(install.Installer, "trusted_ca", lambda _: None)
+    cluster = Cluster()
+    subject = installer(tmp_path, runner=cluster)
+    subject.settings = dataclasses.replace(subject.settings, tls="provided")
+    subject._state = install.State("i", "t", "f", {}, {})
+    install.write_private(subject.paths.iki_etc / "ca.pem", b"LAB CA\n")
+    subject.start_worker()
+    assert base64.b64decode(cluster.secrets[install.WORKER_CA]["data"]["ca.crt"]) == b"LAB CA\n"
+    [values] = cluster.helm
+    assert values["backendWorkers"]["caSecret"]["name"] == install.WORKER_CA
+
+
+def test_the_preflight_keeps_memory_for_the_worker() -> None:
+    # The worker's pod may use what its one job may (ADR 0402), beside everything else.
+    assert preflight.BACKEND_WORKER_MEMORY == 2 * preflight.GIB
+    assert preflight.MIN_MEMORY_TOTAL == preflight.HEADROOM + preflight.DATABASE_FLOOR
+    assert preflight.HEADROOM == 8.5 * preflight.GIB

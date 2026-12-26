@@ -48,8 +48,10 @@ SECRETS = (
     "iki-files-ca",
     "iki-tls",
     install.EMAIL_SECRET,
+    install.WORKER_CA,
 )
 SMTP = "smtp.institute.example.org"
+PUBLIC_ROOTS = b"-----BEGIN CERTIFICATE-----\nthe public CAs\n-----END CERTIFICATE-----\n"
 SENDER = "Iki <iki@kinase-lab.example.org>"
 TO = "priya@kinase-lab.example.org"
 #: Every secret a test uses starts with this, so that nothing the installer keeps or says can
@@ -241,7 +243,19 @@ class Lab:
             state.secret_name("iki-files-ca") in self.secrets,
             self.points.key_versions(), install.database_ports(state), state.secret_name,
             state.secret_name(install.EMAIL_CA) in self.secrets,
+            install.WORKER_TOKEN in self.secrets,
+            state.secret_name(install.WORKER_CA) in self.secrets,
         )  # fmt: skip
+
+    def worker_on(self) -> None:
+        """The same installation, with its backend worker (ADR 0402): it trusts the CA of
+        Iki's certificate, and the public CAs this machine has for the external store."""
+        roots = self.paths.root / install.PUBLIC_ROOTS
+        roots.parent.mkdir(parents=True, exist_ok=True)
+        roots.write_bytes(PUBLIC_ROOTS)
+        self.secrets[install.WORKER_TOKEN] = {"token": b"iki_wreg_kinase"}
+        self.secrets[install.WORKER_CA] = {"ca.crt": pem(self.ca[0]) + PUBLIC_ROOTS}
+        self.values = [self.render_values(self.state())]
 
     def email_on(self, *, ca: bool = False) -> None:
         """The same installation, sending email through the institute's mail server."""
@@ -852,6 +866,33 @@ def test_a_certificate_from_another_ca_replaces_the_ca_everywhere(lab: Lab) -> N
     assert lab.secrets[lab.state().secret_name("iki-files-ca")] == {"ca.crt": pem(other[0])}
 
 
+@pytest.mark.parametrize("bundled", [False, True])
+def test_the_worker_trusts_the_new_ca_and_restarts_with_it(lab: Lab, bundled: bool) -> None:
+    if bundled:
+        lab.bundled_store()
+    lab.worker_on()
+    other = authority("The institute's new CA")
+    certificate, key = signed("new", other)
+    ca = lab.write("new-ca.pem", pem(other[0]))
+    assert lab.change(*certificate_options(lab, certificate, key), "--ca-file", str(ca)) == 0
+    lab.settled()
+    name = lab.state().secret_name(install.WORKER_CA)
+    # A Secret of its own name, so the worker's pod starts again with it.
+    assert name != install.WORKER_CA
+    assert lab.values[-1]["backendWorkers"]["caSecret"]["name"] == name
+    # The bundled store has Iki's certificate; an external one is on the public CAs.
+    expected = pem(other[0]) + (b"" if bundled else PUBLIC_ROOTS)
+    assert lab.secrets[name] == {"ca.crt": expected}
+
+
+def test_a_renewed_certificate_from_the_same_ca_keeps_the_workers_trust(lab: Lab) -> None:
+    lab.worker_on()
+    certificate, key = signed("new", lab.ca)
+    assert lab.change(*certificate_options(lab, certificate, key)) == 0
+    lab.settled()
+    assert lab.state().secret_name(install.WORKER_CA) == install.WORKER_CA
+
+
 def test_a_certificate_close_to_its_end_is_taken_with_a_warning(lab: Lab) -> None:
     certificate, key = signed("new", lab.ca, days=9)
     assert lab.change(*certificate_options(lab, certificate, key)) == 0
@@ -973,7 +1014,7 @@ def test_settings_that_died_during_an_interrupted_change_dont_stop_the_next(lab:
 
 def test_check_leaves_an_unfinished_change_to_the_command_itself(lab: Lab) -> None:
     with pytest.raises(CutError):
-        lab.change(*lab.passwords("old", NEW), cut=12)
+        lab.change(*lab.passwords("old", NEW), cut=14)
     assert lab.state().change
     with pytest.raises(change_settings.RefusedError, match="earlier change of settings"):
         lab.change("--check")

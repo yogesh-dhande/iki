@@ -35,6 +35,7 @@ RELEASE = {
     "chart": "iki-0.1.0.tgz",
     "chart_sha256": "a" * 64,
     "server_image": f"ghcr.io/yogesh-dhande/iki-server-first-party@{DIGEST}",
+    "worker_image": "ghcr.io/yogesh-dhande/iki-worker-first-party@sha256:" + "e" * 64,
     "plugin_lockfile_sha256": "d" * 64,
     "plugins": ["iki/dna", "iki/plasmid"],
 }

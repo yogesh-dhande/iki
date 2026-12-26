@@ -529,7 +529,7 @@ class ChangeSettings(install.ClusterTools):
                     f"The {self.state.secret_name(name)} Secret is missing. Check the installation."
                 )
             found.data[name] = data
-        for name in (FILES_CA, EMAIL_CA):
+        for name in (FILES_CA, EMAIL_CA, install.WORKER_CA):
             if (ca := self.secret_data(name)) is not None:
                 found.data[name] = ca
         for what, name in URI_SECRETS.items():
@@ -567,6 +567,8 @@ class ChangeSettings(install.ClusterTools):
             self.merge_https(candidate)
         if "email" in services:
             self.merge_email(candidate)
+        if {"https", "files"} & services:
+            self.merge_worker_ca(candidate)
         # A Secret is made only where its content differs.
         candidate.data = {
             name: data
@@ -673,6 +675,25 @@ class ChangeSettings(install.ClusterTools):
                 # Iki's pods reach its own store by the same certificate.
                 candidate.data[FILES_CA] = {"ca.crt": ca}
         candidate.state.steps["tls"] = candidate.state.steps.get("tls", {}) | detail
+
+    def merge_worker_ca(self, candidate: Candidate) -> None:
+        """The backend worker trusts the CAs of the services it reaches (ADR 0402): Iki's
+        certificate's, and an external store's, which the changes may replace."""
+        if self.get("secret", "-n", NAMESPACE, install.WORKER_TOKEN) is None:
+            return
+        kept = self.kept_ca()
+        web = None
+        if self.args.ca_file:
+            web = install.read_public_file(self.args.ca_file, "CA")
+        elif kept is not None:
+            web = kept.read_bytes()
+        objects = None
+        if self.settings.object_store == "external":
+            found = candidate.data.get(FILES_CA) or self.current.data.get(FILES_CA)
+            objects = found["ca.crt"] if found else None
+        bundle = install.worker_ca(candidate.settings, web, objects, self.public_roots)
+        if bundle is not None:
+            candidate.data[install.WORKER_CA] = {"ca.crt": bundle}
 
     def merge_email(self, candidate: Candidate) -> None:
         args, settings = self.args, self.settings

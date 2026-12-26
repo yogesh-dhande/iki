@@ -6,6 +6,7 @@ installer's one-time link, and its virtual authenticator creates the owner's pas
     installer_vm_browser.py samples STATE archive|archived
     installer_vm_browser.py replace LINK STATE
     installer_vm_browser.py signin STATE
+    installer_vm_browser.py compose STATE
 
 `enroll` signs in and keeps the browser's session in STATE (private), for `samples` to
 check the sample project with: it's there, its registry is offered to no team, and it
@@ -13,7 +14,9 @@ archives (or was archived). `replace` follows owner-reset's link with a new auth
 the new passkey signs in, and the old one no longer does. Both keep the passkey itself
 beside STATE (STATE.passkey, private), as a laptop's authenticator keeps it: `signin`
 starts a browser with no session, holding only that passkey, and signs in with it, as
-the owner does after Iki restarts or upgrades. Runs with the Playwright that
+the owner does after Iki restarts or upgrades. `compose` records a DNA sequence and runs
+the DNA plugin's backend action on it, on the installation's own worker, which reaches Iki
+inside the machine (ADR 0402), and reads back what it wrote. Runs with the Playwright that
 uv.lock pins, in a virtual environment of its own.
 """
 
@@ -22,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +34,10 @@ from playwright.sync_api import APIResponse, BrowserContext, Page, expect, sync_
 ORIGIN = "http://localhost:8460"
 SETUP = f"{ORIGIN}/accounts/passkey/setup/"
 TEAM = "Kinase assays"
+#: pUC19's multiple cloning site, 57 bp.
+VECTOR = "GAATTCGAGCTCGGTACCCGGGGATCCTCTAGAGTCGACCTGCAGGCATGCAAGCTT"
+#: The DNA plugin's backend action, in its environment in the worker's image.
+COMPOSITION = "iki/dna.compute_composition"
 
 
 def authenticator(context: BrowserContext, page: Page) -> dict[str, Any]:
@@ -241,6 +249,57 @@ def signin(state: Path) -> None:
         browser.close()
 
 
+def compose(state: Path) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(storage_state=str(state))
+        page = context.new_page()
+        page.goto(f"{ORIGIN}/projects/")
+        me = ok(api(page, "GET", "/me"), "who signed in")
+        teams = ok(api(page, "GET", "/teams"), "teams")
+        mine = [t for t in teams["items"] if t["name"] == TEAM]
+        team = mine[0] if mine else ok(api(page, "POST", "/teams", {"name": TEAM}), "team")
+        ok(api(page, "PUT", f"/teams/{team['id']}/members/{me['id']}"), "joining the team")
+        project = ok(
+            api(page, "POST", "/projects", {"team": team["id"], "name": "Cloning vectors"}),
+            "project",
+        )
+        sequence = ok(
+            api(
+                page,
+                "POST",
+                "/entities",
+                {
+                    "project": project["id"],
+                    "type": "iki/dna.DNASequence",
+                    "values": {"name": "pUC19 MCS", "bases": VECTOR, "topology": "linear"},
+                },
+            ),
+            "DNA sequence",
+        )
+        body = {
+            "project": project["id"],
+            "inputs": {"sequence": sequence["id"]},
+            "params": {},
+            "reuse": False,
+        }
+        run = ok(api(page, "POST", f"/actions/{COMPOSITION}/runs", body), COMPOSITION)
+        deadline = time.monotonic() + 600
+        while run["status"] not in {"succeeded", "failed", "cancelled"}:
+            if time.monotonic() > deadline:
+                raise SystemExit(f"{run['hrid']} is still {run['status']} after 10 minutes: {run}")
+            time.sleep(5)
+            run = ok(api(page, "GET", f"/runs/{run['id']}"), "the run")
+        if run["status"] != "succeeded" or run.get("reused_from"):
+            raise SystemExit(f"{run['hrid']} ({COMPOSITION}) {run['status']}: {run.get('error')}")
+        values = ok(api(page, "GET", f"/entities/{sequence['id']}"), "the sequence")["values"]
+        gc = round(100 * sum(base in "GC" for base in VECTOR) / len(VECTOR), 2)
+        if values.get("length") != len(VECTOR) or values.get("gc_content") != gc:
+            raise SystemExit(f"{run['hrid']} wrote {values}, not length {len(VECTOR)} and GC {gc}%")
+        print(f"{run['hrid']} ran {COMPOSITION} on the worker: {len(VECTOR)} bp, GC {gc}%")
+        browser.close()
+
+
 def main() -> None:
     mode, *args = sys.argv[1:]
     if mode == "enroll":
@@ -251,6 +310,8 @@ def main() -> None:
         replace(Path(args[0]), Path(args[1]))
     elif mode == "signin":
         signin(Path(args[0]))
+    elif mode == "compose":
+        compose(Path(args[0]))
     else:
         raise SystemExit(__doc__)
 
