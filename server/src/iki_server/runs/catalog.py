@@ -160,7 +160,7 @@ def availability(of: Action, *, pinned_image: bool = False) -> Availability:
     deployment = compute()
     qualified = f"{of.plugin}.{of.environment}"
     if of.tier == "container" and all(t.tier != "container" for t in deployment.templates.values()):
-        # Such as an installation on one machine, which runs backend actions alone (ADR 0401).
+        # Such as an installation on one machine, which runs backend actions alone (ADR 0402).
         return Availability(
             False,
             "It runs in a container image of its own, on the container tier, which this "

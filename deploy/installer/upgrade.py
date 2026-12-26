@@ -598,7 +598,7 @@ class Upgrade(install.ClusterTools):
         tag = release["tag"]
         version = tag.removeprefix("v")
         # The images it runs are the release's first-party server and worker (ADRs 0400
-        # and 0401).
+        # and 0402).
         first_party = self.manifest.get("first_party") or {}
         if (
             self.manifest.get("tag") != tag

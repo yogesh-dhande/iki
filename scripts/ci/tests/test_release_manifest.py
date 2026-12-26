@@ -20,7 +20,7 @@ TAG = "v0.2.0"
 DIGEST = "sha256:" + "a" * 64
 FIRST_PARTY = "sha256:" + "f" * 64
 FIRST_PARTY_WORKER = "sha256:" + "e" * 64
-#: The first-party server and worker images' digests (ADRs 0400 and 0401).
+#: The first-party server and worker images' digests (ADRs 0400 and 0402).
 IMAGES: dict[str, Any] = {
     "first_party_server_image_digest": FIRST_PARTY,
     "first_party_worker_image_digest": FIRST_PARTY_WORKER,
@@ -394,7 +394,7 @@ def test_manifest_signing_is_shared_by_releases_and_installer_dry_runs() -> None
     )
     assert '--source-ref "$REF" --source-digest "$commit"' in generate["run"]
     # The first-party server and worker images are verified as the server's is, before the
-    # manifest names them (ADRs 0400 and 0401).
+    # manifest names them (ADRs 0400 and 0402).
     run = generate["run"]
     assert run.count("cosign verify") == 2 and run.count("gh attestation verify") == 2
     assert "for kind in server worker; do" in run
@@ -528,7 +528,7 @@ def test_handoff_only_downloads_from_the_matching_tag_and_commit(tmp_path: Path)
         },
     )
     # The server's index and graph, then the first-party server's and worker's indexes
-    # (ADRs 0400 and 0401).
+    # (ADRs 0400 and 0402).
     fetched = [
         ("verified-server-index", args[3]),
         ("verified-iki-server-first-party-index", f"{args[3]}/first-party-server"),

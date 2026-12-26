@@ -1,4 +1,4 @@
-# 0401. A one-machine installation runs backend actions on its own worker
+# 0402. A one-machine installation runs backend actions on its own worker
 
 - Status: Accepted
 - Date: 2026-12-25

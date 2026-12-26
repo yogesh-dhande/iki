@@ -1,6 +1,6 @@
 """The first-party images' lock (ADR 0400): every plugin in Iki's repository, pinned to the
 release commit, as a lab's own lock would pin them, and the compute file beside it that
-binds their backend environments to the installation's one worker (ADR 0401)."""
+binds their backend environments to the installation's one worker (ADR 0402)."""
 
 import hashlib
 import re
@@ -93,7 +93,7 @@ def runs_on() -> dict[str, set[str]]:
 
 def test_one_backend_template_runs_every_backend_environment_and_no_container_one() -> None:
     """The one-machine installation's worker runs every first-party backend action, and the
-    container tier's say they need a deployment with one (ADR 0401)."""
+    container tier's say they need a deployment with one (ADR 0402)."""
     template, binding = yaml.safe_load_all((ROOT / first_party_lock.COMPUTE).read_text())
     tiers = runs_on()
     assert binding["templates"] == [{"template": template["name"]}]

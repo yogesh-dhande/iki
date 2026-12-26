@@ -497,7 +497,7 @@ def test_a_package_whose_chart_or_manifest_doesnt_match_its_release_is_refused(
     manifest["first_party"]["plugin_lockfile_sha256"] = "9" * 64
     (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))
     refused(machine, "release manifest doesn't match")
-    # Nor its worker image (ADR 0401).
+    # Nor its worker image (ADR 0402).
     manifest["first_party"]["plugin_lockfile_sha256"] = CANDIDATE_LOCK
     manifest["first_party"]["worker_image_digest"] = "sha256:" + "d" * 64
     (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))

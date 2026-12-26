@@ -11,7 +11,7 @@ pub const PORT: u16 = 8460;
 /// 10.5 GiB of memory with 10 GiB available after Ubuntu's own use, 4 CPUs and 40 GiB for
 /// data after the system. The guest's kernel keeps about a third of a GiB of what it's
 /// given, so the guest gets 11 GiB: with the 4 GiB its own system keeps, a 16 GB laptop,
-/// which reports 15.5 GiB or more, runs it (ADR 0401).
+/// which reports 15.5 GiB or more, runs it (ADR 0402).
 pub const MIN_CPUS: u32 = 4;
 pub const MIN_MEMORY_GIB: u64 = 11;
 pub const MIN_DISK_GIB: u64 = 56;

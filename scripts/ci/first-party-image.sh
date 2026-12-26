@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build one of a release's first-party images (ADRs 0400 and 0401): the release's server or
+# Build one of a release's first-party images (ADRs 0400 and 0402): the release's server or
 # worker image with every plugin in plugins/, each pinned to this commit, added as a lab's
 # config repository adds its plugins: `iki deploy build` on the lockfile and compute file
 # scripts/ci/first_party_lock.py writes, then deploy/plugins.Dockerfile on the server image,

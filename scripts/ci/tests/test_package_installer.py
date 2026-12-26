@@ -82,7 +82,7 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         "chart": chart.name,
         "chart_sha256": sha256(chart.read_bytes()).hexdigest(),
         # The installer runs the server with every first-party plugin (ADR 0400), and its
-        # backend worker with the same plugins (ADR 0401).
+        # backend worker with the same plugins (ADR 0402).
         "server_image": f"ghcr.io/{OWNER_PLACEHOLDER}/iki-server-first-party@{FIRST_PARTY_DIGEST}",
         "worker_image": f"ghcr.io/{OWNER_PLACEHOLDER}/iki-worker-first-party@{WORKER_DIGEST}",
         "plugin_lockfile_sha256": LOCK_SHA256,

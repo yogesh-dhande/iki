@@ -3,7 +3,7 @@
 from the installer's one-time link, and a notebook entry and a plasmid written through the
 API read back: the plasmid's type is a first-party plugin's, which every installation has
 (ADR 0400). The DNA plugin's backend action runs on the installation's worker and writes
-the plasmid's sequence's composition (ADR 0401). Then the owner adds a file, and Admin →
+the plasmid's sequence's composition (ADR 0402). Then the owner adds a file, and Admin →
 Backup health shows the installer's backups.
 
     python3 -B installer_vm_check.py enroll CA INVITATION STATE
@@ -214,7 +214,7 @@ COMPOSITION = "iki/dna.compute_composition"
 
 def compose(session: requests.Session, saved: dict[str, Any]) -> None:
     """The plasmid's sequence's length and GC content, worked out by the installation's
-    backend worker and written back to the sequence (ADR 0401)."""
+    backend worker and written back to the sequence (ADR 0402)."""
     # Not the results of an earlier read's run: this release's worker runs it again.
     body = {
         "project": saved["project"],

@@ -5,6 +5,7 @@ the bundle's own history, and an import brings them, still verifying, with their
 import argparse
 import io
 import json
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -476,8 +477,8 @@ def test_no_bundle_brings_a_key_that_signs_as_this_deployment(
     here = settings.IKI_ENVIRONMENT
     here_id = identity.deployment_id()
 
-    def as_here(lines: list[dict[str, Any]]) -> list[dict[str, str]]:
-        return [{**k, "deployment": here, "deployment_id": here_id} for k in real(lines)]
+    def as_here(keys: Iterable[str]) -> list[dict[str, str]]:
+        return [{**k, "deployment": here, "deployment_id": here_id} for k in real(keys)]
 
     def made() -> list[Any]:
         # Signed with a key that isn't this deployment's, its documents naming this
@@ -515,8 +516,8 @@ def test_a_key_its_source_vouches_for_is_shown_and_recorded(
     trusted."""
     real = export._signing_keys
 
-    def vouched(lines: list[dict[str, Any]]) -> list[dict[str, str]]:
-        return [{**k, "deployment": "Lab B", "deployment_id": LAB_B} for k in real(lines)]
+    def vouched(keys: Iterable[str]) -> list[dict[str, str]]:
+        return [{**k, "deployment": "Lab B", "deployment_id": LAB_B} for k in real(keys)]
 
     monkeypatch.setattr(export, "_signing_keys", vouched)
 

@@ -34,36 +34,39 @@ def values_at(line: Mapping[str, Any], revision: int) -> dict[str, Any]:
     return out
 
 
-def validate(lines: Iterable[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
-    """Checks each entry that has its history; gives those, by ID. An entry without it
+def check(line: Mapping[str, Any]) -> bool:
+    """Checks an entry's history, if it has its history: whether it has. An entry without it
     (a lab list's option, a superseded one, one filled through another project, or one from
     a bundle made before ADR 0378) is checked by its signatures alone, as before."""
-    found: dict[str, Mapping[str, Any]] = {}
-    for line in lines:
-        if not line.get("revisions"):
-            continue
-        name = f"Registry entry {line['hrid']}"
-        ids = [str(r["id"]) for r in line["revisions"]]
-        if len(set(ids)) != len(ids):
-            raise BundleError(f"{name}'s history has a revision twice.")
-        latest = len(line["revisions"])
-        tables: set[tuple[str, int]] = set()
-        for h in line.get("history") or ():
-            number = int(h["revision"])
-            if (h["table"], number) in tables:
-                raise BundleError(f"{name}'s history has two sets of values for revision {number}.")
-            tables.add((h["table"], number))
-        now = values_at(line, latest)
-        changed = sorted(
-            n
-            for n, v in (line.get("values") or {}).items()
-            if n in now and proof.canonical(now[n]) != proof.canonical(v)
+    if not line.get("revisions"):
+        return False
+    name = f"Registry entry {line['hrid']}"
+    ids = [str(r["id"]) for r in line["revisions"]]
+    if len(set(ids)) != len(ids):
+        raise BundleError(f"{name}'s history has a revision twice.")
+    latest = len(line["revisions"])
+    tables: set[tuple[str, int]] = set()
+    for h in line.get("history") or ():
+        number = int(h["revision"])
+        if (h["table"], number) in tables:
+            raise BundleError(f"{name}'s history has two sets of values for revision {number}.")
+        tables.add((h["table"], number))
+    now = values_at(line, latest)
+    changed = sorted(
+        n
+        for n, v in (line.get("values") or {}).items()
+        if n in now and proof.canonical(now[n]) != proof.canonical(v)
+    )
+    if changed:
+        raise BundleError(
+            f"{name}'s values aren't those of its latest revision, {latest}: "
+            + ", ".join(f"`{n}`" for n in changed)
+            + " differ from its history."
         )
-        if changed:
-            raise BundleError(
-                f"{name}'s values aren't those of its latest revision, {latest}: "
-                + ", ".join(f"`{n}`" for n in changed)
-                + " differ from its history."
-            )
-        found[str(line["id"])] = line
-    return found
+    return True
+
+
+def validate(lines: Iterable[Mapping[str, Any]]) -> None:
+    """Checks each entry's history, as it's read, holding one entry's at a time."""
+    for line in lines:
+        check(line)

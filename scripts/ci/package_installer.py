@@ -182,7 +182,7 @@ def package_installer(
     if not re.fullmatch(f"sha256:{SHA256}", digest) or digest == "sha256:" + "0" * 64:
         raise ValueError("The manifest must refer to a published server image by digest.")
     # The images the installer runs: the server and its backend worker, each with every
-    # first-party plugin (ADRs 0400 and 0401).
+    # first-party plugin (ADRs 0400 and 0402).
     first_party = release.get("first_party")
     if not isinstance(first_party, dict):
         raise ValueError("The release manifest must name the first-party server image.")

@@ -87,7 +87,7 @@ INSTALLATION_LABEL = "installer.ikisci.org/installation"
 PREFLIGHT_ROLE = "iki_preflight"
 PREFLIGHT_SECRET = "iki-db-preflight"  # noqa: S105 - a Secret's name
 #: The backend worker's approved registration token, which the installer makes once Iki's
-#: database is migrated (ADR 0401), and the CA bundle the worker trusts, if not the public
+#: database is migrated (ADR 0402), and the CA bundle the worker trusts, if not the public
 #: CAs its image has.
 WORKER_TOKEN = "iki-worker-registration"  # noqa: S105 - a Secret's name
 WORKER_CA = "iki-worker-ca"
@@ -1350,7 +1350,7 @@ def traefik_config(settings: Settings) -> dict[str, Any]:
 def coredns_override(settings: Settings) -> dict[str, Any]:
     """Iki's pods reach Iki and bundled storage at their public names, through Traefik's
     Service, so their requests are checked against the same certificate browsers see: the
-    backend worker reaches Iki so (ADR 0401), and Iki's own pods its bundled store."""
+    backend worker reaches Iki so (ADR 0402), and Iki's own pods its bundled store."""
 
     def rule(name: str) -> str:
         return f"rewrite name exact {name} traefik.kube-system.svc.cluster.local answer auto\n"
@@ -1369,7 +1369,7 @@ def coredns_override(settings: Settings) -> dict[str, Any]:
 def worker_ca(
     settings: Settings, web_ca: bytes | None, object_ca: bytes | None, public: Callable[[], bytes]
 ) -> bytes | None:
-    """The CA bundle the backend worker trusts (ADR 0401), when the public CAs its image
+    """The CA bundle the backend worker trusts (ADR 0402), when the public CAs its image
     has aren't enough: it reaches Iki at its public name and the store at its endpoint,
     each by its own certificate. ``web_ca`` is the CA given for Iki's certificate, and
     ``object_ca`` an external store's; a bundled store has Iki's certificate. ``public``
@@ -2079,7 +2079,7 @@ def iki_values(
     service's settings now (State.secret_name). ``email_ca``: the mail server's CA has a
     Secret, which the installer makes exactly when one was given. ``worker``: the backend
     worker's registration token has its Secret, which the installer makes once Iki's
-    database is migrated, and the worker runs (ADR 0401); ``worker_ca``, with the CA
+    database is migrated, and the worker runs (ADR 0402); ``worker_ca``, with the CA
     bundle it trusts."""
     repository, digest = image_parts(release["server_image"])
     bundled_db = settings.database == "bundled"
@@ -2214,7 +2214,7 @@ def backend_workers(
     ca_secret: Callable[[str], str] | None,
 ) -> None:
     """One backend worker, which runs the first-party plugins' backend actions one at a
-    time (ADR 0401). It reaches Iki at its public name through Traefik, as browsers do, or
+    time (ADR 0402). It reaches Iki at its public name through Traefik, as browsers do, or
     on a machine without TLS, its web pods directly; ``ca_secret`` names the Secret of the
     CA bundle it trusts, if not the public CAs."""
     repository, digest = image_parts(release["worker_image"])
@@ -2763,7 +2763,7 @@ class ClusterTools:
 
     def worker_secrets(self, state: State) -> tuple[bool, bool]:
         """Whether the backend worker's token and its CA bundle have their Secrets: the
-        worker runs once the installer has made its token (ADR 0401)."""
+        worker runs once the installer has made its token (ADR 0402)."""
         if self.get("secret", "-n", NAMESPACE, WORKER_TOKEN) is None:
             return False, False
         return True, self.get("secret", "-n", NAMESPACE, state.secret_name(WORKER_CA)) is not None
@@ -3870,7 +3870,7 @@ class Installer(ClusterTools):
         ).stdout  # fmt: skip
 
     def start_worker(self) -> dict[str, Any]:
-        """The backend worker (ADR 0401), once Iki's database is migrated: an approved
+        """The backend worker (ADR 0402), once Iki's database is migrated: an approved
         backend-tier registration token, made through ``iki-server`` and kept in a Secret
         that only the installer and the worker's pod read, then the worker itself, which
         every later release of Iki keeps."""

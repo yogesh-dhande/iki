@@ -10,7 +10,7 @@ signed release manifest that names it read the same bytes and the same SHA-256.
 
 writes DIRECTORY/plugins.lock.yaml for HEAD and prints its SHA-256, with the machines
 the plugins' actions run on beside it: deploy/first-party/compute.yaml as Git tracks it
-there (ADR 0401). With --seed-cache, it
+there (ADR 0402). With --seed-cache, it
 also fetches HEAD from this checkout into the bare cache `iki deploy build` reads first
 under CACHE_HOME (its XDG_CACHE_HOME, iki_cli.fetch), so the build needs no network for
 Iki's repository and can build a commit that isn't pushed yet. The lockfile still names
@@ -28,7 +28,7 @@ from pathlib import Path
 
 #: Iki's repository, as a lab's lockfile names it for Iki's own plugins (ADR 0113).
 REPOSITORY = "https://github.com/yogesh-dhande/iki.git"
-#: The first-party images' compute templates and bindings, beside the lock (ADR 0401).
+#: The first-party images' compute templates and bindings, beside the lock (ADR 0402).
 COMPUTE = "deploy/first-party/compute.yaml"
 #: A first-party plugin's directory: its short name, as ``iki/<name>``.
 SHORT_NAME = re.compile(r"[a-z][a-z0-9_]*")

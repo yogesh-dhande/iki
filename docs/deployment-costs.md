@@ -54,7 +54,7 @@ with a 1 GiB limit. Its minimum is 10.5 GiB of RAM, with 10 GiB of it
 available. With bundled PostgreSQL, file storage and scanning, the running
 application pods request 6,108 MiB on the smallest machine, 2,048 MiB of it
 for the worker that runs backend actions
-([ADR 0401](adr/0401-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)).
+([ADR 0402](adr/0402-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)).
 The database requests its shared_buffers plus 512 MiB, and both grow with
 the machine ([ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md)).
 The other pods' limits add up to 10.75 GiB. The database's limit is the RAM

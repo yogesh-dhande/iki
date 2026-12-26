@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Wait for the verified server index and graph report from Publish images for this tag, and
-# the verified first-party server and worker indexes (ADRs 0400 and 0401), which go in
+# the verified first-party server and worker indexes (ADRs 0400 and 0402), which go in
 # OUTPUT/first-party-server and OUTPUT/first-party-worker.
 set -euo pipefail
 

@@ -2068,7 +2068,7 @@ def test_a_check_that_doesnt_ask_the_database_says_it_checked_the_settings(
     assert "database" not in problem
 
 
-# --- The backend worker (ADR 0401) ------------------------------------------------------------
+# --- The backend worker (ADR 0402) ------------------------------------------------------------
 
 
 def worker_of(docs: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, str | None]]:
@@ -2239,7 +2239,7 @@ def test_the_worker_gets_the_ca_iki_was_installed_with(
 
 
 def test_the_preflight_keeps_memory_for_the_worker() -> None:
-    # The worker's pod may use what its one job may (ADR 0401), beside everything else.
+    # The worker's pod may use what its one job may (ADR 0402), beside everything else.
     assert preflight.BACKEND_WORKER_MEMORY == 2 * preflight.GIB
     assert preflight.MIN_MEMORY_TOTAL == preflight.HEADROOM + preflight.DATABASE_FLOOR
     assert preflight.HEADROOM == 8.5 * preflight.GIB

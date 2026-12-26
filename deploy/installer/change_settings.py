@@ -677,7 +677,7 @@ class ChangeSettings(install.ClusterTools):
         candidate.state.steps["tls"] = candidate.state.steps.get("tls", {}) | detail
 
     def merge_worker_ca(self, candidate: Candidate) -> None:
-        """The backend worker trusts the CAs of the services it reaches (ADR 0401): Iki's
+        """The backend worker trusts the CAs of the services it reaches (ADR 0402): Iki's
         certificate's, and an external store's, which the changes may replace."""
         if self.get("secret", "-n", NAMESPACE, install.WORKER_TOKEN) is None:
             return

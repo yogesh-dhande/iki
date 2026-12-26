@@ -383,7 +383,7 @@ container started with `--network host`.
   structure and alignment tools and antibody numbering, run in images of
   their own on a deployment with a container tier: on one machine, they say
   so where you'd run them.
-  [ADR 0401](adr/0401-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)
+  [ADR 0402](adr/0402-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)
   explains the choice.
 
 Before reporting readiness, the installer checks Iki's readiness endpoint

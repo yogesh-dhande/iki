@@ -1,6 +1,6 @@
 # 0400. A one-machine installation runs every first-party plugin
 
-- Status: Accepted (a backend run on one machine runs on the installation's own worker, amended by [0401](0401-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md))
+- Status: Accepted (a backend run on one machine runs on the installation's own worker, amended by [0402](0402-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md))
 - Date: 2026-12-25
 - Amends: [0357](0357-stock-deployments-record-an-explicit-empty-plugin-lock.md)
   (the installer runs a first-party image, not a stock one),
@@ -80,7 +80,7 @@ a worker, by its size. Self-hosted runs keep `needs_worker`.
 The second step runs the backend actions on the same machine, from a
 first-party worker image of the same release, and says that a
 container-tier action needs a deployment with a container tier
-([ADR 0401](0401-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)).
+([ADR 0402](0402-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)).
 
 ## Consequences
 

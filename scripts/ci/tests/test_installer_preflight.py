@@ -400,7 +400,7 @@ def test_a_managed_guests_plan_says_iki_stays_on_the_laptop(
 
 def test_the_laptop_guest_holds_the_servers_minimum_and_fits_a_16_gb_laptop() -> None:
     """iki-personal gives its guest the server's minimum, in whole GiB, beside what macOS or
-    Windows keeps; a 16 GB laptop reports 15.5 GiB or more (ADR 0401)."""
+    Windows keeps; a 16 GB laptop reports 15.5 GiB or more (ADR 0402)."""
     root = Path(__file__).resolve().parents[3]
     plan = (root / "worker/crates/iki-personal/src/plan.rs").read_text()
     guest = int(re.search(r"pub const MIN_MEMORY_GIB: u64 = (\d+);", plan)[1])  # type: ignore[index]

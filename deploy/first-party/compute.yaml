@@ -1,4 +1,4 @@
-# The machines the first-party images run actions on (ADR 0401): one backend worker, the
+# The machines the first-party images run actions on (ADR 0402): one backend worker, the
 # size of the largest job a first-party backend action asks for (the protein plugin's
 # structure imports, 2 GiB), with a scratch disk for its files. The release builds the
 # first-party server image with this file beside its plugin lock, and the one-machine

@@ -2,7 +2,7 @@ name: Publish images
 
 # Builds the server and worker images, first-party plugins' images (ADR 0065), and
 # the first-party server and worker images, each with every first-party plugin, that
-# the installer runs (ADRs 0400 and 0401), for amd64 and arm64 on native runners, scans each
+# the installer runs (ADRs 0400 and 0402), for amd64 and arm64 on native runners, scans each
 # platform image, then publishes each as a multi-arch image that is:
 #   - signed with cosign (keyless: the signature is bound to this workflow's
 #     GitHub OIDC identity, so there is no signing key to leak);
@@ -530,7 +530,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
-      # The release manifest names these indexes as the installer's images (ADRs 0400, 0401).
+      # The release manifest names these indexes as the installer's images (ADRs 0400, 0402).
       - name: Match the signed first-party index to both verified platform builds
         if: endsWith(matrix.image, '-first-party') && github.ref_type == 'tag'
         env:

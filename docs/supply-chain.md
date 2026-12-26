@@ -39,7 +39,7 @@ the same lock and `deploy/worker.Dockerfile`, and with the compute file that
 binds their backend environments to the installer's one worker
 (`deploy/first-party/compute.yaml`). The installer runs it beside the server,
 and the manifest names it as `first_party.worker_image_digest`
-([ADR 0401](adr/0401-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)).
+([ADR 0402](adr/0402-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md)).
 It verifies the same way, with `IMAGE=ghcr.io/$OWNER/iki-worker-first-party`.
 
 First-party plugins whose container-tier actions need more than a Python

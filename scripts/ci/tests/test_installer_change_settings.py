@@ -248,7 +248,7 @@ class Lab:
         )  # fmt: skip
 
     def worker_on(self) -> None:
-        """The same installation, with its backend worker (ADR 0401): it trusts the CA of
+        """The same installation, with its backend worker (ADR 0402): it trusts the CA of
         Iki's certificate, and the public CAs this machine has for the external store."""
         roots = self.paths.root / install.PUBLIC_ROOTS
         roots.parent.mkdir(parents=True, exist_ok=True)

@@ -55,7 +55,7 @@ class Release(TypedDict):
     chart_sha256: str
     #: The server with every first-party plugin, pinned to the release commit (ADR 0400).
     server_image: str
-    #: Its backend worker, with the same plugins and their environments built (ADR 0401).
+    #: Its backend worker, with the same plugins and their environments built (ADR 0402).
     worker_image: str
     #: The SHA-256 of that image's plugin lockfile, which upgrade preflight checks.
     plugin_lockfile_sha256: str
@@ -412,7 +412,7 @@ IKI_PODS_HEADROOM = 3072 * MIB
 #: The restore test's pods, which run beside Iki: its database at the floor, its object
 #: store, and the pod that verifies the copy.
 RESTORE_HEADROOM = 2048 * MIB
-#: The backend worker, which runs one action at a time (ADR 0401): the memory its pod is
+#: The backend worker, which runs one action at a time (ADR 0402): the memory its pod is
 #: limited to, the most a first-party backend action asks for.
 BACKEND_WORKER_MEMORY = 2 * GIB
 #: The least a database gets, and the restore test's database: what the installer's drills

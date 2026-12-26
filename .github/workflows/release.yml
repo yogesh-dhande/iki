@@ -1012,7 +1012,7 @@ jobs:
             --cert-identity "$SERVER_IDENTITY" --source-ref "$REF" --source-digest "$commit" \
             --predicate-type https://slsa.dev/provenance/v1
           # The installer's images: the server and its worker, each with every first-party
-          # plugin (ADRs 0400 and 0401).
+          # plugin (ADRs 0400 and 0402).
           declare -A first_party
           for kind in server worker; do
             first_party[$kind]=$(cat "$server/first-party-$kind/digest")
@@ -1052,7 +1052,7 @@ jobs:
           digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
           scripts/ci/server-release-anchor.sh iki-server:installer-dry-run > "$RUNNER_TEMP/anchor.json"
           # The same build again, from the cache, and the stock worker, as the layouts the
-          # first-party images start from (ADRs 0400 and 0401).
+          # first-party images start from (ADRs 0400 and 0402).
           "${build[@]}" --metadata-file "$RUNNER_TEMP/server-layout.json" \
             --output "type=oci,dest=$RUNNER_TEMP/server-layout,tar=false" .
           docker buildx build --platform linux/amd64 --file worker/Dockerfile \

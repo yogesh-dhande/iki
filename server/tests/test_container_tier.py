@@ -306,7 +306,7 @@ def test_a_deployment_without_a_container_tier_says_its_actions_need_one(
     world: World, customer_environment: None
 ) -> None:
     """Such as an installation on one machine, whose compute has backend machines alone
-    (ADR 0401): a container-tier action says what it needs before anything else, and isn't
+    (ADR 0402): a container-tier action says what it needs before anything else, and isn't
     queued to wait."""
 
     def backend_only(compute: dict[str, Any]) -> None:

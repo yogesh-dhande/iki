@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The installer drills' inputs, built from this commit: the first-party server and worker
-# images for ARCH twice (ADRs 0400 and 0401), as the release installed first (on images
+# images for ARCH twice (ADRs 0400 and 0402), as the release installed first (on images
 # under a revision of its own, so each pair differs) and the next one it upgrades to, in
 # one OCI layout (OUT/server) as one registry would serve them; and the installer archive
 # of each release, with its .sha256.

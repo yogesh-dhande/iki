@@ -289,7 +289,7 @@ def generate(
         "modules": inventory(root),
         "migration_anchor": {**identity, "path": path, "server_image_digest": server_image_digest},
         # The server and worker images with every first-party plugin, pinned to this commit,
-        # which the installer runs (ADRs 0400 and 0401): their lockfile is the one
+        # which the installer runs (ADRs 0400 and 0402): their lockfile is the one
         # first_party_lock.py writes.
         "first_party": {
             "server_image_digest": first_party_server_image_digest,

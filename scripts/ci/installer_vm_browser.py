@@ -16,7 +16,7 @@ beside STATE (STATE.passkey, private), as a laptop's authenticator keeps it: `si
 starts a browser with no session, holding only that passkey, and signs in with it, as
 the owner does after Iki restarts or upgrades. `compose` records a DNA sequence and runs
 the DNA plugin's backend action on it, on the installation's own worker, which reaches Iki
-inside the machine (ADR 0401), and reads back what it wrote. Runs with the Playwright that
+inside the machine (ADR 0402), and reads back what it wrote. Runs with the Playwright that
 uv.lock pins, in a virtual environment of its own.
 """
 
