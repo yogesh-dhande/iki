@@ -119,6 +119,7 @@ def test_the_structure_frame_runs_mol_star_and_nothing_else() -> None:
     assert "worker-src" not in csp and "frame-src" not in csp  # default-src 'none'
     assert page["X-Frame-Options"] == "SAMEORIGIN"
     assert page["Cross-Origin-Resource-Policy"] == "cross-origin"
+    assert page["X-DNS-Prefetch-Control"] == "off"
     assert page["Cache-Control"] == "no-cache"
 
 

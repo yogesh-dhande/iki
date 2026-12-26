@@ -2,6 +2,7 @@
 the security properties every Iki workload must have.
 """
 
+import asyncio
 import ipaddress
 import json
 import re
@@ -23,6 +24,7 @@ REQUIRED: dict[str, Any] = {
     "secretKey": {"existingSecret": "iki-secret-key"},
     "encryptionKeys": {"existingSecret": "iki-encryption-keys"},
     "database": {"existingSecret": "iki-db-app", "migrator": {"existingSecret": "iki-db-owner"}},
+    "forwardedAllowIps": "10.0.0.0/16",
 }
 
 Manifest = dict[str, Any]
@@ -476,6 +478,44 @@ def test_api_rate_limit_is_configurable() -> None:
         env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
         assert env["IKI_API_RATE_LIMIT_PER_MINUTE"] == "1300", name
         assert env["IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE"] == "700", name
+
+
+def client_seen(trusted: str, peer: str, forwarded: str) -> str:
+    """The client address the web pods' server (uvicorn, as `iki-server serve` runs it)
+    takes from a request its peer sent with this X-Forwarded-For."""
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    seen: list[str] = []
+
+    async def app(scope: dict[str, Any], *_: Any) -> None:
+        seen.append(scope["client"][0])
+
+    scope = {
+        "type": "http",
+        "scheme": "http",
+        "client": (peer, 40000),
+        "headers": [(b"x-forwarded-for", forwarded.encode()), (b"x-forwarded-proto", b"https")],
+    }
+    asyncio.run(ProxyHeadersMiddleware(app, trusted_hosts=trusted)(scope, None, None))  # type: ignore[arg-type]
+    return seen[0]
+
+
+def test_web_pods_read_forwarded_addresses_only_from_the_proxies_named() -> None:
+    proxies = web_env({"forwardedAllowIps": "10.0.0.0/16, 192.0.2.10"})
+    assert proxies["IKI_FORWARDED_ALLOW_IPS"] == "10.0.0.0/16,192.0.2.10"
+    # The proxies must be named: there's no default to forget.
+    message = render({"forwardedAllowIps": ""}, ok=False)
+    assert "forwardedAllowIps must name the proxies in front of Iki" in message
+    # And with https, never every address: a client would choose its own.
+    for every in ("*", "10.0.0.0/8,*", "0.0.0.0/0", "::/0"):
+        message = render({"forwardedAllowIps": every}, ok=False)
+        assert "forwardedAllowIps can't trust every address with https" in message, every
+    # On one machine with plain HTTP (development, a loopback install), nothing is between.
+    assert web_env({"https": False, "forwardedAllowIps": "*"})["IKI_FORWARDED_ALLOW_IPS"] == "*"
+    # What a client writes in X-Forwarded-For is never taken for its address.
+    trusted = proxies["IKI_FORWARDED_ALLOW_IPS"]
+    assert client_seen(trusted, "10.0.3.4", "6.6.6.6, 198.51.100.7") == "198.51.100.7"
+    assert client_seen(trusted, "198.51.100.7", "6.6.6.6") == "198.51.100.7"
 
 
 def test_client_worker_updates_are_configurable() -> None:
@@ -2156,6 +2196,13 @@ def test_the_aws_production_values_render_a_locked_down_deployment() -> None:
     web_in = named(docs, "NetworkPolicy", "iki-web-ingress")["spec"]["ingress"]
     peers = [p["ipBlock"]["cidr"] for rule in web_in for p in rule.get("from", [])]
     assert peers == ["10.40.192.0/22", "10.40.196.0/22", "10.40.200.0/22"]
+    # Web pods take forwarded addresses from those subnets alone. The ALB appends the
+    # address it was reached from, so that's each request's client, whatever the client
+    # wrote before it.
+    trusted = web_env(values)["IKI_FORWARDED_ALLOW_IPS"]
+    assert trusted == ",".join(peers)
+    assert client_seen(trusted, "10.40.196.17", "198.51.100.7") == "198.51.100.7"
+    assert client_seen(trusted, "10.40.196.17", "6.6.6.6, 198.51.100.7") == "198.51.100.7"
 
     # Pods with an AWS role reach the node's Pod Identity agent, and only they do.
     identity = named(docs, "NetworkPolicy", "iki-pod-identity")["spec"]
@@ -2222,6 +2269,14 @@ def test_the_gcp_production_values_render_a_locked_down_deployment() -> None:
     web_in = named(docs, "NetworkPolicy", "iki-web-ingress")["spec"]["ingress"]
     peers = [p["ipBlock"]["cidr"] for rule in web_in for p in rule.get("from", [])]
     assert peers == ["35.191.0.0/16", "130.211.0.0/22"]
+    # Web pods take forwarded addresses from Google's front ends alone. The load balancer
+    # appends the client's address and then its own, so the client is the one before it,
+    # whatever the client wrote first.
+    trusted = web_env(values)["IKI_FORWARDED_ALLOW_IPS"]
+    assert trusted == "35.191.0.0/16,130.211.0.0/22,203.0.113.10/32"
+    front_end, client = "35.191.8.9", "198.51.100.7"
+    assert client_seen(trusted, front_end, f"{client},203.0.113.10") == client
+    assert client_seen(trusted, front_end, f"6.6.6.6, {client},203.0.113.10") == client
     (web,) = named(docs, "Deployment", "iki-web")["spec"]["template"]["spec"]["containers"]
     (keep_alive,) = [e["value"] for e in web["env"] if e["name"] == "IKI_KEEP_ALIVE_SECONDS"]
     assert int(keep_alive) > 600

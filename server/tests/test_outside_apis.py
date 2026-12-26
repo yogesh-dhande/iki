@@ -27,6 +27,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+from django.conf import settings
 from django.test import Client, override_settings
 from django.utils import timezone
 from org_world import World, build_world
@@ -41,7 +42,7 @@ from test_workers import keep_connection, worker
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent, Via
 from iki_server.org.services import Refused
-from iki_server.runs import api_gateway, budgets, catalog, outside, reuse, services
+from iki_server.runs import api_gateway, budgets, catalog, outside, reuse, secrets, services
 from iki_server.runs.models import (
     ActionRun,
     ApiApproval,
@@ -490,9 +491,16 @@ def stand_in(tmp_path: Path) -> Iterator[StandIn]:
 
 
 def _through(
-    port: int, job: dict[str, Any], method: str, path: str, body: bytes = b""
+    port: int,
+    job: dict[str, Any],
+    method: str,
+    path: str,
+    body: bytes = b"",
+    *,
+    host: str = HOST,
 ) -> tuple[int, dict[str, str], bytes]:
-    """A command's call, through the proxy, trusting only its attempt's CA."""
+    """A command's call, through the proxy, trusting only its attempt's CA, with the Host
+    header it writes."""
     conversation, answer = connect(
         port,
         f"CONNECT {HOST}:443 HTTP/1.1\r\nHost: {HOST}:443\r\n"
@@ -502,7 +510,7 @@ def _through(
     context = ssl.create_default_context(cadata=job["job"]["apis"]["ca"])
     with context.wrap_socket(conversation, server_hostname=HOST) as tls:
         request = (
-            f"{method} {path} HTTP/1.1\r\nHost: {HOST}\r\nContent-Type: application/json\r\n"
+            f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\n"
             f"Accept-Encoding: gzip\r\nAuthorization: Bearer stolen\r\n"
             f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n"
         ).encode() + body
@@ -716,6 +724,86 @@ def test_a_call_whose_command_disconnects_is_recorded_with_what_it_cost(
     assert call.error.startswith("The command disconnected before the answer reached it in full")
     record = CostRecord.objects.get(kind=CostKind.API)
     assert (record.api, record.amount) == (API, Decimal("0.0200"))
+
+
+def _gateway_port(
+    world: World, deployment: Path, stand_in: StandIn, serving: Callable[..., int]
+) -> tuple[dict[str, Any], int, Any]:
+    """A leased attempt of an approved run, and the proxy's port with its gateway."""
+    approve(world)
+    made = hosted(world, consent=[API])
+    assert made.status_code == 201, made.content
+    job = worker(world).lease().json()
+    gateway = api_gateway.Gateway(str(deployment), client_tls=stand_in.trust())
+    return job, serving(networks=LOOPBACK, resolve=stand_in.resolve(), gateway=gateway), made
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_key_goes_only_to_the_apis_own_host_at_a_path_on_it(
+    world: World, deployment: Path, stand_in: StandIn, serving: Callable[..., int], s3: Any
+) -> None:
+    """Whatever Host the command writes, the API gets its own name; and a request target
+    that names another address is refused before anything is sent."""
+    job, port, _ = _gateway_port(world, deployment, stand_in, serving)
+    status, _, body = _through(port, job, "POST", "/v1/predictions", b"{}", host="other.example")
+    assert status == 201, body
+    (_, path, carried, _) = stand_in.requests[-1]
+    carried = {name.lower(): value for name, value in carried.items()}
+    assert (path, carried["host"], carried["authorization"]) == (
+        "/v1/predictions",
+        HOST,
+        f"Bearer {KEY}",
+    )
+
+    stand_in.requests.clear()
+    for target in ("https://other.example/v1/predictions", "*"):
+        method = "OPTIONS" if target == "*" else "POST"
+        status, _, body = _through(port, job, method, target, b"{}")
+        assert status == 400, body
+        assert b"names a path on its host" in body
+    assert stand_in.requests == []
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_key_is_read_as_one_line_and_never_quoted(
+    world: World,
+    deployment: Path,
+    stand_in: StandIn,
+    serving: Callable[..., int],
+    s3: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A key pasted with spaces around it is sent without them. A request the gateway
+    can't send is refused in words of its own: what refused it, which may quote the key,
+    reaches neither the command, the call's record, nor the run's page."""
+    secrets_dir = Path(settings.IKI_RUN_SECRETS_DIR)
+    (secrets_dir / "acme__protein.FOLD_API_KEY").write_text(f"  {KEY} \t\n")
+    job, port, made = _gateway_port(world, deployment, stand_in, serving)
+    status, _, body = _through(port, job, "POST", "/v1/predictions", b"{}")
+    assert status == 201, body
+    assert {k.lower(): v for k, v in stand_in.requests[-1][2].items()}["authorization"] == (
+        f"Bearer {KEY}"
+    )
+
+    monkeypatch.setattr(secrets, "api_key", lambda *_: f"{KEY} ")
+    status, _, body = _through(port, job, "POST", "/v1/predictions", b"{}")
+    assert status == 502, body
+    assert body.decode() == "Couldn't call FoldCloud: The request couldn't be sent as HTTP/1.1.\n"
+    failed = ApiCall.objects.get(kind="call", status=None)
+    assert failed.error == "The request couldn't be sent as HTTP/1.1."
+    page = api_as(world, "viewer").get(f"/runs/{made.json()['hrid']}/api-calls").json()
+    assert KEY not in json.dumps(page)
+
+
+@pytest.mark.django_db
+def test_a_key_with_a_control_character_counts_as_unset(world: World, deployment: Path) -> None:
+    secrets_dir = Path(settings.IKI_RUN_SECRETS_DIR)
+    for written in (f"{KEY}\x00", f"{KEY[:4]}\n{KEY[4:]}", f"{KEY}\x7f", f"{KEY}é"):
+        (secrets_dir / "acme__protein.FOLD_API_KEY").write_text(written)
+        assert secrets.api_key("acme/protein", "FOLD_API_KEY") is None, written
+        action = catalog.action(ACTION)
+        assert action is not None
+        assert "whose key this deployment hasn't set" in (outside.unavailable(action) or "")
 
 
 @pytest.mark.django_db

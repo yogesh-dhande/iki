@@ -1251,6 +1251,24 @@ def test_what_an_action_sends_is_checked(tmp_path: Path, action: str, code: str)
     assert only(make(tmp_path, action, files={"plugin.yaml": PLUGIN + API}), code)
 
 
+@pytest.mark.parametrize(
+    ("declares", "code"),
+    [
+        ("network: [fold.example.com]\n", "api-in-network"),
+        ("secrets: [FOLD_KEY]\n", "api-credential-is-secret"),
+        ("secrets: [FOLD_HOOK]\n", "api-credential-is-secret"),
+    ],
+)
+def test_an_action_that_lists_no_api_keeps_to_the_proxy_too(
+    tmp_path: Path, declares: str, code: str
+) -> None:
+    """The plugin's APIs are reached only through `apis` by every one of its actions: one
+    that doesn't list an API can't name its host or take its keys either."""
+    sibling = ACTION.replace("name: score", "name: export") + declares
+    files = {"plugin.yaml": PLUGIN + API, "actions/export.yaml": sibling}
+    assert only(make(tmp_path, ACTION + USES, files=files), code)
+
+
 def test_a_setup_build_cant_call_an_outside_api(tmp_path: Path) -> None:
     """A setup build belongs to the deployment: no project to approve an API for, nobody to
     consent, none to bill (ADR 0141). So it may neither name an API nor download from one's

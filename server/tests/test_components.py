@@ -145,6 +145,7 @@ def test_a_frame_runs_the_bridge_and_the_module_and_nothing_else() -> None:
     assert "frame-src" not in csp  # default-src 'none': no frames of its own
     assert page["X-Frame-Options"] == "SAMEORIGIN"
     assert page["Cross-Origin-Resource-Policy"] == "cross-origin"
+    assert page["X-DNS-Prefetch-Control"] == "off"
     assert page["Cache-Control"] == "public, max-age=31536000, immutable"
 
 

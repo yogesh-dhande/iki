@@ -8039,8 +8039,8 @@ class Plain401Problem(TypedDict):
 
 
 class Plain403Problem(TypedDict):
-    """A 403 problem that carries no more members: `forbidden`: You don't have permission to do that.; `insufficient_scope`: The token's scopes don't allow it.; `token_limited_to_projects`: The token is limited to some projects, and this reaches beyond them.; `csrf_failed`: A request signed in with the session lacked its CSRF token.; `web_only`: Only a person in Iki's web app can do this; tokens can't.; `worker_admission_required`: This worker needs Compute Admin approval.; `cannot_sign`: You can't sign this, as `detail` says.; `preflight_needs_every_project`: The preflight reads every project, so it needs an Org Admin."""
-    code: Literal['forbidden', 'insufficient_scope', 'token_limited_to_projects', 'csrf_failed', 'web_only', 'worker_admission_required', 'cannot_sign', 'preflight_needs_every_project']
+    """A 403 problem that carries no more members: `forbidden`: You don't have permission to do that.; `insufficient_scope`: The token's scopes don't allow it.; `token_limited_to_projects`: The token is limited to some projects, and this reaches beyond them.; `csrf_failed`: A request signed in with the session lacked its CSRF token.; `cross_site`: A request signed in with the session came from another site.; `web_only`: Only a person in Iki's web app can do this; tokens can't.; `worker_admission_required`: This worker needs Compute Admin approval.; `cannot_sign`: You can't sign this, as `detail` says.; `preflight_needs_every_project`: The preflight reads every project, so it needs an Org Admin."""
+    code: Literal['forbidden', 'insufficient_scope', 'token_limited_to_projects', 'csrf_failed', 'cross_site', 'web_only', 'worker_admission_required', 'cannot_sign', 'preflight_needs_every_project']
     #: What went wrong, for people.
     detail: str
     #: What's wrong, and where: a body field or a parameter.

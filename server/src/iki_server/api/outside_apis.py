@@ -105,7 +105,7 @@ def _out(api: OutsideApi, approvals: list[ApiApproval]) -> dict[str, Any]:
         "purpose": api.purpose,
         "credential": {
             "key": secrets.key(api.plugin, credential.secret),
-            "set": secrets.is_set(api.plugin, credential.secret),
+            "set": secrets.api_key_is_set(api.plugin, credential.secret),
             "header": credential.header,
             "description": credential.description,
         }

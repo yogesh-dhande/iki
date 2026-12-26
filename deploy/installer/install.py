@@ -86,6 +86,8 @@ INSTALLATION_LABEL = "installer.ikisci.org/installation"
 #: the candidate build against the live database through it (docs/upgrade-preflight.md).
 PREFLIGHT_ROLE = "iki_preflight"
 PREFLIGHT_SECRET = "iki-db-preflight"  # noqa: S105 - a Secret's name
+#: k3s's pod network, which Traefik's pods are in.
+POD_NETWORK = "10.42.0.0/16"
 TRAEFIK = {
     "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
     "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}},
@@ -2119,6 +2121,9 @@ def iki_values(
         # On this machine alone, browsers reach Iki at http://localhost, which they treat as
         # a secure context; nothing travels over a network.
         "https": not settings.loopback,
+        # Only Traefik reaches the web pods, from the pod network. It replaces whatever
+        # X-Forwarded-For a client sends with the address the client connected from.
+        "forwardedAllowIps": POD_NETWORK,
         "secretKey": {"existingSecret": "iki-secret-key"},
         "encryptionKeys": {"existingSecret": "iki-encryption-keys"},
         # The deployments whose bundles and moves it imports (ADR 0380), which an operator

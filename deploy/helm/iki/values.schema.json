@@ -175,8 +175,7 @@
       "type": "boolean"
     },
     "forwardedAllowIps": {
-      "type": "string",
-      "minLength": 1
+      "type": "string"
     },
     "log": {
       "type": "object",

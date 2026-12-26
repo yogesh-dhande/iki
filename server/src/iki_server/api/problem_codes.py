@@ -136,6 +136,7 @@ CODES: dict[str, Code] = {
         403, "The token is limited to some projects, and this reaches beyond them."
     ),
     "csrf_failed": Code(403, "A request signed in with the session lacked its CSRF token."),
+    "cross_site": Code(403, "A request signed in with the session came from another site."),
     "web_only": Code(403, "Only a person in Iki's web app can do this; tokens can't."),
     "not_found": Code(404, "There's nothing here, or you can't see it."),
     "deployment_read_only": Code(409, "The deployment is in read-only mode."),

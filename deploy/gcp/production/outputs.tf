@@ -15,6 +15,10 @@ locals {
   # The Gateway, and what it sends to.
   web     = { group = "", kind = "Service", name = "iki-web" }
   gateway = { group = "gateway.networking.k8s.io", kind = "Gateway", name = "iki" }
+  # The load balancer's proxies and health checkers, which reach web pods' addresses.
+  web_sources = var.internal ? concat([module.network.proxy_cidr], local.google_front_ends) : local.google_front_ends
+  # Its address: what clients connect to, and what backend workers and run pods reach.
+  web_address = var.internal ? google_compute_address.web[0].address : google_compute_global_address.web[0].address
 }
 
 output "helm_values" {
@@ -62,6 +66,10 @@ output "helm_values" {
     # Google's load balancers keep idle connections to pods for 600 seconds: pods must
     # keep them longer, or answer 502 now and then.
     web = { keepAliveSeconds = 620 }
+    # The load balancer adds "<client>,<its own address>" to X-Forwarded-For, and reaches
+    # pods from its proxies: with both trusted, each request's client is the address
+    # before the load balancer's, whatever the client wrote.
+    forwardedAllowIps = join(",", concat(local.web_sources, ["${local.web_address}/32"]))
     # Served through the Gateway in the gateway output, not an Ingress.
     ingress = { enabled = false }
     backendWorkers = {
@@ -82,11 +90,11 @@ output "helm_values" {
     }, try(var.vm_tier.server_url, "") == "" ? {} : { serverUrl = var.vm_tier.server_url })]...)
     networkPolicy = {
       # The load balancer's proxies and health checkers reach web pods' addresses.
-      ingressFrom = [for c in(var.internal ? concat([module.network.proxy_cidr], local.google_front_ends) : local.google_front_ends) : { ipBlock = { cidr = c } }]
+      ingressFrom = [for c in local.web_sources : { ipBlock = { cidr = c } }]
       egress = {
         # Backend workers and run pods reach the server at publicUrl: the load balancer's
         # own address, and nothing else on the internet (ADR 0155).
-        server   = { ports = [443], to = [{ ipBlock = { cidr = "${var.internal ? google_compute_address.web[0].address : google_compute_global_address.web[0].address}/32" } }] }
+        server   = { ports = [443], to = [{ ipBlock = { cidr = "${local.web_address}/32" } }] }
         database = { to = [for cidr in local.database.cidrs : { ipBlock = { cidr = cidr } }] }
         # Cloud Storage and IAM (signing URLs), at private.googleapis.com, where the VPC's
         # DNS sends them.

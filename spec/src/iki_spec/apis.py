@@ -245,6 +245,7 @@ class _Rules:
         used: set[str] = set()
         for name, action in self.plugin.actions.items():
             source = self.loaded.action_sources[name]
+            self.keeps_apis_to_the_proxy(action, source)
             for use in action.apis:
                 used.add(use.name)
                 self.use(action, use, source)
@@ -351,6 +352,32 @@ class _Rules:
                 hint=f"Give `{name}` `type: string` and `format: hostname`.",
             )
 
+    def keeps_apis_to_the_proxy(self, action: Action, source: Document) -> None:
+        """Every action of the plugin, whether or not it lists an API, reaches the plugin's
+        outside APIs only through `apis`, and never takes their keys as run secrets."""
+        secrets = {s.name: n for n, s in enumerate(action.secrets)}
+        for api in self.plugin.apis.values():
+            if api.host in action.network:
+                self.add(
+                    "api-in-network",
+                    f"`{api.host}` is {api.label}'s host, so runs reach it only through `apis`: "
+                    "that's how the proxy adds its key and records each call.",
+                    source,
+                    ("network", action.network.index(api.host)),
+                    hint="Drop it from `network`, and list the API under `apis`.",
+                )
+            credential = api.credential
+            for secret in (credential.secret if credential else None, _hook_secret(api)):
+                if secret is not None and secret in secrets:
+                    self.add(
+                        "api-credential-is-secret",
+                        f"`{secret}` is {api.label}'s, which the egress proxy uses: a run's "
+                        "command never gets it.",
+                        source,
+                        ("secrets", secrets[secret]),
+                        hint="Drop it from `secrets`.",
+                    )
+
     def use(self, action: Action, use: ApiUse, source: Document) -> None:
         path: Path = ("apis", use.name)
         api = self.plugin.apis.get(use.name)
@@ -365,27 +392,6 @@ class _Rules:
                 or "Declare it under `apis:` in plugin.yaml.",
             )
             return
-        if api.host in action.network:
-            self.add(
-                "api-in-network",
-                f"`{api.host}` is {api.label}'s host, so runs reach it only through `apis`: "
-                "that's how the proxy adds its key and records each call.",
-                source,
-                ("network", action.network.index(api.host)),
-                hint="Drop it from `network`.",
-            )
-        credential = api.credential
-        secrets = {s.name: n for n, s in enumerate(action.secrets)}
-        for secret in (credential.secret if credential else None, _hook_secret(api)):
-            if secret is not None and secret in secrets:
-                self.add(
-                    "api-credential-is-secret",
-                    f"`{secret}` is {api.label}'s, which the egress proxy uses: a run's command "
-                    "never gets it.",
-                    source,
-                    ("secrets", secrets[secret]),
-                    hint="Drop it from `secrets`.",
-                )
         sends: Path = (*path, "sends")
         for name, wanted in use.inputs.items():
             put = action.inputs.get(name)

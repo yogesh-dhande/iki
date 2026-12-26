@@ -36,6 +36,7 @@ files:
   bucketAliases: {}
   bucket: iki-test-files-iki-test-project
   prefix: ""
+forwardedAllowIps: 35.191.0.0/16,130.211.0.0/22,203.0.113.10/32
 images:
   registryAliases: {}
 ingress:

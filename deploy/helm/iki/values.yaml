@@ -61,9 +61,14 @@ publicUrl: ""
 # http://localhost on the same machine (install.py --loopback), set this to false.
 https: true
 
-# Proxies whose X-Forwarded-For/-Proto headers are trusted. "*" is safe only
-# because the NetworkPolicy below admits traffic from the ingress alone.
-forwardedAllowIps: "*"
+# required: the proxies in front of Iki, whose X-Forwarded-For and -Proto headers
+# it reads, as comma-separated addresses and ranges: your load balancer's or
+# ingress controller's, such as "10.0.0.0/16". Iki takes a request's client as the
+# address nearest Iki in X-Forwarded-For that isn't one of these, and limits
+# sign-ins and records actions by it. With https, it can't be "*" (or 0.0.0.0/0,
+# ::/0): a client would then choose its own address. The cloud modules give their
+# load balancer's (deploy/gcp, deploy/aws), and the installer gives Traefik's.
+forwardedAllowIps: ""
 
 log:
   level: INFO

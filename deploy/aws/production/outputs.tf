@@ -11,6 +11,8 @@ locals {
     "backend-worker-token" = { name = "iki-backend-worker-token", key = "token" }
   }
   runs = module.cluster.node_pools["runs"]
+  # The ALB's subnets: it reaches web pods' addresses from its own there.
+  alb_subnets = var.internal ? module.network.private_subnet_cidrs : module.network.public_subnet_cidrs
 }
 
 output "helm_values" {
@@ -70,6 +72,9 @@ output "helm_values" {
         ])
       }, var.waf_acl_arn == null ? {} : { "alb.ingress.kubernetes.io/wafv2-acl-arn" = var.waf_acl_arn })
     }
+    # The ALB appends the address it was reached from to X-Forwarded-For: with its
+    # subnets trusted, that's each request's client, whatever the client wrote.
+    forwardedAllowIps = join(",", local.alb_subnets)
     backendWorkers = {
       nodeSelector = local.runs.node_selector
       tolerations  = local.runs.tolerations
@@ -81,7 +86,7 @@ output "helm_values" {
       # blocks and then gives no new pod a network (ADR 0372).
       ipFamilies = ["IPv4"]
       # The ALB sends to web pods' addresses from its own, in its subnets.
-      ingressFrom = [for c in(var.internal ? module.network.private_subnet_cidrs : module.network.public_subnet_cidrs) : { ipBlock = { cidr = c } }]
+      ingressFrom = [for c in local.alb_subnets : { ipBlock = { cidr = c } }]
       egress = merge({
         database = { to = [for c in local.database.cidrs : { ipBlock = { cidr = c } }] }
         # Pods with an AWS role reach the node's Pod Identity agent for its credentials.
