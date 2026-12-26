@@ -9,8 +9,10 @@ database or network is needed, so QA or an auditor can check one anywhere.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
@@ -298,10 +300,23 @@ def run_verify(
     except (reading.BundleError, OSError) as error:
         print(f"iki: {args.bundle} doesn't check out: {error}", file=err)
         return 1
-    verdict = _verdict(bundle, verified, trusting=bool(trusts), keys=bool(keys))
+    with contextlib.closing(verified):
+        return _report(args, bundle, verified, out, trusting=bool(trusts), keys=bool(keys))
+
+
+def _report(
+    args: argparse.Namespace,
+    bundle: Any,  # noqa: ANN401 - a reading.Bundle
+    verified: Sequence[Any],
+    out: TextIO,
+    *,
+    trusting: bool,
+    keys: bool,
+) -> int:
+    """What it found, a signature at a time: the verdicts are read back from disk."""
+    verdict = _verdict(bundle, verified, trusting=trusting, keys=keys)
     if args.json:
-        json.dump(_as_json(bundle, verified, verdict), out, indent=2, ensure_ascii=False)
-        out.write("\n")
+        _write_json(_as_json(bundle, verdict), (_signature(v) for v in verified), out)
         return 0 if verdict.valid else 1
     source = bundle.source
     if bundle.trusted_as is None:
@@ -344,7 +359,7 @@ class Verdict:
     why: str = ""
 
 
-def _verdict(bundle: Any, verified: list[Any], *, trusting: bool, keys: bool) -> Verdict:  # noqa: ANN401
+def _verdict(bundle: Any, verified: Sequence[Any], *, trusting: bool, keys: bool) -> Verdict:  # noqa: ANN401
     """A bundle checks out when its key is one given with --trust and each signature is
     valid. With only --key, its signatures are all that's checked: then it needs some."""
     signatures = all(v.valid for v in verified)
@@ -372,7 +387,8 @@ def _verdict(bundle: Any, verified: list[Any], *, trusting: bool, keys: bool) ->
     return Verdict(signatures, "signatures")
 
 
-def _as_json(bundle: Any, verified: list[Any], verdict: Verdict) -> dict[str, Any]:  # noqa: ANN401
+def _as_json(bundle: Any, verdict: Verdict) -> dict[str, Any]:  # noqa: ANN401
+    """The report's fields but its signatures, which :func:`_write_json` adds."""
     return {
         "bundle": {
             "id": bundle.manifest["id"],
@@ -383,16 +399,30 @@ def _as_json(bundle: Any, verified: list[Any], verdict: Verdict) -> dict[str, An
         "valid": verdict.valid,
         "checked": verdict.scope,
         **({"why": verdict.why} if verdict.why else {}),
-        "signatures": [
-            {
-                "id": v.id,
-                "record": v.record,
-                "hrid": v.hrid,
-                "manifestation": v.manifestation,
-                "status": v.status,
-                "valid": v.valid,
-                "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in v.checks],
-            }
-            for v in verified
-        ],
     }
+
+
+def _signature(v: Any) -> dict[str, Any]:  # noqa: ANN401 - an offline.Verified
+    return {
+        "id": v.id,
+        "record": v.record,
+        "hrid": v.hrid,
+        "manifestation": v.manifestation,
+        "status": v.status,
+        "valid": v.valid,
+        "checks": [{"name": c.name, "ok": c.ok, "detail": c.detail} for c in v.checks],
+    }
+
+
+def _write_json(report: dict[str, Any], signatures: Iterable[dict[str, Any]], out: TextIO) -> None:
+    """``report`` with its ``signatures`` last, as ``json.dump(..., indent=2)`` writes it,
+    one signature at a time."""
+    head = json.dumps({**report, "signatures": []}, indent=2, ensure_ascii=False)
+    assert head.endswith('"signatures": []\n}')  # noqa: S101 - json.dumps's layout
+    out.write(head[: -len("[]\n}")])
+    first = True
+    for signature in signatures:
+        text = json.dumps(signature, indent=2, ensure_ascii=False).replace("\n", "\n    ")
+        out.write(("[\n    " if first else ",\n    ") + text)
+        first = False
+    out.write("[]\n}\n" if first else "\n  ]\n}\n")
