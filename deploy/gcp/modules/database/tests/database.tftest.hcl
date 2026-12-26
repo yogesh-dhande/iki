@@ -100,6 +100,22 @@ run "record_values_stay_out_of_the_server_log" {
   }
 }
 
+# ADR 0395: Query Insights keeps normalized query text, its plans keep no constants, and Iki
+# sends every value as a bind parameter, so what it keeps for 7 days carries $1, never a value.
+run "query_insights_times_queries_by_their_text_alone" {
+  command = plan
+
+  assert {
+    condition = (
+      one(one(google_sql_database_instance.this.settings).insights_config).query_insights_enabled &&
+      one(one(google_sql_database_instance.this.settings).insights_config).query_string_length == 1024 &&
+      one(one(google_sql_database_instance.this.settings).insights_config).record_application_tags &&
+      one(one(google_sql_database_instance.this.settings).insights_config).record_client_address
+    )
+    error_message = "Query Insights should time queries by their first 1024 bytes of normalized text, with application tags and client addresses (ADR 0395)."
+  }
+}
+
 run "a_standby_publisher_keeps_record_values_out_of_the_server_log_too" {
   command = plan
 
