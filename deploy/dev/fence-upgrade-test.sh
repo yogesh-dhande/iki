@@ -71,6 +71,7 @@ allowedHosts: [iki.example.com]
 secretKey: {existingSecret: iki-secret-key}
 encryptionKeys: {existingSecret: iki-encryption-keys}
 database: {existingSecret: iki-db-app, migrator: {existingSecret: iki-db-owner}}
+forwardedAllowIps: 10.0.0.0/16
 backupHealth: {provider: gcp, database: iki-db, project: iki-project}
 EOF
 upgrade() {

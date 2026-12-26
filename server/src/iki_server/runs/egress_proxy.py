@@ -25,6 +25,7 @@ import asyncio
 import base64
 import contextlib
 import ipaddress
+import re
 import signal
 import socket
 import time
@@ -95,6 +96,13 @@ class Request:
     headers: dict[str, str]
 
 
+#: A host name in LDH form (RFC 1123): labels of up to 63 letters, digits and hyphens, none
+#: at a label's ends, and optionally the root's trailing dot.
+_LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+HOSTNAME = re.compile(rf"{_LABEL}(?:\.{_LABEL})*\.?")
+MAX_HOSTNAME = 253
+
+
 def parse_head(data: bytes) -> Request:
     lines = data.decode("latin-1").split("\r\n")
     parts = lines[0].split(" ")
@@ -113,7 +121,8 @@ def parse_head(data: bytes) -> Request:
 
 def connect_target(target: str) -> tuple[str, int]:
     """The host and port of ``CONNECT host:port``. Hosts are named, never addresses: an
-    action declares names."""
+    action declares names. A name is DNS's letters, digits and hyphens in dot-separated
+    labels, so it's what an upstream proxy reads, and only that."""
     host, colon, port = target.rpartition(":")
     if not colon or not port.isdigit() or not 0 < int(port) < 65536 or not host:
         raise Refused(400, "CONNECT needs a host and port, such as example.com:443.")
@@ -121,6 +130,10 @@ def connect_target(target: str) -> tuple[str, int]:
     with contextlib.suppress(ValueError):
         ipaddress.ip_address(bare)
         raise Refused(403, "Name the host: runs reach hosts by name, not by address.")
+    if len(host.removesuffix(".")) > MAX_HOSTNAME or not HOSTNAME.fullmatch(host):
+        raise Refused(
+            400, "CONNECT names a host such as example.com: letters, digits, hyphens and dots."
+        )
     return egress.normal(host), int(port)
 
 

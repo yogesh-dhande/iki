@@ -9,6 +9,13 @@
 {{- fail "web.activation requires a running task runner for schedules and housekeeping" }}
 {{- end }}
 {{- end }}
+{{- $proxies := splitList "," (nospace .Values.forwardedAllowIps) }}
+{{- if not (nospace .Values.forwardedAllowIps) }}
+{{- fail "forwardedAllowIps must name the proxies in front of Iki, such as your load balancer's addresses: Iki reads each client's address from what they forward" }}
+{{- end }}
+{{- if and .Values.https (or (has "*" $proxies) (has "0.0.0.0/0" $proxies) (has "::/0" $proxies)) }}
+{{- fail "forwardedAllowIps can't trust every address with https: name the proxies in front of Iki, such as your load balancer's ranges, or a client chooses the address Iki limits and records it by" }}
+{{- end }}
 {{- $cutoverReport := .Values.databaseCutover.reportSecret -}}
 {{- if and $cutoverReport (not (and .Values.recoveryMode .Values.recoveryVerificationOnly .Values.image.digest)) -}}
 {{- fail "databaseCutover.reportSecret requires recoveryMode, recoveryVerificationOnly and a digest-pinned image" -}}
@@ -72,7 +79,7 @@ spec:
               value: /etc/iki/database-cutover/report.json
             {{- end }}
             - name: IKI_FORWARDED_ALLOW_IPS
-              value: {{ .Values.forwardedAllowIps | quote }}
+              value: {{ join "," $proxies | quote }}
             {{- if .Values.runSecrets.existingSecret }}
             # Web pods hold run secrets to lease jobs, each with its own (ADR 0054).
             - name: IKI_RUN_SECRETS_DIR

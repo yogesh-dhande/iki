@@ -64,6 +64,7 @@ check-chart: ## Helm lint (strict) with the minimum required values
 	  --set environment=ci --set publicUrl=https://iki.example.com \
 	  --set 'allowedHosts={iki.example.com}' --set secretKey.existingSecret=s \
 	  --set encryptionKeys.existingSecret=e --set database.existingSecret=d \
+	  --set forwardedAllowIps=10.0.0.0/16 \
 	  --set database.migrator.existingSecret=m
 	helm lint --strict deploy/helm/iki -f deploy/dev/values-dev.yaml
 	helm lint --strict deploy/helm/iki -f deploy/dev/values-dev.yaml -f deploy/dev/fixtures/values.yaml

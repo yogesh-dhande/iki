@@ -112,6 +112,8 @@ def structure_frame(request: HttpRequest) -> HttpResponse:
     # Its document is no one's, so some browsers (Firefox) check its resource policy as
     # if another origin had asked. Who may frame it is frame-ancestors' to say: only Iki.
     response["Cross-Origin-Resource-Policy"] = "cross-origin"
+    # Nor does it look up names ahead of time: the frame reaches no host at all.
+    response["X-DNS-Prefetch-Control"] = "off"
     # A new build is a new module: browsers check back each time, and keep it otherwise.
     patch_cache_control(response, no_cache=True)
     return response

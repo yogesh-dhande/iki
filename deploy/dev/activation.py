@@ -196,6 +196,8 @@ def deploy(namespace: str, server: str, worker: str, inventory: list[dict[str, A
         "publicUrl": public_url(namespace),
         "allowedHosts": [f"{namespace}.localhost", worker_host],
         "https": False,
+        # The interceptor, in kind's pod network, is the proxy in front of the web pods.
+        "forwardedAllowIps": "10.244.0.0/16",
         "plugins": {"allowLocal": True},
         "secretKey": {"existingSecret": "iki-secret-key"},
         "encryptionKeys": {"existingSecret": "iki-encryption-keys"},

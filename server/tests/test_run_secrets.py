@@ -99,3 +99,21 @@ def test_actions_say_which_secrets_the_deployment_has_set_never_their_values(
     (kept / "acme__protein.UNIPROT_TOKEN").write_text("t0ken")
     assert declared()[0]["set"] is True
     assert "t0ken" not in str(declared())
+
+
+def test_an_outside_apis_key_and_webhook_secret_never_reach_a_command(kept: Path) -> None:
+    """They're the egress proxy's (ADR 0130), even for an action that declares them."""
+    for name in ("FOLD_API_KEY", "FOLD_WEBHOOK_SECRET", "LAB_TOKEN"):
+        (kept / f"acme__protein.{name}").write_text(f"{name.lower()}\n")
+    declared = ["FOLD_API_KEY", {"name": "FOLD_WEBHOOK_SECRET"}, "LAB_TOKEN"]
+    assert secrets.for_run("acme/protein", declared) == {"LAB_TOKEN": "lab_token"}
+
+
+def test_an_outside_apis_key_is_read_as_one_line_of_visible_characters(kept: Path) -> None:
+    file = kept / "acme__protein.FOLD_API_KEY"
+    file.write_text(" \tsk-live 1\r\n")
+    assert secrets.api_key("acme/protein", "FOLD_API_KEY") == "sk-live 1"
+    for written in ("sk\x00live", "sk\nlive", "sk\tlive", "sk\x7flive", "sk\u0085live", "skélive"):
+        file.write_text(written)
+        assert secrets.api_key("acme/protein", "FOLD_API_KEY") is None, repr(written)
+        assert not secrets.api_key_is_set("acme/protein", "FOLD_API_KEY")

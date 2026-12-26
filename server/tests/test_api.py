@@ -263,6 +263,29 @@ def test_unsafe_methods_need_the_csrf_token(world: World) -> None:
     assert api.post("/projects", body).status_code == 201
 
 
+def test_the_session_acts_only_for_requests_from_this_site(world: World) -> None:
+    """A page on another site can send a person's browser to Iki's API, cookie and all,
+    but nothing is done or recorded as them; their own navigation still works, and a
+    bearer token's requests are its own."""
+    from test_entity_exports import plasmid
+    from test_oauth import bearer, signed_in_token
+
+    made = plasmid(world)
+    export = f"/api/v1/entities/{made['id']}/export?format=genbank"
+    browser = world.browser("viewer")
+    before = AuditEvent.objects.count()
+    for path in (export, "/api/v1/me"):
+        got = browser.get(path, headers={"Sec-Fetch-Site": "cross-site"})
+        problem(got, 403, "cross_site")
+    assert AuditEvent.objects.count() == before
+    for site in ("same-origin", "same-site", "none"):
+        assert browser.get(export, headers={"Sec-Fetch-Site": site}).status_code == 200
+    assert browser.get(export).status_code == 200  # a browser that sends no Fetch Metadata
+    _, tokens = signed_in_token(world, "viewer", scope="read")
+    got = bearer(tokens["access_token"], "GET", "/me", headers={"Sec-Fetch-Site": "cross-site"})
+    assert got.status_code == 200, got.content
+
+
 def test_pages_carry_the_csrf_token_for_scripts(world: World) -> None:
     page = world.browser("viewer").get("/projects/")
     assert b'<meta name="csrf-token" content="' in page.content

@@ -27619,13 +27619,13 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
-        /** @description A 403 problem that carries no more members: `forbidden`: You don't have permission to do that.; `insufficient_scope`: The token's scopes don't allow it.; `token_limited_to_projects`: The token is limited to some projects, and this reaches beyond them.; `csrf_failed`: A request signed in with the session lacked its CSRF token.; `web_only`: Only a person in Iki's web app can do this; tokens can't.; `worker_admission_required`: This worker needs Compute Admin approval.; `cannot_sign`: You can't sign this, as `detail` says.; `preflight_needs_every_project`: The preflight reads every project, so it needs an Org Admin. */
+        /** @description A 403 problem that carries no more members: `forbidden`: You don't have permission to do that.; `insufficient_scope`: The token's scopes don't allow it.; `token_limited_to_projects`: The token is limited to some projects, and this reaches beyond them.; `csrf_failed`: A request signed in with the session lacked its CSRF token.; `cross_site`: A request signed in with the session came from another site.; `web_only`: Only a person in Iki's web app can do this; tokens can't.; `worker_admission_required`: This worker needs Compute Admin approval.; `cannot_sign`: You can't sign this, as `detail` says.; `preflight_needs_every_project`: The preflight reads every project, so it needs an Org Admin. */
         Plain403Problem: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            code: "cannot_sign" | "csrf_failed" | "forbidden" | "insufficient_scope" | "preflight_needs_every_project" | "token_limited_to_projects" | "web_only" | "worker_admission_required";
+            code: "cannot_sign" | "cross_site" | "csrf_failed" | "forbidden" | "insufficient_scope" | "preflight_needs_every_project" | "token_limited_to_projects" | "web_only" | "worker_admission_required";
             /** @description What went wrong, for people. */
             detail: string;
             /** @description What's wrong, and where: a body field or a parameter. */

@@ -37,7 +37,14 @@ from django.http import HttpRequest, HttpResponseBase, StreamingHttpResponse
 from iki_server.accounts.models import User
 from iki_server.accounts.session_policy import AUTHENTICATED_AT, passive
 from iki_server.api.problems import Problem, response
-from iki_server.api.security import ANONYMOUS_LIMIT, BearerAuth, _limit, limit_session, token_access
+from iki_server.api.security import (
+    ANONYMOUS_LIMIT,
+    BearerAuth,
+    _limit,
+    from_this_site,
+    limit_session,
+    token_access,
+)
 from iki_server.entities import access, comments, resolve
 from iki_server.notifications import services as notifications
 from iki_server.org import permissions
@@ -127,6 +134,7 @@ def _session(request: HttpRequest, user: Any) -> tuple[User, Check]:  # noqa: AN
     if not (user.is_authenticated and user.is_active):
         _limit(request, RateLimiter("api_anonymous", ANONYMOUS_LIMIT), client_key(request))
         raise Problem(401)
+    from_this_site(request)
     limit_session(request, user.pk)
     started = request.session.get(AUTHENTICATED_AT, 0)
     session = SessionCheck(

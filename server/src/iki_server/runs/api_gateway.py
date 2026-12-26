@@ -85,6 +85,10 @@ async def _db[**P, R](function: Callable[P, R], *args: P.args, **kwargs: P.kwarg
     return await call(function, *args, **kwargs)
 
 
+class _UnsendableError(Exception):
+    """The API's request couldn't be built from what the command sent and the key."""
+
+
 class _Reading:
     """What's kept of a body as it passes: its size and hash, and up to READ_LIMIT of it,
     or a streamed answer's first and last events, for what it reports."""
@@ -358,11 +362,19 @@ class Gateway:
         if method == "CONNECT" or any(k == "upgrade" for k, _ in headers):
             refuse(501, "Calls to outside APIs are plain HTTP/1.1 requests: no upgrades.")
             return upstream
+        if not request.target.startswith(b"/"):
+            # The key goes only to the API's own host: a call names a path on it, never
+            # another address.
+            refuse(400, f"A call to {api.label} names a path on its host, such as /v1/jobs.")
+            return upstream
         credential = target.credential
-        dropped = {*HOP_BY_HOP, "accept-encoding"}
+        dropped = {*HOP_BY_HOP, "accept-encoding", "host"}
         if credential is not None:
             dropped.add(credential[0].lower())
-        sending = [(k, v) for k, v in headers if k not in dropped]
+        # The API's own host, where the connection and its TLS go, whatever the command
+        # wrote.
+        sending = [("host", tunnel.host)]
+        sending += [(k, v) for k, v in headers if k not in dropped]
         sending.append(("accept-encoding", "identity"))
         if credential is not None:
             sending.append((credential[0], credential[1]))
@@ -398,11 +410,13 @@ class Gateway:
         try:
             if upstream is None:
                 upstream = await self._open(proxy, tunnel.host)
-            _send(
-                upstream.connection,
-                upstream.writer,
-                h11.Request(method=request.method, target=request.target, headers=sending),
-            )
+            try:
+                outgoing = h11.Request(
+                    method=request.method, target=request.target, headers=sending
+                )
+            except Exception:
+                raise _UnsendableError from None
+            _send(upstream.connection, upstream.writer, outgoing)
             while True:
                 event = await _next(client, reader)
                 if isinstance(event, h11.Data):
@@ -424,9 +438,17 @@ class Gateway:
         except Exception as error:
             from iki_server.runs.egress_proxy import Refused
 
-            if not isinstance(error, (Refused, OSError, TimeoutError, h11.ProtocolError)):
+            expected = (Refused, _UnsendableError, OSError, TimeoutError, h11.ProtocolError)
+            if not isinstance(error, expected):
                 logger.exception("egress.api_call_failed", job_id=str(tunnel.job_id))
-            why = error.why if isinstance(error, Refused) else f"{type(error).__name__}: {error}"
+            if isinstance(error, Refused):
+                why = error.why
+            elif isinstance(error, (_UnsendableError, h11.LocalProtocolError)):
+                # The text of what refused Iki's own request may quote its headers, the
+                # key among them: none of it is passed on.
+                why = "The request couldn't be sent as HTTP/1.1."
+            else:
+                why = f"{type(error).__name__}: {error}"
             if client.our_state in (h11.IDLE, h11.SEND_RESPONSE):
                 refuse(502, f"Couldn't call {api.label}: {why}")
             call.error = why

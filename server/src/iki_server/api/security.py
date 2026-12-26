@@ -148,6 +148,18 @@ class BearerAuth(HttpBearer):
         return user
 
 
+def from_this_site(request: HttpRequest) -> None:
+    """A request the browser's session signs comes from Iki's own pages, or from the person
+    opening it themselves: one another site's page started acts for no one (Fetch
+    Metadata). A bearer token isn't the browser's, so its requests needn't say."""
+    if request.headers.get("Sec-Fetch-Site", "").lower() == "cross-site":
+        raise Problem(
+            403,
+            "Iki's API takes your session only from Iki's own pages. Open this from Iki.",
+            code="cross_site",
+        )
+
+
 class SessionAuth(APIKeyCookie):
     """The browser session, with CSRF protection for unsafe methods."""
 
@@ -161,6 +173,7 @@ class SessionAuth(APIKeyCookie):
         if not (user.is_authenticated and user.is_active):
             _limit(request, RateLimiter("api_anonymous", ANONYMOUS_LIMIT), client_key(request))
             return None
+        from_this_site(request)
         if request.method not in SAFE_METHODS and check_csrf(request):
             raise Problem(
                 403,

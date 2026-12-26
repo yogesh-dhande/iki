@@ -203,6 +203,10 @@ and your compute admins to review changes, with `CODEOWNERS` if you use it.
   [GCP deployment guide](../gcp/production/README.md#3-the-clusters-controllers)
 - Point Argo CD or Flux at each deployment: the Iki chart at the version in
   `iki.yaml`, with `values.yaml` and `image.yaml` as value files.
+- Set `forwardedAllowIps` in each `values.yaml` to the addresses your ingress
+  controller's pods or load balancer reach Iki from. Iki takes each request's
+  client from the addresses they forward, and limits sign-ins and records
+  actions by it. With HTTPS, the chart refuses `*`.
 - Once Iki is up, the operator makes a backend-tier registration token by
   running `iki-server create_registration_token --operator "$USER" --tier backend --auto-approve --label ...`
   in a web pod (`--auto-approve` for unattended replacement pods). Only the

@@ -15,6 +15,8 @@ and HTTP Add-on 0.16.0. Set these chart values for release `iki` in namespace
 ```yaml
 publicUrl: https://iki.example.com
 allowedHosts: [iki.example.com]
+# The interceptor's pods, which forward each client's address: your pod network.
+forwardedAllowIps: "10.0.0.0/16"
 web:
   activation:
     enabled: true

@@ -1,6 +1,6 @@
 # 0130. Outside APIs are approved per project, called through the egress proxy, and recorded call by call
 
-- Status: Accepted
+- Status: Accepted (amended by [0409](0409-requests-in-and-out-of-iki-name-only-what-iki-trusts.md): a call goes to its API's host at a path, keys are read as one line, and every action of the plugin keeps to the proxy)
 - Date: 2026-11-18
 - Refines: [0053](0053-runs-reach-the-internet-through-an-egress-proxy.md),
   [0054](0054-run-secrets.md),
@@ -82,8 +82,9 @@ apis:
 ```
 
 The plugin's checks refuse an API on the self-hosted tier (Iki can't keep the
-key from the machine's owner), a host that's also under `network`, a
-credential that's also an action's secret, a `sends` naming a field its input
+key from the machine's owner), an API's host under any of the plugin's
+actions' `network`, its credential or webhook secret as any of their secrets
+(ADR 0409), a `sends` naming a field its input
 doesn't have, and a batchable action whose API parks (one job runs several
 runs). Hosts are exact names: an API is one service, not a domain.
 
@@ -138,9 +139,10 @@ key. For a host that's an API of the attempt's action, the egress proxy
 doesn't tunnel: it ends the TLS connection itself, reads each HTTP/1.1
 request, checks the project's approval, adds the credential header from the
 run secrets (`acme__hosted_models.FOLDCLOUD_API_KEY`, read at each call, so
-rotation is immediate), and makes the call over TLS it verifies. The key
-never enters the worker's machine, and it can only ever be sent to its API's
-host.
+rotation is immediate), and makes the call over TLS it verifies. The call
+names the API's host in `Host` and a path as its target, whatever the command
+wrote (ADR 0409). The key never enters the worker's machine, and it can only
+ever be sent to its API's host.
 
 So that the command trusts the proxy for those hosts, and nothing else:
 
