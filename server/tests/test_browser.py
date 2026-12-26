@@ -947,7 +947,7 @@ def test_a_compute_admin_registers_and_changes_self_hosted_machines(
     registration, _ = workers.create_registration(
         label="Lab 3",
         tier="self_hosted",
-        by=world.users["compute_admin"],
+        by=None,
         scope=workers.make_scope([world.team.pk], []),
         labels=["chromeleon"],
         auto_approve=True,
@@ -977,7 +977,6 @@ def test_a_compute_admin_registers_and_changes_self_hosted_machines(
         "section", has=page.get_by_role("heading", level=2, name="Registration tokens", exact=True)
     )
     tokens.get_by_role("textbox", name="What it’s for").fill("Lab 4")
-    tokens.get_by_role("combobox", name="Tier").select_option("self_hosted")
     tokens.get_by_role("checkbox", name="Structural Biology", exact=True).check()
     tokens.get_by_role("textbox", name="Labels").fill("gpu")
     assert_clean(page)
