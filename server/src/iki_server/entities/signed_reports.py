@@ -61,7 +61,7 @@ def snapshot(user: User, entity: Entity, number: int, export: ReportExport) -> d
     references: set[UUID] = set()
     for step in carried:
         evidence = [
-            _check(signatures, pk, index, entity, step, report, export, trusted)
+            _check(signatures, pk, index, entity, step, report, export, trusted, names)
             for index, pk in enumerate(step.signatures)
         ]
         approvals = [item for item in evidence if item is not None]
@@ -106,14 +106,22 @@ def _check(
     report: Any,  # noqa: ANN401 - arbitrary JSON report
     export: ReportExport,
     trusted: dict[str, str],
+    names: FieldNames,
 ) -> dict[str, Any] | None:
     signature = found.get(pk)
+    if signature is None:
+        raise Unissued("A signature in this report's issuance could not be verified.")
+    try:
+        changes = services.since(signature, entity)
+    except proof.Unexplained as error:
+        raise Unissued("The report needs verified history of what was done to it.") from error
     if (
-        signature is None
-        or signature.entity_id != step.entity_id
+        signature.entity_id != step.entity_id
         or signature.revision + 1 != step.number
         or signature.index != index
-        or signature.field != step.state_field
+        # The field it signed, and the one the revision set, as the type names them now.
+        or proof.named_now(signature.field, changes)
+        != names.current(step.state_field, step.history_seen)
         or signature.state != step.state_to
         or not all(check.ok for check in services.verify(signature, trusted))
     ):
@@ -124,7 +132,6 @@ def _check(
     if document["change"].get("reversal"):
         return None
     try:
-        changes = services.since(signature, entity)
         # What was signed, named and in the units as the record's fields are now.
         content = proof.migrated(json.loads(signature.content), changes)
     except proof.Unexplained as error:

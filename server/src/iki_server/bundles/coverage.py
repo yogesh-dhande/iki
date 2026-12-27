@@ -26,9 +26,14 @@ Models are named by their app label and class, as Django names them.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
 from django.apps import apps
 from django.db import models
 
+from iki_spec import schemas
 from iki_spec.naming import plugin_of_label
 
 #: What a project's work hangs off.
@@ -210,12 +215,500 @@ DEPLOYMENT: dict[str, str] = {
 
 NOT_YET: dict[str, str] = {}
 
+
+@dataclass(frozen=True)
+class Columns:
+    """How a carried table's rows are written: where in ``bundle/v2.json`` (``line``, a JSON
+    pointer to the schema each row is written as, which a bundle's reader checks every line
+    against, unknown properties refused), the columns written under another name there
+    (``named``: the column, then the path of properties from ``line`` it's written at), and
+    each column that isn't written (``left``), with why: ``rebuilt:`` when an import works
+    it out again from what's carried, ``deployment:`` when it's the deployment's own. Every
+    other column is written as a property of ``line`` by its own name."""
+
+    line: str
+    named: Mapping[str, str] = field(default_factory=dict)
+    left: Mapping[str, str] = field(default_factory=dict)
+
+
+_D = "/$defs/"
+#: A row's own ID, where the line it's in says which it is.
+_ROW = "rebuilt: an import gives the row an ID of its own; the line it's written in says which"
+_IN = "rebuilt: the line it's written in"
+_HERE = "rebuilt: the project it's imported into"
+_IMPORT = "rebuilt: the import that brings it"
+
+#: Each carried table's columns: :data:`CARRIED` and :data:`UNKEYED` alike.
+COLUMNS: dict[str, Columns] = {
+    "iki_amounts.Amount": Columns(_D + "amountLedger"),
+    "iki_amounts.Movement": Columns(
+        _D + "amountLedger/properties/movements/items", left={"entity": _IN}
+    ),
+    "iki_audit.AuditEvent": Columns(
+        _D + "auditEvent",
+        named={
+            "target_type": "target/type",
+            "target_id": "target/id",
+            "target_label": "target/label",
+        },
+        left={
+            "project": _HERE,
+            "team": "deployment: one of this deployment's teams",
+            "team_name": "deployment: which team of the deployment held the project",
+            "client_ip": "deployment: an address on the source's network",
+            "oauth_client": "deployment: an OAuth client registered there; `agent` names the "
+            "software that acted",
+        },
+    ),
+    "iki_entities.CommentThread": Columns(_D + "commentThread"),
+    "iki_entities.CommentMessage": Columns(
+        _D + "commentThread/properties/messages/items", left={"thread": _IN}
+    ),
+    "iki_entities.CommentVersion": Columns(
+        _D + "commentThread/properties/messages/items/properties/versions/items",
+        left={
+            "id": _ROW,
+            "message": _IN,
+            "imported_event": "rebuilt: the source event `event` names, as audit.ndjson brings it",
+        },
+    ),
+    "iki_entities.CommentMention": Columns(
+        _D + "commentThread/properties/messages/items/properties/mentions",
+        left={
+            "id": _ROW,
+            "message": _IN,
+            "recipient": "rebuilt: each person the list names",
+        },
+    ),
+    "iki_entities.Entity": Columns(
+        _D + "entity",
+        left={
+            "owner_project": _HERE,
+            "registry": "rebuilt: its type's registry here",
+            "superseded_by": "deployment: a registry entry's replacement is its registry's "
+            "here; a record that moved names the entry it held (a revision's `moved_from`)",
+            "superseded_at": "deployment: with `superseded_by`",
+            "identity_hash": "rebuilt: from its identity values, as its type has them here",
+            "revision": "rebuilt: its revisions' count",
+            "locked_by": "rebuilt: from its state fields' values, as its states lock it here",
+            "released_review_revision": "rebuilt: from the request lines that delivered it",
+            "updated_at": "rebuilt: its last revision's time",
+            "purged_at": "deployment: a purged record doesn't go",
+        },
+    ),
+    "iki_entities.Revision": Columns(
+        _D + "revision",
+        named={"state_field": "state/field", "state_from": "state/from", "state_to": "state/to"},
+        left={
+            "entity": _IN,
+            "bundle_import": _IMPORT,
+            "history_seen": "rebuilt: an import writes it in its fields' names now "
+            "(`renamed`), as of this deployment's migrations",
+            "project": "rebuilt: an entry's revision made through the bundle's project is made "
+            "through the one it's imported into",
+        },
+    ),
+    "iki_entities.Folder": Columns(_D + "folder", left={"project": _HERE}),
+    "iki_entities.FolderPlacement": Columns(
+        _D + "folder/properties/records",
+        left={
+            "id": _ROW,
+            "project": _HERE,
+            "folder": _IN,
+            "membership": "rebuilt: the record's link to the project it's imported into",
+        },
+    ),
+    "iki_entities.Intake": Columns(_D + "serviceIntake", left={"project": _HERE}),
+    "iki_entities.IntakeSource": Columns(
+        _D + "serviceIntake/properties/sources/items",
+        left={"intake": _IN, "project": "rebuilt: the project its name and slug find here"},
+    ),
+    "iki_entities.NotebookCapture": Columns(_D + "notebookCapture"),
+    "iki_entities.NotebookCaptureRow": Columns(
+        _D + "notebookCapture/properties/rows/items", left={"capture": _IN}
+    ),
+    "iki_entities.NotebookEdit": Columns(_D + "notebookEdit"),
+    "iki_entities.NotebookRunSnapshot": Columns(_D + "runSnapshot"),
+    "iki_entities.NotebookStepWork": Columns(
+        _D + "stepWork",
+        left={
+            "imported": "rebuilt: what of its run or batch didn't come, kept by the import "
+            "that brings it",
+        },
+    ),
+    "iki_entities.ProjectDashboard": Columns(_D + "projectDashboard", left={"project": _HERE}),
+    "iki_entities.Request": Columns(_D + "serviceRequest", named={"entity": "request"}),
+    "iki_entities.RequestLine": Columns(
+        _D + "serviceRequest/properties/lines/items", left={"request": _IN}
+    ),
+    "iki_entities.RequestLineEvent": Columns(
+        _D + "serviceRequest/properties/lines/items/properties/events/items", left={"line": _IN}
+    ),
+    "iki_entities.RequestLineResult": Columns(
+        _D + "serviceRequest/properties/lines/items/properties/results/items",
+        left={"line": _IN},
+    ),
+    "iki_files.File": Columns(
+        _D + "file",
+        named={
+            "blob": "sha256",
+            "acquired_on": "acquired/on",
+            "acquired_at": "acquired/at",
+            "acquired_from": "acquired/source",
+        },
+        left={
+            "project": _HERE,
+            "stated_text": "rebuilt: from `facts` and `read_groups`, for finding the file",
+        },
+    ),
+    "iki_files.Registration": Columns(
+        _D + "file/properties/registered",
+        named={"storage_uri": "uri", "object_version": "version"},
+        left={
+            "id": "rebuilt: the file's registration is its own row here",
+            "project": _HERE,
+            "created_by": "rebuilt: the file's",
+            "agent": "rebuilt: the file's",
+            "name": "rebuilt: the file's",
+            "media_type": "rebuilt: the file's",
+            "acquired_at": "rebuilt: the file's `acquired`",
+            "size": "rebuilt: the file's",
+            "file": _IN,
+            "expected_sha256": "rebuilt: a registration that went ready held the bytes it "
+            "expected, which the file's `sha256` gives",
+            "checked_blob": "rebuilt: the file's bytes, checked again against `sha256`",
+            "source_etag": "rebuilt: a copied registration's bytes go as Iki's own file",
+            "recovery": "rebuilt: with `source_etag`",
+            "recovery_warning": "deployment: what this deployment told who registered it",
+            "state": "rebuilt: only a ready registration's file goes",
+            "error": "rebuilt: with `state`",
+            "created_at": "rebuilt: the file's",
+            "expires_at": "deployment: how long this deployment would check it",
+            "finished_at": "deployment: when this deployment's check of it ended",
+        },
+    ),
+    "iki_files.CollectionRule": Columns(
+        _D + "collectionRow/oneOf/0",
+        left={
+            "project": _HERE,
+            "worker": "deployment: a collector of this deployment's (`workers` names them)",
+            "heartbeat_at": "deployment: when its collector here last said it was watching",
+            "backlog": "deployment: what its collector here had still to collect",
+            "error": "deployment: what stopped its collector here",
+            "quiet_notified": "deployment: whom this deployment told it had gone quiet",
+            "approved_at": "deployment: approving an imported rule here runs a new preview",
+            "started_at": "deployment: with `approved_at`",
+            "preview_id": "deployment: with `approved_at`",
+            "preview_at": "deployment: with `approved_at`",
+            "folder_missing": "deployment: what its collector here found",
+            "paused": "deployment: why it can't collect here, until an admin edits it",
+        },
+    ),
+    "iki_files.CollectionRuleVersion": Columns(
+        _D + "collectionRow/oneOf/0/properties/editions/items", left={"rule": _IN}
+    ),
+    "iki_files.CollectionSource": Columns(_D + "collectionRow/oneOf/2"),
+    "iki_files.Collection": Columns(
+        _D + "collectionRow/oneOf/3",
+        left={
+            "upload": "deployment: the upload here that brought its bytes",
+            "registration": "deployment: the registration here that pinned it; `file` names "
+            "the file",
+        },
+    ),
+    "iki_files.CollectionAcquisition": Columns(_D + "collectionRow/oneOf/1"),
+    "iki_files.CollectionFlag": Columns(_D + "collectionRow/oneOf/4"),
+    "iki_files.CollectionLink": Columns(
+        _D + "collectionRow/oneOf/3/properties/link", left={"collection": _IN}
+    ),
+    "iki_reviews.Assignment": Columns(
+        _D + "reviewAssignments/properties/assignments/items", left={"entity": _IN}
+    ),
+    "iki_reviews.Choice": Columns(
+        _D + "procedureVersion/properties/choices/items",
+        left={"id": _ROW, "project": _HERE, "procedure": _IN},
+    ),
+    "iki_reviews.Composition": Columns(
+        _D + "procedureVersion/properties/composition",
+        left={"id": _ROW, "procedure": _IN, "project": _HERE, "bundle_import": _IMPORT},
+    ),
+    "iki_runs.ActionRun": Columns(
+        _D + "run",
+        named={
+            "batch": "linked/batch",
+            "workflow": "linked/workflow",
+            "workflow_step": "linked/workflow/step",
+            "reused_from": "linked/reused_from",
+            "reproduces": "linked/reproduces",
+            "follows": "linked/follows",
+            "imported": "origin",
+        },
+        left={
+            "project": _HERE,
+            "credential": "deployment: the token or session here it was launched with; `via`, "
+            "`client` and `agent` say how",
+            "preauthorisation": "deployment: a service account's spending allowance here",
+            "reserved_cost": "deployment: what this deployment's budget held for it",
+            "environment_image_pull_secret": "deployment: a Kubernetes Secret here; "
+            "`environment_image` names the image by digest",
+            "labels": "deployment: which of this deployment's machines may lease it; each "
+            "attempt's `worker_labels` say what its worker had",
+            "volumes": "rebuilt: its last attempt's `volumes`",
+            "reuse_key": "deployment: what identical runs here reuse (ADR 0057): a run that "
+            "ran elsewhere is reproduced, never reused",
+            "cancel_requested_at": "deployment: a stop asked of it while it ran here; "
+            "audit.ndjson carries the request (`run.cancel_requested`)",
+            "cancel_requested_by": "deployment: with `cancel_requested_at`",
+        },
+    ),
+    "iki_runs.RunInput": Columns(
+        _D + "runInput",
+        named={"entry_revision": "entry/revision"},
+        left={"id": _ROW, "run": _IN},
+    ),
+    "iki_runs.RunInclusion": Columns(
+        _D + "runInclusion",
+        named={"entry_revision": "entry/revision"},
+        left={"id": _ROW, "run": _IN},
+    ),
+    "iki_runs.RunEffect": Columns(
+        _D + "run/properties/effects/items",
+        named={"entry_revisions": "entry/revisions"},
+        left={"id": _ROW, "run": _IN},
+    ),
+    "iki_runs.Lineage": Columns(_D + "runLineage", left={"id": _ROW, "run": _IN}),
+    "iki_runs.ExternalOrigin": Columns(
+        _D + "run/properties/origins/items", left={"id": _ROW, "run": _IN}
+    ),
+    "iki_runs.EntityMaking": Columns(
+        _D + "run/properties/made_with/items",
+        left={
+            "id": _ROW,
+            "run": _IN,
+            "by": "rebuilt: `made_with` is Iki's own record; a source's statements are worked "
+            "out again from `origins`' `made`",
+            "kind": "rebuilt: Iki's own is computational",
+            "method": "rebuilt: with `by`",
+            "origin": "rebuilt: with `by`",
+        },
+    ),
+    "iki_runs.RunFile": Columns(
+        _D + "run/properties/files/items",
+        left={"run": _IN, "created_at": "deployment: when this deployment recorded it"},
+    ),
+    "iki_runs.Job": Columns(
+        _D + "run/properties/attempts/items",
+        left={
+            "run": _IN,
+            "project": _HERE,
+            "priority": "deployment: its place in this deployment's queue",
+            "labels": "deployment: which of this deployment's workers may lease it; "
+            "`worker_labels` say what its worker had",
+            "template": "deployment: a compute template of this deployment's; `resources` say "
+            "what its machine had",
+            "lifecycle": "deployment: with `template`",
+            "lease_token": "deployment: its worker's lease here",
+            "lease_expires_at": "deployment: with `lease_token`",
+            "progress": "deployment: how far it had got, while it ran here",
+            "progress_message": "deployment: with `progress`",
+            "usage_started_at": "deployment: this deployment's accounting of its machine's time",
+            "usage_ended_at": "deployment: with `usage_started_at`",
+            "usage_exit_code": "deployment: with `usage_started_at`; `state` and `error` say "
+            "how it ended",
+            "packed_into": "deployment: the job here a worker held for a batch's runs (ADR "
+            "0055); each run's own attempt says how it went",
+            "input_files": "deployment: the files its worker here could download; `files` "
+            "lists those the run read",
+            "outside": "deployment: whether this deployment's spent budget holds it",
+            "gateway": "deployment: certificates for this deployment's egress proxy",
+            "scan_wait_started_at": "deployment: a wait for this deployment's file scans",
+            "scan_wait_ended_at": "deployment: with `scan_wait_started_at`",
+            "scan_wait_files": "deployment: with `scan_wait_started_at`",
+        },
+    ),
+    "iki_runs.JobLog": Columns(
+        _D + "run/properties/attempts/items/properties/log",
+        left={
+            "id": _ROW,
+            "job": _IN,
+            "offset": "rebuilt: an import keeps the log as one piece",
+            "text": "rebuilt: the attempt's `log`, its pieces in order",
+            "created_at": "rebuilt: the attempt's `finished_at`",
+        },
+    ),
+    "iki_runs.RunOutput": Columns(
+        _D + "run/properties/attempts/items/properties/output", left={"job": _IN, "run": _IN}
+    ),
+    "iki_runs.ApiCall": Columns(
+        _D + "run/properties/api_calls/items",
+        named={"currency": "cost/currency"},
+        left={
+            "id": _ROW,
+            "run": _IN,
+            "recovery_id": "deployment: how this deployment's proxy matched its record again",
+            "park": "deployment: the wait here on the outside API's job",
+            "created_at": "deployment: when this deployment recorded it; `started_at` says when "
+            "it was made",
+        },
+    ),
+    "iki_runs.RunApproval": Columns(
+        _D + "run/properties/approval",
+        left={
+            "id": _ROW,
+            "project": _HERE,
+            "enablement": "deployment: the trigger's enabling event; audit.ndjson carries it",
+            "trigger": "deployment: one of this deployment's triggers",
+            "expires_at": "deployment: until when a person here could decide",
+            "refer_to": "deployment: whom this deployment asked",
+            "reason": "deployment: why this deployment's budget needed a person's decision",
+        },
+    ),
+    "iki_runs.ApiConsent": Columns(
+        _D + "run/properties/consent",
+        left={"id": _ROW, "project": _HERE, "launched": "rebuilt: the run's action"},
+    ),
+    "iki_signatures.Signature": Columns(
+        _D + "signature",
+        named={"entity": "record", "read_through": "since"},
+        left={
+            "signer_ref": "rebuilt: the signer as `document` names them",
+            "bundle_import": _IMPORT,
+            "history_seen": "rebuilt: an import reads its record's history through what "
+            "migrations did since (`since`), as of this deployment's",
+        },
+    ),
+    "iki_signatures.Withdrawal": Columns(
+        _D + "signature/properties/withdrawn",
+        named={"withdrawn_at": "at"},
+        left={"signature": _IN},
+    ),
+    "iki_signatures.ForeignSigningKey": Columns(
+        "/properties/signing_keys/items",
+        named={"public": "key"},
+        left={
+            "id": _ROW,
+            "sealed": "deployment: sealed with this deployment's own encryption keys",
+            "bundle_import": _IMPORT,
+            "created_at": "deployment: when this deployment first trusted it",
+        },
+    ),
+    "iki_storage.Container": Columns(
+        _D + "storageLedger/properties/container", left={"entity": _IN}
+    ),
+    "iki_storage.Place": Columns(_D + "storageLedger/properties/place", left={"entity": _IN}),
+    "iki_storage.Event": Columns(
+        _D + "storageLedger/properties/events/items", left={"entity": _IN}
+    ),
+    "iki_storage.Receipt": Columns(
+        _D + "serviceRequest/properties/receipts/items",
+        left={"request": _IN, "project": "rebuilt: the request's service"},
+    ),
+    "iki_storage.ReceiptLine": Columns(
+        _D + "serviceRequest/properties/receipts/items/properties/lines/items",
+        left={"receipt": _IN},
+    ),
+    "iki_storage.ObservationEvent": Columns(
+        _D + "reconciliation/properties/observations/items",
+        left={"receipt": _IN, "reconciliation": _IN},
+    ),
+    "iki_storage.Reconciliation": Columns(_D + "reconciliation"),
+    "iki_storage.ReconciliationLine": Columns(
+        _D + "reconciliation/properties/lines/items", left={"reconciliation": _IN}
+    ),
+    "iki_searches.SavedSearch": Columns(_D + "savedSearch", left={"project": _HERE}),
+    "iki_runs.ProjectCalculation": Columns(_D + "calculationSetting", left={"project": _HERE}),
+    "iki_runs.ProjectTrigger": Columns(
+        _D + "projectTrigger",
+        left={
+            "project": _HERE,
+            "enablement": "deployment: the event that turned it on here; audit.ndjson carries it",
+        },
+    ),
+    "iki_runs.TriggerFiring": Columns(
+        _D + "projectTrigger/properties/firings/items", left={"trigger": _IN}
+    ),
+    "iki_spreadsheets.SavedMapping": Columns(_D + "savedMapping", left={"project": _HERE}),
+    "iki_spreadsheets.SpreadsheetImport": Columns(
+        _D + "spreadsheetImport",
+        left={
+            "project": _HERE,
+            "offset": "deployment: where this deployment's check of its rows had got",
+            "failures": "deployment: this deployment's tries at checking it",
+            "confirmation": "deployment: the event here that confirmed it; audit.ndjson carries it",
+            "rows_cleared": "deployment: whether this deployment cleared its preview's rows",
+        },
+    ),
+}
+
 CLASSES = {
     "carried": CARRIED,
     "rebuilt": REBUILT,
     "deployment": DEPLOYMENT,
     "not yet": NOT_YET,
 }
+
+
+def unaccounted() -> list[str]:
+    """Each carried table's columns that ``bundle/v2.json`` doesn't write where
+    :data:`COLUMNS` says, and that it doesn't say why not; and what it says that doesn't
+    hold: a path the schema hasn't, a reason of neither kind, or a column the table hasn't."""
+    schema = schemas.load("bundle")
+    out = []
+    for label in sorted({**CARRIED, **UNKEYED}):
+        columns = COLUMNS.get(label)
+        if columns is None:
+            out.append(f"{label}: say in COLUMNS where its rows are written")
+            continue
+        line = _properties(schema, _pointed(schema, columns.line))
+        names = {f.name for f in apps.get_model(label)._meta.concrete_fields}
+        for column, path in columns.named.items():
+            if not _has(schema, line, path.split("/")):
+                out.append(f"{label}.{column}: bundle/v2.json has no {path} at {columns.line}")
+        for column, why in columns.left.items():
+            if not why.startswith(("rebuilt: ", "deployment: ")):
+                out.append(f"{label}.{column}: say whether it's rebuilt or the deployment's")
+            if column in line:
+                out.append(f"{label}.{column}: it's written, so it isn't left")
+        out.extend(
+            f"{label}.{column}: the table has no such column"
+            for column in sorted({*columns.named, *columns.left} - names)
+        )
+        out.extend(
+            f"{label}.{column}: write it in its line, or say why it's rebuilt or the "
+            "deployment's own"
+            for column in sorted(names - set(line) - set(columns.named) - set(columns.left))
+        )
+    out.extend(
+        f"{label}: not a carried table" for label in sorted(set(COLUMNS) - {*CARRIED, *UNKEYED})
+    )
+    return out
+
+
+def _pointed(schema: Mapping[str, Any], pointer: str) -> Any:  # noqa: ANN401 - JSON
+    node: Any = schema
+    for step in pointer.strip("/").split("/"):
+        node = node[int(step)] if isinstance(node, list) else node[step]
+    return node
+
+
+def _properties(schema: Mapping[str, Any], node: Any) -> dict[str, Any]:  # noqa: ANN401 - JSON
+    """An object schema's properties, through its ``$ref`` and every branch of its
+    ``anyOf`` or ``oneOf``."""
+    if not isinstance(node, dict):
+        return {}
+    if "$ref" in node:
+        return _properties(schema, _pointed(schema, node["$ref"].removeprefix("#")))
+    found = dict(node.get("properties", {}))
+    for branch in (*node.get("anyOf", ()), *node.get("oneOf", ())):
+        found.update(_properties(schema, branch))
+    return found
+
+
+def _has(schema: Mapping[str, Any], properties: dict[str, Any], path: list[str]) -> bool:
+    head, *rest = path
+    if head not in properties:
+        return False
+    return not rest or _has(schema, _properties(schema, properties[head]), rest)
 
 
 def unclassified() -> list[str]:

@@ -39,8 +39,9 @@ from iki_server.core.postgresql import cursors
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, notebook_references, notebooks, registry
 from iki_server.entities import services as entity_services
+from iki_server.entities.history import FieldNames
 from iki_server.entities.models import Entity, Revision
-from iki_server.entities.values import Part, Shape, shape
+from iki_server.entities.values import Part, Shape, reference_ids, shape
 from iki_server.files import storage
 from iki_server.files.models import Blob, File
 from iki_server.files.scan_state import statuses_for_blobs
@@ -399,11 +400,18 @@ def _collect(
     from iki_server.signatures import services as signatures
 
     references = found.outside.keys() | found.entities.keys() | found.entries.keys()
-    # An imported trigger's recorded reason can identify its firing subject even
-    # when the input remained on the source deployment.
-    for run in found.runs.values():
-        if run.via == "trigger" and run.imported:
-            references.update(uuid.UUID(p["entity"]) for p in run.imported.get("inputs") or [])
+    # What an imported run read where it ran, and didn't come here, goes with it as the
+    # source's facts (:func:`_origin`): whatever of it is here since is a record the
+    # exporter must be able to identify, as a trigger's recorded reason names its subject.
+    elsewhere = {
+        uuid.UUID(pin[key])
+        for run in found.runs.values()
+        if run.imported
+        for part, key in (("inputs", "entity"), ("included", "entity"), ("lineage", "parent"))
+        for pin in run.imported.get(part) or []
+    }
+    if elsewhere:
+        references.update(Entity.objects.filter(pk__in=elsewhere).values_list("pk", flat=True))
     # Each member's lines are written as they're read (ADR 0401): what they name is
     # gathered as they go, and nothing holds them all.
     written: dict[str, dict[str, Any]] = {}
@@ -690,6 +698,12 @@ def _found(
                     writing |= {
                         i for p, values in latest.items() for i in _in_document(parts[p], values)
                     }
+            # What a record's first revision kept of the identity as given (ADR 0138) names
+            # what its values do, read as its history is.
+            for type_name, submitted in Revision.objects.filter(
+                entity_id__in=[e.pk for e in histories], submitted__isnull=False
+            ).values_list("entity__type", "submitted"):
+                referred |= reference_ids(shape(type_name).fields(removed=True), submitted or {})
         if written:
             records = _documents_named(project, found, written)
             queue.extend(writing & records)
@@ -1172,8 +1186,12 @@ def _file(f: File) -> dict[str, Any]:
 
 
 def _entity(
-    entity: Entity, revisions: list[Revision], rows: list[tuple[Part, dict[str, Any]]]
+    entity: Entity,
+    revisions: list[Revision],
+    rows: list[tuple[Part, dict[str, Any]]],
+    names: FieldNames | None = None,
 ) -> dict[str, Any]:
+    names = names or FieldNames.for_type(entity.type, entry=entity.registry_id is not None)
     return {
         "id": str(entity.pk),
         "type": entity.type,
@@ -1183,13 +1201,23 @@ def _entity(
         "archived_at": _json(entity.archived_at),
         "has_been_locked": entity.has_been_locked,
         **({"entry": str(entity.entry_id)} if entity.entry_id is not None else {}),
-        "revisions": [_revision(r) for r in revisions],
+        "revisions": [_revision(r, names) for r in revisions],
         "history": _history_lines(rows),
     }
 
 
-def _revision(r: Revision) -> dict[str, Any]:
-    """A revision, an entity's or a registry entry's: who made it, when, how and why."""
+def _revision(r: Revision, names: FieldNames) -> dict[str, Any]:
+    """A revision, an entity's or a registry entry's: who made it, when, how and why. Its
+    fields and state field are named as it was written (ADR 0148), and ``renamed`` maps each
+    name a plugin's migration has renamed since to its name now (``names``), as its record's
+    history and values name it: so an import names them as the type does there, whose schema
+    is this one's. A record's first, of an entry its identity found, keeps the identity as
+    given (``submitted``, ADR 0138); a record that moved names the entry it held before
+    (``moved_from``, ADR 0115)."""
+    written = [*r.changed_fields, *([r.state_field] if r.state_field else [])]
+    renamed = {
+        name: now for name in written if (now := names.current(name, r.history_seen)) != name
+    }
     return {
         "id": str(r.pk),
         "number": r.number,
@@ -1211,6 +1239,9 @@ def _revision(r: Revision) -> dict[str, Any]:
             else {}
         ),
         **({"signatures": [str(i) for i in r.signatures]} if r.signatures else {}),
+        **({"renamed": renamed} if renamed else {}),
+        **({"submitted": _json(r.submitted)} if r.submitted is not None else {}),
+        **({"moved_from": str(r.moved_from_id)} if r.moved_from_id is not None else {}),
     }
 
 
@@ -1323,6 +1354,7 @@ def _entity_lines(
     """Each entity going, in order of ID, with its revisions and history, read as it's
     written: who made its revisions are noted in ``named``."""
     entities = found.entities.read(sorted(found.entities))
+    names = _Names()
     with cursors.consuming(_with_history(entities)) as streamed:
         for e, revisions, rows in streamed:
             named.revisions += len(revisions)
@@ -1330,7 +1362,7 @@ def _entity_lines(
             named.agents.update(r.agent_id for r in revisions)
             chain = amendments.get(e.pk)
             yield {
-                **_entity(e, revisions, rows),
+                **_entity(e, revisions, rows, names.of(e.type)),
                 **({"amendment_chain": _json(asdict(chain))} if chain is not None else {}),
             }
 
@@ -1340,6 +1372,7 @@ def _entry_lines(found: _Found, kept: set[uuid.UUID], named: _Named) -> Iterator
     (:func:`_entry_histories`): who registered it and made its revisions are noted in
     ``named``."""
     entries = found.entries.read(sorted(found.entries))
+    names = _Names()
     with cursors.consuming(_with_history(entries, having=lambda e: e.pk in kept)) as streamed:
         for e, revisions, rows in streamed:
             if e.pk not in kept:
@@ -1348,12 +1381,26 @@ def _entry_lines(found: _Found, kept: set[uuid.UUID], named: _Named) -> Iterator
             named.people.add(e.created_by_id)
             named.people.update(r.user_id for r in revisions)
             named.agents.update(r.agent_id for r in revisions)
-            yield _entry(e, (revisions, rows))
+            yield _entry(e, (revisions, rows), names.of(e.type, entry=True))
+
+
+@dataclass
+class _Names:
+    """Each type's field renames (:class:`FieldNames`), read once for every record of it."""
+
+    read: dict[tuple[str, bool], FieldNames] = field(default_factory=dict)
+
+    def of(self, type_name: str, *, entry: bool = False) -> FieldNames:
+        key = (type_name, entry)
+        if key not in self.read:
+            self.read[key] = FieldNames.for_type(type_name, entry=entry)
+        return self.read[key]
 
 
 def _entry(
     entry: Entity,
     history: tuple[list[Revision], list[tuple[Part, dict[str, Any]]]] | None = None,
+    names: FieldNames | None = None,
 ) -> dict[str, Any]:
     """A registry entry the bundle's records are of: its identity, derived values and facts,
     which an import registers, or finds registered, in its project's registry; and its
@@ -1369,7 +1416,10 @@ def _entry(
         line.update(
             created_at=entry.created_at.isoformat(),
             created_by=_json(entry.created_by_id),
-            revisions=[_revision(r) for r in revisions],
+            revisions=[
+                _revision(r, names or FieldNames.for_type(entry.type, entry=True))
+                for r in revisions
+            ],
             history=_history_lines(rows),
         )
     return line
@@ -1449,25 +1499,31 @@ def _run_chunk(found: _Found, ids: list[uuid.UUID]) -> list[dict[str, Any]]:
     order = {pk: n for n, pk in enumerate(ids)}
     runs = sorted(
         ActionRun.objects.filter(pk__in=ids).select_related(
-            "batch", "workflow", "reused_from", "reproduces", "approval", "consent"
+            "batch", "workflow", "reused_from", "reproduces", "follows", "approval", "consent"
         ),
         key=lambda run: order[run.pk],
     )
     inputs: dict[uuid.UUID, list[dict[str, Any]]] = {}
-    for i in RunInput.objects.filter(run_id__in=ids).order_by("run_id", "name", "position"):
+    read = list(RunInput.objects.filter(run_id__in=ids).order_by("run_id", "name", "position"))
+    through = list(
+        RunInclusion.objects.filter(run_id__in=ids).order_by(
+            "run_id", "input", "position", "field", "index"
+        )
+    )
+    entries = _entry_pins([*read, *through])
+    for i in read:
         inputs.setdefault(i.run_id, []).append(
             {
                 "name": i.name,
                 "position": i.position,
                 "entity": str(i.entity_id),
                 "revision": i.revision,
+                **({"entry": entries[i]} if i in entries else {}),
             }
         )
     # What their inputs' references named (ADR 0105): only runs that read any have them.
     included: dict[uuid.UUID, list[dict[str, Any]]] = {}
-    for c in RunInclusion.objects.filter(run_id__in=ids).order_by(
-        "run_id", "input", "position", "field", "index"
-    ):
+    for c in through:
         included.setdefault(c.run_id, []).append(
             {
                 "input": c.input,
@@ -1481,14 +1537,42 @@ def _run_chunk(found: _Found, ids: list[uuid.UUID]) -> list[dict[str, Any]]:
                 "index": c.index,
                 "entity": str(c.entity_id),
                 "revision": c.revision,
+                **({"entry": entries[c]} if c in entries else {}),
             }
         )
     effects: dict[uuid.UUID, list[dict[str, Any]]] = {}
-    for e in RunEffect.objects.filter(run_id__in=ids).order_by("id"):
-        if e.entity_id not in going:
-            continue
+    made = [
+        e for e in RunEffect.objects.filter(run_id__in=ids).order_by("id") if e.entity_id in going
+    ]
+    # The revisions each made of its record's registry entry (ADR 0115), by number and ID.
+    entry_ids = {
+        (entry, number): str(pk)
+        for entry, number, pk in Revision.objects.filter(
+            entity_id__in={e.entry_id for e in made if e.entry_revisions},
+            number__in={n for e in made for n in e.entry_revisions},
+        ).values_list("entity_id", "number", "pk")
+    }
+    for e in made:
         effects.setdefault(e.run_id, []).append(
-            {"entity": str(e.entity_id), "kind": e.kind, "revision": e.revision}
+            {
+                "entity": str(e.entity_id),
+                "kind": e.kind,
+                "revision": e.revision,
+                **(
+                    {
+                        "entry": {
+                            "id": str(e.entry_id),
+                            "revisions": [
+                                {"revision": n, "revision_id": entry_ids[e.entry_id, n]}
+                                for n in e.entry_revisions
+                                if (e.entry_id, n) in entry_ids
+                            ],
+                        }
+                    }
+                    if e.entry_id is not None
+                    else {}
+                ),
+            }
         )
     lineage: dict[uuid.UUID, list[dict[str, Any]]] = {}
     for row in Lineage.objects.filter(run_id__in=ids).order_by("id"):
@@ -1543,8 +1627,12 @@ def _run_chunk(found: _Found, ids: list[uuid.UUID]) -> list[dict[str, Any]]:
     # Each attempt's output, as its command sent it: one that parked on an outside API's job
     # (ADR 0130) has its own, and the attempt that resumed it the results.
     outputs = {o.job_id: o for o in RunOutput.objects.filter(run_id__in=ids)}
+    # An imported run's attempts resumed as they did where it ran, as its import kept.
+    kept = {run.pk: run.imported.get("resumed", {}) for run in runs if run.imported}
     for job in (
-        Job.objects.filter(run_id__in=ids).select_related("worker").order_by("attempt", "id")
+        Job.objects.filter(run_id__in=ids)
+        .select_related("worker", "resumed_from__job", "resumes__job")
+        .order_by("attempt", "id")
     ):
         output = outputs.get(job.pk)
         log = "".join(
@@ -1563,11 +1651,18 @@ def _run_chunk(found: _Found, ids: list[uuid.UUID]) -> list[dict[str, Any]]:
                 # Whose own computer ran it, before self-hosted workers (ADR 0112).
                 "owner": None,
                 "volumes": job.volumes,
+                # The names of the secrets its worker was given (ADR 0054), and the labels
+                # its worker had when it leased it.
+                "secrets": job.secrets,
+                "worker_labels": job.worker_labels,
+                **_resumed(job, kept.get(job.run_id, {})),
                 "queued_at": job.queued_at.isoformat(),
                 "started_at": _json(job.started_at),
                 "finished_at": _json(job.finished_at),
                 "error": job.error,
                 "log": log,
+                # Bytes its worker sent: past the limit they're counted, not kept.
+                "log_size": max(job.log_size, len(log.encode())),
                 "output": (
                     {"document": output.document, "received_at": output.received_at.isoformat()}
                     if output is not None
@@ -1622,6 +1717,73 @@ def _run_chunk(found: _Found, ids: list[uuid.UUID]) -> list[dict[str, Any]]:
     ]
 
 
+def _resumed(job: Job, kept: dict[str, dict[str, int | None]]) -> dict[str, int | None]:
+    """Which earlier attempt's work an attempt carried on: the one whose checkpoint it
+    resumed from (ADR 0069), and the one that parked on an outside API's job it resumes
+    (ADR 0130), by attempt number, or None. An imported run's, as its import kept them."""
+    if str(job.attempt) in kept:
+        said = kept[str(job.attempt)]
+        return {"resumed_from": said.get("resumed_from"), "resumes": said.get("resumes")}
+    return {
+        "resumed_from": job.resumed_from.job.attempt if job.resumed_from is not None else None,
+        "resumes": job.resumes.job.attempt if job.resumes is not None else None,
+    }
+
+
+def _entry_pins(rows: list[RunInput | RunInclusion]) -> dict[Any, dict[str, Any]]:
+    """For each input or inclusion that read a record of a registry entry (ADR 0115): the
+    entry it read, as the record named it then, at the revision it read, by number and by
+    the revision's ID. An import maps the ID to the entry's history there."""
+    pinned = [r for r in rows if r.entry_revision is not None]
+    if not pinned:
+        return {}
+    records = Entity.objects.in_bulk({r.entity_id for r in pinned})
+    found = entity_services.entries_at(
+        [(records[r.entity_id], r.revision, r.entry_revision) for r in pinned]
+    )
+    wanted = {at for at in found if at is not None}
+    ids = {
+        (entry, number): pk
+        for entry, number, pk in Revision.objects.filter(
+            entity_id__in={entry for entry, _ in wanted},
+            number__in={number for _, number in wanted},
+        ).values_list("entity_id", "number", "pk")
+        if (entry, number) in wanted
+    }
+    return {
+        row: {"id": str(at[0]), "revision": at[1], "revision_id": str(ids[at])}
+        for row, at in zip(pinned, found, strict=True)
+        if at is not None and at in ids
+    }
+
+
+def _origin(run: ActionRun) -> dict[str, Any] | None:
+    """Where a run this deployment imported ran (ADR 0096), as the import kept it: the
+    deployment, by label and ID, and its HRID there; the deployments it came through, each
+    with its HRID there; what it read, through references and as parents, that didn't
+    come here; what it was tied to and who approved and agreed to it there, by name; each
+    attempt's worker there; and the entry revisions it read that no history here holds. So
+    a bundle of it from here carries the facts its first bundle did. None for a run that
+    ran here."""
+    kept = run.imported
+    if not kept:
+        return None
+    return {
+        "deployment": kept["from"],
+        "deployment_id": kept.get("deployment_id", ""),
+        "hrid": kept["hrid"],
+        "through": kept.get("through", []),
+        "linked": kept["linked"],
+        "approval": kept.get("approval"),
+        "consent": kept.get("consent"),
+        "inputs": kept.get("inputs", []),
+        "included": kept.get("included", []),
+        "lineage": kept.get("lineage", []),
+        "unpinned": kept.get("unpinned", []),
+        "workers": kept.get("workers", {}),
+    }
+
+
 def _run(run: ActionRun, **parts: list[dict[str, Any]]) -> dict[str, Any]:
     approval = run.approval
     workflow = run.workflow
@@ -1647,6 +1809,8 @@ def _run(run: ActionRun, **parts: list[dict[str, Any]]) -> dict[str, Any]:
         "plugin_version": run.plugin_version,
         "plugin_sha": run.plugin_sha,
         "spec": run.spec,
+        # How its spec is written: None for a run from before the marker.
+        "format_version": run.format_version,
         **({"reference_mask": run.reference_mask} if run.reference_mask else {}),
         "requested_by": _json(run.requested_by_id),
         "via": run.via,
@@ -1655,6 +1819,9 @@ def _run(run: ActionRun, **parts: list[dict[str, Any]]) -> dict[str, Any]:
         "reason": run.reason,
         "tier": run.tier,
         "environment": run.environment,
+        # The digest-pinned image it ran in, if the deployment supplied one: never the
+        # secret it was pulled with.
+        "environment_image": run.environment_image,
         "params": run.params,
         "plugin_settings": run.plugin_settings,
         **({"calendar": run.calendar} if run.calendar is not None else {}),
@@ -1677,6 +1844,8 @@ def _run(run: ActionRun, **parts: list[dict[str, Any]]) -> dict[str, Any]:
             ),
             "reused_from": _ref(run.reused_from),
             "reproduces": _ref(run.reproduces),
+            # The run whose results a calculation's run works out from (ADR 0310).
+            "follows": _ref(run.follows),
         },
         "approval": (
             {
@@ -1693,6 +1862,7 @@ def _run(run: ActionRun, **parts: list[dict[str, Any]]) -> dict[str, Any]:
             else None
         ),
         **agreed,
+        "origin": _origin(run),
         **parts,
     }
 
@@ -1713,6 +1883,14 @@ def _run_people(runs: Iterable[dict[str, Any]]) -> set[uuid.UUID]:
 
 def _run_agents(runs: Iterable[dict[str, Any]]) -> set[uuid.UUID]:
     found = {r["agent"] for r in runs} | {r["approval"]["agent"] for r in runs if r["approval"]}
+    # Where an imported run ran, the agents that asked for its approval and its consent.
+    found |= {
+        said["agent"]
+        for r in runs
+        if r["origin"]
+        for said in (r["origin"]["approval"], r["origin"]["consent"])
+        if said
+    }
     return {uuid.UUID(a) for a in found if a}
 
 

@@ -201,20 +201,21 @@ def _review(
     state = review.get("state") or {}
     carried = review.get("signatures") or []
     change = document.get("change") or {}
-    history_field = line["field"]
-    # ADR 0148. The state column in the bundle's history can have a new name.
+    # ADR 0148. The state column in the bundle's history can have a new name, and so can
+    # what the revisions say they set: each is compared as its type names it now.
     try:
-        for migration in proof.vouched(line.get("since"), line, trusted):
-            if migration.get("kind") == "rename" and migration.get("from") == history_field:
-                history_field = migration["to"]
+        history_field = proof.named_now(
+            line["field"], proof.vouched(line.get("since"), line, trusted)
+        )
     except (KeyError, proof.Unexplained):
         return  # Its record check already refused the unexplained history.
     reference = None
     if (
         review.get("kind") == "state_changed"
-        and state.get("field") == change.get("field")
+        and change.get("field") == line["field"]
+        and _now(review, state.get("field")) == history_field
         and state.get("to") == change.get("from")
-        and review.get("changed_fields") == [line["field"]]
+        and [_now(review, f) for f in review.get("changed_fields") or ()] == [history_field]
         and all(sid in verified and verified[sid].valid for sid in carried)
         and _only_state_changed(record, number, history_field, state)
     ):
@@ -229,7 +230,8 @@ def _review(
         delivered = revisions.get(number + 1, {})
         if (
             delivered.get("kind") != "state_changed"
-            or delivered.get("changed_fields") != [line["field"]]
+            or [_now(delivered, f) for f in delivered.get("changed_fields") or ()]
+            != [history_field]
             or not _only_state_changed(record, number + 1, history_field, change)
         ):
             reference = None
@@ -273,7 +275,7 @@ def _one(
         checks.append(proof.Check("record", False, "The bundle doesn't hold its record."))
     else:
         checks.append(_history_check(line, record, files, trusted, entries or {}))
-        carried = _carried(line, record, document)
+        carried = _carried(line, record, document, trusted)
         if carried is not None:
             checks.append(carried)
             status = "carried"
@@ -389,16 +391,26 @@ def _entry_signed(
 
 
 def _carried(
-    line: Mapping[str, Any], record: Mapping[str, Any], document: Mapping[str, Any]
+    line: Mapping[str, Any],
+    record: Mapping[str, Any],
+    document: Mapping[str, Any],
+    trusted: Mapping[str, str],
 ) -> proof.Check | None:
     for r in record.get("revisions", []):
         if line["id"] not in (r.get("signatures") or ()):
             continue
         moved = document.get("change") or {}
         made = r.get("state") or {}
-        ok = (int(r["number"]), made.get("field"), made.get("from") or "", made.get("to")) == (
+        # Both as the record's type names its fields now (ADR 0148): the revision's through
+        # what it says was renamed since it was written, the signature's through its since.
+        ok = (
+            int(r["number"]),
+            _now(r, made.get("field")),
+            made.get("from") or "",
+            made.get("to"),
+        ) == (
             int(line["revision"]) + 1,
-            moved.get("field"),
+            proof.named_now(str(moved.get("field")), _since(line, trusted)),
             moved.get("from") or "",
             moved.get("to"),
         )
@@ -410,6 +422,21 @@ def _carried(
             else f"Revision {r['number']} carries it, but isn't the change it signed.",
         )
     return None
+
+
+def _now(revision: Mapping[str, Any], name: Any) -> Any:  # noqa: ANN401 - a line's JSON
+    """A field a revision's line names as it was written, as its record's type names it now
+    (``renamed``)."""
+    return (revision.get("renamed") or {}).get(name, name) if isinstance(name, str) else name
+
+
+def _since(line: Mapping[str, Any], trusted: Mapping[str, str]) -> list[dict[str, Any]]:
+    """What was done to a signature's record since, vouched for by a trusted key; nothing if
+    no trusted key vouches for it, when its record check fails."""
+    try:
+        return proof.vouched(line.get("since"), line, trusted)
+    except (KeyError, proof.Unexplained):
+        return []
 
 
 def _parsed(text: str) -> dict[str, Any]:

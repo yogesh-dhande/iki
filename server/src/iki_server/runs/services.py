@@ -889,6 +889,12 @@ def reproduce(
     imported = original.imported or {}
     if imported.get("inputs") or imported.get("included"):
         raise included.Unavailable()
+    if imported.get("unpinned"):
+        # What it read of a registry entry is a revision no history here holds (ADR 0096).
+        raise Refused(
+            f"{original.hrid} read registry entry revisions this deployment doesn't hold, so "
+            "it can't be reproduced exactly here."
+        )
     why = reuse.blocked(
         original, plugin_sha(action.plugin), registry.plugins()[action.plugin].version
     )
