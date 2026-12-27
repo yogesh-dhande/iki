@@ -137,16 +137,16 @@ class WebhookOut(Schema):
 
 
 class WebhookCreated(WebhookOut):
-    secret: str = Field(
+    secret: str | None = Field(
         description=(
-            "The signing secret (Standard Webhooks, whsec_…). Shown only now: store it in "
-            "your receiver."
+            "The signing secret (Standard Webhooks, whsec_…). Store it in your receiver. "
+            "Iki shows it once and returns null on replay."
         )
     )
 
     @staticmethod
-    def resolve_secret(webhook: Webhook) -> str:
-        return str(webhook.new_secret)  # type: ignore[attr-defined]
+    def resolve_secret(webhook: Webhook) -> str | None:
+        return getattr(webhook, "new_secret", None)
 
 
 class WebhookIn(RequestBody):

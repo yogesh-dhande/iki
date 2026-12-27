@@ -66,8 +66,8 @@ def table(*rows: dict[str, Any], step_id: str | None = None) -> dict[str, Any]:
 def submit(api: Api, url: str, draft: dict[str, Any], key: str) -> Any:
     return api.post(
         url + "/submit",
-        {"idempotency_key": key, "edit": draft["edit"]},
-        headers=seen(draft["revision"]),
+        {"edit": draft["edit"]},
+        headers={**seen(draft["revision"]), "Idempotency-Key": key},
     )
 
 
@@ -108,8 +108,7 @@ def test_table_checks_cells_and_resumes_only_failed_rows(world: World) -> None:
     assert values["concentration"] == pytest.approx(1.25)
     assert values["tags"] == ["kinase", "screen"]
     assert partial["rows"][1]["status"] == "invalid"
-    assert response(submit(api, target, draft, key)) == partial
-    problem(submit(api, target, draft, str(uuid4())), 409, "refused")
+    assert response(submit(api, target, draft, key)) == response(api.get(target))
     assert [r["status"] for r in response(api.get(target))["rows"]] == ["submitted", "pending"]
 
     bad["cells"][0], bad["cells"][3] = "2.1 mg/mL", 96
@@ -128,6 +127,8 @@ def test_table_checks_cells_and_resumes_only_failed_rows(world: World) -> None:
             ],
         )
     )
+    problem(submit(api, target, draft, key), 422, "idempotency_key_reused")
+    key = str(uuid4())
     done = response(submit(api, target, draft, key))
     assert done["complete"]
     assert [r["status"] for r in done["rows"]] == ["submitted", "submitted"]
@@ -252,7 +253,7 @@ def test_result_permissions_follow_the_entry_and_result_types(world: World) -> N
 
 
 @pytest.mark.django_db(transaction=True)
-def test_simultaneous_submissions_with_the_same_key_make_one_result(world: World) -> None:
+def test_simultaneous_submissions_of_the_same_table_make_one_result(world: World) -> None:
     api = Api(world.browser("editor"))
     entry = make(
         world,
@@ -260,7 +261,6 @@ def test_simultaneous_submissions_with_the_same_key_make_one_result(world: World
         body=[{"kind": "table", "table": table(row(1000, "A1", None, 99, None))}],
     )
     draft = response(api.get(draft_path(entry) + "/draft"))
-    key = uuid4()
     block_id = UUID(draft["body"][0]["block_id"])
     start = Barrier(2)
 
@@ -272,7 +272,6 @@ def test_simultaneous_submissions_with_the_same_key_make_one_result(world: World
                 world.users["editor"],
                 entity,
                 block_id,
-                key=key,
                 revision=draft["revision"],
                 edit=draft["edit"],
                 reason="",

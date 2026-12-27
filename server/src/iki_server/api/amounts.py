@@ -357,10 +357,9 @@ def _draw_for_step(me: User, entity: Entity, payload: DrawIn) -> dict[str, Any]:
                 raise services.Wrong(
                     {"used_in": [f"isn't {step.entry.hrid}: a step's draw goes into its entry."]}
                 )
-        movement, _ = notebook_steps.draw(
+        movement = notebook_steps.draw(
             me,
             step,
-            entity,
             lambda entry: services.draw(
                 me,
                 entity,

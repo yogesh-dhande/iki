@@ -9,7 +9,7 @@ passes axe, in both themes, and fits a phone's width."""
 import re
 from decimal import Decimal
 from typing import Any, cast
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from org_world import World
@@ -143,11 +143,10 @@ def test_a_reader_sees_what_each_step_did_and_records_nothing(open_as: Any, worl
         ).entity,
     )
     thaw = next(b for b in notebooks.draft(entry)[1] if b["kind"] == "step")
-    step = notebook_steps.Step(entry, UUID(thaw["block_id"]), uuid4())
+    step = notebook_steps.Step(entry, UUID(thaw["block_id"]))
     notebook_steps.draw(
         editor,
         step,
-        lysate,
         lambda into: amounts.draw(
             editor,
             lysate,

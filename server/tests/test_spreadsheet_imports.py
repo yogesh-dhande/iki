@@ -780,7 +780,7 @@ def test_a_saved_mapping_maps_the_next_sheet_of_its_kind(world: World) -> None:
         {"name": "Plate reader export"},
         headers=seen(api.get(f"/spreadsheet-imports/{imported['id']}").json()),
     )
-    assert again.status_code == 422
+    assert problem(again, 409, "already_exists")["existing"] == {"id": saved.json()["id"]}
 
     # Next week's export, its columns in another order.
     moved = [[r[3], r[0], r[2], r[1], r[4]] for r in EUROPEAN]

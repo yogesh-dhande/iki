@@ -440,6 +440,15 @@ The API lives at `/api/v1` (ADR 0027), described by the OpenAPI document at
 roles, service accounts, teams, projects and project access, entities,
 actions and their runs, and your notifications. Live updates come from `/api/v1/events` (see below).
 
+To retry a create or launch, send the same `Idempotency-Key` header with the
+same request within 24 hours. Choose a fresh key for new work. Use 1 to 128
+visible ASCII characters excluding commas. A replay returns the resource
+as you can read it now, the original status and `Idempotent-Replayed: true`.
+Wait and retry on `409 in_progress`. A different request with that key
+gets `422 idempotency_key_reused`. MCP tools take `idempotency_key` alongside
+their other arguments. Both SDKs supply a key automatically. See
+[ADR 0412](../docs/adr/0412-a-retried-post-reads-the-resource-it-created.md).
+
 OpenAPI's `info.version` gives the Iki release. A deprecated operation,
 parameter or field has `deprecated: true`, `x-iki-deprecated-since` and
 `x-iki-use` (the replacement). The form stays through the end of the first

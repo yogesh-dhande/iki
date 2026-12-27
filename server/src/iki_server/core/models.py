@@ -1,5 +1,6 @@
 """Shared infrastructure tables."""
 
+from datetime import timedelta
 from typing import ClassVar
 from uuid import uuid4
 
@@ -32,6 +33,29 @@ class RateLimitCounter(models.Model):
 
     def __str__(self) -> str:
         return f"{self.key} @ {self.window_start:%H:%M}: {self.count}"
+
+
+class IdempotencyReceipt(models.Model):
+    """The durable identities a POST made, committed with the work (ADR 0412)."""
+
+    lifetime = timedelta(hours=24)
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    caller_id = models.UUIDField()
+    operation = models.CharField(max_length=100)
+    key = models.CharField(max_length=128)
+    digest = models.CharField(max_length=64)
+    status = models.PositiveSmallIntegerField()
+    # One [resource type, UUID] pair per result, in submission order for bulk work.
+    resources = models.JSONField()
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        db_table = "iki_idempotency_receipt"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["caller_id", "operation", "key"], name="iki_idempotency_key"
+            ),
+        ]
 
 
 class BackupHealth(models.Model):

@@ -4385,7 +4385,7 @@ export interface paths {
         };
         /**
          * Read a saved result table's submission status
-         * @description Find the submission key and result revisions after reopening the draft. Pending
+         * @description Find the submission and result revisions after reopening the draft. Pending
          *     rows have not been captured. Use the check operation to see current problems.
          */
         get: operations["get_notebook_result_table"];
@@ -4410,7 +4410,7 @@ export interface paths {
          * Submit or resume a notebook result table
          * @description Submit the saved table. Each successful row makes a record and keeps its exact
          *     result revision for review. If some rows fail, correct the pending rows in the draft
-         *     and retry with the same idempotency key and the new edit number. Already submitted
+         *     and submit the new edit with a new Idempotency-Key. Already submitted
          *     rows keep their records. A completed submission can be replayed with its original
          *     key and preconditions. Correct a submitted value through the record's API.
          */
@@ -11737,6 +11737,33 @@ export interface components {
             ids: string[];
             movement: components["schemas"]["MovementOut"];
         };
+        /** @description `already_exists` (409): The name is taken. When visible, existing identifies the object. */
+        AlreadyExistsProblem: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "already_exists";
+            /** @description What went wrong, for people. */
+            detail: string;
+            errors?: components["schemas"]["ProblemError"][];
+            existing?: {
+                hrid?: string;
+                /** Format: uuid */
+                id: string;
+            };
+            /** @description The request's ID, which helps an administrator find it. */
+            request_id?: string;
+            /**
+             * @description The HTTP status.
+             * @enum {integer}
+             */
+            status: 409;
+            /** @description The HTTP status's phrase. */
+            title: string;
+            /** @description `about:blank`. */
+            type: string;
+        };
         /** AmountIn */
         AmountIn: {
             /**
@@ -16122,7 +16149,7 @@ export interface components {
              * @description With `step`: the service project to send the request to, which must take its type from the entry's project.
              */
             send_to?: string | null;
-            /** @description For a request (ADR 0132) made from a notebook entry's step (ADR 0335): it's made in the entry's project and sent to `send_to` at once, and recorded against the step. A retry with the same key answers 200 with the request already sent, and `reused`. */
+            /** @description For a request (ADR 0132) made from a notebook entry's step (ADR 0335): it's made in the entry's project and sent to `send_to` at once, and recorded against the step. Retry with the same Idempotency-Key to read the sent request. */
             step?: components["schemas"]["NotebookStepIn"] | null;
             /**
              * Type
@@ -19943,6 +19970,28 @@ export interface components {
             agent: components["schemas"]["HookAgent"] | null;
             user: components["schemas"]["HookUser"];
         };
+        /** @description `idempotency_key_reused` (422): This Idempotency-Key already names another request. */
+        IdempotencyKeyReusedProblem: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "idempotency_key_reused";
+            /** @description What went wrong, for people. */
+            detail: string;
+            errors?: components["schemas"]["ProblemError"][];
+            /** @description The request's ID, which helps an administrator find it. */
+            request_id?: string;
+            /**
+             * @description The HTTP status.
+             * @enum {integer}
+             */
+            status: 422;
+            /** @description The HTTP status's phrase. */
+            title: string;
+            /** @description `about:blank`. */
+            type: string;
+        };
         /** @enum {string} */
         IdentityBasis: "record_link" | "iki_id" | "position" | "choice" | "label";
         /**
@@ -23074,8 +23123,6 @@ export interface components {
             complete: boolean;
             /** Edit */
             edit: number;
-            /** Idempotency Key */
-            idempotency_key: string | null;
             /** Rows */
             rows: components["schemas"]["NotebookCaptureRowOut"][];
             /** Submission Id */
@@ -23156,12 +23203,6 @@ export interface components {
              * @description The saved draft edit containing the table to submit.
              */
             edit: number;
-            /**
-             * Idempotency Key
-             * Format: uuid
-             * @description Generate once for this table submission. Reuse it after a timeout or when resuming after fixing failed rows.
-             */
-            idempotency_key: string;
             /**
              * Reason
              * @default
@@ -24235,9 +24276,8 @@ export interface components {
         };
         /**
          * NotebookStepIn
-         * @description The step of a notebook entry this work is done from (ADR 0335). Iki records the work
-         *     against the step once per key: send the same key to retry the same work after a
-         *     timeout, and it's found rather than done again. A new piece of work needs a new key.
+         * @description The step this work belongs to (ADR 0335). Retry the same submission with the same
+         *     Idempotency-Key header within 24 hours. A new piece of work needs a new key.
          */
         NotebookStepIn: {
             /**
@@ -24251,12 +24291,6 @@ export interface components {
              * @description The notebook entry, by ID or HRID.
              */
             entry: string;
-            /**
-             * Idempotency Key
-             * Format: uuid
-             * @description Chosen by the client for this piece of work, such as a random UUID.
-             */
-            idempotency_key: string;
         };
         /** NotebookTemplateChanges */
         NotebookTemplateChanges: {
@@ -27711,13 +27745,13 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
-        /** @description A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `review_composition_changed`: Someone changed how the type's records are reviewed here since the draft was read: read the current stages, then save again (ADR 0370).; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now. */
+        /** @description A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `in_progress`: This request is running. Retry with the same Idempotency-Key.; `already_done`: The requested change has already been made.; `locked`: The record's state locks it against this change.; `archived`: Restore the archived record before changing it.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `review_composition_changed`: Someone changed how the type's records are reviewed here since the draft was read: read the current stages, then save again (ADR 0370).; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now. */
         Plain409Problem: {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            code: "already_on_hold" | "amendment_exists" | "artifact_not_kept" | "conflict" | "deployment_read_only" | "deployment_recovery_mode" | "file_not_scanned" | "file_quarantined" | "file_scanning" | "not_on_hold" | "preflight_unavailable" | "review_assignment_changed" | "review_composition_changed" | "reviewer_ineligible" | "roster_plan_changed" | "scan_unavailable" | "signatures_required" | "stale_plan" | "worker_fleet_full";
+            code: "already_done" | "already_on_hold" | "amendment_exists" | "archived" | "artifact_not_kept" | "conflict" | "deployment_read_only" | "deployment_recovery_mode" | "file_not_scanned" | "file_quarantined" | "file_scanning" | "in_progress" | "locked" | "not_on_hold" | "preflight_unavailable" | "review_assignment_changed" | "review_composition_changed" | "reviewer_ineligible" | "roster_plan_changed" | "scan_unavailable" | "signatures_required" | "stale_plan" | "worker_fleet_full";
             /** @description What went wrong, for people. */
             detail: string;
             /** @description What's wrong, and where: a body field or a parameter. */
@@ -28170,7 +28204,7 @@ export interface components {
             outcome?: ("create" | "register" | "add" | "reuse" | "same" | "problem")[] | null;
         };
         /** @description An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people. */
-        Problem: components["schemas"]["Plain409Problem"] | components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["OutputReviewUnreadyProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SearchTooBroadProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem: components["schemas"]["Plain409Problem"] | components["schemas"]["Plain400Problem"] | components["schemas"]["Plain401Problem"] | components["schemas"]["Plain403Problem"] | components["schemas"]["Plain404Problem"] | components["schemas"]["Plain405Problem"] | components["schemas"]["Plain406Problem"] | components["schemas"]["Plain413Problem"] | components["schemas"]["Plain415Problem"] | components["schemas"]["ValidationFailedProblem"] | components["schemas"]["Plain429Problem"] | components["schemas"]["Plain500Problem"] | components["schemas"]["Plain503Problem"] | components["schemas"]["Plain428Problem"] | components["schemas"]["StaleProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["IdempotencyKeyReusedProblem"] | components["schemas"]["AlreadyExistsProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["OutputReviewUnreadyProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["PurgedProblem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SearchTooBroadProblem"] | components["schemas"]["SheetProblemsProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["Plain410Problem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 400 problem: one of these codes. */
         Problem400: components["schemas"]["Plain400Problem"];
         /** @description A 401 problem: one of these codes. */
@@ -28184,7 +28218,7 @@ export interface components {
         /** @description A 406 problem: one of these codes. */
         Problem406: components["schemas"]["Plain406Problem"];
         /** @description A 409 problem: one of these codes. */
-        Problem409: components["schemas"]["Plain409Problem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["OutputReviewUnreadyProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
+        Problem409: components["schemas"]["Plain409Problem"] | components["schemas"]["StaleNotebookDraftProblem"] | components["schemas"]["AlreadyExistsProblem"] | components["schemas"]["RefusedProblem"] | components["schemas"]["ProcedureNotChosenProblem"] | components["schemas"]["ProcedureUnfitProblem"] | components["schemas"]["OutputReviewUnreadyProblem"] | components["schemas"]["ReviewAssignmentRefusedProblem"] | components["schemas"]["ReviewCompositionInvalidProblem"] | components["schemas"]["ChooseProjectProblem"] | components["schemas"]["GuardRefusedProblem"] | components["schemas"]["InputsOutsideProjectProblem"] | components["schemas"]["OutsideApiNotApprovedProblem"] | components["schemas"]["ConsentRequiredProblem"] | components["schemas"]["ScanAmbiguousProblem"] | components["schemas"]["MovesPlanChangedProblem"] | components["schemas"]["CountUnregisteredChoiceProblem"] | components["schemas"]["StarterPlanChangedProblem"];
         /** @description A 410 problem: one of these codes. */
         Problem410: components["schemas"]["PurgedProblem"] | components["schemas"]["Plain410Problem"];
         /** @description A 412 problem: one of these codes. */
@@ -28194,7 +28228,7 @@ export interface components {
         /** @description A 415 problem: one of these codes. */
         Problem415: components["schemas"]["Plain415Problem"];
         /** @description A 422 problem: one of these codes. */
-        Problem422: components["schemas"]["ValidationFailedProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SearchTooBroadProblem"] | components["schemas"]["SheetProblemsProblem"];
+        Problem422: components["schemas"]["ValidationFailedProblem"] | components["schemas"]["NotebookReasonRequiredProblem"] | components["schemas"]["IdempotencyKeyReusedProblem"] | components["schemas"]["Plain422Problem"] | components["schemas"]["HoldReasonRequiredProblem"] | components["schemas"]["ClearReasonRequiredProblem"] | components["schemas"]["HoldRoleRequiredProblem"] | components["schemas"]["SearchTooBroadProblem"] | components["schemas"]["SheetProblemsProblem"];
         /** @description A 428 problem: one of these codes. */
         Problem428: components["schemas"]["Plain428Problem"];
         /** @description A 429 problem: one of these codes. */
@@ -38656,9 +38690,9 @@ export interface components {
             scope: "project" | "org";
             /**
              * Secret
-             * @description The signing secret (Standard Webhooks, whsec_…). Shown only now: store it in your receiver.
+             * @description The signing secret (Standard Webhooks, whsec_…). Store it in your receiver. Iki shows it once and returns null on replay.
              */
-            secret: string;
+            secret: string | null;
             /** Url */
             url: string;
         };
@@ -39135,9 +39169,9 @@ export interface components {
             tier: string;
             /**
              * Token
-             * @description Shown once. Give it to the tier's workers as a secret.
+             * @description Shown once. Null on a replay.
              */
-            token: string;
+            token: string | null;
             /**
              * Workers
              * @description Workers registered with it and not revoked.
@@ -40018,7 +40052,10 @@ export interface operations {
     launch_run: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 name: string;
             };
@@ -40033,6 +40070,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -40105,7 +40144,10 @@ export interface operations {
     launch_runs: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 name: string;
             };
@@ -40120,6 +40162,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -40355,7 +40399,10 @@ export interface operations {
     create_app_draft: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -40368,6 +40415,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41062,7 +41111,10 @@ export interface operations {
     create_collection: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -41075,6 +41127,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41158,6 +41212,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41208,6 +41264,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41333,6 +41391,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41414,6 +41474,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41464,6 +41526,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41583,7 +41647,10 @@ export interface operations {
     reply_to_comment_thread: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 thread_id: string;
             };
@@ -41600,6 +41667,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41689,6 +41758,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41739,6 +41810,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41802,6 +41875,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41852,6 +41927,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -42191,7 +42268,10 @@ export interface operations {
     create_budget: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -42204,6 +42284,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -42893,7 +42975,10 @@ export interface operations {
     create_quota: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -42906,6 +42991,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -43203,7 +43290,10 @@ export interface operations {
     create_registration: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -43216,6 +43306,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -43522,7 +43614,10 @@ export interface operations {
     create_setup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -43535,6 +43630,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -43670,7 +43767,10 @@ export interface operations {
     approve_setup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -43681,6 +43781,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -44438,7 +44540,10 @@ export interface operations {
     create_worker_federation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -44451,6 +44556,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -45444,7 +45551,10 @@ export interface operations {
     create_entity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -45457,6 +45567,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -45466,6 +45578,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -45583,6 +45697,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -45938,6 +46054,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46026,6 +46144,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46076,6 +46196,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46118,7 +46240,10 @@ export interface operations {
     split: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -46133,6 +46258,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46218,6 +46345,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46284,6 +46413,8 @@ export interface operations {
                 "If-Match"?: string | null;
                 /** @description `*` when nothing was recorded yet, in place of If-Match. */
                 "If-None-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 ref: string;
@@ -46301,6 +46432,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46351,6 +46484,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46393,7 +46528,10 @@ export interface operations {
     draw: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -46408,6 +46546,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46557,7 +46697,10 @@ export interface operations {
     transfer: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -46572,6 +46715,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -47039,7 +47184,10 @@ export interface operations {
             query?: {
                 project?: string | null;
             };
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -47056,6 +47204,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -47642,6 +47792,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 ref: string;
@@ -47659,6 +47811,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -47709,6 +47863,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -47773,6 +47929,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -47823,6 +47981,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -47888,6 +48048,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -47938,6 +48100,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -48307,6 +48471,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -48357,6 +48523,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -49251,7 +49419,10 @@ export interface operations {
     start_receipt: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -49262,6 +49433,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -49795,6 +49968,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50231,6 +50406,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 ref: string;
@@ -50246,6 +50423,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50296,6 +50475,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50361,6 +50542,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50411,6 +50594,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50458,6 +50643,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 ref: string;
@@ -50475,6 +50662,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50525,6 +50714,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50587,6 +50778,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50637,6 +50830,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -51078,7 +51273,10 @@ export interface operations {
     start_record_export: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -51091,6 +51289,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -51100,6 +51300,8 @@ export interface operations {
             /** @description Accepted */
             202: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -51676,6 +51878,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -51757,6 +51961,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -51807,6 +52013,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -51849,7 +52057,10 @@ export interface operations {
     add_entry_record: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -51864,6 +52075,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -51873,6 +52086,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52102,6 +52317,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 ref: string;
@@ -52119,6 +52336,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52169,6 +52388,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53396,7 +53617,10 @@ export interface operations {
     apply_import: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 import_id: string;
             };
@@ -53411,6 +53635,8 @@ export interface operations {
             /** @description Accepted */
             202: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53483,7 +53709,10 @@ export interface operations {
     complete_import: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 import_id: string;
             };
@@ -53494,6 +53723,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -53503,6 +53734,8 @@ export interface operations {
             /** @description Accepted */
             202: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -54514,7 +54747,10 @@ export interface operations {
                 /** @description A registry you can see, by ID: for its registrars, its lists' curators and Org Admins, who may read none of its projects. */
                 registry?: string | null;
             };
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 name: string;
             };
@@ -54529,6 +54765,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -54620,6 +54858,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -54707,6 +54947,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -54757,6 +54999,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -54825,6 +55069,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -54875,6 +55121,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55031,6 +55279,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55081,6 +55331,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55149,6 +55401,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55199,6 +55453,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55311,6 +55567,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55893,7 +56151,10 @@ export interface operations {
     import_move: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -55906,6 +56167,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55915,6 +56178,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -56137,7 +56402,10 @@ export interface operations {
     apply_move_import: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 move_id: string;
             };
@@ -56152,6 +56420,8 @@ export interface operations {
             /** @description Accepted */
             202: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -56468,7 +56738,10 @@ export interface operations {
     retry_move_import: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 move_id: string;
             };
@@ -56479,6 +56752,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -56617,7 +56892,10 @@ export interface operations {
     start_move: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -56630,6 +56908,8 @@ export interface operations {
             /** @description Accepted */
             202: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57086,6 +57366,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 ref: string;
@@ -57103,6 +57385,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57153,6 +57437,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57198,6 +57484,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 ref: string;
@@ -57215,6 +57503,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57265,6 +57555,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57480,6 +57772,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57530,6 +57824,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57725,6 +58021,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 ref: string;
@@ -57742,6 +58040,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57792,6 +58092,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58007,6 +58309,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58088,6 +58392,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58138,6 +58444,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58201,6 +58509,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58251,6 +58561,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58609,6 +58921,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 ref: string;
@@ -58625,6 +58939,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58675,6 +58991,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58793,7 +59111,10 @@ export interface operations {
     start_notebook_from: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
                 number: number;
@@ -58809,6 +59130,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59137,6 +59460,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59218,6 +59543,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59268,6 +59595,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59330,6 +59659,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59380,6 +59711,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59422,7 +59755,10 @@ export interface operations {
     start_notebook_from_protocol: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -59437,6 +59773,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59576,7 +59914,10 @@ export interface operations {
     create_notebook_protocol: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -59589,6 +59930,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59667,6 +60010,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59748,6 +60093,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59798,6 +60145,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59918,7 +60267,10 @@ export interface operations {
     create_notebook_protocol_version: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -59933,6 +60285,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60151,7 +60505,10 @@ export interface operations {
     create_notebook_template: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -60164,6 +60521,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60242,6 +60601,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60323,6 +60684,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60373,6 +60736,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60495,6 +60860,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 ref: string;
@@ -60511,6 +60878,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -60518,6 +60887,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60568,6 +60939,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60762,7 +61135,10 @@ export interface operations {
     start_notebook_from_template: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -60777,6 +61153,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -61202,7 +61580,10 @@ export interface operations {
     reply_from_comment_notification: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 notification_id: string;
             };
@@ -61219,6 +61600,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -61357,7 +61740,10 @@ export interface operations {
     approve_outside_api: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 name: string;
             };
@@ -61372,6 +61758,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -61819,7 +62207,10 @@ export interface operations {
     create_project: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -61832,6 +62223,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -62131,7 +62524,10 @@ export interface operations {
     start_export: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -62146,6 +62542,8 @@ export interface operations {
             /** @description Accepted */
             202: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -62309,6 +62707,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -62393,6 +62793,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -62443,6 +62845,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -62504,6 +62908,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -62554,6 +62960,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -62673,7 +63081,10 @@ export interface operations {
     link_collected_file: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
                 item_id: string;
@@ -62689,6 +63100,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -62838,7 +63251,10 @@ export interface operations {
     create_collection_rule: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -62853,6 +63269,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -64451,7 +64869,10 @@ export interface operations {
     create_folder: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -64466,6 +64887,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -64864,7 +65287,10 @@ export interface operations {
     start_bundle_import: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -64879,6 +65305,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -65028,7 +65456,10 @@ export interface operations {
     start_inspection: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -65043,6 +65474,8 @@ export interface operations {
             /** @description Accepted */
             202: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -66634,7 +67067,10 @@ export interface operations {
     save_sheet: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -66649,6 +67085,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -66699,6 +67137,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -66905,7 +67345,10 @@ export interface operations {
     start_spreadsheet_import: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -66920,6 +67363,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -67712,7 +68157,10 @@ export interface operations {
     create_project_webhook: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -67727,6 +68175,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68176,6 +68626,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68257,6 +68709,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68307,6 +68761,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68369,6 +68825,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68419,6 +68877,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68464,6 +68924,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 receipt_id: string;
@@ -68481,6 +68943,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68531,6 +68995,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68642,6 +69108,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68753,6 +69221,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68864,6 +69334,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69052,6 +69524,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69162,6 +69636,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69204,7 +69680,10 @@ export interface operations {
     scan_receipt: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 receipt_id: string;
             };
@@ -69219,6 +69698,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69304,6 +69785,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69385,6 +69868,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69435,6 +69920,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69480,6 +69967,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 reconciliation_id: string;
@@ -69497,6 +69986,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69547,6 +70038,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69658,6 +70151,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69778,7 +70273,10 @@ export interface operations {
     scan_positions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 reconciliation_id: string;
             };
@@ -69793,6 +70291,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69843,6 +70343,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69951,7 +70453,10 @@ export interface operations {
     register_file: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -69964,6 +70469,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69973,6 +70480,8 @@ export interface operations {
             /** @description Accepted */
             202: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -70242,7 +70751,10 @@ export interface operations {
     create_registry: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -70255,6 +70767,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -70641,7 +71155,10 @@ export interface operations {
     grant_registry_role: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 registry_id: string;
             };
@@ -70656,6 +71173,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -70665,6 +71184,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -71604,7 +72125,10 @@ export interface operations {
     approve_runs: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 approval_id: string;
             };
@@ -71615,6 +72139,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -72865,7 +73391,10 @@ export interface operations {
     reproduce_run: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -72880,6 +73409,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -73022,7 +73553,10 @@ export interface operations {
     create_saved_search: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -73035,6 +73569,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -73472,7 +74008,10 @@ export interface operations {
     create_account: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -73485,6 +74024,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -73768,7 +74309,10 @@ export interface operations {
     certify: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -73781,6 +74325,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74221,6 +74767,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74344,6 +74892,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74406,6 +74956,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74456,6 +75008,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74501,6 +75055,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 import_id: string;
@@ -74518,6 +75074,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74568,6 +75126,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74613,6 +75173,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 import_id: string;
@@ -74628,6 +75190,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74678,6 +75242,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74723,6 +75289,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
                 "If-Match"?: string | null;
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 import_id: string;
@@ -74736,6 +75304,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74786,6 +75356,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74888,6 +75460,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74941,6 +75515,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74991,6 +75567,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75095,6 +75673,8 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75619,7 +76199,10 @@ export interface operations {
     check_in: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -75632,6 +76215,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75695,7 +76280,10 @@ export interface operations {
     check_out: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -75708,6 +76296,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75988,7 +76578,10 @@ export interface operations {
     start_reconciliation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -75999,6 +76592,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -76071,7 +76666,10 @@ export interface operations {
     hand_over: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -76084,6 +76682,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -76284,7 +76884,10 @@ export interface operations {
     move: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -76297,6 +76900,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -76639,7 +77244,10 @@ export interface operations {
     create_team: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -76652,6 +77260,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -77492,7 +78102,10 @@ export interface operations {
     start_upload: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -77505,6 +78118,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -77782,7 +78397,10 @@ export interface operations {
     complete_upload: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 upload_id: string;
             };
@@ -77793,6 +78411,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -77802,6 +78422,8 @@ export interface operations {
             /** @description Accepted */
             202: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -78926,7 +79548,10 @@ export interface operations {
     create_org_webhook: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -78939,6 +79564,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -79393,7 +80020,10 @@ export interface operations {
     redeliver: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 webhook_id: string;
                 delivery_id: string;
@@ -79405,6 +80035,8 @@ export interface operations {
             /** @description Accepted */
             202: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -79477,7 +80109,10 @@ export interface operations {
     ping: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 webhook_id: string;
             };
@@ -79488,6 +80123,8 @@ export interface operations {
             /** @description Accepted */
             202: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -79873,7 +80510,10 @@ export interface operations {
     rerun_workflow_run: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
             };
@@ -79888,6 +80528,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -79960,7 +80602,10 @@ export interface operations {
     approve_workflow_step: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 ref: string;
                 step: string;
@@ -79976,6 +80621,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -80274,7 +80921,10 @@ export interface operations {
     start_workflow: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 name: string;
             };
@@ -80289,6 +80939,8 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    /** @description True when Iki read the result of an earlier submission. */
+                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {

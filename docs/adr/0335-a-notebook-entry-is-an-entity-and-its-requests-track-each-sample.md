@@ -4,6 +4,7 @@
   core's starter offers its approval; working tables have text columns, and result tables
   say their decimal mark; a note needs no method under Regulated QC)
 - Date: 2026-11-30
+- Amended by [0412](0412-a-retried-post-reads-the-resource-it-created.md) for POST retries.
 - Refines: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
   [0132](0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md),
   [0149](0149-a-result-leaves-its-service-only-by-release.md),
@@ -327,8 +328,8 @@ autosaves. The check operation accepts unsaved input and returns row IDs, column
 positions and reasons. It shares the spreadsheet import's mapping, cell conversion,
 reference lookup, batched type and rule checks, and unique-value checks (ADR 0178).
 
-Submitting uses the saved edit and the entry's ETag. A table has one submission key,
-and a row's UUID is its key within that submission. The entry's row lock serializes
+Submitting uses the saved edit, the entry's ETag and an `Idempotency-Key` header
+for that edit. The table keeps one submission ID and each row keeps its UUID. The entry's row lock serializes
 autosaves, submission and signing. The first attempt records one submission event.
 Each successful record and its append-only source link commit together. The link
 names the originating entry, edit, block and row, and remembers the record revision
@@ -338,7 +339,7 @@ through the ordinary entity writer with a savepoint per row so it can report fai
 while keeping successful rows. Where a registry identity already has a project record,
 capture refuses the row so each submitted result has one source.
 
-Authors can correct failed cells in the draft and retry with the same submission key.
+Authors can correct failed cells in the draft and submit the new edit with a fresh key.
 A completed table keeps its column order and source rows. Subsequent corrections
 follow the result record's own correction procedure. A notebook's signed or locking
 review requires completed result tables. The review shows the originally captured
@@ -487,20 +488,18 @@ prose, captions and attachment names, with file names filtered by the caller's c
 A step block in an entry is where its bench work starts. An Editor of the entry draws stock for
 the step and launches its analysis from the step's own menu, whether the step is required or
 optional. Each is the ordinary operation, a draw from a record's amount (ADR 0139) or an action
-run or batch (ADR 0042), sent with a `step`: the entry, the step's block ID, and an idempotency
-key the client chooses for that piece of work. A draw goes into the entry, so the entry's
+run or batch (ADR 0042), sent with a `step` naming the entry and the step's block ID.
+The client sends its key in the `Idempotency-Key` header (ADR 0412). A draw goes into the entry, so the entry's
 receipt of it in `material_draws` names the step too, and the entry's signature covers it. A
 run from a step runs in the entry's project.
 
 Iki records the work against the step in `iki_notebook_step_work`, in the same transaction as
-the work, once per key in the entry. A retried submission, after a timeout or a lost answer,
-sends the same key and gets back the draw or run already made, with nothing drawn or launched
-again. Two submissions of one key at once serialize on the key's unique index: the one that
-loses rolls its work back and answers with the first's. A key names one piece of work: sent
-again for another step, another record or another kind of work, or by someone else, it's
-refused. The web keeps a draw's key for the life of its dialog, and a run's in the run form's
+the work. A retry within 24 hours sends the same key and reads that work. While the first
+request is running a retry gets `409 in_progress`. A different step or record under the
+same key and operation gets `422 idempotency_key_reused`.
+The web keeps a draw's key for the life of its dialog, and a run's in the run form's
 address, so a reload resends the same one. The MCP tools `draw_amount`, `run_action`,
-and `run_batch` accept the same `step` object. To create and send a request in one
+and `run_batch` accept the same `step` object and a separate `idempotency_key` argument. To create and send a request in one
 operation, `create_entity` accepts `step` and `send_to`. These tools call the same
 REST routes and record the authorizing person and the agent on the work.
 
@@ -574,8 +573,7 @@ ordinary new-record form, offered for a request type with `materials`. The form'
 carries the step and its key, as the run form's does. `POST /entities` with a `step` and
 `send_to` makes the request in the entry's project and sends it to that service in one
 transaction, and records it against the step as work of kind `request`, once per key. A
-retry with the same key answers 200 with the request already sent, marked `reused`, so a
-timeout never leaves a second request or a request made but not sent. Anything that would
+retry within 24 hours reads the request already sent and keeps the original status. Anything that would
 refuse the send, such as a service that doesn't take the type or a sample the project can't
 share, refuses the whole call, and nothing is made. The step's problems are reported at
 `#/step`, and the request's values' at `#/values` as for any new record.

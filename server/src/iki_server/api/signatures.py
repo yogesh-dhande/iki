@@ -34,7 +34,7 @@ from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid
 from iki_server.org.permissions import Action
 from iki_server.signatures import proof, services, signing_keys
-from iki_server.signatures.models import Signature, Signing
+from iki_server.signatures.models import Certification, Signature, Signing
 
 router = Router(tags=["signatures"])
 
@@ -305,8 +305,7 @@ class WithdrawalIn(RequestBody):
 # --- The organization ---------------------------------------------------------------------------
 
 
-def _certification() -> dict[str, Any]:
-    found = services.certified()
+def _certification(found: Certification | None) -> dict[str, Any]:
     if found is None:
         return {"certification": None}
     return {
@@ -326,7 +325,7 @@ def _certification() -> dict[str, Any]:
 )
 def get_certification(request: HttpRequest) -> dict[str, Any]:
     caller(request)
-    return _certification()
+    return _certification(services.certified())
 
 
 @router.post(
@@ -341,12 +340,12 @@ def certify(request: HttpRequest, payload: CertificationIn) -> dict[str, Any]:
     me = caller(request)
     require(me, Action.ORG_MANAGE)
     try:
-        services.certify(me, payload.submitted_on, payload.reference)
+        made = services.certify(me, payload.submitted_on, payload.reference)
     except PermissionDenied as denied:
         raise Problem(403, str(denied)) from None
     except Invalid as error:
         raise _invalid(error) from None
-    return _certification()
+    return {"id": made.pk, **_certification(made)}
 
 
 # --- Reading ------------------------------------------------------------------------------------

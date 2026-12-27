@@ -149,7 +149,6 @@ function checking(call: Sent) {
   const rows = (call.body as { table: { rows: Row[] } }).table.rows;
   return {
     submission_id: null,
-    idempotency_key: null,
     complete: false,
     edit: 5,
     rows: rows.map((row) => {
@@ -176,7 +175,6 @@ describe("a result table in an entry", () => {
     });
     answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/result-tables/${TABLE}`, {
       submission_id: null,
-      idempotency_key: null,
       complete: false,
       edit: 4,
       rows: [{ id: R1, status: "pending", record: null, problems: [] }],
@@ -190,7 +188,6 @@ describe("a result table in an entry", () => {
         return {
           ...result,
           submission_id: "00000000-0000-4000-8000-0000000000c1",
-          idempotency_key: (call.body as { idempotency_key: string }).idempotency_key,
           complete: result.rows.every((r) => r.status === "ready"),
           rows: result.rows.map((r, i) =>
             r.status === "ready"
@@ -255,10 +252,10 @@ describe("a result table in an entry", () => {
       "POST",
       `/api/v1/notebook-entries/${ENTRY_ID}/result-tables/${TABLE}/submit`,
     )[0];
-    const key = (first?.body as { idempotency_key: string }).idempotency_key;
+    const key = first?.headers.get("Idempotency-Key");
+    expect(key).toBeTruthy();
     expect(first?.body).toEqual({
       edit: expect.any(Number) as number,
-      idempotency_key: key,
       reason: "",
     });
     expect(first?.headers.get("If-Match")).toBe('"3"');
@@ -283,7 +280,7 @@ describe("a result table in an entry", () => {
       "POST",
       `/api/v1/notebook-entries/${ENTRY_ID}/result-tables/${TABLE}/submit`,
     )[1];
-    expect((retry?.body as { idempotency_key: string }).idempotency_key).toBe(key);
+    expect(retry?.headers.get("Idempotency-Key")).not.toBe(key);
     expect(within(table).getByRole("link", { name: second })).toBeInTheDocument();
     expect(within(table).queryByRole("button", { name: "Add row" })).toBeNull();
   });
@@ -296,7 +293,6 @@ describe("a result table in an entry", () => {
     });
     answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/result-tables/${TABLE}`, {
       submission_id: null,
-      idempotency_key: null,
       complete: false,
       edit: 4,
       rows: [{ id: R1, status: "pending", record: null, problems: [] }],
@@ -306,7 +302,6 @@ describe("a result table in an entry", () => {
       const table = (call.body as { table: { rows: Row[]; decimal?: string | null } }).table;
       return {
         submission_id: null,
-        idempotency_key: null,
         complete: false,
         edit: 5,
         rows: table.rows.map((row) => {
@@ -419,7 +414,6 @@ describe("a result table in an entry", () => {
     });
     answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/result-tables/${TABLE}`, {
       submission_id: null,
-      idempotency_key: null,
       complete: false,
       edit: 4,
       rows: [{ id: R1, status: "pending", record: null, problems: [] }],

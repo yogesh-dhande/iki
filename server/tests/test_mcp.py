@@ -961,7 +961,8 @@ async def test_notebook_capture_tools_check_submit_and_trace_a_saved_row(world: 
             ref=ref,
             revision=saved["revision"],
             block_id=block,
-            submission={"edit": saved["edit"], "idempotency_key": str(uuid4())},
+            submission={"edit": saved["edit"]},
+            idempotency_key=str(uuid4()),
         )
     )
     assert submitted["complete"]
@@ -1294,16 +1295,14 @@ async def test_agents_check_and_save_many_records_as_a_sheet(world: World) -> No
 
 async def test_agents_create_and_change_entities_on_the_record(world: World) -> None:
     token = await token_for(world)
-    made = data(
-        await tool(
-            token,
-            "create_entity",
-            type="acme/protein.Protein",
-            project=str(world.project.pk),
-            values={"sequence": "MKVLA", "name": "ABL1"},
-            reason="From the paper's table 2",
-        )
-    )
+    submission = {
+        "type": "acme/protein.Protein",
+        "project": str(world.project.pk),
+        "values": {"sequence": "MKVLA", "name": "ABL1"},
+        "reason": "From the paper's table 2",
+        "idempotency_key": "example-submission",
+    }
+    made = data(await tool(token, "create_entity", **submission))
     assert made["reused"] is False
     ref = made["hrid"]
 
@@ -1327,6 +1326,10 @@ async def test_agents_create_and_change_entities_on_the_record(world: World) -> 
         )
     )
     assert (changed["revision"], changed["values"]["name"]) == (2, "ABL1 kinase")
+    replay = data(await tool(token, "create_entity", **submission))
+    assert replay["id"] == made["id"] and replay["values"]["name"] == "ABL1 kinase"
+    submission["reason"] = "A separate submission"
+    assert "idempotency_key_reused" in error(await tool(token, "create_entity", **submission))
     archived = data(
         await tool(token, "set_entity_archived", ref=ref, revision=2, archived=True, reason="Dup")
     )
@@ -1739,7 +1742,8 @@ async def test_an_agent_records_bench_work_once_with_the_person_and_agent() -> N
         "ref": lysate["hrid"],
         "amount": {"value": "10", "unit": "uL"},
         "reason": "Lysate for the assay",
-        "step": given_step(entry, thaw, str(uuid4())),
+        "step": given_step(entry, thaw),
+        "idempotency_key": str(uuid4()),
     }
     first = data(await tool(token, "draw_amount", **draw))
     replay = data(await tool(token, "draw_amount", **draw))
@@ -1750,7 +1754,8 @@ async def test_an_agent_records_bench_work_once_with_the_person_and_agent() -> N
         "name": COMPUTE,
         "project": project,
         "inputs": {"protein": reagent["id"]},
-        "step": given_step(entry, assay, str(uuid4())),
+        "step": given_step(entry, assay),
+        "idempotency_key": str(uuid4()),
     }
     launched = data(await tool(token, "run_action", **run))
     assert data(await tool(token, "run_action", **run))["id"] == launched["id"]
@@ -1760,7 +1765,8 @@ async def test_an_agent_records_bench_work_once_with_the_person_and_agent() -> N
         "project": project,
         "each": "protein",
         "entities": [reagent["id"]],
-        "step": given_step(entry, assay, str(uuid4())),
+        "step": given_step(entry, assay),
+        "idempotency_key": str(uuid4()),
     }
     queued = data(await tool(token, "run_batch", **batch))
     assert data(await tool(token, "run_batch", **batch))["batch"]["id"] == queued["batch"]["id"]
@@ -1770,13 +1776,14 @@ async def test_an_agent_records_bench_work_once_with_the_person_and_agent() -> N
         "project": project,
         "values": {"title": "Purity", "samples": [lysate["id"]]},
         "reason": "Send the sample for the purity assay",
-        "step": given_step(entry, assay, str(uuid4())),
+        "step": given_step(entry, assay),
+        "idempotency_key": str(uuid4()),
     }
     refused = error(await tool(token, "create_entity", **request))
     assert "#/send_to" in refused
     sent = data(await tool(token, "create_entity", **request, send_to=str(facility.pk)))
     again = data(await tool(token, "create_entity", **request, send_to=str(facility.pk)))
-    assert again["id"] == sent["id"] and again["reused"] is True
+    assert again["id"] == sent["id"] and again["reused"] is False
 
     response = await sync_to_async(bearer)(
         token, "GET", f"/notebook-entries/{entry['id']}/step-work"

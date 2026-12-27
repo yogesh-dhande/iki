@@ -204,6 +204,25 @@ CODES: dict[str, Code] = {
         ("edit",),
     ),
     "conflict": Code(409, "It conflicts with what's recorded now."),
+    "idempotency_key_reused": Code(
+        422, "This Idempotency-Key already names another request.", {"errors": _ERRORS}
+    ),
+    "in_progress": Code(409, "This request is running. Retry with the same Idempotency-Key."),
+    "already_exists": Code(
+        409,
+        "The name is taken. When visible, existing identifies the object.",
+        {
+            "errors": _ERRORS,
+            "existing": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {"id": _ID, "hrid": _TEXT},
+            },
+        },
+    ),
+    "already_done": Code(409, "The requested change has already been made."),
+    "locked": Code(409, "The record's state locks it against this change."),
+    "archived": Code(409, "Restore the archived record before changing it."),
     "refused": Code(
         409,
         "The change would break one of Iki's rules: `detail` says which. `errors` names the "

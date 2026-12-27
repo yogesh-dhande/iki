@@ -236,7 +236,16 @@ def test_only_the_current_effective_version_can_start_and_pins_do_not_move(world
     method, first = protocol(world, "1", days=-1, body=body)
     approve(world, first)
     response(publish(world, first))
-    entry = response(start_with(world, first), 201)
+    path = version(first) + "/start-from"
+    payload = {
+        "project": str(world.project.pk),
+        "title": "Run the method",
+        "section_date": date_in(),
+    }
+    headers = {"Idempotency-Key": "start"}
+    entry = response(api(world).post(path, payload, headers=headers), 201)
+    replay = response(api(world).post(path, payload, headers=headers), 201)
+    assert replay["id"] == entry["id"] and replay["protocol_start"] == entry["protocol_start"]
     run = response(api(world).get(run_url(entry)))
     pin = run["protocol"]
     assert pin["id"] == first and pin["version"] == "1"

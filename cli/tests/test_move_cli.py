@@ -7,6 +7,7 @@ import shlex
 from pathlib import Path
 from typing import Any
 
+import httpx2
 import pytest
 
 from iki import Client, Conflict, NotFound
@@ -136,6 +137,21 @@ def incoming(state: str = "review") -> dict[str, Any]:
         "plan": PLAN if state == "review" else None,
         "projects": [project(KINASE, "Plasmid preps", 0, 0), project(ELISA, "IL-6 ELISA", 1, 1)],
     }
+
+
+def test_move_start_keeps_one_key_through_a_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    keys = []
+
+    def send(client: httpx2.Client, request: httpx2.Request, **kwargs: Any) -> httpx2.Response:
+        assert request.method == "POST" and request.url.path == "/api/v1/moves"
+        keys.append(request.headers["Idempotency-Key"])
+        if len(keys) == 1:
+            return httpx2.Response(429, headers={"Retry-After": "0"})
+        return httpx2.Response(409, json={"code": "refused", "detail": "A move is open."})
+
+    monkeypatch.setattr(httpx2.Client, "send", send)
+    assert main(["move", "start", "--reason", "Moving labs"]) == 1
+    assert len(keys) == 2 and keys[0] == keys[1]
 
 
 def test_starting_a_move_saves_its_manifest_and_bundles(

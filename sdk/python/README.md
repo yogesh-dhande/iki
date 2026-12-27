@@ -480,6 +480,15 @@ and `POST …/preview` on `/spreadsheet-imports/{id}` with the import's
 in the body. HTTP 412 `stale` says either changed, and leaves the saved
 mapping untouched.
 
+## Retrying a submission
+
+The SDK sends one `Idempotency-Key` per create or launch and keeps it if
+it retries the request. Each new call gets a new key. To recover across a
+restart, save a UUID before sending and pass it to `client.request` as
+`headers={"Idempotency-Key": str(saved_uuid)}`. Repeat the same request
+within 24 hours to read the resource with your current access. Wait on
+`in_progress`. Changing the input needs a fresh key.
+
 ## Errors
 
 When Iki refuses something, you get an `iki.ApiError` that says why, with a

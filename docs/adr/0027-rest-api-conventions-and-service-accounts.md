@@ -6,6 +6,7 @@
   [0004](0004-backend-stack-django.md),
   [0024](0024-project-access-and-org-admin-boundaries.md)
 - Amended by [0410](0410-api-operations-keep-their-names-and-accept-only-declared-inputs.md) for request validation and operation names.
+- Amended by [0412](0412-a-retried-post-reads-the-resource-it-created.md) for POST retries and conflict codes.
 
 ## Context
 
@@ -36,8 +37,9 @@ crashes:
   ...) is for programs; `detail` is for people.
 - Invalid input lists `errors`: body fields as JSON Pointers
   (`{"pointer": "#/name"}`), query and path parameters by name.
-- Changes that would break an invariant (the last Admin, a duplicate name)
-  are `409` with code `refused` and the same explanation the web pages give.
+- Changes that would break an invariant return `409`. A specific code such
+  as `already_exists` tells a client how to recover (ADR 0412). Other
+  conflicts such as removing the last Admin use `refused`.
 - `500`s carry the `request_id`, never internals.
 
 **Authorization is the web's.** Every endpoint asks the permission service

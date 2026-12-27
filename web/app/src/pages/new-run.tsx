@@ -522,13 +522,12 @@ function RunForm({
       add_to_project: body.addToProject,
       labels: selfHosted ? parseLabels(labels) : [],
       consent: agreed ? consentFor(action.apis) : [],
-      ...(step
-        ? { step: { entry: step.entry, block_id: step.blockId, idempotency_key: step.key } }
-        : {}),
+      ...(step ? { step: { entry: step.entry, block_id: step.blockId } } : {}),
     };
     if (batch) {
       const made = unwrap(
         await iki.POST("/api/v1/actions/{name}/runs/batch", {
+          ...(step ? { headers: { "Idempotency-Key": step.key } } : {}),
           params: { path: { name: action.name } },
           body: {
             ...common,
@@ -545,6 +544,7 @@ function RunForm({
       runs: [
         unwrap(
           await iki.POST("/api/v1/actions/{name}/runs", {
+            ...(step ? { headers: { "Idempotency-Key": step.key } } : {}),
             params: { path: { name: action.name } },
             body: { ...common, inputs },
           }),

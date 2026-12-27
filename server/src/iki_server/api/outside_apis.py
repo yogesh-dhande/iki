@@ -219,7 +219,7 @@ def approve_outside_api(
     target = project(me, payload.project)
     _manage(me, target, web=True)
     made = outside.approve(me, target, api, note=payload.note)
-    return Status(201, _out(api, [made])["approvals"][0])
+    return Status(201, {"id": made.pk, **_out(api, [made])["approvals"][0]})
 
 
 @router.delete(

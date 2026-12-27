@@ -347,6 +347,8 @@ def test_the_python_sdk_types_are_current() -> None:
     root = Path(__file__).parents[2]
     document = json.loads((root / "web/packages/sdk/openapi.json").read_text(encoding="utf-8"))
     committed = (root / "sdk/python/src/iki/schema.py").read_text(encoding="utf-8")
+    assert sdk.posts(document, "ts") == (root / "web/packages/sdk/src/posts.ts").read_text()
+    assert sdk.posts(document, "py") == (root / "sdk/python/src/iki/_posts.py").read_text()
     assert sdk.generate(document) == committed, (
         "The Python SDK's types are out of date. Run `make client` and commit sdk/python/."
     )
