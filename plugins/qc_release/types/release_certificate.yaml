@@ -57,8 +57,9 @@ fields:
     immutable: true
     indexed: true
     description: >-
-      The SHA-256 of the certificate's canonical JSON. The certificate of analysis issued
-      from this record holds the same digest, which links the two inside Iki only.
+      The SHA-256, in hex, of the certificate (`coa`) as RFC 8785 canonical JSON in UTF-8,
+      the JSON Iki signs. The certificate of analysis issued from this record holds the
+      same digest, which links the two inside Iki only.
   analysts:
     type: list
     items: { type: person }
