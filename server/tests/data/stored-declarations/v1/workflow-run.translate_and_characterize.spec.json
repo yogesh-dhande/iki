@@ -1,0 +1,82 @@
+{
+  "tiers": {
+    "properties": {
+      "action": "iki/protein.compute_properties",
+      "sha": "4a36b67a91875191d48d177f2d6597e651c8b174",
+      "tier": "backend"
+    },
+    "translate": {
+      "action": "iki/protein.translate",
+      "sha": "4a36b67a91875191d48d177f2d6597e651c8b174",
+      "tier": "backend"
+    }
+  },
+  "workflow": {
+    "description": "Translates a DNA sequence into the protein it encodes, then computes that protein's properties, with the Protein plugin's own two actions.",
+    "file": "workflows/translate_and_characterize.yaml",
+    "inputs": {
+      "sequence": {
+        "label": "Sequence",
+        "name": "sequence",
+        "schema_version": ">=1",
+        "type": "iki/dna.DNASequence"
+      }
+    },
+    "label": "Translate and characterize",
+    "name": "translate_and_characterize",
+    "params": {
+      "complete_cds": {
+        "default": false,
+        "description": "Translate it as a whole coding sequence, from a start codon (methionine) to a stop codon.",
+        "has_default": true,
+        "label": "Complete coding sequence",
+        "name": "complete_cds",
+        "type": "bool"
+      },
+      "frame": {
+        "default": 1,
+        "description": "The base translation starts at.",
+        "has_default": true,
+        "label": "Frame",
+        "max": 3,
+        "min": 1,
+        "name": "frame",
+        "type": "int"
+      },
+      "table": {
+        "default": 1,
+        "description": "NCBI's translation table; 1 is the standard code.",
+        "has_default": true,
+        "label": "Genetic code",
+        "max": 33,
+        "min": 1,
+        "name": "table",
+        "type": "int"
+      }
+    },
+    "plugin": "acme/protein_translation",
+    "steps": {
+      "properties": {
+        "action": "iki/protein.compute_properties",
+        "id": "properties",
+        "inputs": {
+          "protein": "$steps.translate.created.iki/protein.Protein"
+        },
+        "label": "Properties"
+      },
+      "translate": {
+        "action": "iki/protein.translate",
+        "id": "translate",
+        "inputs": {
+          "sequence": "$inputs.sequence"
+        },
+        "label": "Translate",
+        "params": {
+          "complete_cds": "$params.complete_cds",
+          "frame": "$params.frame",
+          "table": "$params.table"
+        }
+      }
+    }
+  }
+}

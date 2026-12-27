@@ -1,0 +1,82 @@
+{
+  "tiers": {
+    "align": {
+      "action": "acme/protein.align_pair",
+      "sha": "4a36b67a91875191d48d177f2d6597e651c8b174",
+      "tier": "backend"
+    },
+    "weigh": {
+      "action": "acme/protein.compute_properties",
+      "sha": "4a36b67a91875191d48d177f2d6597e651c8b174",
+      "tier": "backend"
+    },
+    "weigh_again": {
+      "action": "acme/protein.compute_properties",
+      "sha": "4a36b67a91875191d48d177f2d6597e651c8b174",
+      "tier": "backend"
+    }
+  },
+  "workflow": {
+    "file": "workflows/align_then_weigh.yaml",
+    "inputs": {
+      "query": {
+        "label": "Query",
+        "name": "query",
+        "schema_version": ">=1",
+        "type": "acme/protein.Protein"
+      },
+      "target": {
+        "label": "Target",
+        "name": "target",
+        "schema_version": ">=1",
+        "type": "acme/protein.Protein"
+      }
+    },
+    "label": "Align then weigh",
+    "name": "align_then_weigh",
+    "params": {
+      "min_score": {
+        "default": 10,
+        "has_default": true,
+        "label": "Min score",
+        "name": "min_score",
+        "type": "float"
+      }
+    },
+    "plugin": "acme/protein",
+    "steps": {
+      "align": {
+        "action": "acme/protein.align_pair",
+        "id": "align",
+        "inputs": {
+          "query": "$inputs.query",
+          "target": "$inputs.target"
+        },
+        "label": "Align"
+      },
+      "weigh": {
+        "action": "acme/protein.compute_properties",
+        "id": "weigh",
+        "inputs": {
+          "protein": "$inputs.target"
+        },
+        "label": "Weigh",
+        "when": [
+          {
+            "operand": "$params.min_score",
+            "operator": "at_least",
+            "value": "$steps.align.metrics.score"
+          }
+        ]
+      },
+      "weigh_again": {
+        "action": "acme/protein.compute_properties",
+        "id": "weigh_again",
+        "inputs": {
+          "protein": "$steps.weigh.inputs.protein"
+        },
+        "label": "Weigh again"
+      }
+    }
+  }
+}

@@ -212,7 +212,7 @@ def test_a_worker_import_refuses_a_reserved_tube_barcode_atomically(world: World
     run = importing(world, file_id).json()
     # The fixture importer normally creates proteins. Declare Tube before its worker leases it.
     stored_run = ActionRun.objects.get(pk=run["id"])
-    stored_run.spec["creates"].append(
+    stored_run.spec.setdefault("creates", []).append(
         {"type": type_name, "cardinality": "many", "derived_from": []}
     )
     stored_run.save(update_fields=["spec"])

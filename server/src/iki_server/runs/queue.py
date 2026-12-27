@@ -840,7 +840,7 @@ def payload(
             if isinstance(found, included.Unavailable):
                 raise found
             manifests[each.pk] = found
-    inputs: dict[str, list[dict[str, Any]]] = {name: [] for name in run.spec["inputs"]}
+    inputs: dict[str, list[dict[str, Any]]] = {name: [] for name in run.spec.get("inputs", {})}
     files: set[uuid.UUID] = set()
     pack: list[dict[str, str]] = []
     for each in runs:

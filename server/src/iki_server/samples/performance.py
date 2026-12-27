@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
@@ -31,6 +31,7 @@ from iki_server.reviews import choices
 from iki_server.runs import catalog
 from iki_server.runs.models import ActionRun, RunInput, RunStatus
 from iki_server.storage.models import Container, Place
+from iki_spec.model import action_to_dict
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
@@ -445,7 +446,7 @@ def _requests(
 
 def _runs_and_audit(cohort: Cohort, project: Project, person: User, protein: Entity) -> None:
     action = catalog.actions()[CALCULATION]
-    spec = asdict(action)
+    spec = action_to_dict(action)
     plugin_version = registry.plugins()[action.plugin].version
     for first in range(1, cohort.rows + 1, 1_000):
         numbers = range(first, min(cohort.rows + 1, first + 1_000))

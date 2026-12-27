@@ -1,0 +1,38 @@
+{
+  "command": ["python", "./scripts/hold.py"],
+  "description": "Puts the selected containers made from a withdrawn container on hold. Each hold says it's held because the source is, with the source's hold, who set it and as which role, and your reason for the run after it. Whoever lifts a hold like the source's lifts theirs, whoever extended it. A container already on hold keeps its own hold, and one that wasn't split or transferred from the source, up to ten steps on, isn't held.",
+  "environment": "stock-tools",
+  "file": "actions/hold_withdrawn.yaml",
+  "holds": [
+    {
+      "input": "tubes",
+      "source": "source"
+    }
+  ],
+  "inputs": {
+    "source": {
+      "label": "Withdrawn container",
+      "name": "source",
+      "type": "iki/inventory.Container"
+    },
+    "tubes": {
+      "cardinality": "many",
+      "derived_from": {
+        "edges": ["aliquot", "transfer"],
+        "input": "source"
+      },
+      "description": "The containers split or transferred from the source, such as its aliquots, that this hold covers. Iki checks each was made from it.",
+      "label": "Containers to hold",
+      "name": "tubes",
+      "optional": true,
+      "type": "iki/inventory.Container"
+    }
+  },
+  "label": "Hold stock derived from a withdrawn container",
+  "name": "hold_withdrawn",
+  "plugin": "iki/inventory",
+  "retry_max": 2,
+  "retry_on": ["worker_lost", "interrupted"],
+  "tier": "backend",
+  "timeout": 600
+}

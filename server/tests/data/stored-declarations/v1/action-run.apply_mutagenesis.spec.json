@@ -1,0 +1,178 @@
+{
+  "batchable": 10,
+  "command": ["python", "./scripts/mutate.py"],
+  "creates": [
+    {
+      "cardinality": "many",
+      "derived_from": ["mutagenesis"],
+      "type": "iki/dna.DNASequence"
+    },
+    {
+      "cardinality": "many",
+      "derived_from": ["mutagenesis"],
+      "type": "iki/dna.Primer"
+    }
+  ],
+  "description": "Checks each change against the template's own bases, makes them, registers the mutant as a DNA sequence derived from the design, and designs the primers that make them by the protocol the design names. Where the design says where the coding region is, it says what the changes do to the protein.",
+  "deterministic": true,
+  "environment": "sequence-tools",
+  "file": "actions/apply_mutagenesis.yaml",
+  "inputs": {
+    "mutagenesis": {
+      "include": ["template"],
+      "label": "Mutagenesis",
+      "name": "mutagenesis",
+      "schema_version": ">=1",
+      "type": "iki/dna.Mutagenesis"
+    }
+  },
+  "label": "Make the changes and design the primers",
+  "metrics": {
+    "changes": {
+      "description": "How many changes were made to the template.",
+      "label": "Changes",
+      "name": "changes"
+    },
+    "primers": {
+      "description": "How many primers were designed and registered.",
+      "label": "Primers designed",
+      "name": "primers"
+    }
+  },
+  "name": "apply_mutagenesis",
+  "params": {
+    "anneal_tm": {
+      "default": 60.0,
+      "description": "For back-to-back primers, what the part matching the template must anneal at, by SantaLucia's nearest-neighbour model at 50 mM Na+ and 50 nM of strands in all (PNAS 95:1460, 1998), which is the model every Iki primer's Tm uses.",
+      "has_default": true,
+      "label": "Annealing Tm",
+      "max": 80.0,
+      "min": 40.0,
+      "name": "anneal_tm",
+      "type": "float"
+    },
+    "gc_clamp": {
+      "default": true,
+      "description": "Whether a designed primer must end in a G or a C, which holds its 3' end on the template while the polymerase starts. The QuikChange manual and Zheng's protocol both ask for it.",
+      "has_default": true,
+      "label": "End each primer in G or C",
+      "name": "gc_clamp",
+      "type": "bool"
+    },
+    "least_edge": {
+      "default": 4,
+      "description": "For partially overlapping primers, how much of the shared stretch lies between the change and each primer's 5' terminus: Zheng's protocol allows as few as four.",
+      "has_default": true,
+      "label": "Bases between the change and each 5' end",
+      "max": 30,
+      "min": 1,
+      "name": "least_edge",
+      "type": "int"
+    },
+    "least_flank": {
+      "default": 10,
+      "description": "For overlapping primers, the correct template the change must have on each side of it: the QuikChange manual asks for the change to be near the centre and at least 10 bases from either end.",
+      "has_default": true,
+      "label": "Template either side of the change",
+      "max": 30,
+      "min": 4,
+      "name": "least_flank",
+      "type": "int"
+    },
+    "least_own_end": {
+      "default": 8,
+      "description": "For partially overlapping primers, the fewest bases at a primer's 3' end that the other primer doesn't share: at least eight, as Zheng, Baumann and Reymond ask (Nucleic Acids Res 32:e115, 2004), so a primer's 3' end can only extend on the template.",
+      "has_default": true,
+      "label": "Each primer's own 3' end",
+      "max": 40,
+      "min": 4,
+      "name": "least_own_end",
+      "type": "int"
+    },
+    "least_tm_gap": {
+      "default": 5.0,
+      "description": "For partially overlapping primers, the least the non-overlapping part may anneal above the part the two primers share, by Wetmur's formula at 50 mM K+: Liu and Naismith ask for 5 to 10 °C (BMC Biotechnol 8:91, 2008).",
+      "has_default": true,
+      "label": "Least Tm gap",
+      "max": 30.0,
+      "min": 0.0,
+      "name": "least_tm_gap",
+      "type": "float"
+    },
+    "longest_primer": {
+      "default": 45,
+      "description": "The most bases a designed primer may have, 45 in the QuikChange manual.",
+      "has_default": true,
+      "label": "Longest primer",
+      "max": 200,
+      "min": 15,
+      "name": "longest_primer",
+      "type": "int"
+    },
+    "min_primer_gc": {
+      "default": 40.0,
+      "description": "The least GC share an overlapping primer may have, 40% in the manual.",
+      "has_default": true,
+      "label": "Least GC in a primer",
+      "max": 100.0,
+      "min": 0.0,
+      "name": "min_primer_gc",
+      "type": "float"
+    },
+    "most_tm_gap": {
+      "default": 10.0,
+      "description": "The most it may anneal above the shared part, 10 °C in the same protocol.",
+      "has_default": true,
+      "label": "Most Tm gap",
+      "max": 40.0,
+      "min": 0.0,
+      "name": "most_tm_gap",
+      "type": "float"
+    },
+    "quikchange_tm": {
+      "default": 78.0,
+      "description": "The temperature an overlapping primer must reach by the kit manual's own formula, Tm = 81.5 + 0.41(%GC) - 675/N - %mismatch, which the protocol is written around. It is not the primer's nearest-neighbour melting temperature, which Iki computes separately for every primer it registers.",
+      "has_default": true,
+      "label": "QuikChange acceptance Tm",
+      "max": 95.0,
+      "min": 50.0,
+      "name": "quikchange_tm",
+      "type": "float"
+    },
+    "shortest_primer": {
+      "default": 25,
+      "description": "The fewest bases a designed primer may have. The QuikChange manual asks for 25 to 45; a back-to-back design can use shorter ones.",
+      "has_default": true,
+      "label": "Shortest primer",
+      "max": 100,
+      "min": 10,
+      "name": "shortest_primer",
+      "type": "int"
+    }
+  },
+  "plugin": "iki/dna",
+  "retry_max": 2,
+  "retry_on": ["worker_lost", "interrupted"],
+  "software": [
+    {
+      "name": "Biopython",
+      "url": "https://biopython.org",
+      "version": "1.88"
+    }
+  ],
+  "tier": "backend",
+  "timeout": 900,
+  "updates": [
+    {
+      "fields": [
+        "product_length",
+        "changes_made",
+        "primers",
+        "protein_changes",
+        "primers_designed",
+        "designed_with"
+      ],
+      "input": "mutagenesis"
+    }
+  ]
+}

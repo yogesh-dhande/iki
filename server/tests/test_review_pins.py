@@ -7,6 +7,8 @@ deployment's default applies, or the record is refused. A release case's finding
 the procedure the case was opened under.
 """
 
+import dataclasses
+import json
 from typing import Any
 
 import pytest
@@ -272,9 +274,26 @@ def test_a_cases_findings_follow_the_procedure_it_was_opened_under(world: World)
 
 def test_an_installed_procedure_version_never_changes(world: World) -> None:
     row = Procedure.objects.get(qualified=LAB)
-    Procedure.objects.filter(pk=row.pk).update(digest="0" * 64)
+    other = {**row.definition, "label": f"{row.label}, revised"}
+    Procedure.objects.filter(pk=row.pk).update(definition=other, digest=sync.digest(other))
     with pytest.raises(sync.Changed, match="declare the change as version 2"):
         sync.install_procedures()
+
+
+def test_a_version_installed_as_another_release_wrote_it_is_the_same_version(
+    world: World,
+) -> None:
+    """One kept with every attribute spelled out, as a release that wrote its defaults kept
+    it, is the version its plugin declares: installing keeps it as it was installed."""
+    row = Procedure.objects.get(qualified=LAB)
+    whole = json.loads(json.dumps(dataclasses.asdict(sync.from_definition(row.definition))))
+    spelled = {**{k: v for k, v in whole.items() if k != "file"}, "order": row.definition["order"]}
+    assert spelled != row.definition
+    assert sync.from_definition(spelled) == sync.from_definition(row.definition)
+    Procedure.objects.filter(pk=row.pk).update(definition=spelled, digest=sync.digest(spelled))
+    assert sync.install_procedures() == []
+    kept = Procedure.objects.get(pk=row.pk)
+    assert (kept.definition, kept.digest) == (spelled, sync.digest(spelled))
 
 
 @pytest.fixture

@@ -1,0 +1,1361 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ikisci.org/schemas/run-spec/v1",
+  "title": "Iki run spec (run-spec/v1)",
+  "description": "The declaration a run keeps, format 1: an action run's action, or a workflow run's workflow and what each step runs. The database keeps `format_version` 1 beside it, or none for a run from before the marker, and a bundle's run line carries the same marker. Every attribute equal to its default may be left out, and reads as the `default` this schema gives: a release that adds an attribute with a default writes every earlier declaration as it was. Each name and default here is part of the format. A key this schema doesn't list isn't format 1.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/action"
+    },
+    {
+      "$ref": "#/$defs/workflowRun"
+    }
+  ],
+  "$defs": {
+    "action": {
+      "description": "An action as a run keeps it (`ActionRun.spec`): the action as Iki installed it from its plugin, compiled, which the run was launched under. Every attribute equal to its default may be left out, and reads as its `default` here.",
+      "type": "object",
+      "required": ["plugin", "name", "tier", "environment", "command"],
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "description": "The plugin it's from, such as `iki/dna`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name in the plugin. With `plugin` it makes the qualified name, such as `iki/dna.apply_mutagenesis`.",
+          "type": "string"
+        },
+        "tier": {
+          "description": "Where its runs run.",
+          "enum": ["self_hosted", "backend", "container", "vm"]
+        },
+        "environment": {
+          "description": "The plugin's environment its command runs in.",
+          "type": "string"
+        },
+        "command": {
+          "description": "The command its runs run, in the environment, as a list of arguments.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "label": {
+          "description": "Its name, as people read it.",
+          "type": "string",
+          "default": ""
+        },
+        "description": {
+          "description": "What it does, as people read it.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "inputs": {
+          "description": "The entities a person chooses for each run, by input name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/input"
+          },
+          "default": {}
+        },
+        "params": {
+          "description": "The values a person chooses for each run, by param name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/param"
+          },
+          "default": {}
+        },
+        "creates": {
+          "description": "The entities its runs may create.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/creates"
+          },
+          "default": []
+        },
+        "updates": {
+          "description": "The fields its runs may change, by input.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/updates"
+          },
+          "default": []
+        },
+        "holds": {
+          "description": "The holds its runs may set on an input's entities.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hold"
+          },
+          "default": []
+        },
+        "keeps": {
+          "description": "The record it keeps current as a calculation, when it's one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/keeps"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "lifecycle": {
+          "description": "For a container or VM tier: `ephemeral` or `persistent`.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "resources": {
+          "description": "What a machine needs at least to run it, beyond what its environment needs.",
+          "$ref": "#/$defs/resources",
+          "default": {}
+        },
+        "deterministic": {
+          "description": "The same inputs, params and code give the same results, so a run may reuse an earlier run's.",
+          "type": "boolean",
+          "default": false
+        },
+        "project_calendar": {
+          "description": "Its runs are given the project's working calendar.",
+          "type": "boolean",
+          "default": false
+        },
+        "checkpointable": {
+          "description": "Its runs can save a checkpoint and resume from it.",
+          "type": "boolean",
+          "default": false
+        },
+        "batchable": {
+          "description": "The most runs one job may run together.",
+          "type": "integer",
+          "default": 1
+        },
+        "artifacts": {
+          "description": "Glob patterns of the files a run keeps from its working directory.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "artifact_retention": {
+          "description": "How long, in seconds, a run's artifacts are kept; null for the deployment's setting.",
+          "type": ["integer", "null"],
+          "default": null
+        },
+        "network": {
+          "description": "The hosts its runs may reach, through the egress proxy.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "secrets": {
+          "description": "The deployment's secrets its runs get as environment variables.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/secret"
+              },
+              {
+                "type": "string",
+                "description": "A secret's name alone: a required secret with no description."
+              }
+            ]
+          },
+          "default": []
+        },
+        "requires_settings": {
+          "description": "The plugin's settings it can't run without.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "apis": {
+          "description": "The outside APIs its runs call, and what each run sends there.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/apiUse"
+          },
+          "default": []
+        },
+        "metrics": {
+          "description": "The numbers its runs report about themselves, by name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/metric"
+          },
+          "default": {}
+        },
+        "software": {
+          "description": "The tools its runs make entities with, by name and version.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/software"
+          },
+          "default": []
+        },
+        "timeout": {
+          "description": "How long, in seconds, a run may take.",
+          "type": "integer",
+          "default": 3600
+        },
+        "retry_max": {
+          "description": "How many times a failed run is tried again.",
+          "type": "integer",
+          "default": 0
+        },
+        "retry_on": {
+          "description": "The failures a run is tried again after, such as `worker_lost`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "file": {
+          "description": "The manifest file it was declared in, in its plugin.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "annotations": {
+          "description": "A lab's own metadata about it, by name: kept and shown, never acted on.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "checks": {
+          "description": "Rules that must hold before a run may start, by name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/launchCheck"
+          },
+          "default": {}
+        }
+      }
+    },
+    "input": {
+      "description": "An input of an action or workflow: the entities to choose for it.",
+      "type": "object",
+      "required": ["name", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Its name, the key it's under.",
+          "type": "string"
+        },
+        "type": {
+          "description": "The qualified type of entity it takes, such as `iki/protein.Protein`. Its subtypes are accepted too.",
+          "type": "string"
+        },
+        "schema_version": {
+          "description": "The type's schema versions it works with, such as `>=2`.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "cardinality": {
+          "description": "`one` entity, or `many`.",
+          "enum": ["one", "many"],
+          "default": "one"
+        },
+        "max": {
+          "description": "With `many`: the most entities it takes.",
+          "type": ["integer", "null"],
+          "default": null
+        },
+        "optional": {
+          "description": "A run may start without one.",
+          "type": "boolean",
+          "default": false
+        },
+        "label": {
+          "description": "Its name, as people read it.",
+          "type": "string",
+          "default": ""
+        },
+        "description": {
+          "description": "What it's for, as people read it.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "include": {
+          "description": "Its type's reference fields whose entities the run reads too.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "from_project": {
+          "description": "Not chosen: each run is given every record of its type its project owns, not archived.",
+          "type": "boolean",
+          "default": false
+        },
+        "reads": {
+          "description": "The fields of its entities the run reads; empty for all of them.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "derived_from": {
+          "description": "Each of its entities was made from another input's entity, as Iki checks at launch.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/derivedFrom"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    },
+    "derivedFrom": {
+      "description": "An input whose every entity was made from another input's entity: split or transferred from it, as `edges` say, up to `depth` steps on.",
+      "type": "object",
+      "required": ["input"],
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "description": "The input, taking one entity, that they were made from.",
+          "type": "string"
+        },
+        "edges": {
+          "description": "The kinds of step from it, such as `aliquot` or `transfer`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "depth": {
+          "description": "The most steps on they may be.",
+          "type": "integer",
+          "default": 10
+        }
+      }
+    },
+    "param": {
+      "description": "A param: a value a person chooses for each run. It is a field, and each attribute means what the same key means in `https://ikisci.org/schemas/field/v1`. A param is never a state, a table or a reference, so the attributes only those have keep their defaults.",
+      "type": "object",
+      "required": ["name", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Its name, the key it's under.",
+          "type": "string"
+        },
+        "type": {
+          "description": "Its type.",
+          "enum": [
+            "string",
+            "text",
+            "int",
+            "float",
+            "bool",
+            "enum",
+            "date",
+            "quantity",
+            "file",
+            "list"
+          ]
+        },
+        "label": {
+          "description": "Its name, as people read it.",
+          "type": "string",
+          "default": ""
+        },
+        "description": {
+          "description": "What it's for, as people read it.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "required": {
+          "description": "The person must choose a value.",
+          "type": "boolean",
+          "default": false
+        },
+        "immutable": {
+          "description": "A record field's: set once, never changed.",
+          "type": "boolean",
+          "default": false
+        },
+        "computed": {
+          "description": "A record field's: set by Iki, not by a person.",
+          "type": "boolean",
+          "default": false
+        },
+        "cel": {
+          "description": "A computed record field's CEL expression.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "cel_reads": {
+          "description": "The fields `cel` reads.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "reason_on_clear": {
+          "description": "A record field's: clearing a true value takes a reason.",
+          "type": "boolean",
+          "default": false
+        },
+        "registry": {
+          "description": "A record field's: `derived` or `fact` for a field of its registry entry.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "indexed": {
+          "description": "A record field's: indexed for search.",
+          "type": "boolean",
+          "default": false
+        },
+        "searchable": {
+          "description": "A record field's: a search finds its words.",
+          "type": "boolean",
+          "default": true
+        },
+        "unique": {
+          "description": "A record field's: no two records in a project share a value.",
+          "type": "boolean",
+          "default": false
+        },
+        "link": {
+          "description": "A record field's: a URL with `{value}`, where the value leads in another system.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "removed": {
+          "description": "A record field's: gone from its type, kept in its history.",
+          "type": "boolean",
+          "default": false
+        },
+        "has_default": {
+          "description": "Whether `default` is its value when the person chooses none.",
+          "type": "boolean",
+          "default": false
+        },
+        "default": {
+          "description": "Its value when the person chooses none, if `has_default`.",
+          "default": null
+        },
+        "format": {
+          "description": "A `string`'s format, such as `email`, or a sequence's alphabet.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "topology": {
+          "description": "A sequence field's: the field saying whether it's circular.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "strands": {
+          "description": "A sequence field's: the field saying whether it's double-stranded.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "pattern": {
+          "description": "A regular expression a `string` value must match.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "pattern_help": {
+          "description": "What `pattern` asks for, in words.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "min_length": {
+          "description": "The fewest characters a value has.",
+          "type": ["integer", "null"],
+          "default": null
+        },
+        "max_length": {
+          "description": "The most characters a value has.",
+          "type": ["integer", "null"],
+          "default": null
+        },
+        "min": {
+          "description": "The least a number may be.",
+          "type": ["number", "null"],
+          "default": null
+        },
+        "max": {
+          "description": "The most a number may be.",
+          "type": ["number", "null"],
+          "default": null
+        },
+        "values": {
+          "description": "An `enum`'s values.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "value_labels": {
+          "description": "An `enum`'s values as people read them, by value.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "unit": {
+          "description": "A `quantity`'s unit.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "display_unit": {
+          "description": "The unit a `quantity` is shown in.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "units": {
+          "description": "The units a `quantity` may be entered in.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "media_types": {
+          "description": "A `file`'s media types: those it may be.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "max_size": {
+          "description": "A `file`'s largest size, in bytes.",
+          "type": ["integer", "null"],
+          "default": null
+        },
+        "to": {
+          "description": "A reference's target types.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "role": {
+          "description": "A field naming people: the lab role they must hold.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "assignment": {
+          "description": "A field naming people: whoever it names is assigned the record.",
+          "type": "boolean",
+          "default": false
+        },
+        "assignment_field": {
+          "description": "The state field an assignment follows.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "assignment_states": {
+          "description": "The states an assignment holds in.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "items": {
+          "description": "A `list`'s items.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/param"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "min_items": {
+          "description": "The fewest items a `list` has.",
+          "type": ["integer", "null"],
+          "default": null
+        },
+        "max_items": {
+          "description": "The most items a `list` has.",
+          "type": ["integer", "null"],
+          "default": null
+        },
+        "schema": {
+          "description": "A `json` field's JSON Schema.",
+          "type": ["object", "null"],
+          "default": null
+        },
+        "states": {
+          "description": "A param declares no states.",
+          "type": "object",
+          "maxProperties": 0,
+          "default": {}
+        },
+        "initial": {
+          "description": "A state field's first state.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "procedure": {
+          "description": "A reviewed type's review field.",
+          "type": "boolean",
+          "default": false
+        },
+        "moved_to": {
+          "description": "A param declares no states, so none moved.",
+          "type": "null",
+          "default": null
+        },
+        "fields": {
+          "description": "A param has no rows, so no cells.",
+          "type": "object",
+          "maxProperties": 0,
+          "default": {}
+        },
+        "identity": {
+          "description": "A row's fields that tell two rows apart.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "row_id": {
+          "description": "A row's field holding its stable ID.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "by": {
+          "description": "A row's field whose value is its role.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "roles": {
+          "description": "A param has no rows, so no roles for them.",
+          "type": "object",
+          "maxProperties": 0,
+          "default": {}
+        },
+        "closed": {
+          "description": "A row whose roles are every role it may have.",
+          "type": "boolean",
+          "default": false
+        },
+        "group": {
+          "description": "The field group declaring it, for a field included from one.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "made_by": {
+          "description": "The capability that makes it, for a field Iki makes.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "added": {
+          "description": "A row's cells a subtype adds.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      }
+    },
+    "creates": {
+      "description": "A type of entity an action's runs may create.",
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "The qualified type.",
+          "type": "string"
+        },
+        "cardinality": {
+          "description": "`one` entity a run, or `many`.",
+          "enum": ["one", "many"],
+          "default": "one"
+        },
+        "derived_from": {
+          "description": "The inputs each entity it creates is made from.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "match_on": {
+          "description": "A unique field: a create with a value an entity in the project has updates that entity.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "on_match": {
+          "description": "What a create that matches does: `update` the entity with its values, or `keep` it as it is.",
+          "enum": ["update", "keep"],
+          "default": "update"
+        },
+        "receive_into": {
+          "description": "For a fresh physical lot: the input, taking one, that names its storage container.",
+          "type": ["string", "null"],
+          "default": null
+        }
+      }
+    },
+    "updates": {
+      "description": "The fields an action's runs may change on an input's entities.",
+      "type": "object",
+      "required": ["input"],
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "description": "The input.",
+          "type": "string"
+        },
+        "fields": {
+          "description": "The fields a run may set.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "appends": {
+          "description": "The list fields a run may add to.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      }
+    },
+    "hold": {
+      "description": "Holds a run may set on an input's entities, each as the hold on the `source` input's entity, which they were made from, was set.",
+      "type": "object",
+      "required": ["input", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "description": "The input whose entities it holds.",
+          "type": "string"
+        },
+        "source": {
+          "description": "The input whose entity's hold each extends.",
+          "type": "string"
+        }
+      }
+    },
+    "keeps": {
+      "description": "The record a calculation keeps current: one of its action's inputs, which its updates write.",
+      "type": "object",
+      "required": ["input"],
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "description": "The input that takes the record.",
+          "type": "string"
+        },
+        "reads": {
+          "description": "The record's own fields it reads, and `reference.field` of what its input includes.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "recheck": {
+          "description": "A text field the update writes: an edit of what it reads clears what it wrote, and says there that it needs re-verification.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "resources": {
+      "description": "A machine's size.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {
+          "description": "CPUs.",
+          "type": ["number", "null"],
+          "default": null
+        },
+        "memory": {
+          "description": "Memory, in bytes.",
+          "type": ["integer", "null"],
+          "default": null
+        },
+        "gpu_count": {
+          "description": "GPUs.",
+          "type": "integer",
+          "default": 0
+        },
+        "gpu_memory": {
+          "description": "Memory per GPU, in bytes.",
+          "type": ["integer", "null"],
+          "default": null
+        },
+        "scratch_disk": {
+          "description": "Scratch disk, in bytes.",
+          "type": ["integer", "null"],
+          "default": null
+        }
+      }
+    },
+    "secret": {
+      "description": "A secret an action's runs get as an environment variable, from the deployment's secret manager.",
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The environment variable's name.",
+          "type": "string"
+        },
+        "required": {
+          "description": "The action can't run while the deployment hasn't set it.",
+          "type": "boolean",
+          "default": true
+        },
+        "description": {
+          "description": "For the administrators who set it: what it's for, and where to get one.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "apiUse": {
+      "description": "An outside API an action calls, and what of a run it sends there.",
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The plugin's API, by name.",
+          "type": "string"
+        },
+        "inputs": {
+          "description": "Which fields of each input's entities it sends, by input.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {}
+        },
+        "params": {
+          "description": "Which params it sends.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "api": {
+          "description": "The plugin's API, as installed when the run was launched.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/outsideApi"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    },
+    "outsideApi": {
+      "description": "A third party's API a plugin's actions call, such as a hosted model. A locator is a JSON pointer in a JSON answer, or `header:<name>`.",
+      "type": "object",
+      "required": ["plugin", "name", "label", "host", "purpose"],
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "description": "The plugin that declares it.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name in the plugin.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Its name, as people read it.",
+          "type": "string"
+        },
+        "host": {
+          "description": "The host it's called at, which may name the plugin's settings, such as `{settings.api_host}`.",
+          "type": "string"
+        },
+        "purpose": {
+          "description": "What it's used for, as the Org Admins who approve it read it.",
+          "type": "string"
+        },
+        "credential": {
+          "description": "How its key goes with each call.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/apiCredential"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model": {
+          "description": "The locator of the model that answered, in each answer.",
+          "type": "string",
+          "default": ""
+        },
+        "version": {
+          "description": "The locator of that model's version, in each answer.",
+          "type": "string",
+          "default": ""
+        },
+        "parameters": {
+          "description": "JSON pointers in each request's body whose values are kept as its parameters.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "usage": {
+          "description": "Usage read from each call's answer, by name, such as `gpu_seconds`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "jobs": {
+          "description": "When its work is a job to submit, then poll: how.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/apiJobs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    },
+    "apiCredential": {
+      "description": "How an outside API's key goes with each call: the egress proxy adds it, as `header: prefix + key`, from the run secret `secret`.",
+      "type": "object",
+      "required": ["secret"],
+      "additionalProperties": false,
+      "properties": {
+        "secret": {
+          "description": "The run secret that holds the key.",
+          "type": "string"
+        },
+        "header": {
+          "description": "The header it goes in.",
+          "type": "string",
+          "default": "Authorization"
+        },
+        "prefix": {
+          "description": "What goes before the key.",
+          "type": "string",
+          "default": "Bearer "
+        },
+        "description": {
+          "description": "For the administrators who set it: what it's for, and where to get one.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "apiJobs": {
+      "description": "An API whose work is a job to submit, then poll. Paths take the job's ID as `{id}`; `status`, `message` and `usage` are locators in the poll's answer.",
+      "type": "object",
+      "required": ["poll", "status", "done", "failed"],
+      "additionalProperties": false,
+      "properties": {
+        "poll": {
+          "description": "The path to poll.",
+          "type": "string"
+        },
+        "status": {
+          "description": "The locator of the job's status.",
+          "type": "string"
+        },
+        "done": {
+          "description": "The statuses of a job that's done.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "failed": {
+          "description": "The statuses of a job that failed.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "message": {
+          "description": "The locator of a failed job's message.",
+          "type": "string",
+          "default": ""
+        },
+        "cancel": {
+          "description": "The path that cancels the job.",
+          "type": "string",
+          "default": ""
+        },
+        "every": {
+          "description": "How often, in seconds, it's polled.",
+          "type": "integer",
+          "default": 30
+        },
+        "timeout": {
+          "description": "How long, in seconds, a job may take.",
+          "type": "integer",
+          "default": 86400
+        },
+        "usage": {
+          "description": "Usage read from the last poll's answer, by name.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "webhook": {
+          "description": "How the API calls back when a job is done, if it does.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/apiWebhook"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    },
+    "apiWebhook": {
+      "description": "A callback the API makes when a job is done, signed with the run secret `secret`.",
+      "type": "object",
+      "required": ["signature", "secret"],
+      "additionalProperties": false,
+      "properties": {
+        "signature": {
+          "description": "How it's signed: `standard-webhooks`, or `hmac-sha256` of the body, hex, in `header`.",
+          "type": "string"
+        },
+        "secret": {
+          "description": "The run secret it's signed with.",
+          "type": "string"
+        },
+        "header": {
+          "description": "The header the signature is in.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "metric": {
+      "description": "A number an action's runs report about themselves, which a workflow's conditions can read.",
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Its name, the key it's under.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Its name, as people read it.",
+          "type": "string",
+          "default": ""
+        },
+        "description": {
+          "description": "What it measures.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "software": {
+      "description": "A tool an action's runs make entities with.",
+      "type": "object",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Its version.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Where it's from.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "launchCheck": {
+      "description": "A CEL rule that must hold before an action's run may start.",
+      "type": "object",
+      "required": ["check", "message", "param"],
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "description": "The CEL expression that must be true.",
+          "type": "string"
+        },
+        "message": {
+          "description": "What a person is told when it isn't.",
+          "type": "string"
+        },
+        "param": {
+          "description": "The param the message is about.",
+          "type": "string"
+        },
+        "when": {
+          "description": "A CEL expression: the rule applies only when it's true.",
+          "type": ["string", "null"],
+          "default": null
+        }
+      }
+    },
+    "workflowRun": {
+      "description": "A workflow as its run keeps it (`WorkflowRun.spec`): the workflow as Iki installed it, and what each step runs.",
+      "type": "object",
+      "required": ["workflow"],
+      "additionalProperties": false,
+      "properties": {
+        "workflow": {
+          "description": "The workflow, compiled.",
+          "$ref": "#/$defs/workflow"
+        },
+        "tiers": {
+          "description": "What each step runs, by step ID: the code the workflow's start, and each step's approval, cover.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/stepPin"
+          },
+          "default": {}
+        }
+      }
+    },
+    "stepPin": {
+      "description": "What one step of a workflow run runs.",
+      "type": "object",
+      "required": ["action", "tier"],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "description": "The step's action, qualified.",
+          "type": "string"
+        },
+        "tier": {
+          "description": "Where it runs.",
+          "enum": ["self_hosted", "backend", "container", "vm"]
+        },
+        "sha": {
+          "description": "The commit of the action's plugin when the workflow started; empty for local code. A step whose plugin has moved on since then fails rather than run other code. A run that names none runs the code installed.",
+          "type": "string"
+        }
+      }
+    },
+    "workflow": {
+      "description": "A workflow as Iki installed it from its plugin, compiled. Every attribute equal to its default may be left out, and reads as its `default` here.",
+      "type": "object",
+      "required": ["plugin", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "description": "The plugin it's from.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name in the plugin.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Its name, as people read it.",
+          "type": "string",
+          "default": ""
+        },
+        "description": {
+          "description": "What it does, as people read it.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "inputs": {
+          "description": "The entities a person chooses when they start it, by input name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/input"
+          },
+          "default": {}
+        },
+        "params": {
+          "description": "The values a person chooses when they start it, by param name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/param"
+          },
+          "default": {}
+        },
+        "steps": {
+          "description": "Each step, by its ID.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/workflowStep"
+          },
+          "default": {}
+        },
+        "file": {
+          "description": "The manifest file it was declared in, in its plugin.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "annotations": {
+          "description": "A lab's own metadata about it, by name: kept and shown, never acted on.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      }
+    },
+    "workflowStep": {
+      "description": "One step of a workflow: a run of an action.",
+      "type": "object",
+      "required": ["id", "action"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Its ID, the key it's under.",
+          "type": "string"
+        },
+        "action": {
+          "description": "The action it runs, qualified.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Its name, as people read it.",
+          "type": "string",
+          "default": ""
+        },
+        "inputs": {
+          "description": "Where each of the action's inputs comes from: `$inputs.<name>`, `$steps.<id>.inputs.<name>` or `$steps.<id>.created.<type>`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "params": {
+          "description": "Each of the action's params: a value, or `$params.<name>`.",
+          "type": "object",
+          "default": {}
+        },
+        "needs": {
+          "description": "The steps it starts after.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "each": {
+          "description": "The input it runs once for each entity of, as a batch.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "when": {
+          "description": "What must hold for it to run; otherwise it's skipped, and the steps after it.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "default": []
+        },
+        "approval": {
+          "description": "Who approves it before it starts, if anyone must.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    },
+    "condition": {
+      "description": "Something a step's `when` says must hold for it to run: its `value` compared, by `operator`, with `operand`.",
+      "type": "object",
+      "required": ["value", "operator"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "description": "`$params.<name>` or `$steps.<id>.metrics.<name>`.",
+          "type": "string"
+        },
+        "operator": {
+          "description": "How they're compared.",
+          "enum": ["is", "is_not", "in", "at_least", "at_most", "above", "below"]
+        },
+        "operand": {
+          "description": "A value, a list of them for `in`, or `$params.<name>`.",
+          "default": null
+        }
+      }
+    },
+    "approval": {
+      "description": "A person approves a step before it starts: someone with `role` in the project, other than whoever started the workflow.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "description": "The project or lab role that approves it.",
+          "type": "string",
+          "default": "editor"
+        },
+        "instructions": {
+          "description": "What the approver checks.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    }
+  }
+}

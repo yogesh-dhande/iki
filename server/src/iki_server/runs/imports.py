@@ -40,7 +40,7 @@ import uuid
 from collections import defaultdict, deque
 from collections.abc import Generator, Iterable
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 from functools import partial
@@ -114,7 +114,7 @@ from iki_server.runs.models import (
 )
 from iki_spec import outputs, schemas
 from iki_spec.model import Action as SpecAction
-from iki_spec.model import Software, stored_in_list_table
+from iki_spec.model import Software, action_to_dict, stored_in_list_table
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -213,7 +213,7 @@ def launch(
         hrid=services._next_hrid(),
         action=action.qualified_name,
         plugin_version=__version__,
-        spec=asdict(action),
+        spec=action_to_dict(action),
         project=project,
         requested_by=user,
         via=audit.current_via(),
