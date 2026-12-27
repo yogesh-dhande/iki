@@ -82,13 +82,13 @@ class Config:
     url: str
     project: str
     client_id: str
-    client_secret: str
+    client_secret: str = field(repr=False)
     record_type: str
     file_field: str
     key_field: str
     values: Mapping[str, Any] = field(default_factory=dict)
     #: An agent acting for a person: the grant the person's delegation gave (ADR 0073).
-    delegation: str = ""
+    delegation: str = field(default="", repr=False)
     folder: Path | None = None
     patterns: tuple[str, ...] = ("*",)
     #: A file changed more recently than this is still being written.
@@ -194,10 +194,20 @@ class Session:
         self._expires = 0.0
 
     def client(self) -> iki.Client:
+        if not self.config.delegation:
+            if self._client is None:
+                self._client = iki.Client(
+                    self.config.url,
+                    client_id=self.config.client_id,
+                    client_secret=self.config.client_secret,
+                    transport=self._transport,
+                    sleep=self._sleep,
+                )
+            return self._client
         if self._client is None or self._clock() > self._expires - 120:
             if self._client is not None:
                 self._client.close()
-            token, lifetime = self._token()
+            token, lifetime = self._exchange()
             self._expires = self._clock() + lifetime
             self._client = iki.Client(
                 self.config.url, token=token, transport=self._transport, sleep=self._sleep
@@ -207,16 +217,12 @@ class Session:
     def renew(self) -> None:
         self._expires = 0.0
 
-    def _token(self) -> tuple[str, float]:
-        form = (
-            {
-                "grant_type": _EXCHANGE,
-                "subject_token": self.config.delegation,
-                "subject_token_type": _DELEGATION,
-            }
-            if self.config.delegation
-            else {"grant_type": "client_credentials"}
-        )
+    def _exchange(self) -> tuple[str, float]:
+        form = {
+            "grant_type": _EXCHANGE,
+            "subject_token": self.config.delegation,
+            "subject_token_type": _DELEGATION,
+        }
         with httpx2.Client(base_url=self.config.url, transport=self._transport) as http:
             answer = http.post(
                 "/oauth/token/",
@@ -225,8 +231,7 @@ class Session:
             )
         if answer.status_code != 200:
             raise iki.NotSignedIn(
-                f"{self.config.url} refused the uploader's credential ({answer.status_code}): "
-                f"{answer.text[:300]}"
+                f"{self.config.url} refused the uploader's credential ({answer.status_code})."
             )
         body = answer.json()
         return str(body["access_token"]), float(body.get("expires_in", 3600))
@@ -385,7 +390,7 @@ def only_one(journal: Path, stale: float = 6 * 3600) -> Iterator[bool]:
 
 
 def _transient(error: BaseException) -> bool:
-    if isinstance(error, httpx2.TransportError):
+    if isinstance(error, httpx2.TransportError | iki.Unreachable):
         return True
     return isinstance(error, iki.ApiError) and (error.status >= 500 or error.status == 429)
 
@@ -415,13 +420,15 @@ class Uploader:
             try:
                 return step(self.session.client())
             except iki.NotSignedIn:
-                if attempt == self.config.attempts:
+                if not self.config.delegation or attempt == self.config.attempts:
                     raise
                 self.session.renew()
-            except (httpx2.TransportError, iki.ApiError) as error:
+            except (httpx2.TransportError, iki.Unreachable, iki.ApiError) as error:
                 if not _transient(error) or attempt == self.config.attempts:
                     raise
                 pause = min(2.0**attempt, 60.0)
+                if isinstance(error, iki.ApiError) and error.retry_after is not None:
+                    pause = max(pause, error.retry_after)
                 log.warning("%s failed for now (%s); trying again in %.0f s.", what, error, pause)
                 self._sleep(pause)
         raise AssertionError("unreachable")  # pragma: no cover
