@@ -227,3 +227,80 @@ def test_a_failed_restore_check_leaves_the_pause_enabled(monkeypatch: pytest.Mon
         call_command("check_restore", "--restored-at", point.isoformat(), "--operator", "Operator")
     assert recovery_mode.reason()
     assert restore.data_until(point) == data_until
+
+
+@pytest.mark.usefixtures("s3")
+@pytest.mark.django_db(transaction=True)
+def test_a_newer_releases_receipts_are_read_and_unreadable_ones_wait_for_the_operator() -> None:
+    """A database restored to an earlier release reads the receipts its newer writer kept:
+    one with a field it doesn't know reads as done. One it can't read waits for a
+    decision, settled or accepted by name, before work resumes."""
+    import json
+    import uuid
+
+    from django.utils import timezone
+
+    from iki_server.core import recovery_mode, recovery_reconcile
+    from iki_server.core.models import RecoveryKind, RecoveryOutcome
+    from iki_server.files import storage
+
+    world = build_world()
+    queued(world)
+    job = Job.objects.get()
+    point = timezone.now()
+    session = recovery_mode.enable(restored_at=point, explanation=WHY, operator="Operator")
+
+    def keep(kind: str, object_id: uuid.UUID, document: bytes) -> str:
+        key = storage.recovery_receipt_key(kind, object_id, "done")
+        storage.put_recovery_receipt(key, document)
+        return key
+
+    newer = {
+        "version": 1,
+        "kind": "job",
+        "object_id": str(job.pk),
+        "result": "done",
+        "observed_at": timezone.now().isoformat(),
+        "reference": "worker completion",
+        "job_id": None,
+        # What a later release added: this one reads the rest.
+        "attempt_digest": "sha256:" + "a" * 64,
+    }
+    keep("job", job.pk, json.dumps(newer).encode())
+    later = keep(
+        "webhook",
+        uuid.uuid4(),
+        json.dumps({**newer, "version": 2, "kind": "webhook"}).encode(),
+    )
+    malformed = keep("email", uuid.uuid4(), b'{"version": 1, "kind": "email"')
+
+    recovery_reconcile.reconcile(operator="Operator", explanation="Read durable receipts")
+    assert session.items.get(kind=RecoveryKind.JOB, object_id=job.pk).outcome == (
+        RecoveryOutcome.DONE
+    )
+    unread = {i.reference: i for i in session.items.filter(kind=RecoveryKind.RECEIPT)}
+    assert set(unread) == {later, malformed}
+    assert {i.outcome for i in unread.values()} == {RecoveryOutcome.UNRESOLVED}
+    checked = AuditEvent.objects.get(action="deployment.recovery_evidence_checked")
+    assert checked.data["unreadable"] == 2
+    # Reconciling again finds the same ones, not more.
+    recovery_reconcile.reconcile(operator="Operator", explanation="Read them again")
+    assert session.items.filter(kind=RecoveryKind.RECEIPT).count() == 2
+
+    with pytest.raises(ValueError, match="explicitly accepted"):
+        recovery_mode.disable(operator="Operator", explanation="Resume")
+    recovery_reconcile.settle(
+        unread[malformed].pk,
+        RecoveryOutcome.NOT_DONE,
+        operator="Operator",
+        explanation="The mail provider has no message for it",
+        evidence="provider search 7",
+    )
+    with pytest.raises(ValueError, match="explicitly accepted"):
+        recovery_mode.disable(operator="Operator", explanation="Resume")
+    recovery_mode.disable(
+        operator="Operator", explanation="Kept for review", accept={unread[later].pk}
+    )
+    assert recovery_mode.active() is None
+    job.refresh_from_db()
+    assert job.state == JobState.REJECTED
