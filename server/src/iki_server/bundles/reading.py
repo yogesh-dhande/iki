@@ -172,6 +172,34 @@ class Bundle:
                     "record of it."
                 )
 
+    def children(self, member: str, parents: str, key: str) -> Iterator[dict[str, Any]]:
+        """Each line of ``member``, whose lines are children of ``parents``' lines, a child a
+        line (ADR 0397): each names its parent's ``id`` by ``key``, and its place among the
+        parent's children by ``ordinal``. A parent's children are consecutive lines,
+        numbered from 1 without a gap, and the parents come in the order ``parents`` lists
+        them. Each line is checked as it's read; what's held is the parents' IDs."""
+        order = {line["id"]: rank for rank, line in enumerate(self.lines(parents))}
+        current, at, expected = None, -1, 1
+        for line in self.lines(member):
+            parent = line[key]
+            if parent != current:
+                rank = order.get(parent)
+                if rank is None:
+                    raise BundleError(f"{member} has a line of {parent}, which {parents} hasn't.")
+                if rank <= at:
+                    raise BundleError(
+                        f"{member}'s lines of {parent} aren't together, in the order {parents} "
+                        "lists them."
+                    )
+                current, at, expected = parent, rank, 1
+            if line["ordinal"] != expected:
+                raise BundleError(
+                    f"{member}'s lines of {parent} aren't numbered from 1 without a gap: "
+                    f"{line['ordinal']} follows {expected - 1}."
+                )
+            expected += 1
+            yield line
+
     def types(self) -> dict[str, dict[str, Any]]:
         """What its values mean (ADR 0415): each type its records and registry entries are
         of, as ``types.ndjson`` describes it, by its qualified name. A line per type, so
