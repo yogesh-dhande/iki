@@ -106,7 +106,8 @@ def _image_module(engine: wasmtime.Engine) -> wasmtime.Module | None:
             raise ValueError(
                 "native artifact Wasmtime version does not match the installed version"
             )
-        digest = module_sha256()
+        with WASM.open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
         if manifest.get("wasm_sha256") != digest:
             raise ValueError("native artifact was built from a different Wasm module")
         with native.open("rb") as code:
@@ -125,11 +126,15 @@ def _image_module(engine: wasmtime.Engine) -> wasmtime.Module | None:
     return module
 
 
-@functools.cache
 def module_sha256() -> str:
     """The SHA-256 of the module this process evaluates with: the portable build, which a
     precompiled one is checked against before it's loaded."""
-    with WASM.open("rb") as source:
+    return _sha256(WASM)
+
+
+@functools.cache
+def _sha256(path: Path) -> str:
+    with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 

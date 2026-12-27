@@ -6,7 +6,7 @@
   (what a deploy works computed values out again for, and what a revision
   records of how its values were worked out)
 - Builds on [0127](0127-plugins-rules-are-checked-at-every-save.md),
-  [0320](0320-a-state-can-require-records-that-refer-to-it.md) and
+  [0320](0320-a-lot-is-released-on-its-final-certificate-and-never-with-an-open-investigation.md) and
   [0344](0344-deployment-migrations-start-from-a-verified-recovery-point.md)
 
 ## Context

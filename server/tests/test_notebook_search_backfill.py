@@ -6,6 +6,7 @@ from uuid import UUID
 
 import pytest
 from api_client import Api
+from conftest import allow_test_flush
 from django.core.management import CommandError, call_command
 from org_world import World
 from test_notebook_entries import checkpoint, draft_path, make, prose, response, save, world
@@ -217,7 +218,7 @@ def test_purged_entries_have_nothing_to_build(world: World) -> None:
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.usefixtures("release_migration_memory")
 def test_deployment_rebuilds_on_upgrade_then_repairs_only_differences(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    world: World, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
     from django.db import connection
     from django.db.migrations.executor import MigrationExecutor
@@ -231,6 +232,9 @@ def test_deployment_rebuilds_on_upgrade_then_repairs_only_differences(
     # An old deployment may already have recorded the development release anchor.
     # Undo the search migration and its successors together, leaving the anchor
     # and the installed plugins in place, with their test data.
+    # Migrating forward again makes the tables it undid, with their guards: the flush after
+    # this test needs them as the session left them.
+    request.addfinalizer(allow_test_flush)
     executor = MigrationExecutor(connection)
     before = [("iki_entities", "0064_hrid_byte_order")]
     plan = [
