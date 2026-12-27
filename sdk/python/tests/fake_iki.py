@@ -121,7 +121,7 @@ def entity(hrid: str = "PRT-000001", **values: Any) -> dict[str, Any]:
 def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Tests never see the machine's settings, keychain or environment."""
     monkeypatch.setenv("IKI_CONFIG_DIR", str(tmp_path / "config"))
-    for name in ("IKI_URL", "IKI_TOKEN"):
+    for name in ("IKI_URL", "IKI_TOKEN", "IKI_ISSUER", "IKI_CLIENT_ID", "IKI_CLIENT_SECRET"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(auth, "_keyring", lambda: None)
     yield

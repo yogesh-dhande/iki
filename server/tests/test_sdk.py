@@ -54,7 +54,7 @@ def sdk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     # Its app, which a migration adds and each test's emptying of the database takes away.
     import_module("iki_server.oauth.migrations.0002_iki_cli").create(django_apps, None)
     monkeypatch.setenv("IKI_CONFIG_DIR", str(tmp_path / "iki"))
-    for name in ("IKI_URL", "IKI_TOKEN"):
+    for name in ("IKI_URL", "IKI_TOKEN", "IKI_ISSUER", "IKI_CLIENT_ID", "IKI_CLIENT_SECRET"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(auth, "_keyring", lambda: None)
     said: list[str] = []
@@ -515,3 +515,48 @@ def test_a_sign_in_is_renewed_and_ended(
     assert refresh.revoked is not None
     with pytest.raises(iki.NotSignedIn, match=r"iki\.login"):
         iki.me()
+
+
+def test_the_cli_and_sdk_share_a_device_sign_in(
+    world: World,
+    server: Server,
+    sdk: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from iki_cli.main import main
+
+    monkeypatch.setattr(iki, "_say", approving(world, sdk))
+    assert main(["login", server.url, "--no-browser"]) == 0
+    saved = auth.Store().load(server.url)
+    assert saved is not None
+    assert main(["whoami", "--json"]) == 0
+    out = capsys.readouterr().out
+    assert json.loads(out)["email"] == iki.me()["email"] == world.users["editor"].email
+    assert saved.access_token not in out and saved.refresh_token not in out
+    assert main(["logout"]) == 0
+    assert auth.Store().load(server.url) is None
+    assert main(["whoami"]) == 1
+    assert "iki login" in capsys.readouterr().err
+
+
+def test_the_sdk_keeps_service_access_within_the_grant(
+    world: World, server: Server, sdk: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.accounts import service_accounts
+    from iki_server.oauth import services
+
+    admin = world.users["org_admin"]
+    account = service_accounts.create("Pipeline", "", by=admin)
+    credential = services.create_credential(account, "Job", ["read"], by=admin)
+    monkeypatch.setenv("IKI_ISSUER", server.url)
+    monkeypatch.setenv("IKI_CLIENT_ID", credential.client.client_id)
+    monkeypatch.setenv("IKI_CLIENT_SECRET", credential.secret)
+    with iki.Client(scopes=["read", "write"]) as wider, pytest.raises(iki.NotSignedIn):
+        wider.me()
+    with iki.Client(scopes=["read"]) as job:
+        assert job.me()["id"] == str(account.pk)
+        services.revoke_credential(credential.client, by=admin)
+        with pytest.raises(iki.NotSignedIn):
+            job.me()
+    assert auth.Store().load(server.url) is None

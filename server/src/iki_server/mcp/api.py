@@ -101,6 +101,18 @@ def _query(query: Query | None) -> bytes:
     return urlencode(pairs).encode()
 
 
+class RetryLaterError(ToolError):
+    """A REST problem with a delay the tool's caller can act on."""
+
+    def __init__(self, status: int, problem: Any, seconds: int) -> None:  # noqa: ANN401 - JSON
+        self.problem = {
+            **(problem if isinstance(problem, dict) else {}),
+            "status": status,
+            "retry_after": seconds,
+        }
+        super().__init__(f"{problem_text(status, problem)} Retry in {seconds} seconds.")
+
+
 async def call(
     method: str,
     api_path: str,
@@ -148,6 +160,9 @@ async def call(
     data = await answer.read()
     parsed = json.loads(data) if data else None
     if answer.status >= 400:
+        delay = answer.header("Retry-After")
+        if delay and delay.isdecimal():
+            raise RetryLaterError(answer.status, parsed, int(delay))
         raise ToolError(problem_text(answer.status, parsed))
     return parsed
 

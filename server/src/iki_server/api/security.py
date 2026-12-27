@@ -140,11 +140,13 @@ class BearerAuth(HttpBearer):
             agent_of(request, client, found.consent),
             credential=f"token-{request.iki_token_id}",  # type: ignore[attr-defined]
         )
-        _limit(
-            request,
-            RateLimiter("api_token", settings.IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE),
-            f"user:{user.pk}",
-        )
+        # The MCP endpoint charges the outer request before setting this ASGI key.
+        if getattr(request, "scope", {}).get(MCP_AGENT_KEY) is None:
+            _limit(
+                request,
+                RateLimiter("api_token", settings.IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE),
+                f"user:{user.pk}",
+            )
         return user
 
 

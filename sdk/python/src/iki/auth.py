@@ -13,14 +13,14 @@ sign-in lasts as long as the deployment's refresh lifetime (30 days unless it se
 another), however often it's renewed; then the server refuses to renew it, the sign-in
 is forgotten here, and :class:`~iki.errors.NotSignedIn` asks you to run ``iki.login()``.
 
-For scripts and pipelines, set ``IKI_URL`` and ``IKI_TOKEN`` (a service account's
-token, say) instead: nothing is stored then.
+Service credentials and their access tokens stay in memory.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import sys
 import time
@@ -33,7 +33,7 @@ from urllib.parse import urlsplit
 
 import httpx2
 
-from iki.errors import IkiError, NotSignedIn, SignInFailed
+from iki.errors import IkiError, NotSignedIn, SignInFailed, Unreachable
 
 __all__ = ["CLIENT_ID", "DEFAULT_SCOPES", "Credentials", "Store", "config_dir", "normalize_url"]
 
@@ -66,6 +66,8 @@ def normalize_url(url: str) -> str:
     if "://" not in text:
         text = "https://" + text
     parts = urlsplit(text)
+    if parts.username is not None or "\\" in parts.netloc:
+        raise IkiError("Use an Iki address without embedded credentials.")
     host = (parts.hostname or "").lower()
     if parts.scheme not in ("https", "http") or not host:
         raise IkiError(f"{url!r} isn't an Iki address, such as https://iki.example.com.")
@@ -319,6 +321,38 @@ def device_login(
     raise SignInFailed(f"The code {code} expired before it was entered. Run iki.login() again.")
 
 
+@contextlib.contextmanager
+def contacting_issuer() -> Iterator[None]:
+    """Keep token requests and their credentials out of connection errors."""
+    try:
+        yield
+    except httpx2.TransportError:
+        raise Unreachable("Could not reach Iki to sign in.") from None
+
+
+def client_grant(http: httpx2.Client, basic: httpx2.BasicAuth, scope: str) -> tuple[str, float]:
+    """Get a service token and the monotonic time to renew it. Only Iki sees the secret."""
+    form = {"grant_type": "client_credentials"}
+    if scope:
+        form["scope"] = scope
+    start = time.monotonic()
+    response = http.post("/oauth/token/", data=form, auth=basic)
+    if response.status_code != 200:
+        raise NotSignedIn(
+            f"Iki refused the client credentials ({response.status_code}). "
+            "Check the credential and its scopes."
+        )
+    try:
+        body = response.json()
+        token = body["access_token"]
+        lifetime = float(body["expires_in"])
+        if not isinstance(token, str) or not token or not math.isfinite(lifetime) or lifetime <= 0:
+            raise ValueError
+    except (ValueError, KeyError, TypeError, OverflowError):
+        raise SignInFailed("Iki returned an invalid client credentials grant.") from None
+    return token, start + lifetime - min(RENEW_EARLY, lifetime / 10)
+
+
 def renew(http: httpx2.Client, credentials: Credentials, store: Store) -> Credentials:
     """A fresh access token for `credentials`, renewing it once across processes."""
     with store.lock():
@@ -343,7 +377,7 @@ def renew(http: httpx2.Client, credentials: Credentials, store: Store) -> Creden
                     f"Your sign-in to {credentials.url} has expired or was ended: "
                     "run iki.login() again."
                 )
-            renewed.raise_for_status()
+            raise SignInFailed(f"Iki could not renew the sign-in ({renewed.status_code}).")
         fresh = Credentials.from_token_response(credentials.url, renewed.json())
         if not fresh.refresh_token:
             fresh = Credentials(**{**asdict(fresh), "refresh_token": current.refresh_token})
