@@ -26,9 +26,11 @@ LOCK_TRANSITION = "public.iki_transition_record_lock(uuid, varchar[], varchar[],
 
 #: Tables the app may only read, whatever is installed. The graph's edges are written only
 #: by their triggers, which are the migrator's (ADR 0123); what migrations did to kept
-#: history, only by migrations (ADR 0148).
+#: history, only by migrations (ADR 0148); the evaluator builds, only by the deploys that
+#: recorded them (ADR 0416).
 READ_ONLY_TABLES = (
     "django_migrations",
+    "iki_evaluator",
     "iki_graph_edge",
     "iki_history_change",
     "iki_plugin_baseline",

@@ -48,6 +48,7 @@ from iki_server.entities import (
     breaches,
     checking,
     computing,
+    evaluators,
     holds,
     requests,
     rules,
@@ -594,6 +595,8 @@ def commit_alike(
             pk__in={r.owner_project_id for r in records if r.owner_project_id}
         ).values_list("pk", "name")
     )
+    computes = {r.pk: evaluators.sets_computed(r.type, changed[r.pk]) for r in records}
+    evaluator = evaluators.recorded() if any(computes.values()) else None
     revisions = Revision.objects.bulk_create(
         [
             Revision(
@@ -601,6 +604,7 @@ def commit_alike(
                 number=r.revision + 1,
                 kind=RevisionKind.EDITED,
                 changed_fields=sorted(changed[r.pk]),
+                evaluator_id=evaluator if computes[r.pk] else None,
                 user=user,
                 user_name=user.name if user else "",
                 user_email=user.email if user else "",
@@ -936,6 +940,7 @@ def _revise(plan: Plan, changed: list[str]) -> Revision:
         signatures=list(plan.signatures),
         submitted=plan.submitted,
         date_rules=plan.evaluation.date_rules,
+        evaluator_id=evaluators.for_change(entity.type, changed),
         **(
             dict(zip(("state_field", "state_from", "state_to"), plan.state, strict=True))
             if plan.state

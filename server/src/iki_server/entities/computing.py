@@ -75,9 +75,11 @@ def _variables(type_name: str) -> dict[str, Any]:
 
 
 def digest_of(type_name: str) -> str:
-    """What a type's records' computed values are worked out by: its expressions, and the
+    """What a type's records' computed values are worked out by: its expressions, the
     versions of the plugins whose fields they're on or read (a migration of an extension's
-    values may have changed what they read)."""
+    values may have changed what they read), and what evaluating an expression means
+    (:data:`iki_spec.rules.SEMANTICS`). The module's own digest isn't part of it: a build
+    that answers every expression as before works nothing out again."""
     worked = fields_of(type_name)
     form = shape(type_name)
     names = {f.name for f in worked} | {n for f in worked for n in f.cel_reads}
@@ -86,6 +88,7 @@ def digest_of(type_name: str) -> str:
     data = {
         "fields": [[f.name, f.type, f.unit, f.cel] for f in worked],
         "plugins": [[p, plugins[p].version] for p in owners if p in plugins],
+        "semantics": spec_rules.SEMANTICS,
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 

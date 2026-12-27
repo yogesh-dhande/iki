@@ -716,6 +716,39 @@ class RevisionKind(models.TextChoices):
     SENT = "sent", "Sent"
 
 
+class Evaluator(models.Model):
+    """A build of what works out computed values and checks rules (ADR 0297, ADR 0416): the
+    iki-wasm module, by its SHA-256, and what evaluating an expression means with it
+    (:data:`iki_spec.rules.SEMANTICS`). The deploy that migrates the database records its
+    own build's once, and its ``deployment.migration_finished`` event names it. Never
+    changed: only the migrator writes them, and the app reads them."""
+
+    APPEND_ONLY = True
+
+    id = models.SmallAutoField(primary_key=True)
+    module_sha256 = models.CharField(max_length=64)
+    semantics = models.PositiveIntegerField()
+    recorded_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = "iki_evaluator"
+        db_table_comment = (
+            "Each build of iki-wasm and its evaluation semantics a deploy recorded (ADR 0416)."
+        )
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["module_sha256", "semantics"], name="iki_evaluator_once"
+            ),
+            models.CheckConstraint(
+                condition=Q(module_sha256__regex=r"^[0-9a-f]{64}$"),
+                name="iki_evaluator_sha256",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"iki-wasm {self.module_sha256[:12]} semantics {self.semantics}"
+
+
 class RevisionQuerySet(models.QuerySet["Revision"]):
     def bulk_create(
         self,
@@ -802,6 +835,16 @@ class Revision(models.Model):
     #: made it and when. None for a registrar's.
     project = models.ForeignKey(
         Project, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    #: For a revision that set a computed value (ADR 0297): the evaluator build that worked
+    #: it out. None for one that set none, and for history a bundle brought.
+    evaluator = models.ForeignKey(
+        Evaluator,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+        db_index=False,
     )
     created_at = models.DateTimeField(db_default=Now())
 

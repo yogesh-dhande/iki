@@ -67,6 +67,7 @@ from iki_server.entities import (
     checking,
     computing,
     constraints,
+    evaluators,
     holds,
     identity,
     notebooks,
@@ -1723,22 +1724,32 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
                 if not part.entry:
                     _insert_part(cursor, table, part, type_name)
             own = sorted(n for p in form.parts if not p.entry for n in p.fields)
+            # Each line that sets a computed value names the evaluator that worked it out
+            # (ADR 0416).
+            computed = sorted(f.name for f in computing.fields_of(type_name))
             # A record of an entry whose identity it spells otherwise keeps what it gave
             # (ADR 0138), as a create's does.
             stream.insert(
                 cursor,
                 "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, user_id,"  # noqa: S608 - ours; values are parameters
                 " user_name, user_email, project_name, via, client, agent_id, reason,"
-                " submitted, history_seen, date_rules)"
+                " submitted, history_seen, date_rules, evaluator_id)"
                 " SELECT public.iki_uuidv7(), s.entity_id, 1, 'created',"
                 "  ARRAY(SELECT c FROM unnest(s.changed) c WHERE c = ANY(%(own)s) ORDER BY c),"
                 "  %(user)s, %(user_name)s, %(user_email)s, %(project_name)s,"
                 "  'run', %(client)s, %(agent)s, %(reason)s, p.submitted,"
-                "  (SELECT iki_history_seen()), s.date_rules"
+                "  (SELECT iki_history_seen()), s.date_rules,"
+                "  CASE WHEN s.changed && %(computed)s::varchar[] THEN %(evaluator)s::smallint END"
                 f" FROM {table} s JOIN iki_import_resolved r USING (line)"
                 " LEFT JOIN iki_import_spelled p USING (line)"
                 " WHERE r.new AND s.type = %(type)s ORDER BY s.line",
-                {**params, "own": own, "type": type_name},
+                {
+                    **params,
+                    "own": own,
+                    "type": type_name,
+                    "computed": computed,
+                    "evaluator": evaluators.recorded() if computed else None,
+                },
                 using=connection.alias,
                 **_summary(run, type_name, entry=False),
             )

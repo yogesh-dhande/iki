@@ -24,7 +24,7 @@ from iki_server import __version__
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent, Via
 from iki_server.core import restore
-from iki_server.entities import registry
+from iki_server.entities import evaluators, registry
 from iki_server.plugins import physical
 
 # Session lock covers even core migrations that must run outside a transaction.
@@ -495,5 +495,7 @@ def finish(
                 else build_identity(image)
                 if image
                 else {"image_digest": None},
+                # What works out computed values and checks rules from here (ADR 0416).
+                "evaluator": evaluators.described(),
             },
         )
