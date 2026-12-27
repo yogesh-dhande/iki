@@ -44,8 +44,8 @@ _LINEAGE_PER_DIRECTION = 8
 
 
 class RecordPageParams(Schema):
-    project_slug: str | None = Field(
-        None, description="Whose record, when an entry's HRID names several.", max_length=100
+    project: UUID | None = Field(
+        None, description="Whose record, when an entry's HRID names several."
     )
 
 
@@ -100,17 +100,12 @@ class RecordPageOut(Schema):
 
 
 def _record(me: User, ref: str, params: RecordPageParams) -> Entity:
-    project_id = None
-    if params.project_slug is not None:
-        project_id = (
-            permissions.visible_projects(me)
-            .filter(slug=params.project_slug)
-            .values_list("pk", flat=True)
-            .first()
-        )
-        if project_id is None:
-            raise Problem(404, "There’s no such project, or you can’t see it.")
-    return resolve.find(me, ref, project_id)
+    if (
+        params.project is not None
+        and not permissions.visible_projects(me).filter(pk=params.project).exists()
+    ):
+        raise Problem(404, "There’s no such project, or you can’t see it.")
+    return resolve.find(me, ref, params.project)
 
 
 def _review_flow(me: User, entity: Entity, record: dict[str, Any]) -> dict[str, Any] | None:

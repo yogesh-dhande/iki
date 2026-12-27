@@ -589,7 +589,7 @@ describe("a run's page", () => {
 
   it("says what its machine has cost so far, and in the end", async () => {
     let cost: Schemas["RunOut"]["cost"] = {
-      amount: 0.42,
+      amount: "0.42",
       currency: "USD",
       seconds: 1260,
       final: false,
@@ -605,7 +605,7 @@ describe("a run's page", () => {
     expect(within(details).getByText("Cost").nextSibling).toHaveTextContent(
       "$0.42 so far for 21 min of machine time",
     );
-    cost = { ...cost, amount: 0.5, seconds: 1500, final: true };
+    cost = { ...cost, amount: "0.5", seconds: 1500, final: true };
     act(() => {
       runStream().send("run", { id: RUN_ID });
     });
@@ -619,7 +619,7 @@ describe("a run's page", () => {
   it("says a run's machine time when its template has no price, and nothing on the backend", async () => {
     onRun(
       () =>
-        run({ tier: "container", cost: { amount: 0, currency: null, seconds: 60, final: true } }),
+        run({ tier: "container", cost: { amount: "0", currency: null, seconds: 60, final: true } }),
       () => [attempt()],
     );
     withLog(() => "");

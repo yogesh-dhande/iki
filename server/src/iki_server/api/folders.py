@@ -28,7 +28,7 @@ FolderName = Annotated[
         strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00\r\n]+$"
     ),
 ]
-FolderSort = Literal["position", "name", "newest", "updated"]
+FolderSort = Literal["position", "name", "-created_at", "-updated_at"]
 FolderItemKind = Literal["folder", "record"]
 FolderPosition = Annotated[int, Field(ge=0, le=2_147_483_647)]
 
@@ -85,8 +85,8 @@ class FolderContentsParams(PageParams):
         "position",
         description=(
             "Folders come first. position: folders by position then name, records by HRID. "
-            "name: folders by name and records by HRID. newest: each group newest first. "
-            "updated: folders by name, records last changed first."
+            "name: folders by name and records by HRID. -created_at: each group newest first. "
+            "-updated_at: folders by name, records last changed first."
         ),
     )
 
@@ -132,10 +132,10 @@ class FolderMoveOut(Schema):
 
 
 class PlacementChangeIn(RequestBody):
-    records: list[UUID] = Field(
+    records: list[resolve.RecordRef] = Field(
         min_length=1,
         max_length=folders.MAX_BATCH,
-        description="The IDs of records in this project.",
+        description="Record IDs or HRIDs in this project.",
     )
     from_folder: UUID | None = Field(description="The source folder. Null adds a placement.")
     to_folder: UUID | None = Field(description="The destination folder. Null removes a placement.")
@@ -169,8 +169,8 @@ class PlacementChangeOut(Schema):
 _SORTS: dict[FolderSort, tuple[str, ...]] = {
     "position": ("item_kind", "item_position", "item_label", "item_hrid", "item_id"),
     "name": ("item_kind", "item_label", "item_hrid", "item_id"),
-    "newest": ("item_kind", "-item_id"),
-    "updated": ("item_kind", "-item_updated", "item_label", "item_hrid", "item_id"),
+    "-created_at": ("item_kind", "-item_id"),
+    "-updated_at": ("item_kind", "-item_updated", "item_label", "item_hrid", "item_id"),
 }
 #: Folders carry no change time: one value for all keeps them in name order when sorted so.
 _NEVER = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
@@ -338,8 +338,14 @@ def change_folder_placements(
     """
     user = caller(request)
     found = project(user, project_id, Action.PROJECT_EDIT)
+    ids = resolve.record_ids(user, payload.records, project_id)
     changed = folders.change_placements(
-        user, found, payload.records, payload.from_folder, payload.to_folder, only=payload.only
+        user,
+        found,
+        [ids[r] for r in payload.records],
+        payload.from_folder,
+        payload.to_folder,
+        only=payload.only,
     )
     return {"records": changed}
 

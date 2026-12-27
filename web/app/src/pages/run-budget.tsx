@@ -197,7 +197,7 @@ function RunBudgetDialog({
 }) {
   const { say } = useMessages();
   const budget = credential.preauthorisation;
-  const [amount, setAmount] = useState(budget ? budget.amount.toFixed(2) : "");
+  const [amount, setAmount] = useState(budget ? budget.amount : "");
   const [kinds, setKinds] = useState<RunBudgetKind[]>(initialKinds);
   const save = useApiMutation(async (body: { amount: string; kinds: RunBudgetKind[] }) =>
     unwrap(

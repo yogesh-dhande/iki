@@ -29,6 +29,7 @@ from django.db import models
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
+from iki_server.accounts.models import User
 from iki_server.api.problems import Problem
 from iki_server.core.sizes import human_size
 from iki_server.entities import registry, sequence_features
@@ -433,6 +434,7 @@ class Refs:
         entries: Any = None,  # noqa: ANN401
         readable_entries: Any = None,  # noqa: ANN401
         project: str = "the project",
+        record_scope: tuple[User, uuid.UUID] | None = None,
         namer: Any = None,  # noqa: ANN401 - people.Namer
         scanning: bool = False,
     ) -> None:
@@ -449,6 +451,8 @@ class Refs:
         self.entries = entries
         self.readable_entries = readable_entries
         self.project = project
+        self.record_scope = record_scope
+        self._names: dict[str, uuid.UUID] = {}
         #: Finds the people values name, in the project whose entities they are (ADR 0122).
         self.namer = namer
         #: Already looked up: what to store, why it can't be referred to, or None for
@@ -494,6 +498,23 @@ class Refs:
         """Takes ``stand_in`` as an entity of ``type_name`` not written yet: a create a bulk
         import's lines refer to (ADR 0140), which it replaces once that's written."""
         self._found[stand_in] = Target(stand_in, type_name)
+
+    def ids(self, values: Iterable[Any]) -> list[uuid.UUID]:
+        """Read a list or column of declared references together, including printed IDs."""
+        from iki_server.entities import resolve
+
+        given = list(values)
+        if self.record_scope is not None:
+            user, project_id = self.record_scope
+            names = {
+                v
+                for v in given
+                if isinstance(v, str) and v not in self._names and resolve.is_hrid(v)
+            }
+            if names:
+                ids = resolve.record_ids(user, names, project_id)
+                self._names.update((name, ids[name]) for name in names)
+        return _uuids(self._names.get(v, v) if isinstance(v, str) else v for v in given)
 
     def look_up(self, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, Target | str | None]:
         wanted = set(ids)
@@ -598,7 +619,7 @@ def to_db(
             raise ValueError(" ".join(problems))
         if f.items.type == "ref":
             # One query for a whole list of references, not one per item.
-            refs.types(_uuids(value))
+            refs.types(refs.ids(value))
         if f.items.type == "person" and refs.namer is not None and refs.namer.project is not None:
             refs.namer.look_up(f.items.role, [v for v in value if isinstance(v, str)])
         out = []
@@ -675,7 +696,7 @@ def _rows(
     given = [item for item in value if isinstance(item, dict)]
     references = [n for n, cell in row.fields.items() if cell.type == "ref"]
     # One query for every row's references, not one per row.
-    refs.types(_uuids(item.get(n) for item in given for n in references))
+    refs.types(refs.ids(item.get(n) for item in given for n in references))
     if refs.namer is not None and refs.namer.project is not None:
         for n, cell in row.fields.items():
             if cell.type == "person":
@@ -787,7 +808,7 @@ def _roles(
             named = given[index].get(cell)
             if named is None:
                 continue
-            found = refs.types(_uuids([named]))
+            found = refs.types(refs.ids([named]))
             kind = next(iter(found.values()), None)
             allowed: set[str] = set()
             for t in types:
@@ -879,10 +900,10 @@ def _uuids(values: Iterable[Any]) -> list[uuid.UUID]:
 
 
 def _ref(f: Field, value: Any, refs: Refs) -> uuid.UUID:  # noqa: ANN401 - JSON
-    try:
-        target = uuid.UUID(str(value))
-    except ValueError:
-        raise ValueError("must be an entity's ID.") from None
+    targets = refs.ids([value])
+    if not targets:
+        raise ValueError("must be an entity's ID.")
+    target = targets[0]
     assert f.to  # noqa: S101 - refs always name a type
     found = refs.look_up([target])[target]
     if isinstance(found, str):

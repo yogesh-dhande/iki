@@ -126,8 +126,7 @@ export function rateText(amount: number, currency: string): string {
 /** "£0.04 per CPU, £1.20 per GPU, £0.005 per GiB of memory, an hour", or null if unpriced. */
 export function priceText(price: SlurmTemplate["price"]): string | null {
   if (!price) return null;
-  const currency = price["currency"];
-  if (typeof currency !== "string" || !currency) return null;
+  const { currency } = price;
   const parts: string[] = [];
   for (const [key, what] of [
     ["per_cpu_hour", "CPU"],
@@ -135,7 +134,7 @@ export function priceText(price: SlurmTemplate["price"]): string | null {
     ["per_memory_gib_hour", "GiB of memory"],
   ] as const) {
     const amount = price[key];
-    if (typeof amount === "number") parts.push(`${rateText(amount, currency)} per ${what}`);
+    if (amount !== null) parts.push(`${rateText(Number(amount), currency)} per ${what}`);
   }
   return parts.length ? `${parts.join(", ")}, an hour` : null;
 }

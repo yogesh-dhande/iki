@@ -108,8 +108,8 @@ function onFolders(can: Partial<Schemas["ProjectCan"]> = {}) {
 describe("the Folders tab's address", () => {
   it("keeps a folder's ID, a type and an order, and nothing else", () => {
     expect(
-      validateFolderSearch({ folder: CLONING, type: "iki/dna.Plasmid", sort: "updated", x: 1 }),
-    ).toEqual({ folder: CLONING, type: "iki/dna.Plasmid", sort: "updated" });
+      validateFolderSearch({ folder: CLONING, type: "iki/dna.Plasmid", sort: "-updated_at", x: 1 }),
+    ).toEqual({ folder: CLONING, type: "iki/dna.Plasmid", sort: "-updated_at" });
     expect(validateFolderSearch({ folder: "../etc", type: "Plasmid", sort: "name" })).toEqual({});
   });
 

@@ -490,7 +490,7 @@ def test_the_record_header_counts_links_beyond_its_rail_preview(world: World) ->
         sample(world, world.project, f"Sample {n}", record)
 
     path = f"/entities/{record['hrid']}/page"
-    found = get(world, path, project_slug=world.project.slug)
+    found = get(world, path, project=world.project.pk)
     assert found["record"]["id"] == record["id"]
     assert found["type"]["name"] == PROTEIN
     assert found["audit_count"] == record["revision"] + record["entry"]["revision"]

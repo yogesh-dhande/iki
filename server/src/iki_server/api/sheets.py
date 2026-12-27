@@ -38,7 +38,7 @@ from iki_server.api.entities import (
 )
 from iki_server.api.inputs import RequestBody
 from iki_server.api.problems import Problem
-from iki_server.entities import access, registry, search_exports
+from iki_server.entities import access, registry, resolve, search_exports
 from iki_server.entities.values import Invalid
 from iki_server.spreadsheets import cells, mapping, sheets
 from iki_server.spreadsheets.cells import Locale, is_time_zone
@@ -71,7 +71,9 @@ class SheetEditLocaleIn(RequestBody):
 
 class SheetEditCheckRowIn(RequestBody):
     key: str = Field(min_length=1, max_length=64, description="The row, as the caller names it.")
-    entity: UUID | None = Field(None, description="The record it is; none for a new one.")
+    entity: resolve.RecordRef | None = Field(
+        None, description="By ID or HRID, the record it is; none for a new one."
+    )
     revision: int | None = Field(
         None, ge=1, description="The record's revision the cells were read from."
     )
@@ -111,7 +113,7 @@ class SheetEditProblemOut(Schema):
 
 
 class SheetEditPlaceIn(RequestBody):
-    container: UUID = Field(description="The container it goes in.")
+    container: resolve.RecordRef = Field(description="The container by ID or HRID.")
     position: str | None = Field(
         max_length=20,
         description="Its position, such as A1, as the check found it: a save takes this one, "
@@ -158,7 +160,9 @@ class SheetEditCheckOut(Schema):
 
 class SheetEditSaveRowIn(RequestBody):
     key: str = Field(min_length=1, max_length=64)
-    entity: UUID | None = Field(None, description="The record it changes; none for a new one.")
+    entity: resolve.RecordRef | None = Field(
+        None, description="By ID or HRID, the record it changes; none for a new one."
+    )
     revision: int | None = Field(
         None,
         ge=1,
@@ -319,8 +323,18 @@ def check_sheet(
     me = caller(request)
     place = _sheet(me, project_id, payload.type)
     locale, zone = _locale(payload.locale)
+    ids = resolve.record_ids(
+        me, (r.entity for r in payload.rows if r.entity is not None), project_id
+    )
     given = [
-        sheets.Given(r.key, r.entity, r.revision, r.cells, r.location, r.amount)
+        sheets.Given(
+            r.key,
+            ids[r.entity] if r.entity is not None else None,
+            r.revision,
+            r.cells,
+            r.location,
+            r.amount,
+        )
         for r in payload.rows
     ]
     try:
@@ -392,7 +406,7 @@ def save_sheet(request: HttpRequest, project_id: UUID, payload: SheetEditSaveIn)
             code="precondition_required",
             errors=missing,
         )
-    rows = _submitted_rows(payload)
+    rows = _submitted_rows(me, project_id, payload)
     try:
         outcomes = sheets.save(
             me,
@@ -445,14 +459,17 @@ def save_sheet(request: HttpRequest, project_id: UUID, payload: SheetEditSaveIn)
     return _saved(outcomes)
 
 
-def _submitted_rows(payload: SheetEditSaveIn) -> list[sheets.Row]:
+def _submitted_rows(me: User, project_id: UUID, payload: SheetEditSaveIn) -> list[sheets.Row]:
+    refs = [r.entity for r in payload.rows if r.entity is not None]
+    refs.extend(r.location.container for r in payload.rows if r.location)
+    ids = resolve.record_ids(me, refs, project_id)
     return [
         sheets.Row(
             r.key,
-            r.entity,
+            ids[r.entity] if r.entity is not None else None,
             r.revision,
             dict(r.values),
-            sheets.Place(r.location.container, r.location.position) if r.location else None,
+            sheets.Place(ids[r.location.container], r.location.position) if r.location else None,
             r.amount.model_dump(mode="json") if r.amount else None,
         )
         for r in payload.rows

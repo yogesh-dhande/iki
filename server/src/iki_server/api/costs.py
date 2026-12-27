@@ -3,6 +3,7 @@ each project for anyone who can read it. Budgets limit it (ADR 0071)."""
 
 from __future__ import annotations
 
+from calendar import monthrange
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -19,6 +20,7 @@ from pydantic import field_validator
 from iki_server.api import csvs
 from iki_server.api.common import SCOPE_ORDER, by_scope, caller, project, require
 from iki_server.api.inputs import RequestBody
+from iki_server.api.money import Money, MoneyIn
 from iki_server.api.pagination import PageParams, page_by
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
@@ -38,11 +40,11 @@ MAX_PERIOD = timedelta(days=366)
 
 
 class PeriodParams(Schema):
-    since: date | None = Field(
-        None, description="The first day, in UTC. The first of this month unless given."
+    from_: date | None = Field(
+        None, alias="from", description="First UTC day. Defaults to the first of this month."
     )
-    until: date | None = Field(
-        None, description="The day after the last, in UTC. The first of next month unless given."
+    to: date | None = Field(
+        None, description="Last UTC day, inclusive. Defaults to the last day of the starting month."
     )
 
 
@@ -56,7 +58,7 @@ class ProjectParams(PeriodParams):
 
 class CostTotalOut(Schema):
     currency: str | None = Field(description="Null for time on templates without a price.")
-    amount: float
+    amount: Money
     seconds: float = Field(description="Machine time.")
 
 
@@ -67,14 +69,14 @@ class CostGroupOut(Schema):
     )
     label: str
     currency: str | None
-    amount: float
+    amount: Money
     seconds: float
     runs: int
 
 
 class CostSummaryOut(Schema):
-    since: date
-    until: date
+    from_: date = Field(alias="from")
+    to: date
     by: str
     totals: list[CostTotalOut] = Field(description="By currency.")
     groups: list[CostGroupOut] = Field(description="Most first.")
@@ -82,26 +84,31 @@ class CostSummaryOut(Schema):
 
 def _period(params: PeriodParams) -> tuple[date, date, datetime, datetime]:
     today = timezone.now().astimezone(UTC).date()
-    since = params.since or today.replace(day=1)
-    until = params.until or (since.replace(day=1) + timedelta(days=32)).replace(day=1)
-    if until <= since:
+    since = params.from_ or today.replace(day=1)
+    until = params.to or since.replace(day=monthrange(since.year, since.month)[1])
+    if until < since or until == date.max:
         raise Problem(
             422,
             "Some fields are invalid.",
-            errors=[{"pointer": "#/until", "detail": "Make it later than since."}],
+            errors=[
+                {
+                    "pointer": "#/to",
+                    "detail": "Choose a day on or after from and before 9999-12-31.",
+                }
+            ],
         )
-    if until - since > MAX_PERIOD:
+    if until - since >= MAX_PERIOD:
         raise Problem(
             422,
             "Some fields are invalid.",
-            errors=[{"pointer": "#/until", "detail": "A report covers at most a year."}],
+            errors=[{"pointer": "#/to", "detail": "A report covers at most a year."}],
         )
     start = datetime.combine(since, time(), UTC)
-    end = datetime.combine(until, time(), UTC)
+    end = datetime.combine(until + timedelta(days=1), time(), UTC)
     return since, until, start, end
 
 
-@router.get("/compute/costs", response=CostSummaryOut, summary="What runs cost")
+@router.get("/compute/costs", response=CostSummaryOut, by_alias=True, summary="What runs cost")
 def org_costs(request: HttpRequest, params: Query[OrgParams]) -> dict[str, Any]:
     """For Compute Admins, Auditors and Org Admins: what the machines Iki started cost in a
     period, by project, team, template, action or tier. A machine's cost counts when it's
@@ -109,7 +116,7 @@ def org_costs(request: HttpRequest, params: Query[OrgParams]) -> dict[str, Any]:
     require(caller(request), Action.COSTS_READ)
     since, until, start, end = _period(params)
     found = costs.summary(costs.between(start, end), params.by)
-    return {"since": since, "until": until, "by": params.by, **found}
+    return {"from": since, "to": until, "by": params.by, **found}
 
 
 @router.get(
@@ -174,10 +181,10 @@ def org_cost_records(request: HttpRequest, params: Query[PeriodParams]) -> Strea
 
 
 class BudgetStatusOut(Schema):
-    amount: float = Field(description="A month's.")
+    amount: Money = Field(description="A month's.")
     currency: str
     month: date = Field(description="This month's first day, in UTC.")
-    spent: float = Field(description="This month, so far.")
+    spent: Money = Field(description="This month, so far.")
     percent: int
     enforce: bool = Field(description="Once spent, no more container or VM runs start.")
     stopped: bool = Field(description="It's enforced and spent: runs on costly tiers wait.")
@@ -189,10 +196,10 @@ class ProjectCostSummaryOut(CostSummaryOut):
 
 def _status_out(found: budgets.Status) -> dict[str, Any]:
     return {
-        "amount": float(found.budget.amount),
+        "amount": found.budget.amount,
         "currency": found.budget.currency,
         "month": found.month,
-        "spent": float(found.spent),
+        "spent": found.spent,
         "percent": found.percent,
         "enforce": found.budget.enforce,
         "stopped": found.stopped,
@@ -202,6 +209,7 @@ def _status_out(found: budgets.Status) -> dict[str, Any]:
 @router.get(
     "/projects/{project_id}/costs",
     response=ProjectCostSummaryOut,
+    by_alias=True,
     summary="What a project's runs cost",
 )
 def project_costs(
@@ -222,8 +230,8 @@ def project_cost_summary(found: Project, params: ProjectParams) -> dict[str, Any
     records = costs.between(start, end).filter(project=found)
     own = Budget.objects.filter(project=found).first()
     return {
-        "since": since,
-        "until": until,
+        "from": since,
+        "to": until,
         "by": params.by,
         **costs.summary(records, params.by),
         "budget": _status_out(budgets.status(own)) if own else None,
@@ -261,7 +269,7 @@ class BudgetIn(RequestBody):
         None, description="A team's runs. Leave out team and project for the organization's."
     )
     project: UUID | None = Field(None, description="A project's runs.")
-    amount: Decimal = Field(gt=0, le=Decimal("1e12"), decimal_places=2, description="A month's.")
+    amount: MoneyIn = Field(le=Decimal("1e12"), description="A month's.")
     warn_at: list[int] = Field(default_factory=lambda: [50, 80, 100])
     enforce: bool = Field(
         False, description="Once it's spent, no more container or VM runs start that month."
@@ -276,7 +284,7 @@ class BudgetIn(RequestBody):
 
 
 class BudgetPatch(RequestBody):
-    amount: Decimal | None = Field(None, gt=0, le=Decimal("1e12"), decimal_places=2)
+    amount: MoneyIn | None = Field(None, le=Decimal("1e12"))
     warn_at: list[int] | None = None
     enforce: bool | None = None
 

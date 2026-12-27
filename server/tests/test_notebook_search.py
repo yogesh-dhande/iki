@@ -815,7 +815,7 @@ def test_name_and_document_pages_split_a_tie_without_losing_a_hit(
         if project:
             query["project"] = str(project)
         for field in ("hrid", "created_at"):
-            query["sort"] = {"field": field, "descending": descending}
+            query["sort"] = [("-" if descending else "") + field]
             # The unpaged predicate is the original search over all sources.
             records = search.queryset(
                 world.users["viewer"], search.Search(q="Lactase", project=project)
@@ -863,7 +863,7 @@ def test_first_name_past_a_full_window_follows_filtered_hits_once(
     query: dict[str, Any] = {
         "q": "Bromelain",
         "limit": 2,
-        "sort": {"field": "hrid", "descending": descending},
+        "sort": [("-" if descending else "") + ("hrid")],
     }
     # All seven remaining keys are visible name hits. Filter out 4 and 5.
     query["where"] = {

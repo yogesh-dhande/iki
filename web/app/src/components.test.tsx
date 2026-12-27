@@ -47,8 +47,7 @@ const EVIDENCE: PluginComponent = {
       label: "Instrument evidence",
       search: {
         where: { field: "result", op: "eq", value: "{{ entity }}" },
-        sort: null,
-        descending: false,
+        sort: [],
       },
     },
   ],

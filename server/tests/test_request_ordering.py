@@ -305,20 +305,19 @@ def test_an_input_from_the_project_is_every_record_it_owns_and_never_chosen(
 # --- The queue's order ---------------------------------------------------------------------------
 
 
-def queue(api: Api, core: Project, sort: dict[str, Any], *then: dict[str, Any], **kw: Any) -> Any:
+def queue(api: Api, core: Project, sort: str, *then: str, **kw: Any) -> Any:
     return api.post(
         "/entities/search",
         {
             "type": RANKED,
             "where": {"field": "sent_to", "op": "eq", "value": str(core.pk)},
-            "sort": sort,
-            "then": list(then),
+            "sort": [sort, *then],
             **kw,
         },
     )
 
 
-def titles(api: Api, core: Project, sort: dict[str, Any], *then: dict[str, Any]) -> list[str]:
+def titles(api: Api, core: Project, sort: str, *then: str) -> list[str]:
     """Every request in the queue, two to a page, so each page's cursor is used."""
     out: list[str] = []
     cursor = None
@@ -351,15 +350,15 @@ def test_the_queue_sorts_by_rank_then_turnaround_then_needed_by(lab: Lab) -> Non
     order = titles(
         tech,
         lab.core,
-        {"field": "client_rank"},
-        {"field": "turnaround", "descending": True},
-        {"field": "needed_by"},
+        "client_rank",
+        "-turnaround",
+        "needed_by",
     )
     # Rank 1, express (2026-11-30, then 12-01) before standard; rank 2, same day first;
     # unranked last.
     assert order == ["F", "D", "B", "C", "A", "E"]
     # An enum sorts in its declared order (standard, express, same day), not alphabetically.
-    assert titles(tech, lab.core, {"field": "turnaround"}, {"field": "needed_by"}) == [
+    assert titles(tech, lab.core, "turnaround", "needed_by") == [
         "A",
         "B",
         "F",
@@ -368,7 +367,7 @@ def test_the_queue_sorts_by_rank_then_turnaround_then_needed_by(lab: Lab) -> Non
         "C",
     ]
     # By the project that asked, by its name: Antibody Discovery before Kinase Atlas.
-    by_project = titles(tech, lab.core, {"field": "asked_by"}, {"field": "needed_by"})
+    by_project = titles(tech, lab.core, "asked_by", "needed_by")
     assert by_project == ["F", "D", "B", "E", "A", "C"]
 
 
@@ -380,24 +379,23 @@ def test_a_state_sorts_in_its_declared_order(lab: Lab) -> None:
             who, why = ("core_qa", "Out of scope") if to == "declined" else ("tech", "")
             assert state(lab, who, ref, "status", to, why).status_code == 200
     # submitted, accepted, delivered, declined.
-    order = titles(lab.api("tech"), lab.core, {"field": "status"}, {"field": "title"})
+    order = titles(lab.api("tech"), lab.core, "status", "title")
     assert order == ["New", "Accepted", "Declined"]
 
 
 def test_further_sorts_need_a_first_and_differ(lab: Lab) -> None:
     takes(lab)
     tech = lab.api("tech")
-    body = {"type": RANKED, "then": [{"field": "needed_by"}]}
+    body = {"type": RANKED, "then": ["needed_by"]}
     problem(tech.post("/entities/search", body), 422, "validation_failed")
-    twice = queue(tech, lab.core, {"field": "needed_by"}, {"field": "needed_by"})
+    twice = queue(tech, lab.core, "needed_by", "needed_by")
     problem(twice, 422, "validation_failed")
-    many = queue(tech, lab.core, {"field": "title"}, *[{"field": f} for f in "abcd"])
+    many = queue(tech, lab.core, "title", *list("abcd"))
     problem(many, 422, "validation_failed")
     csv = tech.get(
         "/entities/search.csv",
         type=RANKED,
-        sort="client_rank",
-        then=["-turnaround", "needed_by"],
+        sort=["client_rank", "-turnaround", "needed_by"],
     )
     assert csv.status_code == 200, csv.content
 
@@ -405,17 +403,13 @@ def test_further_sorts_need_a_first_and_differ(lab: Lab) -> None:
 def test_a_saved_search_keeps_its_further_sorts(lab: Lab) -> None:
     query = {
         "type": RANKED,
-        "sort": {"field": "client_rank"},
-        "then": [{"field": "turnaround", "descending": True}, {"field": "needed_by"}],
+        "sort": ["client_rank", "-turnaround", "needed_by"],
     }
     made = lab.api("tech").post(
         "/saved-searches", {"name": "Queue", "project": str(lab.core.pk), "query": query}
     )
     assert made.status_code == 201, made.content
-    assert made.json()["query"]["then"] == [
-        {"field": "turnaround", "descending": True},
-        {"field": "needed_by", "descending": False},
-    ]
+    assert made.json()["query"]["sort"] == query["sort"]
 
 
 def test_arrivals_keep_their_own_authorising_admin(lab: Lab) -> None:

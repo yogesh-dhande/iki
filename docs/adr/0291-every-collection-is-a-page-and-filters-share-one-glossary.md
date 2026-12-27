@@ -4,6 +4,7 @@
 - Date: 2026-11-27
 - Amends: [0027](0027-rest-api-conventions-and-service-accounts.md)
 - Amended by [0410](0410-api-operations-keep-their-names-and-accept-only-declared-inputs.md) for query names and the project filter.
+- Amended by [0420](0420-record-references-and-the-api-glossary.md) for references, ordering, dates and money.
 
 ## Context
 
@@ -71,13 +72,16 @@ item type, a declaration, not a list.
 | `cursor`         | The previous page's `next_cursor`.                                                                                                                                                                                                                                                                                                            |
 | `q`              | Text to look for. Never `search`, `text` or `query`.                                                                                                                                                                                                                                                                                          |
 | `type`           | The items' entity types: repeat it for several. On lists of records each takes its subtypes, unless `exact_type`; on other lists it matches what the item says (a mapping's `type`, the request types a service takes). A parameter naming another thing's type says whose (`entity_type`, the type whose `field` names people on `/people`). |
-| `project`        | A project's ID, a UUID; repeat it where several may be given. Slugs are for the web app's addresses, never the API's.                                                                                                                                                                                                                         |
+| `project`        | A project's ID, a UUID; repeat it where several may be given. Look up a project or team with `?slug=` on its list.                                                                                                                                                                                                                            |
 | `state`          | A state: of a record's state fields, as `field.state`, or of a resource whose field is `state` (a setup build, a quarantine finding).                                                                                                                                                                                                         |
 | `status`         | Only where the resource's own field is `status`: runs, workflow runs, webhook deliveries. No resource takes both.                                                                                                                                                                                                                             |
 | booleans         | Named for the condition: `archived`, `released`, `superseded`, `unread`, `revoked`, `active`, `member`, `mine`.                                                                                                                                                                                                                               |
 | a kind's name    | `action`, `workflow`, `kind`, `format`, `role`: by name. `workflow` is always a workflow's name.                                                                                                                                                                                                                                              |
 | an instance's ID | `project`, `run`, `batch`, `workflow_run`, `sample`, `collection`, `custodian`: by ID, or HRID where it has one. `/runs` takes `workflow_run` for a workflow run's steps.                                                                                                                                                                     |
-| `sort`           | The order, where a list offers more than one.                                                                                                                                                                                                                                                                                                 |
+| `sort`           | An ordered field, prefixed with `-` for descending. Repeat for ties, or give a list in JSON.                                                                                                                                                                                                                                                  |
+
+`from` and `to` include both dates. A monetary amount or rate is a decimal
+string. A record in a request body takes its ID or HRID (ADR 0420).
 
 A filter takes the name of the field it filters, so the answer says the same
 thing the question did: `/runs`' `workflow_run` filters each run's

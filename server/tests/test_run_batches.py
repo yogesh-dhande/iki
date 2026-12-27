@@ -43,7 +43,7 @@ def batch(world: World, count: int = 3, *, first: int = 0, reason: str = "") -> 
         {
             "project": str(world.project.pk),
             "each": "protein",
-            "entities": [p["id"] for p in made],
+            "entities": [p["hrid"] for p in made],
             "reason": reason,
         },
     )

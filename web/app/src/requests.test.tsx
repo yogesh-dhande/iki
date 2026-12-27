@@ -923,8 +923,7 @@ describe("a project's Requests tab", () => {
     });
     await waitFor(() => {
       expect(lastSearch()).toMatchObject({
-        sort: { field: "priority", descending: true },
-        then: [{ field: "asked_by", descending: false }],
+        sort: ["-priority", "asked_by"],
       });
     });
     // Each further sort is its own menu, which takes it away too.
@@ -991,7 +990,7 @@ describe("a project's Requests tab", () => {
     const tabs = await screen.findByRole("navigation", { name: "Project" });
     expect(within(tabs).queryByRole("link", { name: /^Requests\b/ })).toBeNull();
     expect(screen.queryByRole("region", { name: "Requests" })).toBeNull();
-    expect(calls("GET", `/api/v1/projects/${CORE.slug}/page`)).toHaveLength(1);
+    expect(calls("GET", `/api/v1/projects/${CORE.id}/page`)).toHaveLength(1);
     expect(calls("GET", `/api/v1/projects/${CORE.id}/sent-to`)).toHaveLength(0);
     expect(calls("POST", "/api/v1/entities/search")).toHaveLength(0);
   });

@@ -84,7 +84,7 @@ def atlas(world: World) -> dict[str, Any]:
 def test_an_entitys_tab_gets_what_its_search_finds_and_only_the_fields_it_reads(
     world: World, atlas: dict[str, Any]
 ) -> None:
-    items = shown(api_as(world, "viewer"), {"entity": atlas["dna"]["id"]})
+    items = shown(api_as(world, "viewer"), {"entity": atlas["dna"]["hrid"]})
     assert hrids(items) == [e["hrid"] for e in atlas["encoded"]]  # by name: ABL1, ABL2
     first = items[0]
     assert set(first) == {
@@ -158,7 +158,7 @@ def test_a_searchs_results_are_the_grids(world: World, atlas: dict[str, Any]) ->
         "type": PROTEIN,
         "project": str(world.project.pk),
         "where": {"field": "name", "op": "starts_with", "value": "ABL"},
-        "sort": {"field": "name", "descending": True},
+        "sort": ["-name"],
     }
     grid = viewer.post("/entities/search", wanted).json()["items"]
     assert hrids(shown(viewer, {"search": wanted})) == hrids(grid)
@@ -293,7 +293,7 @@ def test_a_refinement_narrows_its_place_and_can_never_widen_it(
     page = {"project": str(world.project.pk), "refine": {"q": "ABL9"}}
     assert shown(editor, page) == []
     # A sort replaces the place's.
-    backwards = {**tab, "refine": {"sort": {"field": "name", "descending": True}}}
+    backwards = {**tab, "refine": {"sort": ["-name"]}}
     assert hrids(shown(editor, backwards)) == hrids(reversed(atlas["encoded"]))
 
 
@@ -308,7 +308,7 @@ def test_a_refinement_names_only_the_fields_it_reads(world: World, atlas: dict[s
             "#/refine/where/all/0/not/field",
         ),
         ({"where": {"field": "created_by", "op": "is_set", "value": True}}, "#/refine/where/field"),
-        ({"sort": {"field": "molecular_weight"}}, "#/refine/sort/field"),
+        ({"sort": ["molecular_weight"]}, "#/refine/sort/0"),
     ):
         refused = problem(editor.post(PATH, {**tab, "refine": refine}), 422, "validation_failed")
         assert [e["pointer"] for e in refused["errors"]] == [pointer], refused

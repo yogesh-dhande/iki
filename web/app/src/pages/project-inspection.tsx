@@ -99,7 +99,7 @@ function recordsQuery(projectId: string, typed: string) {
             exact_type: false,
             archived: false,
             limit: RECORDS_SHOWN,
-            sort: { field: "updated_at", descending: true },
+            sort: ["-updated_at"],
             ...(q ? { q } : {}),
           },
           signal,

@@ -16,7 +16,7 @@ HUMAN = {
     "type": "acme/protein.Protein",
     "archived": False,
     "where": {"field": "host", "op": "eq", "value": "Homo sapiens"},
-    "sort": {"field": "name", "descending": True},
+    "sort": ["-name"],
 }
 
 
