@@ -735,6 +735,7 @@ class _Writer:
                 renamed=self.renamed,
                 notebooks=self.notebook_ids,
                 checkpoints=self.checkpoints,
+                planned=plan.get("members", {}),
             )
             written[m.name] = m.apply(context)
             self.waits.extend(context.waits)

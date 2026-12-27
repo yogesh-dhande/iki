@@ -1,5 +1,7 @@
 """``folders.ndjson`` (ADR 0378): the project's folders, a line each, every folder after its
-parent's, with the bundle's entities placed in it.
+parent's; and ``folder-placements.ndjson``, the bundle's entities placed in each, a line each,
+by its folder and its ordinal among the folder's (ADR 0397). A folder holding a million
+records still writes, reads, plans and applies a placement at a time.
 
 Which folders: a whole project's whole tree; for records picked from it, the folders that
 hold them, with their ancestors, so each keeps its path.
@@ -21,42 +23,72 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from itertools import batched
 from typing import Any
+
+from django.db.models import Case, IntegerField, Value, When
 
 from iki_server.bundles import members, reading
 from iki_server.bundles.models import EntityPlan
+from iki_server.core.postgresql import cursors
 from iki_server.entities import folders
 from iki_server.entities.models import Folder, FolderPlacement, ProjectLink
+from iki_server.org.models import Project
 
 NAME = "folders"
+#: The member of the entities placed in the folders, a line each (ADR 0397).
+PLACEMENTS = "folder-placements"
 #: The fates of entities that are placed in the bundle's folders.
 _PLACED = (EntityPlan.NEW, EntityPlan.UPDATE, EntityPlan.SKIP)
+#: Folders, or placements, read, planned and written at a time.
+BATCH = 500
 
 
 # --- Export ------------------------------------------------------------------------------------
 
 
-def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
+def _folders(context: members.Exporting) -> list[Folder]:
+    """The folders that go, each after its parent, as both members write them."""
     rows = Folder.objects.filter(project=context.project)
     if not context.whole_project:
         rows = rows.filter(pk__in=folders.holding(context.project, list(context.entities)))
     found = {f.pk: f for f in rows}
-    placed: dict[uuid.UUID, list[str]] = {}
-    for folder, entity in (
-        FolderPlacement.objects.filter(folder_id__in=list(found))
-        .order_by("folder_id", "membership__entity_id")
-        .values_list("folder_id", "membership__entity_id")
-    ):
-        if entity in context.entities:
-            placed.setdefault(folder, []).append(str(entity))
-    for each in sorted(found.values(), key=lambda f: (_depth(f, found), f.position, f.pk)):
+    return sorted(found.values(), key=lambda f: (_depth(f, found), f.position, f.pk))
+
+
+def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
+    for each in _folders(context):
         yield {
             "id": str(each.pk),
             "parent": str(each.parent_id) if each.parent_id else None,
             "name": each.name,
             "position": each.position,
-            "records": placed.get(each.pk, []),
         }
+
+
+def _export_placements(context: members.Exporting) -> Iterator[dict[str, Any]]:
+    """The bundle's entities in each folder, folders in their order, read as they're
+    written."""
+    for chunk in batched(_folders(context), BATCH):
+        rank = Case(
+            *(When(folder_id=f.pk, then=Value(n)) for n, f in enumerate(chunk)),
+            output_field=IntegerField(),
+        )
+        rows = (
+            FolderPlacement.objects.filter(folder_id__in=[f.pk for f in chunk])
+            .annotate(rank=rank)
+            .order_by("rank", "membership__entity_id")
+            .values_list("folder_id", "membership__entity_id")
+        )
+        current, ordinal = None, 0
+        with cursors.rows(rows, BATCH) as scan:
+            for folder, entity in scan:
+                if entity not in context.entities:
+                    continue
+                if folder != current:
+                    current, ordinal = folder, 0
+                ordinal += 1
+                yield {"folder": str(folder), "ordinal": ordinal, "record": str(entity)}
 
 
 def _depth(folder: Folder, found: dict[uuid.UUID, Folder]) -> int:
@@ -70,7 +102,7 @@ def _depth(folder: Folder, found: dict[uuid.UUID, Folder]) -> int:
 
 
 def _plan(context: members.Planning) -> dict[str, Any]:
-    section = {"folders": 0, "same": 0, "create": 0, "placements": 0}
+    section = {"folders": 0, "same": 0, "create": 0}
     lines = list(context.lines())
     if not lines:
         return section
@@ -116,9 +148,6 @@ def _plan(context: members.Planning) -> dict[str, Any]:
         section[decision["action"]] += 1
         context.decisions[line["id"]] = decision
     _positions(context, made, siblings)
-    for source, places in _placements(context, lines).items():
-        context.decisions[source]["placements"] = len(places)
-        section["placements"] += len(places)
     return section
 
 
@@ -147,30 +176,39 @@ def _positions(
             context.decisions[line["id"]]["position"] = position
 
 
-def _placements(
-    context: members.Planning | members.Applying, lines: list[dict[str, Any]]
-) -> dict[str, list[str]]:
-    """The entities each of the bundle's folders places here, by its ID in the bundle: those
-    that come or are here, and aren't in it yet."""
-    wanted: dict[str, list[str]] = {}
-    for line in lines:
-        decision = context.decisions.get(line["id"])
-        if decision is None or decision.get("action") not in ("same", "create"):
-            continue
-        records = [r for r in line["records"] if context.fate(r) in _PLACED]
-        if records:
-            wanted[line["id"]] = records
-    folders_here = {context.decisions[source]["folder"] for source in wanted}
+def _placing(
+    context: members.Planning | members.Applying, batch: list[dict[str, Any]]
+) -> list[tuple[str, str]]:
+    """Of a batch of the bundle's placements, those it places here, each its folder's ID in
+    the bundle and its entity's: entities that come or are here, in folders that come or are
+    here, and not in them yet."""
+    wanted = [
+        (line["folder"], line["record"])
+        for line in batch
+        if context.parents.get(line["folder"], {}).get("action") in ("same", "create")
+        and context.fate(line["record"]) in _PLACED
+    ]
+    target = {source: context.parents[source]["folder"] for source, _ in wanted}
     there = {
         (str(folder), str(entity))
         for folder, entity in FolderPlacement.objects.filter(
-            folder_id__in=folders_here
+            folder_id__in=set(target.values()),
+            membership__entity_id__in={record for _, record in wanted},
         ).values_list("folder_id", "membership__entity_id")
     }
-    return {
-        source: [r for r in records if (context.decisions[source]["folder"], r) not in there]
-        for source, records in wanted.items()
-    }
+    return [(source, r) for source, r in wanted if (target[source], r) not in there]
+
+
+def _plan_placements(context: members.Planning) -> dict[str, Any]:
+    section = {"placements": 0}
+    for batch in batched(context.lines(), BATCH):
+        for source, _ in _placing(context, list(batch)):
+            decision = context.decisions.setdefault(
+                source, {"label": context.parents[source]["label"], "placements": 0}
+            )
+            decision["placements"] += 1
+            section["placements"] += 1
+    return section
 
 
 # --- Apply -------------------------------------------------------------------------------------
@@ -179,7 +217,7 @@ def _placements(
 def _apply(context: members.Applying) -> dict[str, int]:
     lines = list(context.lines())
     if not lines:
-        return {"folders": 0, "placements": 0}
+        return {"folders": 0}
     project = context.made.project
     target = {source: d["folder"] for source, d in context.decisions.items() if "folder" in d}
     # Parents first, as the bundle has them.
@@ -194,24 +232,46 @@ def _apply(context: members.Applying) -> dict[str, int]:
         for line in lines
         if (decision := context.decisions.get(line["id"], {})).get("action") == "create"
     )
-    places = _placements(context, lines)
-    entities = {r for records in places.values() for r in records}
-    links = {
-        str(entity): pk
-        for entity, pk in ProjectLink.objects.filter(
-            project=project, entity_id__in=entities
-        ).values_list("entity_id", "pk")
-    }
-    if missing := entities - links.keys():
-        raise reading.BundleError(
-            f"{min(missing)} isn't in {project.name}, so it can't be placed in its folders."
+    return {"folders": len(created)}
+
+
+def _apply_placements(context: members.Applying) -> dict[str, int]:
+    project: Project = context.made.project
+    placed = 0
+    for batch in batched(context.lines(), BATCH):
+        places = _placing(context, list(batch))
+        entities = {r for _, r in places}
+        links = {
+            str(entity): pk
+            for entity, pk in ProjectLink.objects.filter(
+                project=project, entity_id__in=entities
+            ).values_list("entity_id", "pk")
+        }
+        if missing := entities - links.keys():
+            raise reading.BundleError(
+                f"{min(missing)} isn't in {project.name}, so it can't be placed in its folders."
+            )
+        placed += len(
+            FolderPlacement.objects.bulk_create(
+                FolderPlacement(
+                    project=project,
+                    folder_id=context.parents[source]["folder"],
+                    membership_id=links[r],
+                )
+                for source, r in places
+            )
         )
-    placed = FolderPlacement.objects.bulk_create(
-        FolderPlacement(project=project, folder_id=target[source], membership_id=links[r])
-        for source, records in places.items()
-        for r in records
-    )
-    return {"folders": len(created), "placements": len(placed)}
+    return {"placements": placed}
 
 
 members.register(members.Member(name=NAME, line="folder", export=_export, plan=_plan, apply=_apply))
+members.register(
+    members.Member(
+        name=PLACEMENTS,
+        line="folderPlacement",
+        export=_export_placements,
+        plan=_plan_placements,
+        apply=_apply_placements,
+        parent=members.Parent(NAME, "folder"),
+    )
+)

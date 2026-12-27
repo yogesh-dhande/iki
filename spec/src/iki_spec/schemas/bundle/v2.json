@@ -188,6 +188,10 @@
           "description": "The project's folders in `folders.ndjson` (ADR 0378).",
           "$ref": "#/$defs/count"
         },
+        "folder-placements": {
+          "description": "The entities placed in its folders, a line each, in `folder-placements.ndjson` (ADR 0397).",
+          "$ref": "#/$defs/count"
+        },
         "edits": {
           "description": "Its notebook entries' saved edits and checkpoints in `edits.ndjson` (ADR 0378).",
           "$ref": "#/$defs/count"
@@ -225,7 +229,11 @@
           "$ref": "#/$defs/count"
         },
         "triggers": {
-          "description": "A whole project's triggers, each with its settled firings, in `triggers.ndjson` (ADR 0378).",
+          "description": "A whole project's triggers in `triggers.ndjson` (ADR 0378).",
+          "$ref": "#/$defs/count"
+        },
+        "trigger-firings": {
+          "description": "A whole project's triggers' settled firings, a line each, in `trigger-firings.ndjson` (ADR 0397).",
           "$ref": "#/$defs/count"
         },
         "mappings": {
@@ -3225,9 +3233,9 @@
       "additionalProperties": false
     },
     "folder": {
-      "description": "A line of `folders.ndjson` (ADR 0378): one of the project's folders, after its parent's line, with the bundle's entities placed in it.",
+      "description": "A line of `folders.ndjson` (ADR 0378): one of the project's folders, after its parent's line. The bundle's entities placed in it are lines of `folder-placements.ndjson`.",
       "type": "object",
-      "required": ["id", "parent", "name", "position", "records"],
+      "required": ["id", "parent", "name", "position"],
       "properties": {
         "id": { "$ref": "#/$defs/uuid" },
         "parent": {
@@ -3239,11 +3247,27 @@
           "description": "Its place among its siblings: lower first.",
           "type": "integer",
           "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "folderPlacement": {
+      "description": "A line of `folder-placements.ndjson` (ADR 0397): one of the bundle's entities placed in a folder of `folders.ndjson`. A folder's lines are consecutive and numbered from 1 without a gap, and the folders come in the order `folders.ndjson` lists them. A folder with none of the bundle's entities in it has no lines.",
+      "type": "object",
+      "required": ["folder", "ordinal", "record"],
+      "properties": {
+        "folder": {
+          "description": "The folder it's placed in: the `id` of a line of `folders.ndjson`.",
+          "$ref": "#/$defs/uuid"
         },
-        "records": {
-          "description": "The entities placed in it, from `entities.ndjson`.",
-          "type": "array",
-          "items": { "$ref": "#/$defs/uuid" }
+        "ordinal": {
+          "description": "Its place among the folder's lines, from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "record": {
+          "description": "The entity placed in it, from `entities.ndjson`.",
+          "$ref": "#/$defs/uuid"
         }
       },
       "additionalProperties": false
@@ -3869,7 +3893,7 @@
       "additionalProperties": false
     },
     "projectTrigger": {
-      "description": "A line of `triggers.ndjson` (ADR 0378): one of a whole project's triggers (ADR 0080), on or off, with its settled firings, oldest first.",
+      "description": "A line of `triggers.ndjson` (ADR 0378): one of a whole project's triggers (ADR 0080), on or off. Its settled firings are lines of `trigger-firings.ndjson`.",
       "type": "object",
       "required": [
         "id",
@@ -3884,9 +3908,7 @@
         "next_run_at",
         "disabled_by",
         "disabled_at",
-        "disabled_reason",
-        "elsewhere",
-        "firings"
+        "disabled_reason"
       ],
       "properties": {
         "id": { "$ref": "#/$defs/uuid" },
@@ -3919,9 +3941,80 @@
         "next_run_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
         "disabled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
         "disabled_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
-        "disabled_reason": { "type": "string" },
+        "disabled_reason": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "triggerFiring": {
+      "description": "A line of `trigger-firings.ndjson` (ADR 0397): a firing of a trigger in `triggers.ndjson` that settled, launched, failed or skipped: the record of what its automation did. A trigger's lines are consecutive, oldest first, and numbered from 1 without a gap, and the triggers come in the order `triggers.ndjson` lists them. A trigger with no settled firing has no lines.",
+      "type": "object",
+      "required": [
+        "trigger",
+        "ordinal",
+        "id",
+        "event",
+        "entity",
+        "revision",
+        "source",
+        "source_revision",
+        "file",
+        "scheduled_for",
+        "since",
+        "state",
+        "run",
+        "error",
+        "failures",
+        "related",
+        "created_at",
+        "fired_at",
+        "elsewhere"
+      ],
+      "properties": {
+        "trigger": {
+          "description": "The trigger that fired: the `id` of a line of `triggers.ndjson`.",
+          "$ref": "#/$defs/uuid"
+        },
+        "ordinal": {
+          "description": "Its place among the trigger's lines, from 1, oldest first.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "id": { "$ref": "#/$defs/uuid" },
+        "enabled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "enablement": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "event": {
+          "description": "What fired it (ADR 0311).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "entity": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "revision": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
+        "source": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "source_revision": {
+          "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }]
+        },
+        "file": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "scheduled_for": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "since": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+        "state": {
+          "description": "Settled: a pending firing stays where it was made.",
+          "enum": ["launched", "failed", "skipped"]
+        },
+        "run": {
+          "description": "The run it launched, in `runs.ndjson`: set exactly when it was launched.",
+          "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+        },
+        "error": {
+          "description": "Why it failed or was skipped: `code` and `message`.",
+          "anyOf": [{ "type": "object" }, { "type": "null" }]
+        },
+        "failures": { "type": "integer", "minimum": 0 },
+        "related": { "anyOf": [{ "type": "object" }, { "type": "null" }] },
+        "created_at": { "$ref": "#/$defs/time" },
+        "fired_at": { "$ref": "#/$defs/time" },
         "elsewhere": {
-          "description": "The records its firings name that aren't the project's, by ID: each one's HRID, and the project it's in there (its ID, slug and name), which a firing waiting for it names.",
+          "description": "The records it names that aren't the project's, by ID: each one's HRID, and the project it's in there (its ID, slug and name), so that while it waits for one, its plan can say which project to import first.",
           "type": "object",
           "additionalProperties": {
             "type": "object",
@@ -3931,67 +4024,6 @@
               "project": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
               "slug": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
               "name": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
-            },
-            "additionalProperties": false
-          }
-        },
-        "firings": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "id",
-              "event",
-              "entity",
-              "revision",
-              "source",
-              "source_revision",
-              "file",
-              "scheduled_for",
-              "since",
-              "state",
-              "run",
-              "error",
-              "failures",
-              "related",
-              "created_at",
-              "fired_at"
-            ],
-            "properties": {
-              "id": { "$ref": "#/$defs/uuid" },
-              "enabled_by": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
-              "enablement": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
-              "event": {
-                "description": "What fired it (ADR 0311).",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 32
-              },
-              "entity": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
-              "revision": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] },
-              "source": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
-              "source_revision": {
-                "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }]
-              },
-              "file": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
-              "scheduled_for": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
-              "since": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
-              "state": {
-                "description": "Settled: a pending firing stays where it was made.",
-                "enum": ["launched", "failed", "skipped"]
-              },
-              "run": {
-                "description": "The run it launched, in `runs.ndjson`: set exactly when it was launched.",
-                "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
-              },
-              "error": {
-                "description": "Why it failed or was skipped: `code` and `message`.",
-                "anyOf": [{ "type": "object" }, { "type": "null" }]
-              },
-              "failures": { "type": "integer", "minimum": 0 },
-              "related": { "anyOf": [{ "type": "object" }, { "type": "null" }] },
-              "created_at": { "$ref": "#/$defs/time" },
-              "fired_at": { "$ref": "#/$defs/time" }
             },
             "additionalProperties": false
           }

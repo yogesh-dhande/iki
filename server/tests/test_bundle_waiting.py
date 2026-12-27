@@ -316,7 +316,7 @@ def test_a_firing_about_another_projects_request_completes_when_that_project_arr
     core = moved_here(world, CORE)
     first = imported(api, core, sent.core)
     rows = {(w["member"], w["label"]): w for w in first["plan"]["waiting"]["first"]}
-    (firing,) = [w for (member, _), w in rows.items() if member == "triggers"]
+    (firing,) = [w for (member, _), w in rows.items() if member == "trigger-firings"]
     assert firing["label"].startswith(f"{ON_ARRIVAL}'s firing of ")
     assert firing["project"]["name"] == "Kinase Atlas"
     assert not TriggerFiring.objects.exists()
@@ -324,7 +324,7 @@ def test_a_firing_about_another_projects_request_completes_when_that_project_arr
     # The lab arrives later; the core's bundle isn't imported again.
     second = imported(api, world.project, sent.lab)
     completes = {row["member"] for row in second["plan"]["completes"]["first"]}
-    assert "triggers" in completes and "requests" in completes
+    assert "trigger-firings" in completes and "requests" in completes
     (here,) = TriggerFiring.objects.all()
     assert here.trigger.project == core
     assert {
@@ -335,7 +335,7 @@ def test_a_firing_about_another_projects_request_completes_when_that_project_arr
     # Settled as it was: nothing launched it again.
     assert here.state == FiringState.SKIPPED and here.run_id is None
     assert Request.objects.get(entity_id=sent.request).service == core
-    waited = WaitingRow.objects.get(member="triggers")
+    waited = WaitingRow.objects.get(member="trigger-firings")
     assert (waited.state, waited.ended_by_id) == ("completed", uuid.UUID(second["id"]))
     assert imported_event()["waiting"]["completed"] >= 2
 
@@ -372,7 +372,7 @@ def test_a_move_applies_a_lab_and_the_core_it_asks_together(world: World, tmp_pa
 
     def check(lab: Project, core: Project) -> None:
         seen.update(joined(lab, core), lab=lab.pk, core=core.pk)
-        firings = next(m for m in members.registered() if m.name == "triggers").joins
+        firings = next(m for m in members.registered() if m.name == "trigger-firings").joins
         assert firings is not None
         seen["firings"] = set(firings(core))
 
