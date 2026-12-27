@@ -1,6 +1,7 @@
 # 0148. A signature reads its record through what migrations did since
 
-- Status: Accepted
+- Status: Accepted (each unit named by its path, a row's cells' too, by
+  [0415](0415-a-bundle-describes-the-types-its-values-are-of.md))
 - Date: 2026-11-18
 - Refines: [0126](0126-an-electronic-signature-is-bound-to-the-revision-it-signs.md),
   [0033](0033-plugin-codegen-and-migrations.md),

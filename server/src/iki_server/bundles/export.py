@@ -33,7 +33,7 @@ from iki_server.accounts.models import Kind, User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
-from iki_server.bundles import coverage, keys, members, reading
+from iki_server.bundles import coverage, declarations, keys, members, reading
 from iki_server.core import identity
 from iki_server.core.postgresql import cursors
 from iki_server.core.snapshots import snapshot
@@ -68,7 +68,7 @@ from iki_server.runs.models import (
 from iki_server.signatures import proof, signing_keys
 from iki_server.signatures.models import Signature, Withdrawal
 from iki_spec import releases
-from iki_spec.model import Field, names_people
+from iki_spec.model import Field, names_people, quantity_units
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -510,6 +510,12 @@ def _collect(
         | {a for a in named_by.agents if a}
         | exporting.agents
     )
+    # What its values mean (ADR 0415): each type its records and entries are of.
+    written[declarations.MEMBER], described = _write_counted(
+        work / declarations.MEMBER,
+        declarations.MEMBER,
+        type_lines(found.entities.types() | found.entries.types()),
+    )
     lines = {
         "people.ndjson": _people(people),
         "agents.ndjson": (_agent(a) for a in Agent.objects.filter(pk__in=agents).order_by("pk")),
@@ -558,6 +564,7 @@ def _collect(
             "outside": len(found.outside) + len(found.outside_other),
             "runs": runs.count,
             "signatures": signed.count,
+            "types": described,
             **{m.name: count for m, _, count in optional},
         },
         # The NDJSON members: contents.ndjson, listing the files' bytes, joins them as the
@@ -1007,12 +1014,12 @@ def _plugins(found: _Found) -> list[dict[str, Any]]:
             t = registry.types()[name]
             types[name] = {
                 "schema_version": t.schema_version,
-                "units": _units(t.fields),
+                "units": quantity_units(t.fields),
             }
     extensions: dict[str, dict[str, Any]] = {}
     for e in registry.extensions():
         if e.adds_to in types:
-            extensions.setdefault(e.plugin, {})[e.adds_to] = {"units": _units(e.fields)}
+            extensions.setdefault(e.plugin, {})[e.adds_to] = {"units": quantity_units(e.fields)}
     entries = {e["name"]: e for e in (registry.installed() or {}).get("plugins", ())}
     out = []
     for name, plugin in registry.plugins().items():
@@ -1031,8 +1038,12 @@ def _plugins(found: _Found) -> list[dict[str, Any]]:
     return out
 
 
-def _units(fields: dict[str, Field]) -> dict[str, str]:
-    return {n: f.unit for n, f in fields.items() if f.type == "quantity" and f.unit}
+def type_lines(type_names: Iterable[str]) -> Iterator[dict[str, Any]]:
+    """``types.ndjson``'s lines (ADR 0415): each of the types, as this deployment's compiled
+    declarations have it, with each table its records' history names."""
+    for name in sorted(type_names):
+        form = shape(name)
+        yield declarations.describe(form.entity_type, [(p.name, p.fields) for p in form.parts])
 
 
 # --- Lines --------------------------------------------------------------------------------------
@@ -1335,6 +1346,7 @@ class _Named:
 #: The NDJSON members every bundle has, in the order ``bundle.json`` lists them, before
 #: the optional members' (ADR 0378) and ``contents.ndjson``.
 _MEMBERS = (
+    declarations.MEMBER,
     "people.ndjson",
     "agents.ndjson",
     "files.ndjson",
@@ -1952,7 +1964,7 @@ def _line(row: dict[str, Any]) -> bytes:
 
 def _line_record(row: dict[str, Any]) -> str:
     """Identify a row without including its contents in a failed export or move."""
-    for key in ("hrid", "record", "entity", "id", "qualified", "sha256", "app"):
+    for key in ("hrid", "record", "entity", "id", "qualified", "sha256", "app", "type"):
         if isinstance(value := row.get(key), str) and value:
             return f" for {value}"
     return ""

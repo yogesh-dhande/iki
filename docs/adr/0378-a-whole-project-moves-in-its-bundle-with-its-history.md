@@ -3,7 +3,9 @@
 - Status: Accepted (people matched across identity providers by
   [0382](0382-people-move-by-what-their-identity-provider-vouched-for.md); the
   archive's layout by [0397](0397-a-bundles-parts-stay-bounded-however-large-its-project.md);
-  every carried column decided by [0412](0412-a-bundle-carries-each-fact-of-what-it-moves-as-the-target-reads-it.md))
+  every carried column decided by [0412](0412-a-bundle-carries-each-fact-of-what-it-moves-as-the-target-reads-it.md);
+  a plugin's review procedure definitions carried to be read by
+  [0415](0415-a-bundle-describes-the-types-its-values-are-of.md))
 - Date: 2026-12-11
 - Refines: [0096](0096-bundles-carry-entities-between-deployments-with-their-history.md),
   [0115](0115-registries-keep-identities-projects-keep-records.md)
