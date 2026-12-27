@@ -37,7 +37,7 @@ export function BudgetDialog({
   onClose: () => void;
 }) {
   const { say } = useMessages();
-  const [amount, setAmount] = useState(budget ? budget.amount.toFixed(2) : "");
+  const [amount, setAmount] = useState(budget ? budget.amount : "");
   const [warnAt, setWarnAt] = useState((budget?.warn_at ?? [50, 80, 100]).join(", "));
   const [enforce, setEnforce] = useState(budget?.enforce ?? false);
   const save = useApiMutation(

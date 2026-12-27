@@ -22,22 +22,13 @@ from iki_server.entities import collections, resolve, services
 from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid
 from iki_server.org.permissions import Action
-from iki_server.searches.schema import Condition
+from iki_server.searches.schema import QueryIn, for_storage
 
 router = Router(tags=["collections"])
 
 
-class CollectionSearch(RequestBody):
-    """A search, as ``POST /entities/search`` takes it, without paging."""
-
+class CollectionSearch(QueryIn):
     project: UUID | None = Field(None, description="Only entities in this project.")
-    type: str | None = None
-    exact_type: bool = False
-    archived: bool | None = None
-    q: str | None = Field(None, max_length=200)
-    where: Condition | None = None
-    sort: str | None = Field(None, description="The field it's in order of.")
-    descending: bool = False
 
 
 class CollectionIn(RequestBody):
@@ -58,11 +49,9 @@ class FreezeIn(RequestBody):
 
 
 def _stored(search: CollectionSearch) -> dict[str, Any]:
-    out = search.model_dump(exclude_unset=True, exclude={"where", "project"})
+    out = for_storage(search)
     if search.project is not None:
         out["project"] = str(search.project)
-    if search.where is not None:
-        out["where"] = search.where.model_dump(by_alias=True, exclude_unset=True)
     return {k: v for k, v in out.items() if v is not None or k == "archived"}
 
 

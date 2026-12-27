@@ -930,7 +930,8 @@
           "cost": {
             "anyOf": [
               {
-                "type": "number"
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -1108,7 +1109,8 @@
           "per_call": {
             "anyOf": [
               {
-                "type": "number"
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -1118,7 +1120,8 @@
           },
           "usage": {
             "additionalProperties": {
-              "type": "number"
+              "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+              "type": "string"
             },
             "description": "The price of each unit of usage it reports.",
             "title": "Usage",
@@ -1616,8 +1619,18 @@
         "properties": {
           "entities": {
             "items": {
-              "format": "uuid",
-              "type": "string"
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "description": "Record HRID.",
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                  "type": "string"
+                }
+              ]
             },
             "maxItems": 500,
             "minItems": 1,
@@ -2922,18 +2935,10 @@
         "additionalProperties": false,
         "properties": {
           "amount": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 1000000000000.0,
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
             "description": "A month's.",
-            "title": "Amount"
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Amount",
+            "type": "string"
           },
           "enforce": {
             "default": false,
@@ -2985,8 +2990,9 @@
         "properties": {
           "amount": {
             "description": "A month's.",
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Amount",
-            "type": "number"
+            "type": "string"
           },
           "created_at": {
             "format": "date-time",
@@ -3032,8 +3038,9 @@
           },
           "spent": {
             "description": "This month, so far.",
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Spent",
-            "type": "number"
+            "type": "string"
           },
           "stopped": {
             "description": "It's enforced and spent: runs on costly tiers wait.",
@@ -3089,11 +3096,8 @@
           "amount": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
-                "maximum": 1000000000000.0,
-                "type": "number"
-              },
-              {
+                "le": "1E+12",
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
                 "type": "string"
               },
               {
@@ -3154,8 +3158,9 @@
         "properties": {
           "amount": {
             "description": "A month's.",
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Amount",
-            "type": "number"
+            "type": "string"
           },
           "currency": {
             "title": "Currency",
@@ -3178,8 +3183,9 @@
           },
           "spent": {
             "description": "This month, so far.",
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Spent",
-            "type": "number"
+            "type": "string"
           },
           "stopped": {
             "description": "It's enforced and spent: runs on costly tiers wait.",
@@ -5024,6 +5030,12 @@
                 "type": "string"
               },
               {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -5828,7 +5840,6 @@
       },
       "CollectionSearch": {
         "additionalProperties": false,
-        "description": "A search, as ``POST /entities/search`` takes it, without paging.",
         "properties": {
           "archived": {
             "anyOf": [
@@ -5840,11 +5851,6 @@
               }
             ],
             "title": "Archived"
-          },
-          "descending": {
-            "default": false,
-            "title": "Descending",
-            "type": "boolean"
           },
           "exact_type": {
             "default": false,
@@ -5877,16 +5883,15 @@
             "title": "Q"
           },
           "sort": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The field it's in order of.",
-            "title": "Sort"
+            "description": "Fields in order, with - for descending. Later fields break ties.",
+            "items": {
+              "maxLength": 101,
+              "pattern": "^-?[a-zA-Z_][a-zA-Z_0-9]*$",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Sort",
+            "type": "array"
           },
           "type": {
             "anyOf": [
@@ -7035,10 +7040,16 @@
                 "type": "string"
               },
               {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "An entity's tab: the record whose page it's on, by ID.",
+            "description": "An entity's tab: the record whose page it's on, by ID or HRID.",
             "title": "Entity"
           },
           "home": {
@@ -7048,7 +7059,7 @@
             "type": "boolean"
           },
           "limit": {
-            "default": 100,
+            "default": 50,
             "description": "Items per page.",
             "maximum": 100,
             "minimum": 1,
@@ -8531,8 +8542,9 @@
       "CostGroupOut": {
         "properties": {
           "amount": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Amount",
-            "type": "number"
+            "type": "string"
           },
           "currency": {
             "anyOf": [
@@ -8587,6 +8599,11 @@
             "title": "By",
             "type": "string"
           },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
           "groups": {
             "description": "Most first.",
             "items": {
@@ -8595,9 +8612,9 @@
             "title": "Groups",
             "type": "array"
           },
-          "since": {
+          "to": {
             "format": "date",
-            "title": "Since",
+            "title": "To",
             "type": "string"
           },
           "totals": {
@@ -8607,16 +8624,11 @@
             },
             "title": "Totals",
             "type": "array"
-          },
-          "until": {
-            "format": "date",
-            "title": "Until",
-            "type": "string"
           }
         },
         "required": [
-          "since",
-          "until",
+          "from",
+          "to",
           "by",
           "totals",
           "groups"
@@ -8627,8 +8639,9 @@
       "CostTotalOut": {
         "properties": {
           "amount": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Amount",
-            "type": "number"
+            "type": "string"
           },
           "currency": {
             "anyOf": [
@@ -12044,8 +12057,9 @@
             "type": "string"
           },
           "price_per_hour": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Price Per Hour",
-            "type": "number"
+            "type": "string"
           },
           "runs_seen": {
             "description": "How many recent runs `typical` is from, up to 50.",
@@ -12059,13 +12073,15 @@
           },
           "timeout_cost": {
             "description": "What an attempt that runs to its timeout costs. Retries cost again.",
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Timeout Cost",
-            "type": "number"
+            "type": "string"
           },
           "typical": {
             "anyOf": [
               {
-                "type": "number"
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -12774,22 +12790,14 @@
             "title": "Run"
           },
           "sort": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SortIn"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "then": {
-            "description": "Further sorts, in order, for what `sort` ties, as the table sorts them.",
+            "description": "Fields in order, with - for descending. Later fields break ties.",
             "items": {
-              "$ref": "#/components/schemas/SortIn"
+              "maxLength": 101,
+              "pattern": "^-?[a-zA-Z_][a-zA-Z_0-9]*$",
+              "type": "string"
             },
-            "maxItems": 3,
-            "title": "Then",
+            "maxItems": 4,
+            "title": "Sort",
             "type": "array"
           },
           "type": {
@@ -12844,30 +12852,6 @@
             "title": "Accepts",
             "type": "array"
           },
-          "acquired_from": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acquired From"
-          },
-          "acquired_to": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acquired To"
-          },
           "format": {
             "items": {
               "type": "string"
@@ -12875,6 +12859,18 @@
             "maxItems": 50,
             "title": "Format",
             "type": "array"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From"
           },
           "max_size": {
             "anyOf": [
@@ -12930,6 +12926,18 @@
               }
             ],
             "title": "Sample"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To"
           },
           "unused": {
             "anyOf": [
@@ -13966,32 +13974,6 @@
             "title": "Accepts",
             "type": "array"
           },
-          "acquired_from": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Acquired on this day or later.",
-            "title": "Acquired From"
-          },
-          "acquired_to": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Acquired on this day or earlier.",
-            "title": "Acquired To"
-          },
           "cursor": {
             "anyOf": [
               {
@@ -14012,6 +13994,19 @@
             "maxItems": 50,
             "title": "Format",
             "type": "array"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Acquired on this day or later.",
+            "title": "From"
           },
           "limit": {
             "default": 50,
@@ -14081,18 +14076,31 @@
             "title": "Sample"
           },
           "sort": {
-            "default": "newest",
-            "description": "newest or oldest added, name (A to Z) or name_desc, or by when acquired: acquired (latest first) or acquired_oldest, unknown last either way.",
+            "default": "-created_at",
+            "description": "created_at, name or acquired_at. Prefix - for descending. Unknown dates last.",
             "enum": [
-              "newest",
-              "oldest",
+              "-created_at",
+              "created_at",
               "name",
-              "name_desc",
-              "acquired",
-              "acquired_oldest"
+              "-name",
+              "-acquired_at",
+              "acquired_at"
             ],
             "title": "Sort",
             "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Acquired on this day or earlier.",
+            "title": "To"
           },
           "unused": {
             "anyOf": [
@@ -15192,12 +15200,12 @@
           },
           "sort": {
             "default": "position",
-            "description": "Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. newest: each group newest first. updated: folders by name, records last changed first.",
+            "description": "Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. -created_at: each group newest first. -updated_at: folders by name, records last changed first.",
             "enum": [
               "position",
               "name",
-              "newest",
-              "updated"
+              "-created_at",
+              "-updated_at"
             ],
             "title": "Sort",
             "type": "string"
@@ -15652,30 +15660,6 @@
             "title": "Accepts",
             "type": "array"
           },
-          "acquired_from": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acquired From"
-          },
-          "acquired_to": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acquired To"
-          },
           "cursor": {
             "anyOf": [
               {
@@ -15695,6 +15679,18 @@
             "maxItems": 50,
             "title": "Format",
             "type": "array"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From"
           },
           "limit": {
             "default": 50,
@@ -15758,6 +15754,18 @@
               }
             ],
             "title": "Sample"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To"
           },
           "unused": {
             "anyOf": [
@@ -24793,9 +24801,19 @@
             "type": "string"
           },
           "record_id": {
-            "format": "uuid",
-            "title": "Record Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              }
+            ],
+            "title": "Record Id"
           }
         },
         "required": [
@@ -27970,9 +27988,19 @@
             "type": "string"
           },
           "record_id": {
-            "format": "uuid",
-            "title": "Record Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              }
+            ],
+            "title": "Record Id"
           },
           "record_revision": {
             "description": "Set by Iki.",
@@ -28399,9 +28427,19 @@
             "title": "Entry Revision"
           },
           "record_id": {
-            "format": "uuid",
-            "title": "Record Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              }
+            ],
+            "title": "Record Id"
           },
           "record_revision": {
             "description": "Set by Iki.",
@@ -29768,6 +29806,12 @@
                 "type": "string"
               },
               {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -30212,10 +30256,16 @@
                 "type": "string"
               },
               {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "An optional protocol catalogue ID. Each start selects its effective version.",
+            "description": "A protocol catalogue ID or HRID. Each start selects its effective version.",
             "title": "Protocol"
           },
           "sharing": {
@@ -30560,6 +30610,12 @@
             "anyOf": [
               {
                 "format": "uuid",
+                "type": "string"
+              },
+              {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
                 "type": "string"
               },
               {
@@ -32292,7 +32348,7 @@
             "title": "By",
             "type": "string"
           },
-          "since": {
+          "from": {
             "anyOf": [
               {
                 "format": "date",
@@ -32302,10 +32358,10 @@
                 "type": "null"
               }
             ],
-            "description": "The first day, in UTC. The first of this month unless given.",
-            "title": "Since"
+            "description": "First UTC day. Defaults to the first of this month.",
+            "title": "From"
           },
-          "until": {
+          "to": {
             "anyOf": [
               {
                 "format": "date",
@@ -32315,8 +32371,8 @@
                 "type": "null"
               }
             ],
-            "description": "The day after the last, in UTC. The first of next month unless given.",
-            "title": "Until"
+            "description": "Last UTC day, inclusive. Defaults to the last day of the starting month.",
+            "title": "To"
           }
         },
         "title": "OrgParams",
@@ -37717,7 +37773,7 @@
       },
       "PeriodParams": {
         "properties": {
-          "since": {
+          "from": {
             "anyOf": [
               {
                 "format": "date",
@@ -37727,10 +37783,10 @@
                 "type": "null"
               }
             ],
-            "description": "The first day, in UTC. The first of this month unless given.",
-            "title": "Since"
+            "description": "First UTC day. Defaults to the first of this month.",
+            "title": "From"
           },
-          "until": {
+          "to": {
             "anyOf": [
               {
                 "format": "date",
@@ -37740,8 +37796,8 @@
                 "type": "null"
               }
             ],
-            "description": "The day after the last, in UTC. The first of next month unless given.",
-            "title": "Until"
+            "description": "Last UTC day, inclusive. Defaults to the last day of the starting month.",
+            "title": "To"
           }
         },
         "title": "PeriodParams",
@@ -38166,14 +38222,15 @@
             "title": "Q"
           },
           "sort": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SortIn"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "description": "Fields in order, with - for descending. Later fields break ties.",
+            "items": {
+              "maxLength": 101,
+              "pattern": "^-?[a-zA-Z_][a-zA-Z_0-9]*$",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Sort",
+            "type": "array"
           },
           "type": {
             "description": "The component's type, or one that extends it.",
@@ -38247,10 +38304,20 @@
             "type": "boolean"
           },
           "records": {
-            "description": "The IDs of records in this project.",
+            "description": "Record IDs or HRIDs in this project.",
             "items": {
-              "format": "uuid",
-              "type": "string"
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "description": "Record HRID.",
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                  "type": "string"
+                }
+              ]
             },
             "maxItems": 100,
             "minItems": 1,
@@ -39399,17 +39466,9 @@
         "additionalProperties": false,
         "properties": {
           "amount": {
-            "anyOf": [
-              {
-                "exclusiveMaximum": 1000000000000.0,
-                "exclusiveMinimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Amount"
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Amount",
+            "type": "string"
           },
           "expires_at": {
             "anyOf": [
@@ -39452,8 +39511,9 @@
       "PreauthorisationOut": {
         "properties": {
           "amount": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Amount",
-            "type": "number"
+            "type": "string"
           },
           "authorised_by": {
             "$ref": "#/components/schemas/PersonRef"
@@ -39497,16 +39557,19 @@
             "type": "string"
           },
           "remaining": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Remaining",
-            "type": "number"
+            "type": "string"
           },
           "reserved": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Reserved",
-            "type": "number"
+            "type": "string"
           },
           "spent": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Spent",
-            "type": "number"
+            "type": "string"
           }
         },
         "required": [
@@ -41241,6 +41304,11 @@
             "title": "By",
             "type": "string"
           },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
           "groups": {
             "description": "Most first.",
             "items": {
@@ -41249,9 +41317,9 @@
             "title": "Groups",
             "type": "array"
           },
-          "since": {
+          "to": {
             "format": "date",
-            "title": "Since",
+            "title": "To",
             "type": "string"
           },
           "totals": {
@@ -41261,16 +41329,11 @@
             },
             "title": "Totals",
             "type": "array"
-          },
-          "until": {
-            "format": "date",
-            "title": "Until",
-            "type": "string"
           }
         },
         "required": [
-          "since",
-          "until",
+          "from",
+          "to",
           "by",
           "totals",
           "groups",
@@ -41337,10 +41400,10 @@
             "title": "Slug"
           },
           "sort": {
-            "default": "created",
-            "description": "created: oldest first. name: archived ones last, then by team and name, as people browse them.",
+            "default": "created_at",
+            "description": "created_at: oldest first. name: archived ones last, then by team and name, as people browse them.",
             "enum": [
-              "created",
+              "created_at",
               "name"
             ],
             "title": "Sort",
@@ -41846,7 +41909,7 @@
             "title": "By",
             "type": "string"
           },
-          "since": {
+          "from": {
             "anyOf": [
               {
                 "format": "date",
@@ -41856,10 +41919,10 @@
                 "type": "null"
               }
             ],
-            "description": "The first day, in UTC. The first of this month unless given.",
-            "title": "Since"
+            "description": "First UTC day. Defaults to the first of this month.",
+            "title": "From"
           },
-          "until": {
+          "to": {
             "anyOf": [
               {
                 "format": "date",
@@ -41869,8 +41932,8 @@
                 "type": "null"
               }
             ],
-            "description": "The day after the last, in UTC. The first of next month unless given.",
-            "title": "Until"
+            "description": "Last UTC day, inclusive. Defaults to the last day of the starting month.",
+            "title": "To"
           }
         },
         "title": "ProjectParams",
@@ -42575,6 +42638,12 @@
             "anyOf": [
               {
                 "format": "uuid",
+                "type": "string"
+              },
+              {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
                 "type": "string"
               },
               {
@@ -44692,7 +44761,6 @@
       },
       "QueryIn": {
         "additionalProperties": false,
-        "description": "A search, as ``POST /entities/search`` takes it, without its project or paging.",
         "properties": {
           "archived": {
             "anyOf": [
@@ -44723,22 +44791,14 @@
             "title": "Q"
           },
           "sort": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SortIn"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "then": {
-            "description": "Further sorts, in order, for what `sort` ties (ADR 0232).",
+            "description": "Fields in order, with - for descending. Later fields break ties.",
             "items": {
-              "$ref": "#/components/schemas/SortIn"
+              "maxLength": 101,
+              "pattern": "^-?[a-zA-Z_][a-zA-Z_0-9]*$",
+              "type": "string"
             },
-            "maxItems": 3,
-            "title": "Then",
+            "maxItems": 4,
+            "title": "Sort",
             "type": "array"
           },
           "type": {
@@ -46101,9 +46161,19 @@
             "type": "string"
           },
           "record_id": {
-            "format": "uuid",
-            "title": "Record Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              }
+            ],
+            "title": "Record Id"
           },
           "record_revision": {
             "anyOf": [
@@ -46589,10 +46659,10 @@
       },
       "RecordPageParams": {
         "properties": {
-          "project_slug": {
+          "project": {
             "anyOf": [
               {
-                "maxLength": 100,
+                "format": "uuid",
                 "type": "string"
               },
               {
@@ -46600,7 +46670,7 @@
               }
             ],
             "description": "Whose record, when an entry's HRID names several.",
-            "title": "Project Slug"
+            "title": "Project"
           }
         },
         "title": "RecordPageParams",
@@ -46702,15 +46772,15 @@
             "title": "Q"
           },
           "sort": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SortIn"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "One of the fields it reads, or `hrid`."
+            "description": "Fields in order, with - for descending. Later fields break ties.",
+            "items": {
+              "maxLength": 101,
+              "pattern": "^-?[a-zA-Z_][a-zA-Z_0-9]*$",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Sort",
+            "type": "array"
           },
           "where": {
             "anyOf": [
@@ -50706,10 +50776,20 @@
             "type": "string"
           },
           "entities": {
-            "description": "One run for each, in this order: at most 1000.",
+            "description": "One run per ID or HRID in this order, at most 1000.",
             "items": {
-              "format": "uuid",
-              "type": "string"
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "description": "Record HRID.",
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                  "type": "string"
+                }
+              ]
             },
             "maxItems": 1000,
             "minItems": 1,
@@ -50724,9 +50804,25 @@
                   "type": "string"
                 },
                 {
+                  "description": "Record HRID.",
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                  "type": "string"
+                },
+                {
                   "items": {
-                    "format": "uuid",
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      {
+                        "description": "Record HRID.",
+                        "maxLength": 64,
+                        "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "type": "array"
                 }
@@ -50852,15 +50948,31 @@
                   "type": "string"
                 },
                 {
+                  "description": "Record HRID.",
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                  "type": "string"
+                },
+                {
                   "items": {
-                    "format": "uuid",
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      {
+                        "description": "Record HRID.",
+                        "maxLength": 64,
+                        "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "type": "array"
                 }
               ]
             },
-            "description": "Entity IDs for each input: one, or a list for inputs that take many.",
+            "description": "Record IDs or HRIDs for each input, one, or a list for inputs that take many.",
             "title": "Inputs",
             "type": "object"
           },
@@ -50907,13 +51019,15 @@
         "properties": {
           "amount": {
             "description": "What it has cost so far, at its templates' prices.",
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Amount",
-            "type": "number"
+            "type": "string"
           },
           "apis": {
             "anyOf": [
               {
-                "type": "number"
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -51304,15 +51418,31 @@
                   "type": "string"
                 },
                 {
+                  "description": "Record HRID.",
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                  "type": "string"
+                },
+                {
                   "items": {
-                    "format": "uuid",
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      {
+                        "description": "Record HRID.",
+                        "maxLength": 64,
+                        "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "type": "array"
                 }
               ]
             },
-            "description": "Entity IDs for each input: one, or a list for inputs that take many.",
+            "description": "Record IDs or HRIDs for each input, one, or a list for inputs that take many.",
             "title": "Inputs",
             "type": "object"
           },
@@ -53324,11 +53454,6 @@
             "title": "Columns",
             "type": "array"
           },
-          "descending": {
-            "default": false,
-            "title": "Descending",
-            "type": "boolean"
-          },
           "exact_type": {
             "default": false,
             "description": "Only the types themselves, not subtypes.",
@@ -53375,25 +53500,14 @@
             "title": "Run"
           },
           "sort": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A field to sort by.",
-            "title": "Sort"
-          },
-          "then": {
-            "description": "Further sorts, in order, for what `sort` ties: each a field, with `-` first for descending, as `-priority`.",
+            "description": "Fields in order, with - for descending. Later fields break ties.",
             "items": {
+              "maxLength": 101,
+              "pattern": "^-?[a-zA-Z_][a-zA-Z_0-9]*$",
               "type": "string"
             },
-            "maxItems": 3,
-            "title": "Then",
+            "maxItems": 4,
+            "title": "Sort",
             "type": "array"
           },
           "type": {
@@ -53678,22 +53792,14 @@
             "title": "Run"
           },
           "sort": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SortIn"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "then": {
-            "description": "Further sorts, in order, for what `sort` ties: a core's queue by its ranking, then priority, then when each is needed (ADR 0232). Blanks are last in each.",
+            "description": "Fields in order, with - for descending. Later fields break ties.",
             "items": {
-              "$ref": "#/components/schemas/SortIn"
+              "maxLength": 101,
+              "pattern": "^-?[a-zA-Z_][a-zA-Z_0-9]*$",
+              "type": "string"
             },
-            "maxItems": 3,
-            "title": "Then",
+            "maxItems": 4,
+            "title": "Sort",
             "type": "array"
           },
           "type": {
@@ -55485,10 +55591,16 @@
                 "type": "string"
               },
               {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "The record it is; none for a new one.",
+            "description": "By ID or HRID, the record it is; none for a new one.",
             "title": "Entity"
           },
           "key": {
@@ -55594,10 +55706,20 @@
         "additionalProperties": false,
         "properties": {
           "container": {
-            "description": "The container it goes in.",
-            "format": "uuid",
-            "title": "Container",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              }
+            ],
+            "description": "The container by ID or HRID.",
+            "title": "Container"
           },
           "position": {
             "anyOf": [
@@ -55924,10 +56046,16 @@
                 "type": "string"
               },
               {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "The record it changes; none for a new one.",
+            "description": "By ID or HRID, the record it changes; none for a new one.",
             "title": "Entity"
           },
           "key": {
@@ -57361,20 +57489,16 @@
       },
       "SlotSearchOut": {
         "properties": {
-          "descending": {
-            "title": "Descending",
-            "type": "boolean"
-          },
           "sort": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sort"
+            "description": "Fields in order, with - for descending. Later fields break ties.",
+            "items": {
+              "maxLength": 101,
+              "pattern": "^-?[a-zA-Z_][a-zA-Z_0-9]*$",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Sort",
+            "type": "array"
           },
           "where": {
             "anyOf": [
@@ -57392,8 +57516,7 @@
         },
         "required": [
           "where",
-          "sort",
-          "descending"
+          "sort"
         ],
         "title": "SlotSearchOut",
         "type": "object"
@@ -57488,6 +57611,58 @@
         "title": "SlurmClusterOut",
         "type": "object"
       },
+      "SlurmPriceOut": {
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "per_cpu_hour": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Cpu Hour"
+          },
+          "per_gpu_hour": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Gpu Hour"
+          },
+          "per_memory_gib_hour": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Memory Gib Hour"
+          }
+        },
+        "required": [
+          "currency",
+          "per_cpu_hour",
+          "per_gpu_hour",
+          "per_memory_gib_hour"
+        ],
+        "title": "SlurmPriceOut",
+        "type": "object"
+      },
       "SlurmTemplateOut": {
         "properties": {
           "account": {
@@ -57554,15 +57729,13 @@
           "price": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/SlurmPriceOut"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "What a job pays per hour for each CPU, GPU and GiB of memory it's given.",
-            "title": "Price"
+            "description": "What a job pays per hour for each CPU, GPU and GiB of memory it's given."
           },
           "qos": {
             "title": "Qos",
@@ -57658,26 +57831,6 @@
           "version"
         ],
         "title": "SoftwareOut",
-        "type": "object"
-      },
-      "SortIn": {
-        "additionalProperties": false,
-        "properties": {
-          "descending": {
-            "default": false,
-            "title": "Descending",
-            "type": "boolean"
-          },
-          "field": {
-            "description": "A field to sort by: text, numbers, dates or yes/no; or a request's `asked_by` or `sent_to`, by the project's name (ADR 0232).",
-            "title": "Field",
-            "type": "string"
-          }
-        },
-        "required": [
-          "field"
-        ],
-        "title": "SortIn",
         "type": "object"
       },
       "SpanOut": {
@@ -64482,10 +64635,10 @@
           },
           "sort": {
             "default": "due",
-            "description": "`due`: soonest due first, undated ones last; `updated`: latest changed first.",
+            "description": "`due`: soonest first, undated last. `-updated_at` for latest changed first.",
             "enum": [
               "due",
-              "updated"
+              "-updated_at"
             ],
             "title": "Sort",
             "type": "string"
@@ -65849,15 +66002,31 @@
                   "type": "string"
                 },
                 {
+                  "description": "Record HRID.",
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                  "type": "string"
+                },
+                {
                   "items": {
-                    "format": "uuid",
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      {
+                        "description": "Record HRID.",
+                        "maxLength": 64,
+                        "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "type": "array"
                 }
               ]
             },
-            "description": "Entity IDs for each input: one, or a list for inputs that take many.",
+            "description": "Record IDs or HRIDs for each input, one, or a list for inputs that take many.",
             "title": "Inputs",
             "type": "object"
           },
@@ -66496,9 +66665,19 @@
         "additionalProperties": false,
         "properties": {
           "record_id": {
-            "format": "uuid",
-            "title": "Record Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              }
+            ],
+            "title": "Record Id"
           }
         },
         "required": [
@@ -71538,9 +71717,9 @@
         "operationId": "org_costs",
         "parameters": [
           {
-            "description": "The first day, in UTC. The first of this month unless given.",
+            "description": "First UTC day. Defaults to the first of this month.",
             "in": "query",
-            "name": "since",
+            "name": "from",
             "required": false,
             "schema": {
               "anyOf": [
@@ -71552,14 +71731,14 @@
                   "type": "null"
                 }
               ],
-              "description": "The first day, in UTC. The first of this month unless given.",
-              "title": "Since"
+              "description": "First UTC day. Defaults to the first of this month.",
+              "title": "From"
             }
           },
           {
-            "description": "The day after the last, in UTC. The first of next month unless given.",
+            "description": "Last UTC day, inclusive. Defaults to the last day of the starting month.",
             "in": "query",
-            "name": "until",
+            "name": "to",
             "required": false,
             "schema": {
               "anyOf": [
@@ -71571,8 +71750,8 @@
                   "type": "null"
                 }
               ],
-              "description": "The day after the last, in UTC. The first of next month unless given.",
-              "title": "Until"
+              "description": "Last UTC day, inclusive. Defaults to the last day of the starting month.",
+              "title": "To"
             }
           },
           {
@@ -71685,9 +71864,9 @@
         "operationId": "org_cost_records",
         "parameters": [
           {
-            "description": "The first day, in UTC. The first of this month unless given.",
+            "description": "First UTC day. Defaults to the first of this month.",
             "in": "query",
-            "name": "since",
+            "name": "from",
             "required": false,
             "schema": {
               "anyOf": [
@@ -71699,14 +71878,14 @@
                   "type": "null"
                 }
               ],
-              "description": "The first day, in UTC. The first of this month unless given.",
-              "title": "Since"
+              "description": "First UTC day. Defaults to the first of this month.",
+              "title": "From"
             }
           },
           {
-            "description": "The day after the last, in UTC. The first of next month unless given.",
+            "description": "Last UTC day, inclusive. Defaults to the last day of the starting month.",
             "in": "query",
-            "name": "until",
+            "name": "to",
             "required": false,
             "schema": {
               "anyOf": [
@@ -71718,8 +71897,8 @@
                   "type": "null"
                 }
               ],
-              "description": "The day after the last, in UTC. The first of next month unless given.",
-              "title": "Until"
+              "description": "Last UTC day, inclusive. Defaults to the last day of the starting month.",
+              "title": "To"
             }
           }
         ],
@@ -77298,7 +77477,7 @@
     },
     "/api/v1/entities/search": {
       "post": {
-        "description": "Entities you can read that match every filter given: a type (with its subtypes), a\nproject, archived or not, text in their HRID, title or numbered notebook document\n(``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.\nSorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests\nalso sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.\n\nA text search over budget returns ``search_too_broad`` (422). For ``narrow_by``\nof ``project``, supply a project. For ``term``, use a longer or more specific ``q``.\n\nEach kind of field takes its own operators, and every field takes ``is_set``:\n\n- string: ``eq``, ``ne``, ``in``, ``contains``, ``starts_with`` (any case); a sequence\n  (a ``dna_sequence``, ``rna_sequence`` or ``protein_sequence``, its field's ``format``)\n  also ``motif`` (ADR 0175): its bases or residues in IUPAC codes, as ``GAATTY``, each\n  matching a residue it certainly is (Y matches C, T and Y; a record's N only N), found\n  on a duplex's other strand as its reverse complement, and across a circle's origin, as\n  the record's strands and topology say\n- text: ``contains``, ``matches`` (its words: ``\"kinase -fragment\"``, ``\"\"active site\"\"``)\n- enum, reference: ``eq``, ``ne``, ``in`` (references by ID or HRID)\n- int, float, quantity, date, datetime: ``eq``, ``ne``, ``in``, ``lt``, ``lte``, ``gt``,\n  ``gte`` (quantities in the field's unit, or in another by its UCUM code, as\n  ``{\"value\": 50, \"unit\": \"ku\"}`` for 50 kDa)\n- bool: ``eq``; file: ``eq``, ``ne``; list: ``has``\n\n``ne`` matches entities without a value too. Every entity also has ``hrid``, ``type``,\n``owner_project``, ``created_by``, ``created_at``, ``updated_at`` and ``archived_at``,\nand ``made``, how it was made (ADR 0106): ``has`` an object of ``software``,\n``version``, ``kind`` (``experimental``, ``computational``) and ``by`` (``iki``, Iki's\nrecord of its run; ``source``, an imported record's word), all matching one making,\nas ``{\"software\": \"AlphaFold\", \"by\": \"iki\"}``; ``is_set``, made in any way it records.\nA state field (ADR 0125) is searched as an enum of its states, by name.\n``upstream`` and ``downstream`` (ADR 0123) take ``of``: what an entity (by ID or\nHRID) was derived from, or what was derived from it, through references and runs, as\n``{\"field\": \"downstream\", \"op\": \"of\", \"value\": \"TUB-000001\"}``, or with a ``depth``\nand ``edges``: ``{\"entity\": \"TUB-000001\", \"depth\": 5, \"edges\": [\"reference\"]}``; and\n``is_set``, whether anything you can read is that way.\n``review_required`` finds records with an open rule review. ``breaks`` finds records\nthat break a rule added or changed since the save, including rules a bundle brought.\nBoth take a rule name with ``eq``, ``ne`` and ``in``, or ``is_set`` for any rule.\nEach result's ``holds`` and ``breaches`` say which, and why. The earlier filter\nspelling ``held`` remains available, including on a type with a field named\n``review_required``.\nA search may run for 15 seconds: conditions on indexed fields keep it fast.",
+        "description": "Entities you can read that match every filter given: a type (with its subtypes), a\nproject, archived or not, text in their HRID, title or numbered notebook document\n(``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.\nSort by up to four fields in order, prefixing descending fields with ``-``. ID breaks ties.\nRequests also sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.\n\nA text search over budget returns ``search_too_broad`` (422). For ``narrow_by``\nof ``project``, supply a project. For ``term``, use a longer or more specific ``q``.\n\nEach kind of field takes its own operators, and every field takes ``is_set``:\n\n- string: ``eq``, ``ne``, ``in``, ``contains``, ``starts_with`` (any case); a sequence\n  (a ``dna_sequence``, ``rna_sequence`` or ``protein_sequence``, its field's ``format``)\n  also ``motif`` (ADR 0175): its bases or residues in IUPAC codes, as ``GAATTY``, each\n  matching a residue it certainly is (Y matches C, T and Y; a record's N only N), found\n  on a duplex's other strand as its reverse complement, and across a circle's origin, as\n  the record's strands and topology say\n- text: ``contains``, ``matches`` (its words: ``\"kinase -fragment\"``, ``\"\"active site\"\"``)\n- enum, reference: ``eq``, ``ne``, ``in`` (references by ID or HRID)\n- int, float, quantity, date, datetime: ``eq``, ``ne``, ``in``, ``lt``, ``lte``, ``gt``,\n  ``gte`` (quantities in the field's unit, or in another by its UCUM code, as\n  ``{\"value\": 50, \"unit\": \"ku\"}`` for 50 kDa)\n- bool: ``eq``; file: ``eq``, ``ne``; list: ``has``\n\n``ne`` matches entities without a value too. Every entity also has ``hrid``, ``type``,\n``owner_project``, ``created_by``, ``created_at``, ``updated_at`` and ``archived_at``,\nand ``made``, how it was made (ADR 0106): ``has`` an object of ``software``,\n``version``, ``kind`` (``experimental``, ``computational``) and ``by`` (``iki``, Iki's\nrecord of its run; ``source``, an imported record's word), all matching one making,\nas ``{\"software\": \"AlphaFold\", \"by\": \"iki\"}``; ``is_set``, made in any way it records.\nA state field (ADR 0125) is searched as an enum of its states, by name.\n``upstream`` and ``downstream`` (ADR 0123) take ``of``: what an entity (by ID or\nHRID) was derived from, or what was derived from it, through references and runs, as\n``{\"field\": \"downstream\", \"op\": \"of\", \"value\": \"TUB-000001\"}``, or with a ``depth``\nand ``edges``: ``{\"entity\": \"TUB-000001\", \"depth\": 5, \"edges\": [\"reference\"]}``; and\n``is_set``, whether anything you can read is that way.\n``review_required`` finds records with an open rule review. ``breaks`` finds records\nthat break a rule added or changed since the save, including rules a bundle brought.\nBoth take a rule name with ``eq``, ``ne`` and ``in``, or ``is_set`` for any rule.\nEach result's ``holds`` and ``breaches`` say which, and why. The earlier filter\nspelling ``held`` remains available, including on a type with a field named\n``review_required``.\nA search may run for 15 seconds: conditions on indexed fields keep it fast.",
         "operationId": "search_entities",
         "parameters": [],
         "requestBody": {
@@ -77559,46 +77738,19 @@
             }
           },
           {
-            "description": "A field to sort by.",
+            "description": "Fields in order, with - for descending. Later fields break ties.",
             "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 100,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "A field to sort by.",
-              "title": "Sort"
-            }
-          },
-          {
-            "in": "query",
-            "name": "descending",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Descending",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Further sorts, in order, for what `sort` ties: each a field, with `-` first for descending, as `-priority`.",
-            "in": "query",
-            "name": "then",
-            "required": false,
-            "schema": {
-              "description": "Further sorts, in order, for what `sort` ties: each a field, with `-` first for descending, as `-priority`.",
+              "description": "Fields in order, with - for descending. Later fields break ties.",
               "items": {
+                "maxLength": 101,
+                "pattern": "^-?[a-zA-Z_][a-zA-Z_0-9]*$",
                 "type": "string"
               },
-              "maxItems": 3,
-              "title": "Then",
+              "maxItems": 4,
+              "title": "Sort",
               "type": "array"
             }
           },
@@ -83331,12 +83483,12 @@
           {
             "description": "Whose record, when an entry's HRID names several.",
             "in": "query",
-            "name": "project_slug",
+            "name": "project",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 100,
+                  "format": "uuid",
                   "type": "string"
                 },
                 {
@@ -83344,7 +83496,7 @@
                 }
               ],
               "description": "Whose record, when an entry's HRID names several.",
-              "title": "Project Slug"
+              "title": "Project"
             }
           }
         ],
@@ -89743,7 +89895,7 @@
           {
             "description": "Acquired on this day or later.",
             "in": "query",
-            "name": "acquired_from",
+            "name": "from",
             "required": false,
             "schema": {
               "anyOf": [
@@ -89756,13 +89908,13 @@
                 }
               ],
               "description": "Acquired on this day or later.",
-              "title": "Acquired From"
+              "title": "From"
             }
           },
           {
             "description": "Acquired on this day or earlier.",
             "in": "query",
-            "name": "acquired_to",
+            "name": "to",
             "required": false,
             "schema": {
               "anyOf": [
@@ -89775,7 +89927,7 @@
                 }
               ],
               "description": "Acquired on this day or earlier.",
-              "title": "Acquired To"
+              "title": "To"
             }
           },
           {
@@ -89869,20 +90021,20 @@
             }
           },
           {
-            "description": "newest or oldest added, name (A to Z) or name_desc, or by when acquired: acquired (latest first) or acquired_oldest, unknown last either way.",
+            "description": "created_at, name or acquired_at. Prefix - for descending. Unknown dates last.",
             "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
-              "default": "newest",
-              "description": "newest or oldest added, name (A to Z) or name_desc, or by when acquired: acquired (latest first) or acquired_oldest, unknown last either way.",
+              "default": "-created_at",
+              "description": "created_at, name or acquired_at. Prefix - for descending. Unknown dates last.",
               "enum": [
-                "newest",
-                "oldest",
+                "-created_at",
+                "created_at",
                 "name",
-                "name_desc",
-                "acquired",
-                "acquired_oldest"
+                "-name",
+                "-acquired_at",
+                "acquired_at"
               ],
               "title": "Sort",
               "type": "string"
@@ -90011,7 +90163,7 @@
           },
           {
             "in": "query",
-            "name": "acquired_from",
+            "name": "from",
             "required": false,
             "schema": {
               "anyOf": [
@@ -90023,12 +90175,12 @@
                   "type": "null"
                 }
               ],
-              "title": "Acquired From"
+              "title": "From"
             }
           },
           {
             "in": "query",
-            "name": "acquired_to",
+            "name": "to",
             "required": false,
             "schema": {
               "anyOf": [
@@ -90040,7 +90192,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Acquired To"
+              "title": "To"
             }
           },
           {
@@ -90291,7 +90443,7 @@
           },
           {
             "in": "query",
-            "name": "acquired_from",
+            "name": "from",
             "required": false,
             "schema": {
               "anyOf": [
@@ -90303,12 +90455,12 @@
                   "type": "null"
                 }
               ],
-              "title": "Acquired From"
+              "title": "From"
             }
           },
           {
             "in": "query",
-            "name": "acquired_to",
+            "name": "to",
             "required": false,
             "schema": {
               "anyOf": [
@@ -90320,7 +90472,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Acquired To"
+              "title": "To"
             }
           },
           {
@@ -96300,16 +96452,16 @@
             }
           },
           {
-            "description": "`due`: soonest due first, undated ones last; `updated`: latest changed first.",
+            "description": "`due`: soonest first, undated last. `-updated_at` for latest changed first.",
             "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
               "default": "due",
-              "description": "`due`: soonest due first, undated ones last; `updated`: latest changed first.",
+              "description": "`due`: soonest first, undated last. `-updated_at` for latest changed first.",
               "enum": [
                 "due",
-                "updated"
+                "-updated_at"
               ],
               "title": "Sort",
               "type": "string"
@@ -96710,16 +96862,16 @@
             }
           },
           {
-            "description": "`due`: soonest due first, undated ones last; `updated`: latest changed first.",
+            "description": "`due`: soonest first, undated last. `-updated_at` for latest changed first.",
             "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
               "default": "due",
-              "description": "`due`: soonest due first, undated ones last; `updated`: latest changed first.",
+              "description": "`due`: soonest first, undated last. `-updated_at` for latest changed first.",
               "enum": [
                 "due",
-                "updated"
+                "-updated_at"
               ],
               "title": "Sort",
               "type": "string"
@@ -107529,15 +107681,15 @@
             }
           },
           {
-            "description": "created: oldest first. name: archived ones last, then by team and name, as people browse them.",
+            "description": "created_at: oldest first. name: archived ones last, then by team and name, as people browse them.",
             "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
-              "default": "created",
-              "description": "created: oldest first. name: archived ones last, then by team and name, as people browse them.",
+              "default": "created_at",
+              "description": "created_at: oldest first. name: archived ones last, then by team and name, as people browse them.",
               "enum": [
-                "created",
+                "created_at",
                 "name"
               ],
               "title": "Sort",
@@ -111015,9 +111167,9 @@
             }
           },
           {
-            "description": "The first day, in UTC. The first of this month unless given.",
+            "description": "First UTC day. Defaults to the first of this month.",
             "in": "query",
-            "name": "since",
+            "name": "from",
             "required": false,
             "schema": {
               "anyOf": [
@@ -111029,14 +111181,14 @@
                   "type": "null"
                 }
               ],
-              "description": "The first day, in UTC. The first of this month unless given.",
-              "title": "Since"
+              "description": "First UTC day. Defaults to the first of this month.",
+              "title": "From"
             }
           },
           {
-            "description": "The day after the last, in UTC. The first of next month unless given.",
+            "description": "Last UTC day, inclusive. Defaults to the last day of the starting month.",
             "in": "query",
-            "name": "until",
+            "name": "to",
             "required": false,
             "schema": {
               "anyOf": [
@@ -111048,8 +111200,8 @@
                   "type": "null"
                 }
               ],
-              "description": "The day after the last, in UTC. The first of next month unless given.",
-              "title": "Until"
+              "description": "Last UTC day, inclusive. Defaults to the last day of the starting month.",
+              "title": "To"
             }
           },
           {
@@ -111911,18 +112063,18 @@
             }
           },
           {
-            "description": "Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. newest: each group newest first. updated: folders by name, records last changed first.",
+            "description": "Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. -created_at: each group newest first. -updated_at: folders by name, records last changed first.",
             "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
               "default": "position",
-              "description": "Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. newest: each group newest first. updated: folders by name, records last changed first.",
+              "description": "Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. -created_at: each group newest first. -updated_at: folders by name, records last changed first.",
               "enum": [
                 "position",
                 "name",
-                "newest",
-                "updated"
+                "-created_at",
+                "-updated_at"
               ],
               "title": "Sort",
               "type": "string"
@@ -115609,6 +115761,117 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/page": {
+      "get": {
+        "description": "The project, tab counts, and the caller's role. Project data is for members.",
+        "operationId": "project_page",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPageOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "A project's page header",
+        "tags": [
+          "project pages"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/people": {
       "get": {
         "description": "The people its records' fields can name (ADR 0122), for a picker: active people\nwho can read it, holding the field's lab role if it has one. Service accounts and\nplaceholders can't be named. Best matches first: those whose name, a word of it, or\nemail address starts with ``q``, then the rest, each by name. It needs you to read the\nproject.",
@@ -118518,116 +118781,6 @@
         "summary": "Add a webhook to a project",
         "tags": [
           "webhooks"
-        ]
-      }
-    },
-    "/api/v1/projects/{slug}/page": {
-      "get": {
-        "description": "The project, tab counts, and the caller's role. Project data is for members.",
-        "operationId": "project_page",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "title": "Slug",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectPageOut"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem401"
-                }
-              }
-            },
-            "description": "Not signed in, or the token isn't one Iki gave.",
-            "headers": {
-              "WWW-Authenticate": {
-                "$ref": "#/components/headers/WWW-Authenticate"
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem403"
-                }
-              }
-            },
-            "description": "Signed in, but not allowed to: `code` says why."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem404"
-                }
-              }
-            },
-            "description": "There's no such thing, or you can't see it."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem422"
-                }
-              }
-            },
-            "description": "Some fields or parameters are invalid: `errors` says which, and why."
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem429"
-                }
-              }
-            },
-            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
-            "headers": {
-              "RateLimit": {
-                "$ref": "#/components/headers/RateLimit"
-              },
-              "RateLimit-Policy": {
-                "$ref": "#/components/headers/RateLimit-Policy"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/Retry-After"
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionAuth": []
-          }
-        ],
-        "summary": "A project's page header",
-        "tags": [
-          "project pages"
         ]
       }
     },

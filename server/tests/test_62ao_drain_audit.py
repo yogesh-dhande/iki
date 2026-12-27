@@ -624,9 +624,9 @@ def test_budget_changes_and_launch_reservations_wait_for_writes(
                     problem(call(), 409, "deployment_read_only")
                 assert _published_rows() == before
 
-        refused(lambda: runner.put(path, {"amount": 1, "kinds": ["vm"]}))
+        refused(lambda: runner.put(path, {"amount": "1", "kinds": ["vm"]}))
         given = budget(runner, "token")
-        refused(lambda: runner.put(path, {"amount": 2, "kinds": ["vm"]}))
+        refused(lambda: runner.put(path, {"amount": "2", "kinds": ["vm"]}))
         refused(lambda: runner.delete(path))
         refused(
             lambda: bearer(

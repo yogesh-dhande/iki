@@ -298,7 +298,7 @@ def test_searching_goes_through_every_page(fake: FakeIki, client: Client) -> Non
         "type": "iki/protein.Protein",
         "project": PROJECT,
         "where": {"field": "length", "op": "gte", "value": 300},
-        "sort": {"field": "created_at", "descending": True},
+        "sort": ["-created_at"],
         "archived": False,
         "exact_type": False,
         "limit": 2,
@@ -317,11 +317,12 @@ def test_projects_are_named_by_slug_or_id(fake: FakeIki, client: Client) -> None
     fake.on(
         "GET",
         "/api/v1/projects",
-        page([{"id": "x", "slug": "enzymes"}], "c2"),
         page([{"id": PROJECT, "slug": "kinase-atlas"}]),
+        page([]),
     )
     fake.on("POST", "/api/v1/entities/search", page([]))
     list(client.entities.search(project="kinase-atlas"))
+    assert dict(fake.requests[0].url.params) == {"slug": "kinase-atlas", "limit": "1"}
     assert fake.body("POST", "/api/v1/entities/search")["project"] == PROJECT
     with pytest.raises(iki.IkiError, match="No project 'nope'"):
         client.projects.get("nope")
@@ -590,7 +591,7 @@ def test_many_records_are_reassigned_at_once(fake: FakeIki, client: Client) -> N
 
 
 def test_work_is_listed_page_by_page(fake: FakeIki, client: Client) -> None:
-    item = {"entity": entity("SMP-000001"), "fields": ["analyst"], "due": "2026-12-01"}
+    item = {"entity": entity("SMP-000001"), "fields": ["analyst"], "due": "2026-11-30"}
     fake.on("GET", "/api/v1/me/work-items", page([item], "next"), page([item]))
     found = list(
         client.work.mine(
@@ -604,8 +605,8 @@ def test_work_is_listed_page_by_page(fake: FakeIki, client: Client) -> None:
     assert first.url.params.get_list("state") == ["status.received", "status.in_testing"]
     assert (first.url.params["sort"], second.url.params["cursor"]) == ("due", "next")
     fake.on("GET", "/api/v1/me/open-work-items", page([]))
-    assert list(client.work.open(sort="updated")) == []
-    assert fake.sent("GET", "/api/v1/me/open-work-items")[0].url.params["sort"] == "updated"
+    assert list(client.work.open(sort="-updated_at")) == []
+    assert fake.sent("GET", "/api/v1/me/open-work-items")[0].url.params["sort"] == "-updated_at"
 
 
 def test_inspection_exports_use_the_frozen_revision_and_download_link(
@@ -673,33 +674,90 @@ def test_a_record_is_watched_or_muted(fake: FakeIki, client: Client) -> None:
 
 
 def test_entities_make_a_dataframe_a_row_each(fake: FakeIki, client: Client) -> None:
+    source = "00000000-0000-7000-8000-000000000001"
+    fake.on(
+        "GET",
+        "/api/v1/entity-types/iki/protein.Protein",
+        {
+            "fields": [
+                {"name": "parent", "type": "ref"},
+                {"name": "name", "type": "string"},
+                {"name": "parents", "type": "list", "items": "ref"},
+                {
+                    "name": "parts",
+                    "type": "list",
+                    "items": "row",
+                    "row": {
+                        "fields": [
+                            {"name": "part", "type": "ref"},
+                            {"name": "note", "type": "string"},
+                        ]
+                    },
+                },
+            ]
+        },
+    )
     linked = entity(
         "PRT-000002",
-        name="SRC",
+        name=source,
         length=536,
-        parent="00000000-0000-7000-8000-000000000001",
-        parts=[{"part": "00000000-0000-7000-8000-000000000001", "copies": 2}],
+        parent=source,
+        parents=[source],
+        parts=[{"part": source, "note": source, "copies": 2}],
     )
     linked["refs"] = {"00000000-0000-7000-8000-000000000001": {"hrid": "PRT-000001"}}
     fake.on(
         "POST",
         "/api/v1/entities/search",
-        page([entity("PRT-000001", name="ABL1", length=1130, type="kinase"), linked]),
+        page(
+            [
+                {
+                    **entity("PRT-000001", name="ABL1", length=1130, type="kinase"),
+                    "refs": linked["refs"],
+                },
+                linked,
+            ]
+        ),
     )
-    frame = client.entities.search("iki/protein.Protein").to_pandas()
+    results = client.entities.search("iki/protein.Protein")
+    assert list(results)[1] == linked
+    assert len(fake.requests) == 1
+    frame = results.to_pandas()
+    assert len(fake.sent("GET", "/api/v1/entity-types/iki/protein.Protein")) == 1
+    assert frame.loc["PRT-000002", "name"] == source
+    assert frame.loc["PRT-000002", "parents"] == ["PRT-000001"]
     assert list(frame.index) == ["PRT-000001", "PRT-000002"]
     assert frame.loc["PRT-000001", "name"] == "ABL1"
     assert frame.loc["PRT-000002", "length"] == 536
     # References read as the HRIDs they refer to.
     assert frame.loc["PRT-000002", "parent"] == "PRT-000001"
     # So do a list of rows' (ADR 0137).
-    assert frame.loc["PRT-000002", "parts"] == [{"part": "PRT-000001", "copies": 2}]
+    assert frame.loc["PRT-000002", "parts"] == [{"part": "PRT-000001", "note": source, "copies": 2}]
     # A field named like one of every entity's columns keeps both.
     assert frame.loc["PRT-000001", "type"] == "iki/protein.Protein"
     assert frame.loc["PRT-000001", "values.type"] == "kinase"
     assert frame.loc["PRT-000001", "project"] == "kinase-atlas"
     assert frame["updated_at"].iloc[0] == pd.Timestamp("2026-11-02T10:30:00Z")
     assert client.entities.search("iki/protein.Protein").to_pandas(limit=1).shape[0] == 1
+
+
+def test_reference_paths_belong_to_each_type(fake: FakeIki, client: Client) -> None:
+    source = entity()["id"]
+    rows = []
+    for kind, field in (("A", "left"), ("B", "right")):
+        name = f"acme/test.{kind}"
+        fake.on("GET", f"/api/v1/entity-types/{name}", {"fields": [{"name": field, "type": "ref"}]})
+        for number in (1, 2):
+            row = entity(f"T{kind}-{number:06d}", left=source, right=source)
+            rows.append({**row, "type": name, "refs": {source: {"hrid": "PRT-000001"}}})
+    fake.on("POST", "/api/v1/entities/search", page(rows))
+    results = client.entities.search()
+    frame = results.to_pandas()
+    assert len(fake.requests) == 3
+    assert list(frame.loc["TA-000001", ["left", "right"]]) == ["PRT-000001", source]
+    assert list(frame.loc["TB-000001", ["left", "right"]]) == [source, "PRT-000001"]
+    assert list(results) == rows
+    assert len(fake.requests) == 4
 
 
 def test_a_dataframe_names_the_rules_that_caught_each_record(fake: FakeIki, client: Client) -> None:
@@ -727,7 +785,6 @@ def test_an_empty_search_is_an_empty_dataframe(fake: FakeIki, client: Client) ->
 
 
 def test_runs_take_inputs_by_hrid_id_or_entity(fake: FakeIki, client: Client) -> None:
-    fake.on("GET", "/api/v1/entities/PRT-000002", entity("PRT-000002"))
     fake.on("POST", "/api/v1/actions/iki/protein.compute_properties/runs", run())
     client.runs.start(
         "iki/protein.compute_properties",
@@ -742,7 +799,7 @@ def test_runs_take_inputs_by_hrid_id_or_entity(fake: FakeIki, client: Client) ->
     assert fake.body("POST", "/api/v1/actions/iki/protein.compute_properties/runs") == {
         "project": PROJECT,
         "inputs": {
-            "protein": "00000000-0000-7000-8000-000000000002",
+            "protein": "PRT-000002",
             "references": [
                 "00000000-0000-7000-8000-000000000003",
                 "00000000-0000-7000-8000-000000000004",
@@ -816,14 +873,15 @@ def test_a_batch_runs_one_for_each(fake: FakeIki, client: Client) -> None:
     )
     started = client.runs.start_each(
         "iki/protein.compute_properties",
-        [entity("PRT-000001"), entity("PRT-000002")],
+        [entity("PRT-000001"), "PRT-000002"],
         each="protein",
         project=PROJECT,
     )
     assert [r["hrid"] for r in started] == ["RUN-000001", "RUN-000002"]
     assert fake.body("POST", "/api/v1/actions/iki/protein.compute_properties/runs/batch")[
         "entities"
-    ] == ["00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000002"]
+    ] == ["00000000-0000-7000-8000-000000000001", "PRT-000002"]
+    assert len(fake.requests) == 1
 
 
 def test_waiting_follows_runs_until_they_end(fake: FakeIki, client: Client) -> None:
@@ -1356,19 +1414,19 @@ def test_the_module_works_through_one_client(
 # --- Costs -------------------------------------------------------------------------------------
 
 SUMMARY = {
-    "since": "2026-11-01",
-    "until": "2026-12-01",
+    "from": "2026-11-01",
+    "to": "2026-11-30",
     "by": "team",
-    "totals": [{"currency": "USD", "amount": 41.5, "seconds": 90000.0}],
+    "totals": [{"currency": "USD", "amount": "41.50", "seconds": 90000.0}],
     "groups": [],
 }
 
 
 def test_costs_sum_up_a_period_and_download_their_records(fake: FakeIki, client: Client) -> None:
     fake.on("GET", "/api/v1/compute/costs", SUMMARY)
-    assert client.costs.summary(by="team", since=date(2026, 11, 1)) == SUMMARY
+    assert client.costs.summary(by="team", from_=date(2026, 11, 1)) == SUMMARY
     (sent,) = fake.sent("GET", "/api/v1/compute/costs")
-    assert dict(sent.url.params) == {"by": "team", "since": "2026-11-01"}
+    assert dict(sent.url.params) == {"by": "team", "from": "2026-11-01"}
     fake.on(
         "GET",
         "/api/v1/compute/costs/records.csv",
@@ -1378,7 +1436,7 @@ def test_costs_sum_up_a_period_and_download_their_records(fake: FakeIki, client:
             headers={"Content-Type": "text/csv; charset=utf-8"},
         ),
     )
-    assert client.costs.records(since="2026-11-01", until="2026-12-01") == [
+    assert client.costs.records(from_="2026-11-01", to="2026-11-30") == [
         {"kind": "run", "run": "RUN-000001", "amount": "0.4200"},
         {"kind": "idle", "run": "", "amount": "0.0100"},
     ]
@@ -1394,8 +1452,10 @@ def test_a_projects_costs_by_its_slug(fake: FakeIki, client: Client) -> None:
 
 
 def test_budgets_say_what_has_been_spent(fake: FakeIki, client: Client) -> None:
-    fake.on("GET", "/api/v1/compute/budgets", page([{"id": "b1", "amount": 50.0, "spent": 40.25}]))
-    assert client.costs.budgets().first()["spent"] == 40.25  # type: ignore[index]
+    fake.on(
+        "GET", "/api/v1/compute/budgets", page([{"id": "b1", "amount": "50.00", "spent": "40.25"}])
+    )
+    assert client.costs.budgets().first()["spent"] == "40.25"  # type: ignore[index]
 
 
 # --- Across the graph --------------------------------------------------------------------------
@@ -1640,12 +1700,12 @@ def test_notebook_reuse_and_bulk_outcomes_use_their_contracts(
     preview = {"included": ["current_effective_protocol"], "omitted": ["table_rows"]}
     fake.on("GET", base + "/revisions/4/copy-preview", preview)
     shown = client.notebooks.copy_preview(
-        "NBK-000001", 4, project=target, section_date="2026-12-01"
+        "NBK-000001", 4, project=target, section_date="2026-11-30"
     )
     assert shown["included"] == preview["included"] and shown["omitted"] == preview["omitted"]
     assert dict(fake.requests[-1].url.params) == {
         "project": target,
-        "section_date": "2026-12-01",
+        "section_date": "2026-11-30",
     }
     done = {"revision": 5, "steps": [{"status": "done"}]}
     fake.on("POST", base + "/protocol-run/finish-steps", done)

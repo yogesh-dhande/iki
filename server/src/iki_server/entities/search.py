@@ -1155,7 +1155,7 @@ def _queryset(
         errors += compiler.errors
         found = found.filter(where)
     if search.sort is not None:
-        errors += _sort_problems(form, search.sort, "#/sort")
+        errors += _sort_problems(form, search.sort, "#/sort/0")
     if search.then and search.sort is None:
         errors.append(("#/then", "goes on from a sort: give `sort` first."))
     elif search.then:
@@ -1164,9 +1164,9 @@ def _queryset(
         seen = {search.sort}
         for index, (name, _) in enumerate(search.then):
             if name in seen:
-                errors.append((f"#/then/{index}", f"`{name}` is sorted by already."))
+                errors.append((f"#/sort/{index + 1}", f"`{name}` is sorted by already."))
             seen.add(name)
-            errors += _sort_problems(form, name, f"#/then/{index}")
+            errors += _sort_problems(form, name, f"#/sort/{index + 1}")
     if errors:
         raise SearchError(errors)
     # A join to the creator can drive a stale plan from the whole created_by index.

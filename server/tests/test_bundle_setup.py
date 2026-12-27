@@ -239,7 +239,7 @@ def cloning_bench(world: World) -> dict[str, Any]:
             "query": {
                 "type": "acme/dna.Plasmid",
                 "q": "awaiting sequencing",
-                "sort": {"field": "name", "descending": False},
+                "sort": ["name"],
             },
             "shared": True,
         },

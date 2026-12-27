@@ -302,8 +302,8 @@ def test_a_notebook_finds_the_same_files_as_the_files_list_and_reads_their_uses(
         {"q": "pLaTe"},
         {"format": ["chemical/*", "text/plain"]},
         {"format": ["iki/core.pdb"]},
-        {"acquired_from": date(2026, 3, 15)},
-        {"acquired_to": "2026-03-14"},
+        {"from_": date(2026, 3, 15)},
+        {"to": "2026-03-14"},
         {"sample": specimen.hrid},
         {"run": runs[0]["hrid"]},
         {"accepts": "text/*"},
@@ -311,8 +311,13 @@ def test_a_notebook_finds_the_same_files_as_the_files_list_and_reads_their_uses(
         {"q": "AURORA"},
     ]
     for query in filters:
-        web = browser.get("/files", project=str(project.pk), sort="name_desc", **query).json()
-        rows = list(client.files.list(project=project.slug, sort="name_desc", limit=1, **query))
+        web = browser.get(
+            "/files",
+            project=str(project.pk),
+            sort="-name",
+            **{k.removesuffix("_"): v for k, v in query.items()},
+        ).json()
+        rows = list(client.files.list(project=project.slug, sort="-name", limit=1, **query))
         assert rows == web["items"], query
         assert client.files.count(project=project.slug, **query) == {
             "total": len(rows),

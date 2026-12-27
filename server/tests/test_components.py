@@ -64,23 +64,21 @@ def test_components_are_listed_with_where_they_appear(world: World) -> None:
             "acme/dna.DNASequence",
             {
                 "where": {"field": "encoded_by", "op": "eq", "value": "{{ entity }}"},
-                "sort": "name",
-                "descending": False,
+                "sort": ["name"],
             },
         ),
         ("search.results", "acme/protein.Protein", None),
         (
             "project.page",
             "acme/protein.Protein",
-            {"where": None, "sort": "name", "descending": False},
+            {"where": None, "sort": ["name"]},
         ),
         (
             "person.home",
             "acme/protein.Protein",
             {
                 "where": {"field": "created_by", "op": "eq", "value": "{{ me }}"},
-                "sort": "name",
-                "descending": False,
+                "sort": ["name"],
             },
         ),
     ]

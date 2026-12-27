@@ -583,7 +583,7 @@ def test_a_slurm_job_pays_for_what_it_was_given_while_it_ran(world: World) -> No
     so_far = api_as(world, "viewer").get(f"/runs/{run['id']}").json()["cost"]
     assert so_far["final"] is False
     # 2 CPUs, a GPU and 8 GiB: 0.04 + 1.10 + 0.008 an hour.
-    assert so_far["amount"] == pytest.approx(0.574, abs=0.002)
+    assert float(so_far["amount"]) == pytest.approx(0.574, abs=0.002)
     ended = node.report(
         payload,
         "slurm",
@@ -638,9 +638,9 @@ def test_one_second_at_a_small_slurm_rate_is_kept_in_run_and_cost_totals(
     assert record.price_per_hour == Decimal("0.0000001")
     assert record.amount == Decimal("0.000000000028")
     shown = api_as(world, "viewer").get(f"/runs/{run['id']}").json()["cost"]
-    assert shown["amount"] == float(record.amount)
+    assert shown["amount"] == "0.000000000028"
     totals = costs.summary(CostRecord.objects.all(), "project")
-    assert totals["totals"][0]["amount"] == totals["groups"][0]["amount"] == float(record.amount)
+    assert totals["totals"][0]["amount"] == totals["groups"][0]["amount"] == record.amount
 
 
 # --- Admins ------------------------------------------------------------------------------------
@@ -692,7 +692,7 @@ def test_compute_admins_see_clusters_and_set_projects_accounts(world: World) -> 
         "rd-shared",
         2,
     )
-    assert template["price"]["per_gpu_hour"] == 1.10
+    assert template["price"]["per_gpu_hour"] == "1.1"
     path = f"/compute/slurm-clusters/hpc1/accounts/{world.project.pk}"
     bad = admin.put(path, {"account": "rd proteins; rm"})
     assert bad.status_code == 422

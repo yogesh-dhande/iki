@@ -302,7 +302,7 @@ export const savedViewsQuery = (entity: Entity, viewer: ViewerName) => {
                   { field: "viewers", op: "has", value: viewer },
                 ],
               },
-              sort: { field: "created_at", descending: true },
+              sort: ["-created_at"],
               limit: SAVED_VIEWS_PAGE,
               exact_type: true,
               ...(cursor ? { cursor } : {}),

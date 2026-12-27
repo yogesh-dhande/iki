@@ -22,6 +22,7 @@ from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import FieldOut, RunRefOut, field_out
 from iki_server.api.inputs import RequestBody
+from iki_server.api.money import Money
 from iki_server.api.notebook_steps import step_of
 from iki_server.api.pagination import PageParams, cursor_after, page, page_by, page_sorted
 from iki_server.api.problems import Problem, downloads
@@ -40,7 +41,14 @@ from iki_server.api.schemas import (
 )
 from iki_server.audit.models import Via
 from iki_server.core.postgresql import cursors
-from iki_server.entities import access, notebook_amendments, notebook_steps, registry, schema
+from iki_server.entities import (
+    access,
+    notebook_amendments,
+    notebook_steps,
+    registry,
+    resolve,
+    schema,
+)
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import Invalid
 from iki_server.files import scan_state, storage
@@ -180,14 +188,14 @@ class MetricOut(Schema):
 
 class EstimateOut(Schema):
     template: str = Field(description="The compute template a run would start on.")
-    price_per_hour: float
+    price_per_hour: Money
     currency: str = Field(description="An ISO 4217 code, such as USD.")
-    typical: float | None = Field(
+    typical: Money | None = Field(
         description="What its recent runs that succeeded cost, the median of them; null "
         "before any has."
     )
     runs_seen: int = Field(description="How many recent runs `typical` is from, up to 50.")
-    timeout_cost: float = Field(
+    timeout_cost: Money = Field(
         description="What an attempt that runs to its timeout costs. Retries cost again."
     )
 
@@ -412,9 +420,9 @@ def output_review(
 
 class RunCheckIn(RequestBody):
     project: UUID = Field(description="Where it runs. Entities it creates belong to it.")
-    inputs: dict[str, UUID | list[UUID]] = Field(
+    inputs: dict[str, resolve.RecordRef | list[resolve.RecordRef]] = Field(
         default_factory=dict,
-        description="Entity IDs for each input: one, or a list for inputs that take many.",
+        description="Record IDs or HRIDs for each input, one, or a list for inputs that take many.",
     )
     params: dict[str, Any] = Field(default_factory=dict)
     reason: str = Field(
@@ -707,13 +715,13 @@ class TriggerFiredOut(TriggerRefOut):
 
 
 class RunCostOut(Schema):
-    amount: float = Field(description="What it has cost so far, at its templates' prices.")
+    amount: Money = Field(description="What it has cost so far, at its templates' prices.")
     currency: str | None = Field(description="Null while nothing it ran on has a price.")
     seconds: float = Field(description="Machine time it has used.")
     final: bool = Field(
         description="It's ended and so have its machines: nothing more will be added."
     )
-    apis: float | None = Field(
+    apis: Money | None = Field(
         None, description="What its calls to outside APIs cost, of `amount`; null for none."
     )
 
@@ -773,7 +781,7 @@ class ApiCallOut(Schema):
     version: str
     parameters: dict[str, Any] = Field(description="The request's declared parameters.")
     usage: dict[str, Any] = Field(description="What the answer said it used, as declared.")
-    cost: float | None = Field(
+    cost: Money | None = Field(
         description="At the deployment where the call ran; null without a recorded price."
     )
     currency: str | None
@@ -1057,7 +1065,7 @@ def list_api_calls(request: HttpRequest, ref: str, params: Query[PageParams]) ->
         {
             **{f: getattr(c, f) for f in _CALL_FIELDS},
             "attempt": c.job.attempt,
-            "cost": float(c.cost) if c.cost is not None else None,
+            "cost": c.cost if c.cost is not None else None,
             "currency": c.currency or None,
         }
         for c in result["items"]
@@ -1648,7 +1656,7 @@ def _run_request(
     me = caller(request)
     action = _action(name)
     target = project(me, payload.project, services.TIER_PERMISSIONS[action.tier])
-    inputs = {k: v if isinstance(v, list) else [v] for k, v in payload.inputs.items()}
+    inputs, _ = resolve.inputs(me, target.pk, payload.inputs)
     return me, action, target, inputs
 
 
@@ -1726,12 +1734,12 @@ MAX_BATCH = 1000
 class RunBatchIn(RequestBody):
     project: UUID = Field(description="Where they run. Entities they create belong to it.")
     each: str = Field(description="The input each run takes one of `entities` for.")
-    entities: list[UUID] = Field(
+    entities: list[resolve.RecordRef] = Field(
         min_length=1,
         max_length=MAX_BATCH,
-        description=f"One run for each, in this order: at most {MAX_BATCH}.",
+        description=f"One run per ID or HRID in this order, at most {MAX_BATCH}.",
     )
-    inputs: dict[str, UUID | list[UUID]] = Field(
+    inputs: dict[str, resolve.RecordRef | list[resolve.RecordRef]] = Field(
         default_factory=dict, description="Every run's other inputs, as for one run."
     )
     params: dict[str, Any] = Field(default_factory=dict, description="Every run's params.")
@@ -1853,7 +1861,7 @@ def launch_runs(request: HttpRequest, name: str, payload: RunBatchIn) -> Any:  #
     me = caller(request)
     action = _action(name)
     target = project(me, payload.project, services.TIER_PERMISSIONS[action.tier])
-    inputs = {k: v if isinstance(v, list) else [v] for k, v in payload.inputs.items()}
+    inputs, entities = resolve.inputs(me, target.pk, payload.inputs, payload.entities)
 
     def launch() -> list[ActionRun]:
         return services.launch_each(
@@ -1861,7 +1869,7 @@ def launch_runs(request: HttpRequest, name: str, payload: RunBatchIn) -> Any:  #
             action,
             target,
             payload.each,
-            payload.entities,
+            entities,
             inputs,
             payload.params,
             reason=payload.reason,

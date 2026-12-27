@@ -193,7 +193,7 @@ def test_without_compute_only_client_tier_actions_run(
 def test_launches_a_run_on_an_entity(world: World) -> None:
     editor = api_as(world, "editor")
     abl = protein(editor, world.project)
-    made = launch(editor, world.project, {"protein": abl["id"]}, reason="Fill in weights")
+    made = launch(editor, world.project, {"protein": abl["hrid"].lower()}, reason="Fill in weights")
     assert made.status_code == 201, made.content
     run = made.json()
     assert made["Location"] == f"/api/v1/runs/{run['id']}"

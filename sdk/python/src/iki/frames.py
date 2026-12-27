@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from iki.errors import IkiError
 
 if TYPE_CHECKING:
     import pandas as pd
+
+    from iki.schema import EntityTypeOut, FieldOut
 
 __all__ = ["entities", "records", "runs"]
 
@@ -43,35 +45,54 @@ def _pandas() -> Any:  # noqa: ANN401 - the module
     return pd
 
 
-def _dates(frame: pd.DataFrame) -> pd.DataFrame:
+def _dates(frame: pd.DataFrame, columns: Sequence[str] = _TIMES) -> pd.DataFrame:
     pd = _pandas()
-    for column in _TIMES:
+    for column in columns:
         if column in frame.columns:
             frame[column] = pd.to_datetime(frame[column], utc=True, format="ISO8601")
     return frame
 
 
-def _readable(value: Any, refs: Mapping[str, Any]) -> Any:  # noqa: ANN401 - a value
-    """A value as people read it: references by their HRIDs."""
-    if isinstance(value, str) and value in refs:
-        return refs[value].get("hrid", value)
-    if isinstance(value, list):
-        return [_readable(v, refs) for v in value]
-    if isinstance(value, Mapping):
-        # A list's row (ADR 0137): its references by their HRIDs too.
-        return {k: _readable(v, refs) for k, v in value.items()}
+def _readable(
+    value: object,
+    field: FieldOut | None,
+    refs: Mapping[str, Any],
+) -> Any:  # noqa: ANN401 - a plugin field value
+    """Read references only where the type declares one, including in rows."""
+    if field is None:
+        return value
+    if field["type"] == "ref" and isinstance(value, str):
+        return refs.get(value, {}).get("hrid", value)
+    if field["type"] == "list" and isinstance(value, list):
+        if field.get("items") == "ref":
+            return [refs.get(v, {}).get("hrid", v) if isinstance(v, str) else v for v in value]
+        if row := field.get("row"):
+            cells = {f["name"]: f for f in row["fields"]}
+            return [
+                {k: _readable(v, cells.get(k), refs) for k, v in item.items()}
+                if isinstance(item, Mapping)
+                else item
+                for item in value
+            ]
     return value
 
 
-def entities(items: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
+def entities(
+    items: Sequence[Mapping[str, Any]], describe: Callable[[str], EntityTypeOut]
+) -> pd.DataFrame:
     """One row per entity, indexed by HRID: what every entity has, the rules holding it for
     review (``held``) and those it breaks (``breaks``), then its values, one column per
     field; a state field's are its states' names. References show the HRIDs of the
     entities they refer to."""
     pd = _pandas()
     rows = []
+    types: dict[str, dict[str, FieldOut]] = {}
     for entity in items:
         refs = entity.get("refs") or {}
+        name = entity["type"]
+        if refs and name not in types:
+            types[name] = {f["name"]: f for f in describe(name)["fields"]}
+        fields = types.get(name, {})
         row: dict[str, Any] = {"hrid": entity["hrid"]}
         row.update({key: entity.get(key) for key in _ENTITY_COLUMNS})
         owner = entity.get("owner_project")
@@ -80,11 +101,13 @@ def entities(items: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
             row[column] = [r["rule"] for r in entity.get(key) or ()]
         for field, value in (entity.get("values") or {}).items():
             # A field named like a column above keeps both: the field gets a prefix.
-            row[field if field not in row else f"values.{field}"] = _readable(value, refs)
+            row[field if field not in row else f"values.{field}"] = _readable(
+                value, fields.get(field), refs
+            )
         rows.append(row)
     empty = ["hrid", *_ENTITY_COLUMNS, "project", *(c for c, _ in _CAUGHT_COLUMNS)]
     frame = pd.DataFrame(rows, columns=None if rows else empty)
-    return _dates(frame).set_index("hrid")
+    return _dates(frame, ("created_at", "updated_at")).set_index("hrid")
 
 
 def runs(items: Sequence[Mapping[str, Any]]) -> pd.DataFrame:

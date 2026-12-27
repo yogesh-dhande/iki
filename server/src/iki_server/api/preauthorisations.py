@@ -11,6 +11,7 @@ from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.api.common import caller
 from iki_server.api.inputs import RequestBody
+from iki_server.api.money import Money, MoneyIn
 from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.schemas import Page, PersonRef
 from iki_server.runs import budgets, preauthorisations
@@ -21,7 +22,7 @@ Kind = Literal["container", "vm", "outside_api"]
 
 
 class PreauthorisationIn(RequestBody):
-    amount: Decimal = Field(gt=0, lt=Decimal("1e12"), decimal_places=2)
+    amount: MoneyIn = Field(lt=Decimal("1e12"))
     expires_at: datetime | None = Field(None, description="At most the credential’s own lifetime.")
     kinds: list[Kind] = Field(
         default=["container", "vm", "outside_api"],
@@ -33,14 +34,14 @@ class PreauthorisationIn(RequestBody):
 class PreauthorisationOut(Schema):
     id: UUID
     authorised_by: PersonRef
-    amount: float
+    amount: Money
     currency: str
     kinds: list[Kind]
     expires_at: datetime | None
     month: date
-    spent: float
-    reserved: float
-    remaining: float
+    spent: Money
+    reserved: Money
+    remaining: Money
 
 
 class RunCredentialOut(Schema):
@@ -61,14 +62,14 @@ def _out(row: RunPreauthorisation) -> dict[str, Any]:
     return {
         "id": row.pk,
         "authorised_by": row.authorised_by,
-        "amount": float(row.amount),
+        "amount": row.amount,
         "currency": row.currency,
         "kinds": row.kinds,
         "expires_at": row.expires_at,
         "month": shown.month,
-        "spent": float(shown.spent),
-        "reserved": float(shown.reserved),
-        "remaining": float(shown.remaining),
+        "spent": shown.spent,
+        "reserved": shown.reserved,
+        "remaining": shown.remaining,
     }
 
 

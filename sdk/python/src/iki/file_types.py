@@ -6,7 +6,7 @@ from typing import Any, Literal, TypedDict
 
 from iki.schema import FileDetailOut, PageHoldingRecordOut, PageSampleOut, PageUsingRunOut
 
-type FileSort = Literal["newest", "oldest", "name", "name_desc", "acquired", "acquired_oldest"]
+type FileSort = Literal["-created_at", "created_at", "name", "-name", "-acquired_at", "acquired_at"]
 
 
 class FileFilters(TypedDict, total=False):
@@ -15,8 +15,8 @@ class FileFilters(TypedDict, total=False):
     project: str | Mapping[str, Any] | None
     q: str | None
     format: str | Sequence[str] | None
-    acquired_from: date | str | None
-    acquired_to: date | str | None
+    from_: date | str | None
+    to: date | str | None
     sample: str | None
     run: str | None
     accepts: str | Sequence[str] | None

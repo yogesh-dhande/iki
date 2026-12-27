@@ -92,7 +92,7 @@ export function ProjectCosts({ project }: { project: Project }) {
   useSettled(!read.isLoading);
   const report = read.data;
   if (!report || (!report.groups.length && !report.budget)) return null;
-  const month = monthName(report.since);
+  const month = monthName(report.from);
   const { budget } = report;
   return (
     <section className="card" aria-labelledby="project-costs-title">

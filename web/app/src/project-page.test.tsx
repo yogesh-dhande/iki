@@ -213,7 +213,7 @@ describe("a project's page", () => {
     ).toHaveAttribute("href", "/entities/?project=kinase-atlas");
     const tabs = await screen.findByRole("navigation", { name: "Project" });
     expect(within(tabs).getByRole("link", { name: "Entities 1252" })).toBeVisible();
-    expect(calls("GET", "/api/v1/projects/kinase-atlas/page")).toHaveLength(1);
+    expect(calls("GET", `${BASE}/page`)).toHaveLength(1);
     expect(
       calls("GET", "/api/v1/entities/counts").every((call) => !call.query.has("project")),
     ).toBe(true);
@@ -227,7 +227,7 @@ describe("a project's page", () => {
     const tabs = await screen.findByRole("navigation", { name: "Project" });
     expect(within(tabs).getByRole("link", { name: /^Entities \d/ })).toBeVisible();
     expect(within(tabs).getByRole("link", { name: "Members 3" })).toBeVisible();
-    expect(calls("GET", "/api/v1/projects/kinase-atlas/page")).toHaveLength(1);
+    expect(calls("GET", `${BASE}/page`)).toHaveLength(1);
   });
 
   it("keeps its tabs as they were while one is pressed, and counts afresh once it's let go", async () => {
