@@ -1,4 +1,4 @@
-"""What evaluating an expression means is numbered (``rules.SEMANTICS``, ADR 0416): these
+"""What evaluating an expression means is numbered (``rules.SEMANTICS``, ADR 0417): these
 are the answers iki-wasm gives under the current number, for the kinds of value computed
 fields, rules and guards work with.
 

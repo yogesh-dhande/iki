@@ -1087,7 +1087,7 @@ fields:
   saved again once unlocked. A bundle's records are worked out again as
   they're brought. Each revision that sets a computed value names the
   evaluator build, the iki-wasm module and its semantics, that worked it out
-  ([ADR 0416](../docs/adr/0416-a-computed-value-names-the-evaluator-that-worked-it-out.md)).
+  ([ADR 0417](../docs/adr/0417-a-computed-value-names-the-evaluator-that-worked-it-out.md)).
 
 Use `set_by_runs: true` for a value Iki or an action run sets, such as one an
 RDKit script works out. Use `computed.cel` for a value Iki derives from fields
@@ -4970,7 +4970,8 @@ storage.ndjson     # each container's grid, each entity's place and custodian, e
 reconciliations.ndjson # each count of its containers: what was recorded, scanned and decided, with every observation
 procedures.ndjson  # the review procedure versions its records are pinned to, each with its definition, app-composed ones whole, with the project's choices
 assignments.ndjson # who is to sign each review stage of its records, by whom they were named, by when, and where it stands
-folders.ndjson     # the project's folders, or those holding what goes, each with the entities placed in it
+folders.ndjson     # the project's folders, or those holding what goes, each after its parent
+folder-placements.ndjson # each entity placed in a folder, a line each, by folder and ordinal
 edits.ndjson       # every saved edit and checkpoint of its notebook entries, in order
 snapshots.ndjson   # the run snapshots its notebook entries pinned, each with its SHA-256
 requests.ndjson    # each request it sent or was sent, whole: links, lines with every state change and result, receipts with their observations
@@ -4980,7 +4981,8 @@ steps.ndjson       # the bench work done from its entries' steps, or by drawing 
 searches.ndjson    # a whole project's saved searches, each its owner's
 dashboard.ndjson   # the app a whole project's page opens with, one of its records
 calculations.ndjson # the calculations a whole project's Admin turned off, or on again
-triggers.ndjson    # a whole project's triggers, on or off, each with its settled firings
+triggers.ndjson    # a whole project's triggers, on or off
+trigger-firings.ndjson # every settled firing of a trigger, a line each, by trigger and ordinal
 mappings.ndjson    # a whole project's saved spreadsheet mappings
 spreadsheets.ndjson # a whole project's committed spreadsheet imports, each naming its workbook and run
 collections.ndjson # a whole project's instrument collection rules: each with its editions, then what it collected, watched and flagged

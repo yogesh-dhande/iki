@@ -1,4 +1,4 @@
-"""Which evaluator worked out a revision's computed values (ADR 0297, ADR 0416).
+"""Which evaluator worked out a revision's computed values (ADR 0297, ADR 0417).
 
 An evaluator is the iki-wasm module a server evaluates CEL with, by its SHA-256, and what
 evaluating an expression means with it (:data:`iki_spec.rules.SEMANTICS`). The deploy

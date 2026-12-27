@@ -1,6 +1,6 @@
 # 0297. A value worked out from a record's own values is a computed field
 
-- Status: Accepted (amended by [0416](0416-a-computed-value-names-the-evaluator-that-worked-it-out.md): a deploy also works computed values out again when what evaluating an expression means changes, and a revision that sets one names the evaluator that worked it out)
+- Status: Accepted (amended by [0417](0417-a-computed-value-names-the-evaluator-that-worked-it-out.md): a deploy also works computed values out again when what evaluating an expression means changes, and a revision that sets one names the evaluator that worked it out)
 - Date: 2026-11-27
 - Amends: [0007](0007-typed-table-per-type-entity-storage.md),
   [0035](0035-entity-revisions-provenance-and-edit-rules.md),

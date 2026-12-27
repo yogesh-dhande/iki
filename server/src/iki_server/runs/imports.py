@@ -1725,7 +1725,7 @@ def _insert(imported: RunImport, run: ActionRun) -> tuple[int, int, int]:
                     _insert_part(cursor, table, part, type_name)
             own = sorted(n for p in form.parts if not p.entry for n in p.fields)
             # Each line that sets a computed value names the evaluator that worked it out
-            # (ADR 0416).
+            # (ADR 0417).
             computed = sorted(f.name for f in computing.fields_of(type_name))
             # A record of an entry whose identity it spells otherwise keeps what it gave
             # (ADR 0138), as a create's does.

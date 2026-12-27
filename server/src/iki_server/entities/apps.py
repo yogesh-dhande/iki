@@ -20,7 +20,7 @@ class EntitiesConfig(AppConfig):
         post_save.connect(
             _seed_new_registry, sender="iki_org.Registry", dispatch_uid="iki_lists_seed"
         )
-        # The deploy records the evaluator of the build it migrates with (ADR 0416).
+        # The deploy records the evaluator of the build it migrates with (ADR 0417).
         post_migrate.connect(evaluators.record, sender=self, dispatch_uid="iki_evaluator")
 
 
