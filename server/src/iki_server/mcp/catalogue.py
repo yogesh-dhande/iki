@@ -17,7 +17,7 @@ that's decided, and stays once it's gone.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
@@ -203,6 +203,15 @@ def noted(result: CallToolResult, entry: Entry) -> CallToolResult:
 class Server(MCPServer[Any]):
     """Iki's MCP server: it lists the areas its request's address names, and marks a
     deprecated tool's listing and answers."""
+
+    def add_tool(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
+        # The SDK builds one argument model per function and caches its schema for
+        # tools/list. Use that same model for the listing and for tools/call.
+        tool = self._tool_manager.add_tool(fn, *args, **kwargs)
+        model = tool.fn_metadata.arg_model
+        model.model_config["extra"] = "forbid"
+        model.model_rebuild(force=True)
+        tool.parameters = model.model_json_schema(by_alias=True)
 
     def listed(self) -> frozenset[str]:
         """The areas this request lists."""

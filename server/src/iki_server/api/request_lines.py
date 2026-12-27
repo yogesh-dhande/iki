@@ -20,6 +20,7 @@ from ninja import Field, Query, Router, Schema
 from iki_server.accounts.models import User
 from iki_server.api.common import caller
 from iki_server.api.entities import RefOut
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, ProjectRef
@@ -109,12 +110,12 @@ class SentInPage(Page[SentInOut]):
     )
 
 
-class LineIn(Schema):
+class LineIn(RequestBody):
     id: UUID
     revision: int = Field(ge=1, description="The line's revision you last read.")
 
 
-class LineStateIn(Schema):
+class LineStateIn(RequestBody):
     lines: list[LineIn] = Field(min_length=1, max_length=request_lines.MOST_CHANGED)
     state: Literal["received", "rejected", "in_progress", "failed"]
     reason: str = Field(

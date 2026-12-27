@@ -16,6 +16,7 @@ from ninja.responses import Status
 from iki_server.api.bundles import ExportOut, ImportOut, PeopleMappingIn, PeopleMappingOut
 from iki_server.api.common import caller, require, team
 from iki_server.api.files import PartOut, _invalid, _storage
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
@@ -37,7 +38,7 @@ router = Router(tags=["moves"])
 # --- Where it's from ---------------------------------------------------------------------------
 
 
-class MoveStartIn(Schema):
+class MoveStartIn(RequestBody):
     reason: str = Field(
         min_length=1,
         max_length=2000,
@@ -102,7 +103,7 @@ class SignedManifestOut(Schema):
     signature: str = Field(description="Its Ed25519 signature, in base64: move.json.sig.")
 
 
-class MoveEndIn(Schema):
+class MoveEndIn(RequestBody):
     reason: str = Field(min_length=1, max_length=2000)
     receipt: dict[str, Any] = Field(
         description="The receipt the deployment it moved to gives once every project is "
@@ -110,7 +111,7 @@ class MoveEndIn(Schema):
     )
 
 
-class MoveAbandonIn(Schema):
+class MoveAbandonIn(RequestBody):
     reason: str = Field(min_length=1, max_length=2000)
 
 
@@ -199,7 +200,7 @@ def abandon_move(request: HttpRequest, move_id: UUID, payload: MoveAbandonIn) ->
 # --- Where it goes -----------------------------------------------------------------------------
 
 
-class MoveImportIn(Schema):
+class MoveImportIn(RequestBody):
     manifest: str = Field(max_length=16 * 1024 * 1024, description="move.json, as signed.")
     signature: str = Field(max_length=200, description="move.json.sig, in base64.")
     team: UUID = Field(description="The team its new projects are made in.")
@@ -322,7 +323,7 @@ class MoveImportStartedOut(MoveImportOut):
     )
 
 
-class MoveApplyIn(Schema):
+class MoveApplyIn(RequestBody):
     plan: str = Field(
         min_length=64, max_length=64, description="The move's plan, as you reviewed it."
     )

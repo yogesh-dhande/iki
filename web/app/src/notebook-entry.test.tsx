@@ -400,7 +400,7 @@ describe("a notebook entry's page", () => {
       await within(notebook).findByText("Controlled assay form, edition 2, revision 4"),
     ).toBeVisible();
     expect(notebook).toHaveTextContent("No edition of it is in use now.");
-    expect(calls("GET", path)[0]?.query.get("project_id")).toBe(KINASE.id);
+    expect(calls("GET", path)[0]?.query.get("project")).toBe(KINASE.id);
 
     expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent(
       "Started from template",

@@ -9,6 +9,7 @@ from ninja import Field, Router, Schema
 
 from iki_server.accounts.models import User
 from iki_server.api.common import caller
+from iki_server.api.inputs import RequestBody
 from iki_server.api.problems import Problem
 from iki_server.api.storage import _container, _records
 from iki_server.entities import access, resolve
@@ -23,7 +24,7 @@ ScanRef = Annotated[str, Field(min_length=1, max_length=64)]
 MAX_CONFIRMATION_SELECTION = 500
 
 
-class ScanResolveIn(Schema):
+class ScanResolveIn(RequestBody):
     scope: Literal["box", "confirmation", "destination"]
     code: str = Field(max_length=200, description="The label, printed Iki ID or record link read.")
     container: ScanRef | None = Field(None, description="The container to search for a box scan.")

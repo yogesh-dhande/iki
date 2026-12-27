@@ -13,6 +13,7 @@ from iki_plugin_iki__core.models import NotebookEntry_started_from_template, Not
 from iki_server.accounts.models import User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, project
+from iki_server.api.inputs import RequestBody
 from iki_server.api.notebook_library import NotebookSharing
 from iki_server.api.notebooks import (
     ChecklistBlock,
@@ -25,7 +26,6 @@ from iki_server.api.notebooks import (
     WorkingTableBlock,
     WorkingValuesBlock,
     _blocks,
-    _Closed,
     _start_in_folder,
     _started,
     stored,
@@ -63,7 +63,7 @@ TemplateBlock = Annotated[
 ]
 
 
-class NotebookTemplateIn(_Closed):
+class NotebookTemplateIn(RequestBody):
     project: UUID
     entry_kind: notebooks.EntryKind = "note"
     title: str = Field(min_length=1, max_length=200)
@@ -85,7 +85,7 @@ class NotebookTemplateIn(_Closed):
     )
 
 
-class NotebookTemplateChanges(_Closed):
+class NotebookTemplateChanges(RequestBody):
     entry_kind: notebooks.EntryKind | None = None
     title: str | None = Field(None, min_length=1, max_length=200)
     protocol: UUID | None = Field(None, description="Replace or clear the optional protocol.")
@@ -371,7 +371,7 @@ Show = Literal["in_use", "retired", "archived"]
 )
 def list_notebook_templates(
     request: HttpRequest,
-    project_id: UUID,
+    project_id: Annotated[UUID, Query(alias="project")],
     params: Query[PageParams],
     q: Annotated[str, Field(max_length=200)] = "",
     show: Show = "in_use",
@@ -493,7 +493,10 @@ def create_notebook_template(
     openapi_extra=preconditions.reads(),
 )
 def get_notebook_template(
-    request: HttpRequest, ref: str, response: HttpResponse, project_id: UUID | None = None
+    request: HttpRequest,
+    ref: str,
+    response: HttpResponse,
+    project_id: Annotated[UUID | None, Query(alias="project")] = None,
 ) -> dict[str, Any]:
     """Supply a receiving project to read a shared template."""
     user = caller(request)
@@ -642,7 +645,10 @@ def list_notebook_template_editions(
     summary="Read a template revision in its owning project",
 )
 def get_notebook_template_revision(
-    request: HttpRequest, ref: str, number: int, project_id: UUID | None = None
+    request: HttpRequest,
+    ref: str,
+    number: int,
+    project_id: Annotated[UUID | None, Query(alias="project")] = None,
 ) -> dict[str, Any]:
     """A receiving project can also read the exact edition it used for an existing entry."""
     user = caller(request)

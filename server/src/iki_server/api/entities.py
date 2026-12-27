@@ -50,6 +50,7 @@ from iki_server.amounts import eligibility
 from iki_server.amounts.models import DrawPurpose
 from iki_server.api import common, csvs, preconditions
 from iki_server.api.common import caller, project, require
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
@@ -1491,7 +1492,7 @@ class RequestSidesOut(Schema):
     )
 
 
-class AmountIn(Schema):
+class AmountIn(RequestBody):
     value: Decimal = Field(description="How much: a number, or a string for an exact decimal.")
     unit: str = Field(max_length=50, description="Its UCUM unit, such as uL, mg or umol.")
 
@@ -1667,7 +1668,7 @@ class EntitySearchOut(EntityOut):
     )
 
 
-class HoldReviewIn(Schema):
+class HoldReviewIn(RequestBody):
     reason: str = Field(
         min_length=1, max_length=2000, description="Why the record may stand as it is."
     )
@@ -1687,7 +1688,7 @@ class CreatedOut(EntityOut):
     )
 
 
-class EntityIn(Schema):
+class EntityIn(RequestBody):
     type: str = Field(description="Qualified, such as iki/dna.DNASequence.")
     project: UUID = Field(description="The project it belongs to. It needs you as an Editor.")
     values: dict[str, Any] = Field(default_factory=dict)
@@ -1723,7 +1724,7 @@ class EntityIn(Schema):
     )
 
 
-class EntityPatch(Schema):
+class EntityPatch(RequestBody):
     values: dict[str, Any] | None = Field(None, description="Only the fields to change.")
     archived: bool | None = Field(
         None, description="Archived entities can't change: restore one to change it."
@@ -1742,7 +1743,7 @@ class EntityPatch(Schema):
     )
 
 
-class HoldIn(Schema):
+class HoldIn(RequestBody):
     reason: str = Field(
         min_length=1,
         max_length=2000,
@@ -1757,7 +1758,7 @@ class HoldIn(Schema):
     )
 
 
-class LiftIn(Schema):
+class LiftIn(RequestBody):
     reason: str = Field(
         min_length=1,
         max_length=2000,
@@ -1766,7 +1767,7 @@ class LiftIn(Schema):
     )
 
 
-class StateIn(Schema):
+class StateIn(RequestBody):
     state: str = Field(description="The state to set it to, by name.", max_length=50)
     reason: str = Field(
         "", max_length=2000, description="Why: a state may require it, and its history keeps it."
@@ -1975,7 +1976,7 @@ class EntityFilters(PageParams):
     )
 
 
-class SearchIn(Schema):
+class SearchIn(RequestBody):
     type: str | None = Field(None, description="This type and its subtypes.")
     exact_type: bool = Field(False, description="Only the type itself, not its subtypes.")
     project: UUID | None = Field(None, description="Entities that belong to this project.")

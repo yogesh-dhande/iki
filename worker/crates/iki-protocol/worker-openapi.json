@@ -220,6 +220,7 @@
         "type": "object"
       },
       "CollectionGrouping": {
+        "additionalProperties": false,
         "properties": {
           "by": {
             "enum": [
@@ -282,6 +283,7 @@
         "type": "object"
       },
       "CollectionLinkRule": {
+        "additionalProperties": false,
         "properties": {
           "content_field": {
             "anyOf": [
@@ -588,6 +590,7 @@
         "type": "object"
       },
       "CollectionRuleConfig": {
+        "additionalProperties": false,
         "properties": {
           "effective_from": {
             "anyOf": [

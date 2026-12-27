@@ -4,9 +4,9 @@ from typing import Any, Literal
 
 from django.http import HttpRequest
 from ninja import Field, Router, Schema
-from pydantic import ConfigDict
 
 from iki_server.api.common import caller, require, require_scope
+from iki_server.api.inputs import RequestBody
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.org.permissions import Action
@@ -15,8 +15,7 @@ from iki_server.plugins import preflight as impact
 router = Router(tags=["plugins"])
 
 
-class PluginCandidateIn(Schema):
-    model_config = ConfigDict(extra="forbid")
+class PluginCandidateIn(RequestBody):
     api_version: Literal["iki/v1"] = Field(alias="apiVersion")
     format_version: int = Field(
         default=1,

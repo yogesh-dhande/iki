@@ -484,7 +484,7 @@ def test_copying_an_entry_keeps_only_the_mentions_its_new_writer_can_open(world:
         ],
     )
     copy = f"/notebook-entries/{entry['id']}/revisions/1/copy-preview"
-    query = {"project_id": str(world.project.pk), "section_date": "2026-12-02"}
+    query = {"project": str(world.project.pk), "section_date": "2026-12-02"}
     (mine,) = response(author.get(copy, **query))["body"]
     assert [span.get("mention") for span in mine["prose"]] == [
         None,

@@ -75,7 +75,7 @@ export function protocolsQuery(projectId: string) {
       everyPage(async (page) =>
         unwrap(
           await iki.GET("/api/v1/notebook-protocols", {
-            params: { query: { project_id: projectId, ...page } },
+            params: { query: { project: projectId, ...page } },
             signal,
           }),
         ),
@@ -90,7 +90,7 @@ export function protocolQuery(ref: string, projectId: string) {
     queryFn: async ({ signal }) =>
       unwrap(
         await iki.GET("/api/v1/notebook-protocols/{ref}", {
-          params: { path: { ref }, query: { project_id: projectId } },
+          params: { path: { ref }, query: { project: projectId } },
           signal,
         }),
       ),
@@ -106,7 +106,7 @@ export function protocolVersionsQuery(ref: string, projectId: string) {
       everyPage(async (page) =>
         unwrap(
           await iki.GET("/api/v1/notebook-protocols/{ref}/versions", {
-            params: { path: { ref }, query: { project_id: projectId, ...page } },
+            params: { path: { ref }, query: { project: projectId, ...page } },
             signal,
           }),
         ),
@@ -121,7 +121,7 @@ export function protocolVersionQuery(ref: string, projectId?: string) {
     queryFn: async ({ signal }) =>
       unwrap(
         await iki.GET("/api/v1/notebook-protocol-versions/{ref}", {
-          params: { path: { ref }, query: projectId ? { project_id: projectId } : {} },
+          params: { path: { ref }, query: projectId ? { project: projectId } : {} },
           signal,
         }),
       ),
@@ -168,7 +168,7 @@ export function templatesQuery(
           await iki.GET("/api/v1/notebook-templates", {
             params: {
               query: {
-                project_id: projectId,
+                project: projectId,
                 ...(filter.q.trim() ? { q: filter.q.trim() } : {}),
                 ...(filter.show !== "in_use" ? { show: filter.show } : {}),
                 ...page,
@@ -187,7 +187,7 @@ export function templateQuery(ref: string, projectId: string) {
     queryFn: async ({ signal }) =>
       unwrap(
         await iki.GET("/api/v1/notebook-templates/{ref}", {
-          params: { path: { ref }, query: { project_id: projectId } },
+          params: { path: { ref }, query: { project: projectId } },
           signal,
         }),
       ),
@@ -288,7 +288,7 @@ export function copyPreviewQuery(ref: string, number: number, projectId: string,
     queryFn: async ({ signal }) =>
       unwrap(
         await iki.GET("/api/v1/notebook-entries/{ref}/revisions/{number}/copy-preview", {
-          params: { path: { ref, number }, query: { project_id: projectId, section_date: date } },
+          params: { path: { ref, number }, query: { project: projectId, section_date: date } },
           signal,
         }),
       ),

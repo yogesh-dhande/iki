@@ -13,6 +13,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.api.common import caller, require
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
@@ -319,7 +320,7 @@ def list_setups(request: HttpRequest, filters: Query[SetupFilters]) -> dict[str,
     return result
 
 
-class SetupIn(Schema):
+class SetupIn(RequestBody):
     environment: str = Field(description="plugin.environment")
     reason: str = Field("", max_length=2000, description="Why: a new database release, say.")
 

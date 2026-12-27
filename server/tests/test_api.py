@@ -52,6 +52,51 @@ def test_invalid_fields_point_at_themselves(world: World) -> None:
     problem(api.post("/projects", raw="{not json"), 400, "invalid_json")
 
 
+def test_unknown_query_keys_name_the_filter_even_when_a_required_one_is_missing(
+    world: World,
+) -> None:
+    api = api_as(world, "editor")
+    for path in ("/entities", "/notebook-templates"):
+        result = api.get(path, project_id=str(world.project.pk), limt=1)
+        errors = problem(result, 422, "validation_failed")["errors"]
+        details = {e["parameter"]: e["detail"] for e in errors}
+        assert set(details) == {"project_id", "limt"}
+        assert "project?" in details["project_id"]
+        assert "limit?" in details["limt"]
+
+    errors = problem(api.get("/entities", types="a", search="b"), 422, "validation_failed")[
+        "errors"
+    ]
+    assert "type?" in errors[0]["detail"]
+    assert "q?" in errors[1]["detail"]
+    errors = problem(api.get("/me", project=1), 422, "validation_failed")["errors"]
+    assert errors == [{"parameter": "project", "detail": "Unknown query parameter."}]
+
+
+def test_unknown_inputs_stop_a_write_before_it_runs(world: World) -> None:
+    api = api_as(world, "team_member")
+    payload = {"team": str(world.team.pk), "name": "Kinases"}
+    body = problem(api.post("/projects", payload, extra=1), 422, "validation_failed")
+    assert body["errors"][0]["parameter"] == "extra"
+    body = problem(api.post("/projects", {**payload, "typo/~": 1}), 422, "validation_failed")
+    assert body["errors"][0]["pointer"] == "#/typo~1~0"
+    assert not Project.objects.filter(name="Kinases").exists()
+
+
+def test_strict_nested_objects_and_open_plugin_values(world: World) -> None:
+    from iki_server.api.entities import EntityIn
+
+    api = api_as(world, "editor")
+    payload = {"sort": {"field": "name", "descendig": True}}
+    body = problem(api.post("/entities/search", payload), 422, "validation_failed")
+    assert body["errors"][0]["pointer"] == "#/sort/descendig"
+    values = {"plugin_field": {"key": "value"}}
+    entity = EntityIn.model_validate(
+        {"type": "acme/protein.Protein", "project": world.project.pk, "values": values}
+    )
+    assert entity.values == values
+
+
 def test_crashes_are_problems_with_the_request_id(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

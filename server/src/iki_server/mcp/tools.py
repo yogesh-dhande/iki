@@ -1924,7 +1924,7 @@ def build() -> catalogue.Server:
             await call(
                 "GET",
                 path("/files/{file_id}/actions", file_id=str(file_id)),
-                query={"project_id": str(project), "limit": limit, "cursor": cursor},
+                query={"project": str(project), "limit": limit, "cursor": cursor},
             )
         )
 
@@ -2131,7 +2131,7 @@ def build() -> catalogue.Server:
                     ref=ref,
                     number=revision,
                 ),
-                query={"project_id": str(project), "section_date": section_date.isoformat()},
+                query={"project": str(project), "section_date": section_date.isoformat()},
             )
         )
 
@@ -2162,7 +2162,7 @@ def build() -> catalogue.Server:
             await call(
                 "GET",
                 "/notebook-protocols",
-                query={"project_id": str(project), "limit": limit, "cursor": cursor},
+                query={"project": str(project), "limit": limit, "cursor": cursor},
             )
         )
 
@@ -2182,7 +2182,7 @@ def build() -> catalogue.Server:
             await call(
                 "GET",
                 path("/notebook-protocols/{ref}", ref=ref),
-                query={"project_id": str(project) if project else None},
+                query={"project": str(project) if project else None},
             )
         )
 
@@ -2212,7 +2212,7 @@ def build() -> catalogue.Server:
                 query={
                     "limit": limit,
                     "cursor": cursor,
-                    "project_id": str(project) if project else None,
+                    "project": str(project) if project else None,
                 },
             )
         )
@@ -2240,7 +2240,7 @@ def build() -> catalogue.Server:
             await call(
                 "GET",
                 path("/notebook-protocol-versions/{ref}", ref=ref),
-                query={"project_id": str(project) if project else None},
+                query={"project": str(project) if project else None},
             )
         )
 
@@ -2350,7 +2350,7 @@ def build() -> catalogue.Server:
                 "GET",
                 "/notebook-templates",
                 query={
-                    "project_id": str(project),
+                    "project": str(project),
                     "limit": limit,
                     "cursor": cursor,
                     "q": q,
@@ -2373,7 +2373,7 @@ def build() -> catalogue.Server:
             await call(
                 "GET",
                 path("/notebook-templates/{ref}", ref=ref),
-                query={"project_id": str(project) if project else None},
+                query={"project": str(project) if project else None},
             )
         )
 
@@ -2440,7 +2440,7 @@ def build() -> catalogue.Server:
             await call(
                 "GET",
                 path("/notebook-templates/{ref}/revisions/{number}", ref=ref, number=revision),
-                query={"project_id": str(project) if project else None},
+                query={"project": str(project) if project else None},
             )
         )
 

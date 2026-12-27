@@ -1631,7 +1631,7 @@ def test_notebook_reuse_and_bulk_outcomes_use_their_contracts(
     )
     assert shown["included"] == preview["included"] and shown["omitted"] == preview["omitted"]
     assert dict(fake.requests[-1].url.params) == {
-        "project_id": target,
+        "project": target,
         "section_date": "2026-12-01",
     }
     done = {"revision": 5, "steps": [{"status": "done"}]}

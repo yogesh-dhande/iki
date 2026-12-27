@@ -5,10 +5,10 @@ from uuid import UUID
 
 from ninja import Field
 
-from iki_server.api.notebooks import _Closed
+from iki_server.api.inputs import RequestBody
 
 
-class NotebookSharing(_Closed):
+class NotebookSharing(RequestBody):
     scope: Literal["project", "projects", "deployment"] = Field(
         description="Owning project only, selected projects, or all projects in the deployment."
     )

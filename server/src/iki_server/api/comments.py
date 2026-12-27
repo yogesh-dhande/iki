@@ -16,6 +16,7 @@ from iki_server.accounts.models import Kind, User
 from iki_server.api import preconditions
 from iki_server.api.common import caller, require_scope
 from iki_server.api.entities import _searching
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
@@ -42,7 +43,7 @@ from iki_server.web.ratelimit import RateLimiter
 router = Router(tags=["comments"])
 
 
-class CommentIn(Schema):
+class CommentIn(RequestBody):
     body: str = Field(min_length=1, max_length=comments.BODY_LIMIT)
     mentions: list[UUID] = Field(
         default_factory=list,
@@ -83,7 +84,7 @@ class CommentThreadIn(CommentIn):
         return self
 
 
-class CommentThreadStateIn(Schema):
+class CommentThreadStateIn(RequestBody):
     resolved: bool
 
 

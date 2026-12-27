@@ -15,7 +15,7 @@ export interface paths {
          * Installed actions
          * @description Every action installed plugins provide, in name order, with whether it can run here.
          */
-        get: operations["iki_server_api_runs_list_actions"];
+        get: operations["list_actions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -32,7 +32,7 @@ export interface paths {
             cookie?: never;
         };
         /** An action */
-        get: operations["iki_server_api_runs_get_action"];
+        get: operations["get_action"];
         put?: never;
         post?: never;
         delete?: never;
@@ -53,7 +53,7 @@ export interface paths {
          * @description Check whether a project's review setup lets an action create its declared output types.
          *     Launch checks again against the current setup.
          */
-        get: operations["iki_server_api_runs_output_review"];
+        get: operations["output_review"];
         put?: never;
         post?: never;
         delete?: never;
@@ -80,7 +80,7 @@ export interface paths {
          *     including a file match, or an edit after unlocking. The revision keeps it. Inputs from
          *     other projects need `add_to_project`.
          */
-        post: operations["iki_server_api_runs_launch_run"];
+        post: operations["launch_run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -101,7 +101,7 @@ export interface paths {
          * @description Queue one run for each entity, as `POST /actions/{name}/runs` would one at a time,
          *     but all or none: if any can't run, none is queued, and the problem says which and why.
          */
-        post: operations["iki_server_api_runs_launch_runs"];
+        post: operations["launch_runs"];
         delete?: never;
         options?: never;
         head?: never;
@@ -123,7 +123,7 @@ export interface paths {
          *     operation requires the same project role as launching the action. The launch checks
          *     the actual inputs again when it queues the run.
          */
-        post: operations["iki_server_api_runs_check_run"];
+        post: operations["check_run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -144,7 +144,7 @@ export interface paths {
          * @description Everything wrong with a spec, checked as you, as saving it would be: its schema,
          *     its panels' searches and entities, and its expressions. Nothing is saved.
          */
-        post: operations["iki_server_api_apps_check_app"];
+        post: operations["check_app"];
         delete?: never;
         options?: never;
         head?: never;
@@ -166,7 +166,7 @@ export interface paths {
          *     you can open it, for a day; nothing is recorded. Open it at
          *     ``/projects/{slug}/apps/drafts/{id}``.
          */
-        post: operations["iki_server_api_apps_create_app_draft"];
+        post: operations["create_app_draft"];
         delete?: never;
         options?: never;
         head?: never;
@@ -184,7 +184,7 @@ export interface paths {
          * An app's draft
          * @description Your draft, while it lasts. No one else can open it.
          */
-        get: operations["iki_server_api_apps_get_app_draft"];
+        get: operations["get_app_draft"];
         put?: never;
         post?: never;
         delete?: never;
@@ -205,7 +205,7 @@ export interface paths {
          * @description The spec's schema, Iki's components (what each takes and offers), how expressions
          *     work, and an example.
          */
-        get: operations["iki_server_api_apps_app_guide"];
+        get: operations["app_guide"];
         put?: never;
         post?: never;
         delete?: never;
@@ -225,7 +225,7 @@ export interface paths {
          * Read deployment backup health
          * @description Requires an Org Admin. Tokens need read and admin scopes and access to all projects.
          */
-        get: operations["iki_server_api_recovery_backup_health_status"];
+        get: operations["backup_health_status"];
         put?: never;
         post?: never;
         delete?: never;
@@ -246,7 +246,7 @@ export interface paths {
          * @description Newest first. A batch is the runs of one action launched together, one for each of
          *     several entities; `GET /runs?batch=` lists them.
          */
-        get: operations["iki_server_api_runs_list_batches"];
+        get: operations["list_batches"];
         put?: never;
         post?: never;
         delete?: never;
@@ -266,7 +266,7 @@ export interface paths {
          * A batch
          * @description By its ID or HRID (BAT-000123).
          */
-        get: operations["iki_server_api_runs_get_batch"];
+        get: operations["get_batch"];
         put?: never;
         post?: never;
         delete?: never;
@@ -288,7 +288,7 @@ export interface paths {
          * Cancel a batch
          * @description Cancels each of its runs that hasn't finished, as `POST /runs/{ref}/cancel` would.
          */
-        post: operations["iki_server_api_runs_cancel_batch"];
+        post: operations["cancel_batch"];
         delete?: never;
         options?: never;
         head?: never;
@@ -303,7 +303,7 @@ export interface paths {
             cookie?: never;
         };
         /** An export */
-        get: operations["iki_server_api_bundles_get_export"];
+        get: operations["get_export"];
         put?: never;
         post?: never;
         delete?: never;
@@ -323,7 +323,7 @@ export interface paths {
          * Download an export
          * @description Redirects to the archive, for a few minutes. Each download is in the audit log.
          */
-        get: operations["iki_server_api_bundles_download_export"];
+        get: operations["download_export"];
         put?: never;
         post?: never;
         delete?: never;
@@ -343,7 +343,7 @@ export interface paths {
          * Installed calculations
          * @description By name.
          */
-        get: operations["iki_server_api_calculations_list_calculations"];
+        get: operations["list_calculations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -366,7 +366,7 @@ export interface paths {
          * @description Keep the search (a dynamic collection), or the members it finds for you now, in its
          *     order (a fixed list). Either way it's checked as you.
          */
-        post: operations["iki_server_api_collections_create_collection"];
+        post: operations["create_collection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -387,7 +387,7 @@ export interface paths {
          * @description Replace its search with the members it finds for you now, in its order, as one
          *     revision: a fixed list a run or a paper can cite. Send its ETag as If-Match.
          */
-        post: operations["iki_server_api_collections_freeze_collection"];
+        post: operations["freeze_collection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -405,7 +405,7 @@ export interface paths {
          * Search Comments
          * @description Search current message text on records the caller can read.
          */
-        get: operations["iki_server_api_comments_search_comments"];
+        get: operations["search_comments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -425,7 +425,7 @@ export interface paths {
          * Get Comment Thread
          * @description Read one thread and its anchor on the current revision.
          */
-        get: operations["iki_server_api_comments_get_comment_thread"];
+        get: operations["get_comment_thread"];
         put?: never;
         post?: never;
         delete?: never;
@@ -435,7 +435,7 @@ export interface paths {
          * Set Comment Thread State
          * @description Resolve or reopen a thread using the version the caller read.
          */
-        patch: operations["iki_server_api_comments_set_comment_thread_state"];
+        patch: operations["set_comment_thread_state"];
         trace?: never;
     };
     "/api/v1/comment-threads/{thread_id}/messages": {
@@ -449,13 +449,13 @@ export interface paths {
          * List Comment Messages
          * @description Read the current messages and tombstones in a thread.
          */
-        get: operations["iki_server_api_comments_list_comment_messages"];
+        get: operations["list_comment_messages"];
         put?: never;
         /**
          * Reply To Comment Thread
          * @description Reply on the revision this thread discusses.
          */
-        post: operations["iki_server_api_comments_reply_to_comment_thread"];
+        post: operations["reply_to_comment_thread"];
         delete?: never;
         options?: never;
         head?: never;
@@ -476,14 +476,14 @@ export interface paths {
          * Delete Comment Message
          * @description Replace a message with a tombstone, keeping it in history.
          */
-        delete: operations["iki_server_api_comments_delete_comment_message"];
+        delete: operations["delete_comment_message"];
         options?: never;
         head?: never;
         /**
          * Edit Comment Message
          * @description Replace a message's text and preserve the previous version.
          */
-        patch: operations["iki_server_api_comments_edit_comment_message"];
+        patch: operations["edit_comment_message"];
         trace?: never;
     };
     "/api/v1/comment-threads/{thread_id}/messages/{message_id}/history": {
@@ -497,7 +497,7 @@ export interface paths {
          * List Comment Message History
          * @description Read the attributed versions and tombstone of a message.
          */
-        get: operations["iki_server_api_comments_list_comment_message_history"];
+        get: operations["list_comment_message_history"];
         put?: never;
         post?: never;
         delete?: never;
@@ -517,7 +517,7 @@ export interface paths {
          * Installed components
          * @description By qualified name.
          */
-        get: operations["iki_server_api_components_list_components"];
+        get: operations["list_components"];
         put?: never;
         post?: never;
         delete?: never;
@@ -543,7 +543,7 @@ export interface paths {
          *     home (the slot's search there). ``refine`` narrows it as the component asked, naming
          *     only the fields it reads. Each entity comes with only those fields' values.
          */
-        post: operations["iki_server_api_components_component_entities"];
+        post: operations["component_entities"];
         delete?: never;
         options?: never;
         head?: never;
@@ -562,7 +562,7 @@ export interface paths {
          * @description Every budget, the organization's first, then teams', then projects', with what's been
          *     spent this month.
          */
-        get: operations["iki_server_api_costs_list_budgets"];
+        get: operations["list_budgets"];
         put?: never;
         /**
          * Set a budget
@@ -570,7 +570,7 @@ export interface paths {
          *     deployment's prices. Enforcing it stops new container and VM runs once it's spent; runs
          *     already going finish.
          */
-        post: operations["iki_server_api_costs_create_budget"];
+        post: operations["create_budget"];
         delete?: never;
         options?: never;
         head?: never;
@@ -588,7 +588,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Remove a budget */
-        delete: operations["iki_server_api_costs_delete_budget"];
+        delete: operations["delete_budget"];
         options?: never;
         head?: never;
         /**
@@ -596,7 +596,7 @@ export interface paths {
          * @description Changes what's given. A raised budget lets waiting runs start; warnings already sent
          *     this month aren't sent again.
          */
-        patch: operations["iki_server_api_costs_update_budget"];
+        patch: operations["update_budget"];
         trace?: never;
     };
     "/api/v1/compute/collection-rules": {
@@ -612,7 +612,7 @@ export interface paths {
          *     approved yet, oldest first, with what a Compute admin approves: its project, instrument,
          *     folder, worker or label, mode and paths.
          */
-        get: operations["iki_server_api_instrument_collection_list_rules_to_approve"];
+        get: operations["list_rules_to_approve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -634,7 +634,7 @@ export interface paths {
          *     period, by project, team, template, action or tier. A machine's cost counts when it's
          *     recorded: when it ends, or when a persistent one lets go of a job.
          */
-        get: operations["iki_server_api_costs_org_costs"];
+        get: operations["org_costs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -654,7 +654,7 @@ export interface paths {
          * Download what runs cost
          * @description Every cost record in the period, oldest first, for finance and audits.
          */
-        get: operations["iki_server_api_costs_org_cost_records"];
+        get: operations["org_cost_records"];
         put?: never;
         post?: never;
         delete?: never;
@@ -676,7 +676,7 @@ export interface paths {
          *     in compute.yaml its plugin's installed version matches; and the bindings that none
          *     matches, so stale pins show. Pull Secrets are named; their values stay in the cluster.
          */
-        get: operations["iki_server_api_compute_list_image_bindings"];
+        get: operations["list_image_bindings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -697,7 +697,7 @@ export interface paths {
          * @description Each tier and environment's runs waiting and running, every tier's workers, and the
          *     machines Iki started that haven't ended. Iki exports the same numbers as metrics.
          */
-        get: operations["iki_server_api_compute_compute_overview"];
+        get: operations["compute_overview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -719,7 +719,7 @@ export interface paths {
          *     Compute Admins set quotas on any of them, member or not, and give self-hosted workers
          *     to them, so this gives names only.
          */
-        get: operations["iki_server_api_compute_quota_scopes"];
+        get: operations["quota_scopes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -740,14 +740,14 @@ export interface paths {
          * @description Every quota, the organization's first, then teams', then projects', with how much of
          *     each is in use.
          */
-        get: operations["iki_server_api_compute_list_quotas"];
+        get: operations["list_quotas"];
         put?: never;
         /**
          * Set a run quota
          * @description One per scope and tier. Lowering a limit doesn't stop what's running or cancel what's
          *     waiting; it holds back what's next.
          */
-        post: operations["iki_server_api_compute_create_quota"];
+        post: operations["create_quota"];
         delete?: never;
         options?: never;
         head?: never;
@@ -765,14 +765,14 @@ export interface paths {
         put?: never;
         post?: never;
         /** Remove a run quota */
-        delete: operations["iki_server_api_compute_delete_quota"];
+        delete: operations["delete_quota"];
         options?: never;
         head?: never;
         /**
          * Change a run quota
          * @description Send both limits: a limit left out is removed.
          */
-        patch: operations["iki_server_api_compute_update_quota"];
+        patch: operations["update_quota"];
         trace?: never;
     };
     "/api/v1/compute/registration-tokens": {
@@ -786,14 +786,14 @@ export interface paths {
          * Worker registration tokens
          * @description Newest first, revoked ones included.
          */
-        get: operations["iki_server_api_compute_list_registrations"];
+        get: operations["list_worker_registrations"];
         put?: never;
         /**
          * Make a worker registration token
          * @description A token for the teams' machines. Each machine that registers with it waits for a
          *     Compute admin other than you to compare its fingerprint and approve it.
          */
-        post: operations["iki_server_api_compute_create_registration"];
+        post: operations["create_registration"];
         delete?: never;
         options?: never;
         head?: never;
@@ -813,7 +813,7 @@ export interface paths {
          * Approve the pending workers from a registration token
          * @description All of them or none: the whole batch fits the cap or stays pending.
          */
-        post: operations["iki_server_api_compute_approve_token_workers"];
+        post: operations["approve_token_workers"];
         delete?: never;
         options?: never;
         head?: never;
@@ -835,7 +835,7 @@ export interface paths {
          *     revoke them (`workers: true`, for a token that leaked); their jobs are then interrupted,
          *     and retried on other workers if their action allows.
          */
-        post: operations["iki_server_api_compute_revoke_registration"];
+        post: operations["revoke_registration"];
         delete?: never;
         options?: never;
         head?: never;
@@ -853,7 +853,7 @@ export interface paths {
          * Setup builds
          * @description Newest first.
          */
-        get: operations["iki_server_api_setups_list_setups"];
+        get: operations["list_setups"];
         put?: never;
         /**
          * Ask for a setup build
@@ -861,7 +861,7 @@ export interface paths {
          *     admin's approval if its setup asks for it, and is queued otherwise. 409 while one is
          *     still going there.
          */
-        post: operations["iki_server_api_setups_create_setup"];
+        post: operations["create_setup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -879,7 +879,7 @@ export interface paths {
          * A setup build
          * @description By its ID or HRID (SETUP-000012).
          */
-        get: operations["iki_server_api_setups_get_setup"];
+        get: operations["get_setup"];
         put?: never;
         post?: never;
         delete?: never;
@@ -901,7 +901,7 @@ export interface paths {
          * Approve a setup build
          * @description By a Compute admin other than whoever asked for it.
          */
-        post: operations["iki_server_api_setups_approve_setup"];
+        post: operations["approve_setup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -921,7 +921,7 @@ export interface paths {
          * Cancel a setup build
          * @description At once unless its script is running; then once its worker has stopped it.
          */
-        post: operations["iki_server_api_setups_cancel_setup"];
+        post: operations["cancel_setup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -940,7 +940,7 @@ export interface paths {
          * @description What its script wrote, from byte `offset` on (the `size` you have), up to 1 MiB at
          *     a time.
          */
-        get: operations["iki_server_api_setups_setup_log"];
+        get: operations["setup_log"];
         put?: never;
         post?: never;
         delete?: never;
@@ -963,7 +963,7 @@ export interface paths {
          * @description Retire this version for new runs. Its data stays available until every run pinned
          *     to it has ended and every machine that mounted it has gone.
          */
-        post: operations["iki_server_api_setups_retire_setup"];
+        post: operations["retire_setup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -982,7 +982,7 @@ export interface paths {
          * @description The clusters the deployment's Slurm templates name, from its compute.yaml, which is
          *     reviewed like code (ADR 0041), by name: each one's templates, workers and accounts.
          */
-        get: operations["iki_server_api_compute_list_slurm_clusters"];
+        get: operations["list_slurm_clusters"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1003,7 +1003,7 @@ export interface paths {
          * @description The projects given their own account on the cluster. The rest are charged to their
          *     template's.
          */
-        get: operations["iki_server_api_compute_list_slurm_accounts"];
+        get: operations["list_slurm_accounts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1025,13 +1025,13 @@ export interface paths {
          * @description Its runs on the cluster are charged to it from their next attempt; ones already
          *     submitted keep theirs. Audited, with the account before and after.
          */
-        put: operations["iki_server_api_compute_set_slurm_account"];
+        put: operations["set_slurm_account"];
         post?: never;
         /**
          * Clear a project's Slurm account
          * @description Its runs on the cluster are charged to their template's account again.
          */
-        delete: operations["iki_server_api_compute_clear_slurm_account"];
+        delete: operations["clear_slurm_account"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1048,7 +1048,7 @@ export interface paths {
          * Environments' volumes and their versions
          * @description Each installed environment that declares volumes, by qualified name.
          */
-        get: operations["iki_server_api_setups_list_volumes"];
+        get: operations["list_volumes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1065,10 +1065,10 @@ export interface paths {
             cookie?: never;
         };
         /** List workload identity federations */
-        get: operations["iki_server_api_compute_list_worker_federations"];
+        get: operations["list_worker_federations"];
         put?: never;
         /** Trust one workload identity */
-        post: operations["iki_server_api_compute_create_worker_federation"];
+        post: operations["create_worker_federation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1085,7 +1085,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Revoke a workload identity federation */
-        post: operations["iki_server_api_compute_revoke_worker_federation"];
+        post: operations["revoke_worker_federation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1100,12 +1100,12 @@ export interface paths {
             cookie?: never;
         };
         /** Read the worker fleet limit */
-        get: operations["iki_server_api_compute_worker_fleet"];
+        get: operations["worker_fleet"];
         /**
          * Set the worker fleet limit
          * @description For Organization Admins. The limit applies to admissions and preserves existing workers.
          */
-        put: operations["iki_server_api_compute_set_worker_fleet"];
+        put: operations["set_worker_fleet"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1124,7 +1124,7 @@ export interface paths {
          * Workers
          * @description Newest first.
          */
-        get: operations["iki_server_api_compute_list_workers"];
+        get: operations["list_workers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1152,7 +1152,7 @@ export interface paths {
          *     a new `teams` are dropped. Jobs it holds in projects it no longer covers are
          *     interrupted, and retried on other workers if their action allows. Audited.
          */
-        patch: operations["iki_server_api_compute_change_worker"];
+        patch: operations["change_worker"];
         trace?: never;
     };
     "/api/v1/compute/workers/{worker_id}/approve": {
@@ -1168,7 +1168,7 @@ export interface paths {
          * Approve a worker
          * @description A pending worker, or a quarantined one back into service. Audited with the reason.
          */
-        post: operations["iki_server_api_compute_approve_worker"];
+        post: operations["approve_worker"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1188,7 +1188,7 @@ export interface paths {
          * Reject a worker
          * @description A pending worker. It can't lease or collect; it can register again to be reconsidered.
          */
-        post: operations["iki_server_api_compute_reject_worker"];
+        post: operations["reject_worker"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1209,7 +1209,7 @@ export interface paths {
          * @description Its token stops working at once. Jobs it holds are interrupted, and retried on other
          *     workers if their action allows. Audited with the reason.
          */
-        post: operations["iki_server_api_compute_revoke_worker"];
+        post: operations["revoke_worker"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1224,14 +1224,14 @@ export interface paths {
             cookie?: never;
         };
         /** Deployment Calendar */
-        get: operations["iki_server_api_projects_deployment_calendar"];
+        get: operations["deployment_calendar"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** Change Deployment Calendar */
-        patch: operations["iki_server_api_projects_change_deployment_calendar"];
+        patch: operations["change_deployment_calendar"];
         trace?: never;
     };
     "/api/v1/deployment/preflight": {
@@ -1244,7 +1244,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Check a deployment upgrade using this candidate image */
-        post: operations["iki_server_api_deployment_deployment_preflight"];
+        post: operations["deployment_preflight"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1264,7 +1264,7 @@ export interface paths {
          *     fields, and sorting, use ``POST /entities/search``. For ``search_too_broad`` (422),
          *     ``narrow_by`` specifies ``project`` or ``term``.
          */
-        get: operations["iki_server_api_entities_list_entities"];
+        get: operations["list_entities"];
         put?: never;
         /**
          * Create an entity
@@ -1275,7 +1275,7 @@ export interface paths {
          *     that it has already are kept; a fact given with another value is refused. With a
          *     folder, it's filed there in the same transaction.
          */
-        post: operations["iki_server_api_entities_create_entity"];
+        post: operations["create_entity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1301,7 +1301,7 @@ export interface paths {
          *     entity. A stale selection answers 412 and identifies the changed records. A record
          *     you can't read answers 404. Neither refusal changes any records.
          */
-        post: operations["iki_server_api_work_assign"];
+        post: operations["assign"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1325,7 +1325,7 @@ export interface paths {
          *     nothing is counted, and every type that can have records is listed with a null count:
          *     a count is left out rather than made slow, or estimated.
          */
-        get: operations["iki_server_api_entities_count_entities"];
+        get: operations["count_entities"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1347,7 +1347,7 @@ export interface paths {
          *     ``value``, such as the record's ID in a LIMS (ADR 0082). Each project has at most one of
          *     its own, so with ``project`` you get its own and any linked into it. Oldest first.
          */
-        get: operations["iki_server_api_entities_lookup_entities"];
+        get: operations["lookup_entities"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1411,7 +1411,7 @@ export interface paths {
          *     ``review_required``.
          *     A search may run for 15 seconds: conditions on indexed fields keep it fast.
          */
-        post: operations["iki_server_api_entities_search_entities"];
+        post: operations["search_entities"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1441,7 +1441,7 @@ export interface paths {
          *     with a quote. Each download is in the audit log (``search.exported``) before its
          *     first row is sent.
          */
-        get: operations["iki_server_api_entities_search_csv"];
+        get: operations["search_csv"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1464,7 +1464,7 @@ export interface paths {
          *     A registry entry's HRID or ID names a project's record of it (ADR 0115): give
          *     ``project`` to say whose, when you read more than one.
          */
-        get: operations["iki_server_api_entities_get_entity"];
+        get: operations["get_entity"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1477,7 +1477,7 @@ export interface paths {
          *     destination, and the return and edit revisions commit together (ADR 0179).
          *     To restore an archived entity and change it, send both: it's restored first.
          */
-        patch: operations["iki_server_api_entities_patch_entity"];
+        patch: operations["patch_entity"];
         trace?: never;
     };
     "/api/v1/entities/{ref}/aliquots": {
@@ -1495,7 +1495,7 @@ export interface paths {
          *     split from it (an edge of the graph), and takes exactly that much from it: nothing is
          *     made or lost. All of them, or none.
          */
-        post: operations["iki_server_api_amounts_split"];
+        post: operations["split"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1514,7 +1514,7 @@ export interface paths {
          * @description 404 for a type without an amount, or a record with none recorded yet: adjust it to
          *     record one. Its ETag is its `revision`, which a recount sends as If-Match.
          */
-        get: operations["iki_server_api_amounts_get_amount"];
+        get: operations["get_amount"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1538,7 +1538,7 @@ export interface paths {
          *     If-Match, or `If-None-Match: *` if it had none recorded. Neither answers 428. A
          *     balance that changed since answers 412: recount it.
          */
-        post: operations["iki_server_api_amounts_adjust"];
+        post: operations["adjust"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1562,7 +1562,7 @@ export interface paths {
          *     An insufficient balance, a state hold or a draw guard refusing the draw answers 422.
          *     Two people drawing at once take turns.
          */
-        post: operations["iki_server_api_amounts_draw"];
+        post: operations["draw"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1580,7 +1580,7 @@ export interface paths {
          * Its amount's ledger
          * @description Newest first: each change to its amount, who made it, how, when and why.
          */
-        get: operations["iki_server_api_amounts_list_movements"];
+        get: operations["list_movements"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1603,7 +1603,7 @@ export interface paths {
          * @description Moves some of it to another record with an amount: pooled, or topped up. Each is
          *     changed, and each keeps a movement naming the other. Needs Editor in both projects.
          */
-        post: operations["iki_server_api_amounts_transfer"];
+        post: operations["transfer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1622,7 +1622,7 @@ export interface paths {
          * @description Apps about its type in the projects it's in, that you can read, by name: its page
          *     shows each as a tab, about it.
          */
-        get: operations["iki_server_api_apps_entity_apps"];
+        get: operations["entity_apps"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1643,7 +1643,7 @@ export interface paths {
          * @description The imports from other deployments that made it here, or added to its history,
          *     newest first (ADR 0096).
          */
-        get: operations["iki_server_api_entities_list_bundle_origins"];
+        get: operations["list_bundle_origins"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1664,7 +1664,7 @@ export interface paths {
          * @description Discussion events, newest first, for the record's audit trail. Each carries the person
          *     who acted and any agent acting for them, and the message text of the version it wrote.
          */
-        get: operations["iki_server_api_comments_list_comment_audit"];
+        get: operations["list_comment_audit"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1687,7 +1687,7 @@ export interface paths {
          *     Nobody is listed from a project you can't read, so the list reveals no one you couldn't
          *     see on its Members page.
          */
-        get: operations["iki_server_api_comments_list_comment_people"];
+        get: operations["list_comment_people"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1707,13 +1707,13 @@ export interface paths {
          * List Comment Threads
          * @description Read discussion the caller can see on a record.
          */
-        get: operations["iki_server_api_comments_list_comment_threads"];
+        get: operations["list_comment_threads"];
         put?: never;
         /**
          * Open Comment Thread
          * @description Open a thread and store its first message on the supplied revision.
          */
-        post: operations["iki_server_api_comments_open_comment_thread"];
+        post: operations["open_comment_thread"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1734,7 +1734,7 @@ export interface paths {
          *     revisions, of those you're told who made. ``project`` says whose record, as for
          *     reading it.
          */
-        get: operations["iki_server_api_trails_list_contributors"];
+        get: operations["list_contributors"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1757,7 +1757,7 @@ export interface paths {
          *     recall, a consent withdrawal or a correction affects. Each result says how it was
          *     reached.
          */
-        get: operations["iki_server_api_graph_downstream"];
+        get: operations["downstream"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1778,7 +1778,7 @@ export interface paths {
          * @description Every result of ``…/downstream``, with its path as text, nearest first: the impact
          *     list, for a recall or a consent withdrawal's records.
          */
-        get: operations["iki_server_api_graph_downstream_csv"];
+        get: operations["downstream_csv"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1810,7 +1810,7 @@ export interface paths {
          *     made; a sandbox that's busy or away is 503 (``sandbox_unavailable``) with
          *     ``Retry-After``.
          */
-        get: operations["iki_server_api_entities_export_entity"];
+        get: operations["export_entity"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1831,7 +1831,7 @@ export interface paths {
          * @description One path for each placement in the caller's readable projects. The project query
          *     parameter resolves a record with an ambiguous HRID, and all its readable paths are returned.
          */
-        get: operations["iki_server_api_folders_list_record_folders"];
+        get: operations["list_record_folders"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1853,7 +1853,7 @@ export interface paths {
          *     for a picture. A record and its registry entry are drawn as one, unless more than one
          *     project's record of it is in the picture: then the entry joins them.
          */
-        get: operations["iki_server_api_graph_get_graph"];
+        get: operations["get_graph"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1882,7 +1882,7 @@ export interface paths {
          *     `already_on_hold`. Its states, values and reviews go on as before. Send If-Match with
          *     the ETag you read.
          */
-        post: operations["iki_server_api_entities_hold_entity"];
+        post: operations["hold_entity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1906,7 +1906,7 @@ export interface paths {
          *     `hold.lifted_by` who does. A record that isn't on hold answers 409 `not_on_hold`.
          *     Lifting it changes nothing else. Send If-Match with the ETag you read.
          */
-        post: operations["iki_server_api_entities_lift_entity_hold"];
+        post: operations["lift_entity_hold"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1931,7 +1931,7 @@ export interface paths {
          *     rule's lab roles in the record's project, other than whoever saved the values that broke
          *     it: `holds[].can_review` says whether you may.
          */
-        post: operations["iki_server_api_entities_review_hold"];
+        post: operations["review_hold"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1954,7 +1954,7 @@ export interface paths {
          *     Anyone who can read the record may read them, as its own audit trail, and narrow them
          *     to a person as it is narrowed.
          */
-        get: operations["iki_server_api_trails_list_imported_history"];
+        get: operations["list_imported_history"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1975,7 +1975,7 @@ export interface paths {
          * @description Its path, outermost first, its position, and who has it. 404 for a type that isn't
          *     kept anywhere.
          */
-        get: operations["iki_server_api_storage_get_location"];
+        get: operations["get_location"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1996,7 +1996,7 @@ export interface paths {
          * @description Newest first: each time it was put away, moved, taken out, checked out or in, handed
          *     over or received, who did it, how, when and why.
          */
-        get: operations["iki_server_api_storage_list_events"];
+        get: operations["list_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2018,7 +2018,7 @@ export interface paths {
          *     records first: a run of an action that lists its software, or what a record it was
          *     imported from says. Empty when it was made by hand, or its source doesn't say.
          */
-        get: operations["iki_server_api_entities_list_makings"];
+        get: operations["list_makings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2048,7 +2048,7 @@ export interface paths {
          *     fields the two types share and ``values``, while this one is archived, keeping its
          *     history, signatures and runs.
          */
-        post: operations["iki_server_api_registries_move_entity"];
+        post: operations["move_entity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2063,7 +2063,7 @@ export interface paths {
             cookie?: never;
         };
         /** List the notebook file blocks that supplied an imported record */
-        get: operations["iki_server_api_notebooks_list_notebook_file_sources"];
+        get: operations["list_notebook_file_sources"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2084,7 +2084,7 @@ export interface paths {
          * @description Locate the entry, edit, block and row that produced this record, when the caller
          *     can read the source notebook's owning project.
          */
-        get: operations["iki_server_api_notebooks_get_notebook_result_source"];
+        get: operations["get_notebook_result_source"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2105,7 +2105,7 @@ export interface paths {
          * @description Folder placement and path changes, newest first, for the record's audit trail.
          *     Only events from projects whose folders the caller can read are shown.
          */
-        get: operations["iki_server_api_trails_list_organization_events"];
+        get: operations["list_organization_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2126,7 +2126,7 @@ export interface paths {
          * @description The records runs imported it from, newest first: a public database's, or one in a
          *     file. An entity found again by a later import lists each.
          */
-        get: operations["iki_server_api_entities_list_origins"];
+        get: operations["list_origins"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2147,7 +2147,7 @@ export interface paths {
          * @description The first page of each of the Overview's source lists, with their cursors.
          *     The full collections can be read separately.
          */
-        get: operations["iki_server_api_record_pages_record_overview"];
+        get: operations["record_overview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2168,7 +2168,7 @@ export interface paths {
          * @description The current record with its permissions, type, watch state, and tab labels and
          *     counts. Audit history, full lineage and the contents of other tabs are separate reads.
          */
-        get: operations["iki_server_api_record_pages_record_page"];
+        get: operations["record_page"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2188,7 +2188,7 @@ export interface paths {
          * The projects an entity belongs to
          * @description Only the projects you can see, in the order it joined them.
          */
-        get: operations["iki_server_api_entities_list_entity_projects"];
+        get: operations["list_entity_projects"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2210,14 +2210,14 @@ export interface paths {
          * @description Its members can then read it. Only its owner project's Editors can change it.
          *     You need to be able to read the entity, and to be an Editor in the project.
          */
-        put: operations["iki_server_api_entities_link_entity"];
+        put: operations["link_entity"];
         post?: never;
         /**
          * Take an entity out of a project
          * @description An Editor in that project, or in the entity's owner project, can. The owner project
          *     itself can't be removed.
          */
-        delete: operations["iki_server_api_entities_unlink_entity"];
+        delete: operations["unlink_entity"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2234,7 +2234,7 @@ export interface paths {
          * Where each value came from
          * @description For each field, the revision that set its current value: who or what, how and when.
          */
-        get: operations["iki_server_api_entities_get_provenance"];
+        get: operations["get_provenance"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2254,14 +2254,14 @@ export interface paths {
          * A request's receipts
          * @description Newest first, for whoever can read the request: what each received, and how.
          */
-        get: operations["iki_server_api_storage_list_receipts"];
+        get: operations["list_receipts"];
         put?: never;
         /**
          * Start receiving a request
          * @description Its open receipt, or a new one listing what it expects that no receipt received.
          *     Needs Editor in the service it's sent to, and the lab roles its type names.
          */
-        post: operations["iki_server_api_storage_start_receipt"];
+        post: operations["start_receipt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2281,7 +2281,7 @@ export interface paths {
          *     it (ADR 0132): each only as far as you can read them. A record that isn't a request
          *     answers 404.
          */
-        get: operations["iki_server_api_requests_get_request"];
+        get: operations["get_request"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2302,7 +2302,7 @@ export interface paths {
          * @description Newest first: each line the record went on, in the requests you can read, with its
          *     state and released results (ADR 0335).
          */
-        get: operations["iki_server_api_request_lines_list_sent_in"];
+        get: operations["list_sent_in"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2324,7 +2324,7 @@ export interface paths {
          *     released for it (ADR 0335). Both the project that asked and its service read them.
          *     `state` lists only the lines in it.
          */
-        get: operations["iki_server_api_request_lines_list_lines"];
+        get: operations["list_lines"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2350,7 +2350,7 @@ export interface paths {
          *     than the one sent answers 422, as one that can't go to `state` does. Released is set by
          *     releasing a result that covers the line; a delivered request's lines are final (409).
          */
-        post: operations["iki_server_api_request_lines_set_line_state"];
+        post: operations["set_line_state"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2365,7 +2365,7 @@ export interface paths {
             cookie?: never;
         };
         /** Review stages and their assignments */
-        get: operations["iki_server_api_reviews_get_review_assignments"];
+        get: operations["get_review_assignments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2387,7 +2387,7 @@ export interface paths {
          * @description Use the record revision as If-Match and the current assignment version in the body.
          *     Substituting a reviewer or changing a due date requires a reason.
          */
-        put: operations["iki_server_api_reviews_put_review_assignment"];
+        put: operations["put_review_assignment"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2403,7 +2403,7 @@ export interface paths {
             cookie?: never;
         };
         /** List people eligible to sign a review stage */
-        get: operations["iki_server_api_reviews_list_eligible_reviewers"];
+        get: operations["list_eligible_reviewers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2425,7 +2425,7 @@ export interface paths {
          *     registry entry, as for reading it. ``person`` and ``field`` narrow it to the revisions
          *     a person made, or that set a field, as its audit trail's filters do (ADR 0176).
          */
-        get: operations["iki_server_api_entities_list_revisions"];
+        get: operations["list_revisions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2469,7 +2469,7 @@ export interface paths {
          *     before them, and nothing made after. No cell starts as a
          *     formula would (OWASP's CSV injection guidance): one that would starts with a quote.
          */
-        get: operations["iki_server_api_trails_trail_csv"];
+        get: operations["trail_csv"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2492,7 +2492,7 @@ export interface paths {
          *     registry fields as a pin recorded them, such as a captured notebook result's;
          *     otherwise, as its entry was while the revision was the record's latest.
          */
-        get: operations["iki_server_api_entities_get_revision"];
+        get: operations["get_revision"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2514,7 +2514,7 @@ export interface paths {
          *     where it stands; with `verify=true`, each checked again. `missing` lists any the
          *     record's states were set with that are gone.
          */
-        get: operations["iki_server_api_signatures_list_signatures"];
+        get: operations["list_signatures"];
         put?: never;
         /**
          * Start signing for a state
@@ -2527,7 +2527,7 @@ export interface paths {
          *     and finishes. The identity provider's answer comes back to `return_to`. Tokens,
          *     apps and AI agents are refused with 403.
          */
-        post: operations["iki_server_api_signatures_start_signing"];
+        post: operations["start_signing"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2553,7 +2553,7 @@ export interface paths {
          *     (ADR 0126) is set only by them, in the web app: this answers 409 `signatures_required`
          *     for it, including a declared return for correction. Send If-Match with the ETag you read.
          */
-        post: operations["iki_server_api_entities_set_entity_state"];
+        post: operations["set_entity_state"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2577,7 +2577,7 @@ export interface paths {
          *     Editor in its project, which must allow sharing its entities (ADR 0067). A service that
          *     doesn't take it answers 404, as one that doesn't exist does. Send If-Match.
          */
-        post: operations["iki_server_api_requests_submit_request"];
+        post: operations["submit_request"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2599,7 +2599,7 @@ export interface paths {
          *     while it names nobody who can be named: open work, as `can.take` lists it. A revision,
          *     like any edit. Send If-Match with the ETag you read.
          */
-        post: operations["iki_server_api_work_take"];
+        post: operations["take"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2619,7 +2619,7 @@ export interface paths {
          *     that made it were given (and the files they read), its registry entry, and what those
          *     depend on in turn, nearest first. Each result says how it was reached.
          */
-        get: operations["iki_server_api_graph_upstream"];
+        get: operations["upstream"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2639,7 +2639,7 @@ export interface paths {
          * Download what it was derived from
          * @description Every result of ``…/upstream``, with its path as text, nearest first.
          */
-        get: operations["iki_server_api_graph_upstream_csv"];
+        get: operations["upstream_csv"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2656,14 +2656,14 @@ export interface paths {
             cookie?: never;
         };
         /** Whether you watch a record */
-        get: operations["iki_server_api_notifications_watch"];
+        get: operations["watch"];
         /**
          * Watch a record, mute it, or stop
          * @description Watching it, you're told what its type tells its watchers (ADR 0129), beside what
          *     names you. Muting it, you're told nothing of it but what its plugin requires. Either
          *     is audited, and needs you to be able to read it.
          */
-        put: operations["iki_server_api_notifications_choose_watch"];
+        put: operations["choose_watch"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2683,7 +2683,7 @@ export interface paths {
          * @description Newest first: each file of records you asked for, ready to download again until it
          *     expires a week after it's written.
          */
-        get: operations["iki_server_api_record_exports_list_record_exports"];
+        get: operations["list_record_exports"];
         put?: never;
         /**
          * Export records as one file, such as FASTA or SDF
@@ -2697,7 +2697,7 @@ export interface paths {
          *     such record, so no file holds fewer than asked for. Asking and each download are in
          *     the audit log.
          */
-        post: operations["iki_server_api_record_exports_start_record_export"];
+        post: operations["start_record_export"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2715,7 +2715,7 @@ export interface paths {
          * An export of records
          * @description How far it's got (``done`` of ``count``), and once it's ready, its file.
          */
-        get: operations["iki_server_api_record_exports_get_record_export"];
+        get: operations["get_record_export"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2736,7 +2736,7 @@ export interface paths {
          * @description Redirects to the file, for a few minutes, while you can still read every record it
          *     holds and what they refer to. Each download is in the audit log.
          */
-        get: operations["iki_server_api_record_exports_download_record_export"];
+        get: operations["download_record_export"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2757,7 +2757,7 @@ export interface paths {
          * @description The signed URL ``/content`` redirects to, for a client that fetches it without its
          *     Iki token, such as an agent. Each one issued is in the audit log, as a download.
          */
-        get: operations["iki_server_api_record_exports_record_export_content_url"];
+        get: operations["record_export_content_url"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2777,7 +2777,7 @@ export interface paths {
          * The installed entity types
          * @description Every type the deployment's plugins define, abstract ones included, by name.
          */
-        get: operations["iki_server_api_entities_list_types"];
+        get: operations["list_types"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2794,7 +2794,7 @@ export interface paths {
             cookie?: never;
         };
         /** An entity type */
-        get: operations["iki_server_api_entities_get_type"];
+        get: operations["get_type"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2817,7 +2817,7 @@ export interface paths {
          *     (ADR 0306): with `project`, as that project binds its parts, and marking its choice;
          *     with `procedure` and `flow`, such as a record's pin, that one too.
          */
-        get: operations["iki_server_api_entities_get_type_flow"];
+        get: operations["get_type_flow"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2841,7 +2841,7 @@ export interface paths {
          *     (ADR 0175), and the file starts with a byte order mark, so a spreadsheet opens its
          *     units' symbols as they are.
          */
-        get: operations["iki_server_api_sheets_import_template"];
+        get: operations["import_template"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2861,7 +2861,7 @@ export interface paths {
          * A registry entry, by ID or HRID
          * @description For whoever reads a record of it, and its registry's registrars.
          */
-        get: operations["iki_server_api_registries_get_entry"];
+        get: operations["get_entry"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2873,7 +2873,7 @@ export interface paths {
          *     who, when and why. Its identity and derived values never change: supersede it instead.
          *     A lab list's option changes on its list (`/lists/{name}/options/{code}`), not here.
          */
-        patch: operations["iki_server_api_registries_patch_entry"];
+        patch: operations["patch_entry"];
         trace?: never;
     };
     "/api/v1/entries/{ref}/records": {
@@ -2891,7 +2891,7 @@ export interface paths {
          *     entry (201), or keeps the one it has (200, ``reused``). You must read the entry through
          *     a project that allows sharing, in the same registry.
          */
-        post: operations["iki_server_api_registries_add_entry_record"];
+        post: operations["add_entry_record"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2911,7 +2911,7 @@ export interface paths {
          *     A holder sees who and when for its own projects' and registrars' changes; for others,
          *     only what was set. ``person`` finds only those you're told they made.
          */
-        get: operations["iki_server_api_registries_list_entry_revisions"];
+        get: operations["list_entry_revisions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2932,7 +2932,7 @@ export interface paths {
          * @description Its values then and what the revision changed, which every holder sees, as reviewing
          *     a curated fact needs; who made it, how and when as its list of revisions tells them.
          */
-        get: operations["iki_server_api_registries_get_entry_revision"];
+        get: operations["get_entry_revision"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2959,7 +2959,7 @@ export interface paths {
          *     records to the replacement. A lab list's option is superseded on its list
          *     (`/lists/{name}/options/{code}/supersede`), not here, either way.
          */
-        post: operations["iki_server_api_registries_supersede_entry"];
+        post: operations["supersede_entry"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2980,7 +2980,7 @@ export interface paths {
          *     states (ADR 0224), format, when acquired, sample and run; newest first unless ``sort``
          *     says otherwise. Each says how many records and runs you can read use it.
          */
-        get: operations["iki_server_api_files_list_files"];
+        get: operations["list_files"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3000,7 +3000,7 @@ export interface paths {
          * How many files match
          * @description As ``GET /files`` would list them, up to 1,000.
          */
-        get: operations["iki_server_api_files_count_files"];
+        get: operations["count_files"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3022,7 +3022,7 @@ export interface paths {
          *     common first. Aliases count together. A file of an undeclared type keeps its media type
          *     as its label.
          */
-        get: operations["iki_server_api_files_file_formats"];
+        get: operations["file_formats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3044,7 +3044,7 @@ export interface paths {
          *     read. The samples it belongs to, the records that hold it and the runs that used it are
          *     each a list of their own.
          */
-        get: operations["iki_server_api_files_get_file"];
+        get: operations["get_file"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3064,7 +3064,7 @@ export interface paths {
          * List available actions that accept a file
          * @description Return matching file parameters for actions the caller can launch in this project.
          */
-        get: operations["iki_server_api_notebooks_list_file_actions"];
+        get: operations["list_file_actions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3085,7 +3085,7 @@ export interface paths {
          * @description Redirects to a signed URL that works for five minutes. It downloads the file under
          *     its name, rather than opening it in the browser.
          */
-        get: operations["iki_server_api_files_download_file"];
+        get: operations["download_file"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3107,7 +3107,7 @@ export interface paths {
          *     lets Iki's pages read it from the link (CORS), which ``/content``'s redirect can't
          *     offer, since a redirect to another origin hides who's asking.
          */
-        get: operations["iki_server_api_files_file_content_url"];
+        get: operations["file_content_url"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3129,7 +3129,7 @@ export interface paths {
          * @description An editor of the upload's project can mark it as removed from a draft, or keep it
          *     again during the grace period. Files held in a notebook draft, revision or run are kept.
          */
-        put: operations["iki_server_api_files_set_draft_discard"];
+        put: operations["set_draft_discard"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3149,7 +3149,7 @@ export interface paths {
          * @description Every record you can read that holds the file in a file field, at any revision,
          *     with the revisions that hold it (ADR 0177). Oldest first.
          */
-        get: operations["iki_server_api_files_file_records"];
+        get: operations["file_records"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3170,7 +3170,7 @@ export interface paths {
          * @description Every run you can read that read the file (as a param, or an input's) or made it,
          *     newest first.
          */
-        get: operations["iki_server_api_files_file_runs"];
+        get: operations["file_runs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3192,7 +3192,7 @@ export interface paths {
          *     a file field, then those a run you can read read with it, each with the newest such
          *     run. By HRID within each.
          */
-        get: operations["iki_server_api_files_file_samples"];
+        get: operations["file_samples"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3212,7 +3212,7 @@ export interface paths {
          * The installed file formats
          * @description Core and plugin formats, in recognition order for shared filename extensions.
          */
-        get: operations["iki_server_api_files_installed_formats"];
+        get: operations["installed_formats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3235,7 +3235,7 @@ export interface paths {
          * @description Each HELM string read as a HELM field's value is: canonical, with its polymers'
          *     monomers and its connections, or why it isn't HELM and where. Nothing is saved.
          */
-        post: operations["iki_server_api_helm_read_helm"];
+        post: operations["read_helm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3250,14 +3250,14 @@ export interface paths {
             cookie?: never;
         };
         /** An import, and its plan */
-        get: operations["iki_server_api_bundles_get_import"];
+        get: operations["get_bundle_import"];
         put?: never;
         post?: never;
         /**
          * Discard an import
          * @description Before it's applied: its archive and plan are deleted, and the record stays.
          */
-        delete: operations["iki_server_api_bundles_discard_import"];
+        delete: operations["discard_bundle_import"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3277,7 +3277,7 @@ export interface paths {
          * @description Applies its plan, whole, or nothing of it (202). Iki plans it again first: if what
          *     it would do changed, nothing is imported, and it's planned again, with the new plan.
          */
-        post: operations["iki_server_api_bundles_apply_import"];
+        post: operations["apply_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3298,7 +3298,7 @@ export interface paths {
          * @description Once every part has arrived. Iki checks the bytes, then the bundle, and plans it
          *     (202). Finishing it again changes nothing.
          */
-        post: operations["iki_server_api_bundles_complete_import"];
+        post: operations["complete_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3316,7 +3316,7 @@ export interface paths {
          * What importing does to each entity
          * @description In the bundle's order; ``action`` narrows them to new ones, conflicts, and so on.
          */
-        get: operations["iki_server_api_bundles_import_entities"];
+        get: operations["import_entities"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3338,7 +3338,7 @@ export interface paths {
          * Sign an import's parts again
          * @description New URLs, when the earlier ones expired before every part was sent.
          */
-        post: operations["iki_server_api_bundles_sign_import_parts"];
+        post: operations["sign_import_parts"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3357,7 +3357,7 @@ export interface paths {
          * @description Each matched to someone here by what their identity provider vouched for, or by the
          *     reviewed email mapping, or else a placeholder who can't sign in (ADR 0382).
          */
-        get: operations["iki_server_api_bundles_import_people"];
+        get: operations["import_people"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3381,13 +3381,13 @@ export interface paths {
          *     bundle's people to an account here, or names the address that takes over their
          *     placeholder; the plan says what each line does, and what keeps it from being applied.
          */
-        put: operations["iki_server_api_bundles_set_people_mapping"];
+        put: operations["set_people_mapping"];
         post?: never;
         /**
          * Take away an import's email mapping
          * @description Plans it again without one (202).
          */
-        delete: operations["iki_server_api_bundles_remove_people_mapping"];
+        delete: operations["remove_people_mapping"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3404,7 +3404,7 @@ export interface paths {
          * Get Inspection
          * @description Poll an inspection export by its ID as the requester.
          */
-        get: operations["iki_server_api_inspection_get_inspection"];
+        get: operations["get_inspection"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3424,7 +3424,7 @@ export interface paths {
          * Download Inspection
          * @description Redirect to a signed link for a ready inspection PDF or pack.
          */
-        get: operations["iki_server_api_inspection_download_inspection"];
+        get: operations["download_inspection"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3444,7 +3444,7 @@ export interface paths {
          * Inspection Content Url
          * @description Get a short-lived signed link to use without sending an Iki token.
          */
-        get: operations["iki_server_api_inspection_inspection_content_url"];
+        get: operations["inspection_content_url"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3466,7 +3466,7 @@ export interface paths {
          *     their project role, and what each lets its holders do. A lab role grants nothing by
          *     itself.
          */
-        get: operations["iki_server_api_projects_list_lab_roles"];
+        get: operations["list_lab_roles"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3486,7 +3486,7 @@ export interface paths {
          * A registry's lab lists
          * @description Every installed list, by label, with how many options each offers in the registry.
          */
-        get: operations["iki_server_api_lists_list_lists"];
+        get: operations["list_lists"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3503,7 +3503,7 @@ export interface paths {
             cookie?: never;
         };
         /** A lab list */
-        get: operations["iki_server_api_lists_get_list"];
+        get: operations["get_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3523,14 +3523,14 @@ export interface paths {
          * A lab list's options
          * @description In the list's order. Without ``archived``, what a dropdown offers.
          */
-        get: operations["iki_server_api_lists_list_options"];
+        get: operations["list_options"];
         put?: never;
         /**
          * Add an option to a lab list
          * @description Its registry's registrars, and the list's curators. It's added at the end of the
          *     list; every project in the registry can pick it.
          */
-        post: operations["iki_server_api_lists_add_option"];
+        post: operations["add_option"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3545,7 +3545,7 @@ export interface paths {
             cookie?: never;
         };
         /** One of a list's options */
-        get: operations["iki_server_api_lists_get_option"];
+        get: operations["get_option"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3558,7 +3558,7 @@ export interface paths {
          *     signed or locked marks the option `relabelled` since, with the label its signer read.
          *     Its code never changes: supersede it with an option of the right one.
          */
-        patch: operations["iki_server_api_lists_patch_option"];
+        patch: operations["patch_option"];
         trace?: never;
     };
     "/api/v1/lists/{name}/options/{code}/archive": {
@@ -3575,7 +3575,7 @@ export interface paths {
          * @description No dropdown offers it from now on. The records that name it keep it, and it's still
          *     in their search, filters, exports and the API. Send the ETag you read as If-Match.
          */
-        post: operations["iki_server_api_lists_archive_option"];
+        post: operations["archive_option"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3597,7 +3597,7 @@ export interface paths {
          *     that names it names the replacement, a revision with the reason. Archived and locked
          *     records keep theirs.
          */
-        post: operations["iki_server_api_lists_move_references"];
+        post: operations["move_references"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3618,7 +3618,7 @@ export interface paths {
          * @description Dropdowns offer it again, in its place in the list. Send the ETag you read as
          *     If-Match.
          */
-        post: operations["iki_server_api_lists_restore_option"];
+        post: operations["restore_option"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3640,7 +3640,7 @@ export interface paths {
          *     dropdowns offer instead. The Admins of each project whose records name it are told, to
          *     move them to the replacement. Send the option's ETag as If-Match.
          */
-        post: operations["iki_server_api_lists_supersede_option"];
+        post: operations["supersede_option"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3659,7 +3659,7 @@ export interface paths {
          * Reorder a lab list
          * @description Every option of the list, as its curators see it, in its new order.
          */
-        put: operations["iki_server_api_lists_reorder_list"];
+        put: operations["reorder_list"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3675,7 +3675,7 @@ export interface paths {
             cookie?: never;
         };
         /** Who you are */
-        get: operations["iki_server_api_me_me"];
+        get: operations["me"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3692,7 +3692,7 @@ export interface paths {
             cookie?: never;
         };
         /** How you're told of each kind of notification */
-        get: operations["iki_server_api_notifications_notification_settings"];
+        get: operations["notification_settings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3704,7 +3704,7 @@ export interface paths {
          *     doesn't require, ADR 0129) not at all: everywhere, or in one project, which overrides
          *     your choice everywhere there. Changes are audited.
          */
-        patch: operations["iki_server_api_notifications_change_notification_settings"];
+        patch: operations["change_notification_settings"];
         trace?: never;
     };
     "/api/v1/me/open-work-items": {
@@ -3721,7 +3721,7 @@ export interface paths {
          *     states, and names nobody who can be named there now. Take one with `POST
          *     /entities/{ref}/take`, or simply do it: a locked record's people can't change.
          */
-        get: operations["iki_server_api_work_list_open_work_items"];
+        get: operations["list_open_work_items"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3738,7 +3738,7 @@ export interface paths {
             cookie?: never;
         };
         /** Pending review assignments, by due date */
-        get: operations["iki_server_api_reviews_list_my_review_assignments"];
+        get: operations["list_my_review_assignments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3755,7 +3755,7 @@ export interface paths {
             cookie?: never;
         };
         /** Whether you can sign */
-        get: operations["iki_server_api_signatures_my_signing"];
+        get: operations["my_signing"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3778,7 +3778,7 @@ export interface paths {
          *     drop off a record's work when you can't be named in it any more (you left its project,
          *     say).
          */
-        get: operations["iki_server_api_work_list_work_items"];
+        get: operations["list_work_items"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3798,7 +3798,7 @@ export interface paths {
          * Moves from other deployments
          * @description Newest first.
          */
-        get: operations["iki_server_api_moves_list_move_imports"];
+        get: operations["list_move_imports"];
         put?: never;
         /**
          * Import a move from another deployment
@@ -3809,7 +3809,7 @@ export interface paths {
          *     the same manifest again resumes it (200). Needs an Org Admin, a member of the team, and a
          *     token's admin scope.
          */
-        post: operations["iki_server_api_moves_import_move"];
+        post: operations["import_move"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3827,7 +3827,7 @@ export interface paths {
          * A move here
          * @description Where each of its projects stands, with its import and plan.
          */
-        get: operations["iki_server_api_moves_get_move_import"];
+        get: operations["get_move_import"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3850,7 +3850,7 @@ export interface paths {
          * @description Discards the imports of its projects not applied. What's applied stays, as the record
          *     of it.
          */
-        post: operations["iki_server_api_moves_abandon_move_import"];
+        post: operations["abandon_move_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3873,7 +3873,7 @@ export interface paths {
          *     stops stops what needs it, not the rest. If a plan changed since the review, nothing is
          *     applied (409, ``stale_plan``).
          */
-        post: operations["iki_server_api_moves_apply_move_import"];
+        post: operations["apply_move_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3894,13 +3894,13 @@ export interface paths {
          *     its projects. Each project's import not applied yet is planned again with it (202), so
          *     the move's ``plan`` changes: review the plans again before applying them.
          */
-        put: operations["iki_server_api_moves_set_move_people_mapping"];
+        put: operations["set_move_people_mapping"];
         post?: never;
         /**
          * Take away a move's email mapping
          * @description Plans each project's import not applied yet again without one (202).
          */
-        delete: operations["iki_server_api_moves_remove_move_people_mapping"];
+        delete: operations["remove_move_people_mapping"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3917,7 +3917,7 @@ export interface paths {
          * What this deployment applied of a move
          * @description For the deployment it's from to end the move with, once every project is applied.
          */
-        get: operations["iki_server_api_moves_move_receipt"];
+        get: operations["move_receipt"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3940,7 +3940,7 @@ export interface paths {
          * @description Plans again each project not applied; one whose archive didn't arrive, or was refused,
          *     gets a new import, whose archive is to be sent again. What's applied stays.
          */
-        post: operations["iki_server_api_moves_retry_move_import"];
+        post: operations["retry_move_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3958,7 +3958,7 @@ export interface paths {
          * This deployment's moves
          * @description Newest first.
          */
-        get: operations["iki_server_api_moves_list_moves"];
+        get: operations["list_moves"];
         put?: never;
         /**
          * Start moving this deployment
@@ -3967,7 +3967,7 @@ export interface paths {
          *     the move's manifest is signed: read the move until it's ready. Needs an Org Admin who
          *     is the Admin of every project, and a token's admin scope.
          */
-        post: operations["iki_server_api_moves_start_move"];
+        post: operations["start_move"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3982,7 +3982,7 @@ export interface paths {
             cookie?: never;
         };
         /** A move from here */
-        get: operations["iki_server_api_moves_get_move"];
+        get: operations["get_move"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4005,7 +4005,7 @@ export interface paths {
          * @description This deployment leaves read-only mode and keeps its work. Allowed while it's
          *     read-only, which is how that ends.
          */
-        post: operations["iki_server_api_moves_abandon_move"];
+        post: operations["abandon_move"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4026,7 +4026,7 @@ export interface paths {
          * @description Once the deployment it moved to applied every project, as its receipt says: this one
          *     leaves read-only mode. Allowed while it's read-only, which is how that ends.
          */
-        post: operations["iki_server_api_moves_end_move"];
+        post: operations["end_move"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4045,7 +4045,7 @@ export interface paths {
          * @description move.json and its signature, once every bundle is written: they go with the bundles
          *     to the deployment the work moves to.
          */
-        get: operations["iki_server_api_moves_move_manifest"];
+        get: operations["move_manifest"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4062,10 +4062,10 @@ export interface paths {
             cookie?: never;
         };
         /** Read a notebook entry's amendment links and current released conclusion */
-        get: operations["iki_server_api_notebooks_get_notebook_amendments"];
+        get: operations["get_notebook_amendments"];
         put?: never;
         /** Start a reasoned addendum to a signed notebook entry */
-        post: operations["iki_server_api_notebooks_start_notebook_amendment"];
+        post: operations["start_notebook_amendment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4087,7 +4087,7 @@ export interface paths {
          *     checkpoint, after idle, or before submission or signature. Review the returned
          *     revision before signing. A signing checkpoint also pins embedded records.
          */
-        post: operations["iki_server_api_notebooks_checkpoint_notebook"];
+        post: operations["checkpoint_notebook"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4106,7 +4106,7 @@ export interface paths {
          * @description List the current children that the caller can open, including their review states.
          *     A parent's signature exposes its historical child revisions in its signed evidence.
          */
-        get: operations["iki_server_api_notebooks_list_notebook_children"];
+        get: operations["list_notebook_children"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4127,7 +4127,7 @@ export interface paths {
          * @description Read the latest saved draft as a reader of the owning project. Use the entity API
          *     for the title, project and pinned review procedure. Project folders file the entry.
          */
-        get: operations["iki_server_api_notebooks_get_notebook_draft"];
+        get: operations["get_notebook_draft"];
         /**
          * Autosave a notebook draft
          * @description Append the edit with its actor and changed block IDs. The entity's numbered
@@ -4137,7 +4137,7 @@ export interface paths {
          *     With changes_only, take the first block_count blocks of the request and use changes
          *     to replace or append blocks by index. This gives the saved body without echoing it.
          */
-        put: operations["iki_server_api_notebooks_save_notebook_draft"];
+        put: operations["save_notebook_draft"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4157,7 +4157,7 @@ export interface paths {
          * @description Newest first. Checkpoints include the resulting entity revision.
          *     Read a single edit to see its document snapshot.
          */
-        get: operations["iki_server_api_notebooks_list_notebook_edits"];
+        get: operations["list_notebook_edits"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4174,7 +4174,7 @@ export interface paths {
             cookie?: never;
         };
         /** Read the notebook document saved by an edit */
-        get: operations["iki_server_api_notebooks_get_notebook_edit"];
+        get: operations["get_notebook_edit"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4197,7 +4197,7 @@ export interface paths {
          * @description Attach an existing file ID. To upload new bytes, use the project's normal upload,
          *     wait for its file ID, then attach it here. Attaching never starts format triggers.
          */
-        post: operations["iki_server_api_notebooks_attach_notebook_file"];
+        post: operations["attach_notebook_file"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4215,7 +4215,7 @@ export interface paths {
          * List the records imported from a notebook block's file
          * @description Read live import results for an open draft or the pins from a numbered revision.
          */
-        get: operations["iki_server_api_notebooks_list_notebook_file_records"];
+        get: operations["list_notebook_file_records"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4236,7 +4236,7 @@ export interface paths {
          * @description Newest first: the file it holds in the saved draft, then each it held before it was
          *     replaced. Each comes with the draft edit and first numbered revision that kept it.
          */
-        get: operations["iki_server_api_notebooks_list_notebook_file_versions"];
+        get: operations["list_notebook_file_versions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4261,7 +4261,7 @@ export interface paths {
          *     writes the method in its body. This endpoint reads that reason at the requested
          *     revision. Use the current ETag to record outcomes.
          */
-        get: operations["iki_server_api_protocols_get_notebook_protocol_run"];
+        get: operations["get_notebook_protocol_run"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4283,7 +4283,7 @@ export interface paths {
          * Mark the remaining required protocol steps done
          * @description Record every pending required step as done in one revision under the caller's name.
          */
-        post: operations["iki_server_api_protocols_finish_notebook_protocol_steps"];
+        post: operations["finish_notebook_protocol_steps"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4304,7 +4304,7 @@ export interface paths {
          *     Iki records the caller and time. Deviations require substitute work and a reason.
          *     Skips require a reason. Corrections keep the previous outcome in revision history.
          */
-        put: operations["iki_server_api_protocols_record_notebook_protocol_step"];
+        put: operations["record_notebook_protocol_step"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4324,7 +4324,7 @@ export interface paths {
          * @description Resolve the latest numbered revision, a specific revision, or the saved draft.
          *     Each target and attached file is checked against the caller's current access.
          */
-        get: operations["iki_server_api_notebooks_notebook_references_out"];
+        get: operations["notebook_references_out"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4348,7 +4348,7 @@ export interface paths {
          *     Send all rows to check for duplicates across the table. Problems name the row ID and
          *     column position. A null column identifies a problem that belongs to the whole row.
          */
-        post: operations["iki_server_api_notebooks_check_notebook_result_table"];
+        post: operations["check_notebook_result_table"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4367,7 +4367,7 @@ export interface paths {
          * @description Fields the selected type can take from table cells, including reference targets,
          *     choices and suggested input units. A field with why_not cannot be selected.
          */
-        get: operations["iki_server_api_notebooks_get_notebook_result_columns"];
+        get: operations["get_notebook_result_columns"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4388,7 +4388,7 @@ export interface paths {
          * @description Find the submission key and result revisions after reopening the draft. Pending
          *     rows have not been captured. Use the check operation to see current problems.
          */
-        get: operations["iki_server_api_notebooks_get_notebook_result_table"];
+        get: operations["get_notebook_result_table"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4414,7 +4414,7 @@ export interface paths {
          *     rows keep their records. A completed submission can be replayed with its original
          *     key and preconditions. Correct a submitted value through the record's API.
          */
-        post: operations["iki_server_api_notebooks_submit_notebook_result_table"];
+        post: operations["submit_notebook_result_table"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4433,7 +4433,7 @@ export interface paths {
          * @description Preview the columns, prompts and method layout that carry over, and the effective
          *     protocol that would start. Creation checks the effective version again.
          */
-        get: operations["iki_server_api_notebooks_preview_notebook_copy"];
+        get: operations["preview_notebook_copy"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4457,7 +4457,7 @@ export interface paths {
          *     A protocol run starts from the current effective version. Provenance records the
          *     source entry revision and which protocol version this copy selected.
          */
-        post: operations["iki_server_api_notebooks_start_notebook_from"];
+        post: operations["start_notebook_from"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4476,7 +4476,7 @@ export interface paths {
          * @description Oldest first: the stock drawn for each step and the analyses launched from it, each
          *     once, with who did it and when (ADR 0335). Readers of the entry read it.
          */
-        get: operations["iki_server_api_notebook_steps_list_step_work"];
+        get: operations["list_step_work"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4499,7 +4499,7 @@ export interface paths {
          *     naming it in a working table, drawing on it in their lineage or making a record from
          *     it in a result table. Each lists the entry's records it used.
          */
-        get: operations["iki_server_api_notebooks_list_notebook_used_by"];
+        get: operations["list_notebook_used_by"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4524,7 +4524,7 @@ export interface paths {
          *     Copy the calculated cells into the draft. A signing checkpoint verifies them again
          *     against its own revision pins, and refuses values that differ.
          */
-        post: operations["iki_server_api_notebooks_preview_notebook_working_tables"];
+        post: operations["preview_notebook_working_tables"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4543,7 +4543,7 @@ export interface paths {
          * @description Read the method and its publication status. Supply the receiving project to read
          *     a shared effective version. The owner can read review transitions and history.
          */
-        get: operations["iki_server_api_protocols_get_notebook_protocol_version"];
+        get: operations["get_notebook_protocol_version"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4553,7 +4553,7 @@ export interface paths {
          * Edit a protocol draft
          * @description Edit the draft's identifier, date or method blocks. The signed method is locked.
          */
-        patch: operations["iki_server_api_protocols_edit_notebook_protocol_version"];
+        patch: operations["edit_notebook_protocol_version"];
         trace?: never;
     };
     "/api/v1/notebook-protocol-versions/{ref}/publication": {
@@ -4571,7 +4571,7 @@ export interface paths {
          *     Successors take effect after their predecessors. Withdrawal requires a reason and
          *     prevents new starts without changing any entry already pinned to the version.
          */
-        post: operations["iki_server_api_protocols_set_notebook_protocol_publication"];
+        post: operations["set_notebook_protocol_publication"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4592,7 +4592,7 @@ export interface paths {
          * @description Start in a project with access to the selected current effective version. The
          *     entry pins the signed method and starts each required step as pending.
          */
-        post: operations["iki_server_api_protocols_start_notebook_from_protocol"];
+        post: operations["start_notebook_from_protocol"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4610,7 +4610,7 @@ export interface paths {
          * List protocols
          * @description List the project's protocols and the active protocols shared with it.
          */
-        get: operations["iki_server_api_protocols_list_notebook_protocols"];
+        get: operations["list_notebook_protocols"];
         put?: never;
         /**
          * Create a protocol with its first version
@@ -4619,7 +4619,7 @@ export interface paths {
          *     approval; without one, it's refused (409 `procedure_not_chosen`) and a project Admin
          *     chooses one in its starters.
          */
-        post: operations["iki_server_api_protocols_create_notebook_protocol"];
+        post: operations["create_notebook_protocol"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4637,7 +4637,7 @@ export interface paths {
          * Read a notebook protocol
          * @description Read a catalogue record. Supply the receiving project to read a shared protocol.
          */
-        get: operations["iki_server_api_protocols_get_notebook_protocol"];
+        get: operations["get_notebook_protocol"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4647,7 +4647,7 @@ export interface paths {
          * Edit protocol sharing or title
          * @description Change the owning project's catalogue title or sharing permissions.
          */
-        patch: operations["iki_server_api_protocols_edit_notebook_protocol"];
+        patch: operations["edit_notebook_protocol"];
         trace?: never;
     };
     "/api/v1/notebook-protocols/{ref}/versions": {
@@ -4660,9 +4660,9 @@ export interface paths {
         /**
          * List a protocol's versions
          * @description List versions for the owning project, or the current effective publication for
-         *     a receiving project supplied as project_id.
+         *     a receiving project supplied as `project`.
          */
-        get: operations["iki_server_api_protocols_list_notebook_protocol_versions"];
+        get: operations["list_notebook_protocol_versions"];
         put?: never;
         /**
          * Draft a protocol version
@@ -4670,7 +4670,7 @@ export interface paths {
          *     Use the entity's signature flow for research authorship or independent approval.
          *     Publish the signed version separately.
          */
-        post: operations["iki_server_api_protocols_create_notebook_protocol_version"];
+        post: operations["create_notebook_protocol_version"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4688,7 +4688,7 @@ export interface paths {
          * List notebook entries mentioning a record or file
          * @description List readable entries whose latest checkpoint mentions or embeds this target.
          */
-        get: operations["iki_server_api_notebooks_list_notebook_mentions"];
+        get: operations["list_notebook_mentions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4711,13 +4711,13 @@ export interface paths {
          *     retired templates, each by the edition retired, or the archived drafts. Finding templates
          *     in use by ``q`` finds retired ones too, marked by their ``availability``.
          */
-        get: operations["iki_server_api_notebook_templates_list_notebook_templates"];
+        get: operations["list_notebook_templates"];
         put?: never;
         /**
          * Create a notebook template
          * @description Save a reusable document in the owning project's library as a Template manager.
          */
-        post: operations["iki_server_api_notebook_templates_create_notebook_template"];
+        post: operations["create_notebook_template"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4735,7 +4735,7 @@ export interface paths {
          * Read a notebook template
          * @description Supply a receiving project to read a shared template.
          */
-        get: operations["iki_server_api_notebook_templates_get_notebook_template"];
+        get: operations["get_notebook_template"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4745,7 +4745,7 @@ export interface paths {
          * Edit a notebook template
          * @description Change a working edition or archive or restore a draft.
          */
-        patch: operations["iki_server_api_notebook_templates_edit_notebook_template"];
+        patch: operations["edit_notebook_template"];
         trace?: never;
     };
     "/api/v1/notebook-templates/{ref}/editions": {
@@ -4760,13 +4760,13 @@ export interface paths {
          * @description Every edition of the template you may read, newest first: its published editions,
          *     and to its Template managers its drafts, or to its approver those submitted.
          */
-        get: operations["iki_server_api_notebook_templates_list_notebook_template_editions"];
+        get: operations["list_notebook_template_editions"];
         put?: never;
         /**
          * Draft a successor template edition
          * @description Copy the latest publication into a separately reviewed draft.
          */
-        post: operations["iki_server_api_notebook_templates_create_notebook_template_edition"];
+        post: operations["create_notebook_template_edition"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4781,7 +4781,7 @@ export interface paths {
             cookie?: never;
         };
         /** List the owning project's template revisions */
-        get: operations["iki_server_api_notebook_templates_list_notebook_template_revisions"];
+        get: operations["list_notebook_template_revisions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4801,7 +4801,7 @@ export interface paths {
          * Read a template revision in its owning project
          * @description A receiving project can also read the exact edition it used for an existing entry.
          */
-        get: operations["iki_server_api_notebook_templates_get_notebook_template_revision"];
+        get: operations["get_notebook_template_revision"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4823,7 +4823,7 @@ export interface paths {
          * Start an entry using a notebook template
          * @description Use the current approved edition and, if specified, the protocol's effective version.
          */
-        post: operations["iki_server_api_notebook_templates_start_notebook_from_template"];
+        post: operations["start_notebook_from_template"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4843,7 +4843,7 @@ export interface paths {
          *     with linear units only, so a temperature is offered in kelvin. Units of one kind
          *     convert to each other; a planned column and its actual column take units of one kind.
          */
-        get: operations["iki_server_api_notebooks_list_working_units"];
+        get: operations["list_working_units"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4863,7 +4863,7 @@ export interface paths {
          * Your notifications
          * @description Newest first. Live updates (``GET /api/v1/events``) say when new ones arrive.
          */
-        get: operations["iki_server_api_notifications_notifications"];
+        get: operations["notifications"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4882,7 +4882,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Mark all read */
-        post: operations["iki_server_api_notifications_mark_all"];
+        post: operations["mark_all"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4897,7 +4897,7 @@ export interface paths {
             cookie?: never;
         };
         /** How many are unread */
-        get: operations["iki_server_api_notifications_summary"];
+        get: operations["summary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4920,7 +4920,7 @@ export interface paths {
         options?: never;
         head?: never;
         /** Mark a notification read or unread */
-        patch: operations["iki_server_api_notifications_mark"];
+        patch: operations["mark"];
         trace?: never;
     };
     "/api/v1/notifications/{notification_id}/reply": {
@@ -4936,7 +4936,7 @@ export interface paths {
          * Reply From Comment Notification
          * @description Reply to the pinned thread in one of the caller's visible mention notifications.
          */
-        post: operations["iki_server_api_comments_reply_from_comment_notification"];
+        post: operations["reply_from_comment_notification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4956,7 +4956,7 @@ export interface paths {
          *     actions that send it and what each sends, the key's state, the price, and each project's
          *     approval. Org Admins see every project's approvals.
          */
-        get: operations["iki_server_api_outside_apis_list_outside_apis"];
+        get: operations["list_outside_apis"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4979,7 +4979,7 @@ export interface paths {
          * @description Lets runs in the project send data to the API, for the host and purpose it names now.
          *     Only Org Admins, in the web app. Audited as `outside_api.approved`.
          */
-        post: operations["iki_server_api_outside_apis_approve_outside_api"];
+        post: operations["approve_outside_api"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5002,7 +5002,7 @@ export interface paths {
          *     running attempts' next calls too, and parked runs end, their jobs cancelled at the API
          *     where it says how. Audited as `outside_api.revoked`.
          */
-        delete: operations["iki_server_api_outside_apis_revoke_outside_api"];
+        delete: operations["revoke_outside_api"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5024,7 +5024,7 @@ export interface paths {
          *     that ran on a sample and the number of records they checked. Requires an Org Admin who can read
          *     every project, including archived projects. Tokens need read, admin, and access to all projects.
          */
-        post: operations["iki_server_api_plugins_preflight"];
+        post: operations["preflight"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5042,7 +5042,7 @@ export interface paths {
          * The project roles, lowest first
          * @description Each role includes everything the roles before it can do.
          */
-        get: operations["iki_server_api_projects_project_roles"];
+        get: operations["project_roles"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5063,7 +5063,7 @@ export interface paths {
          * @description Where each project's webhooks send (the host), so Org Admins can see where
          *     data goes and turn any webhook off. Not their addresses or deliveries.
          */
-        get: operations["iki_server_api_webhooks_inventory"];
+        get: operations["inventory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5080,13 +5080,13 @@ export interface paths {
             cookie?: never;
         };
         /** Projects you can see */
-        get: operations["iki_server_api_projects_list_projects"];
+        get: operations["list_projects"];
         put?: never;
         /**
          * Create a project
          * @description Any member of the team can create a project in it, and becomes its Admin.
          */
-        post: operations["iki_server_api_projects_create_project"];
+        post: operations["create_project"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5101,7 +5101,7 @@ export interface paths {
             cookie?: never;
         };
         /** A project */
-        get: operations["iki_server_api_projects_get_project"];
+        get: operations["get_project"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5114,7 +5114,7 @@ export interface paths {
          *     way, since restricting it only protects them. A project Admin may enable regulated
          *     corrections. Only an Org Admin may disable them. Give a reason for either change.
          */
-        patch: operations["iki_server_api_projects_patch_project"];
+        patch: operations["patch_project"];
         trace?: never;
     };
     "/api/v1/projects/{project_id}/bundles": {
@@ -5128,7 +5128,7 @@ export interface paths {
          * The project's exports
          * @description Newest first: who asked for each, why, and whether it's ready.
          */
-        get: operations["iki_server_api_bundles_list_exports"];
+        get: operations["list_exports"];
         put?: never;
         /**
          * Export a bundle
@@ -5137,7 +5137,7 @@ export interface paths {
          *     project (ADR 0096). It's written in the background (202): read the export until it's
          *     ready, then download it. Needs the project's Admin role, and a token's admin scope.
          */
-        post: operations["iki_server_api_bundles_start_export"];
+        post: operations["start_export"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5155,7 +5155,7 @@ export interface paths {
          * Calculations in a project
          * @description Every installed calculation, by name, and whether it's on in the project.
          */
-        get: operations["iki_server_api_calculations_project_calculations"];
+        get: operations["project_calculations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5175,7 +5175,7 @@ export interface paths {
          * A calculation in a project
          * @description Whether it's on in the project, with its setting's ETag once it was ever changed.
          */
-        get: operations["iki_server_api_calculations_project_calculation"];
+        get: operations["project_calculation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5199,7 +5199,7 @@ export interface paths {
          *     records that need it, a recheck still clears its result as an edit is saved, and
          *     anyone who may run it can. Runs it already started carry on.
          */
-        post: operations["iki_server_api_calculations_disable_calculation"];
+        post: operations["disable_calculation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5219,7 +5219,7 @@ export interface paths {
          * Turn a calculation on again in a project
          * @description Runs it by itself here again and queues a batch for records that waited.
          */
-        post: operations["iki_server_api_calculations_enable_calculation"];
+        post: operations["enable_calculation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5241,7 +5241,7 @@ export interface paths {
          *     history (ADR 0115). Takes a role in the project. The full trail of each is the record's
          *     ``/revisions``.
          */
-        get: operations["iki_server_api_entities_project_changes"];
+        get: operations["project_changes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5260,7 +5260,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Link Collected File */
-        post: operations["iki_server_api_instrument_collection_link_collected_file"];
+        post: operations["link_collected_file"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5275,10 +5275,10 @@ export interface paths {
             cookie?: never;
         };
         /** List Collection Rules */
-        get: operations["iki_server_api_instrument_collection_list_collection_rules"];
+        get: operations["list_collection_rules"];
         put?: never;
         /** Create Collection Rule */
-        post: operations["iki_server_api_instrument_collection_create_collection_rule"];
+        post: operations["create_collection_rule"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5293,9 +5293,9 @@ export interface paths {
             cookie?: never;
         };
         /** Get Collection Rule */
-        get: operations["iki_server_api_instrument_collection_get_collection_rule"];
+        get: operations["get_collection_rule"];
         /** Update Collection Rule */
-        put: operations["iki_server_api_instrument_collection_update_collection_rule"];
+        put: operations["update_collection_rule"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5311,7 +5311,7 @@ export interface paths {
             cookie?: never;
         };
         /** List Collection Acquisitions */
-        get: operations["iki_server_api_instrument_collection_list_collection_acquisitions"];
+        get: operations["list_collection_acquisitions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5330,7 +5330,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Control Collection Rule */
-        post: operations["iki_server_api_instrument_collection_control_collection_rule"];
+        post: operations["control_collection_rule"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5345,7 +5345,7 @@ export interface paths {
             cookie?: never;
         };
         /** List Collected Files */
-        get: operations["iki_server_api_instrument_collection_list_collected_files"];
+        get: operations["list_collected_files"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5362,7 +5362,7 @@ export interface paths {
             cookie?: never;
         };
         /** List Collection Flags */
-        get: operations["iki_server_api_instrument_collection_list_collection_flags"];
+        get: operations["list_collection_flags"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5379,7 +5379,7 @@ export interface paths {
             cookie?: never;
         };
         /** List Collection Preview */
-        get: operations["iki_server_api_instrument_collection_list_collection_preview"];
+        get: operations["list_collection_preview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5396,7 +5396,7 @@ export interface paths {
             cookie?: never;
         };
         /** List Collection Rule Versions */
-        get: operations["iki_server_api_instrument_collection_list_collection_rule_versions"];
+        get: operations["list_collection_rule_versions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5419,7 +5419,7 @@ export interface paths {
          *     are (workers.covered): one of its teams' projects, unless it lists some of that team's
          *     projects and not this one.
          */
-        get: operations["iki_server_api_instrument_collection_list_collection_workers"];
+        get: operations["list_collection_workers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5441,7 +5441,7 @@ export interface paths {
          *     what its runs cost in a period, by action or template. Each run shows its own cost
          *     too.
          */
-        get: operations["iki_server_api_costs_project_costs"];
+        get: operations["project_costs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5461,20 +5461,20 @@ export interface paths {
          * A project's dashboard
          * @description The app the project's page opens with, chosen by its Admins.
          */
-        get: operations["iki_server_api_apps_get_dashboard"];
+        get: operations["get_dashboard"];
         /**
          * Choose a project's dashboard
          * @description Project Admins choose one of the project's apps for its page to open with, for
          *     everyone who can read it. An app about an entity can't be one: it's a tab on their
          *     pages instead. This is recorded.
          */
-        put: operations["iki_server_api_apps_put_dashboard"];
+        put: operations["put_dashboard"];
         post?: never;
         /**
          * Remove a project's dashboard
          * @description The project's page opens without an app. The app itself stays. This is recorded.
          */
-        delete: operations["iki_server_api_apps_delete_dashboard"];
+        delete: operations["delete_dashboard"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5491,7 +5491,7 @@ export interface paths {
          * The apps that could be a project's dashboard
          * @description The project's apps you can read that aren't archived or about an entity, by name.
          */
-        get: operations["iki_server_api_apps_dashboard_choices"];
+        get: operations["dashboard_choices"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5508,7 +5508,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get File Collection */
-        get: operations["iki_server_api_instrument_collection_get_file_collection"];
+        get: operations["get_file_collection"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5529,7 +5529,7 @@ export interface paths {
          * @description The top level contains top-level folders and records with no placement in this project.
          *     Filtering by record type keeps the folders visible for navigation unless kind=record.
          */
-        get: operations["iki_server_api_folders_list_folder_contents"];
+        get: operations["list_folder_contents"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5551,7 +5551,7 @@ export interface paths {
          * Move or reorder folders
          * @description Move one or more folders to a common parent in one transaction.
          */
-        post: operations["iki_server_api_folders_move_folders"];
+        post: operations["move_folders"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5575,7 +5575,7 @@ export interface paths {
          *     With only, each record leaves every other folder here and is filed in the destination:
          *     a move from wherever it is, recorded as a move from each folder it leaves.
          */
-        post: operations["iki_server_api_folders_change_folder_placements"];
+        post: operations["change_folder_placements"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5594,10 +5594,10 @@ export interface paths {
          * @description Every folder in the project, or those whose name contains ``q``, by name, each with
          *     its path: what a folder picker searches.
          */
-        get: operations["iki_server_api_folders_search_folders"];
+        get: operations["search_folders"];
         put?: never;
         /** Create a folder */
-        post: operations["iki_server_api_folders_create_folder"];
+        post: operations["create_folder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5620,11 +5620,11 @@ export interface paths {
          *     in the parent, or removes those placements at the project root. remove_tree deletes the
          *     subtree and its placements. Every mode keeps the records.
          */
-        delete: operations["iki_server_api_folders_delete_folder"];
+        delete: operations["delete_folder"];
         options?: never;
         head?: never;
         /** Rename a folder */
-        patch: operations["iki_server_api_folders_rename_folder"];
+        patch: operations["rename_folder"];
         trace?: never;
     };
     "/api/v1/projects/{project_id}/grantable-teams": {
@@ -5638,7 +5638,7 @@ export interface paths {
          * Teams you could give access
          * @description Any active team without a grant yet, whether or not you belong to it.
          */
-        get: operations["iki_server_api_projects_grantable_teams"];
+        get: operations["grantable_teams"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5658,7 +5658,7 @@ export interface paths {
          * The project's imports
          * @description Newest first.
          */
-        get: operations["iki_server_api_bundles_list_imports"];
+        get: operations["list_bundle_imports"];
         put?: never;
         /**
          * Start importing a bundle
@@ -5666,7 +5666,7 @@ export interface paths {
          *     complete it: Iki checks the bundle and plans the import, changing nothing (ADR 0096).
          *     Needs an Org Admin who is also the project's Admin, and a token's admin scope.
          */
-        post: operations["iki_server_api_bundles_start_import"];
+        post: operations["start_bundle_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5684,13 +5684,13 @@ export interface paths {
          * List Inspections
          * @description The inspection exports you requested in this project, newest first.
          */
-        get: operations["iki_server_api_inspection_list_inspections"];
+        get: operations["list_inspections"];
         put?: never;
         /**
          * Start an inspection export
          * @description Queue a PDF or verifiable inspection pack. Revisions are frozen in the request.
          */
-        post: operations["iki_server_api_inspection_start_inspection"];
+        post: operations["start_inspection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5708,14 +5708,14 @@ export interface paths {
          * What a project takes as a service
          * @description The request types it accepts, and who from (ADR 0132). Its members can read it.
          */
-        get: operations["iki_server_api_requests_get_intake"];
+        get: operations["get_intake"];
         /**
          * Choose what a project takes as a service
          * @description Its Admins choose the request types it accepts, from every project in its registry
          *     (`from_registry`) or from the projects they name, which they must be able to see.
          *     Requests already sent stay. Audited as `project.intake_changed`.
          */
-        put: operations["iki_server_api_requests_put_intake"];
+        put: operations["put_intake"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5734,7 +5734,7 @@ export interface paths {
          * Who has access
          * @description Each grant goes to one person (or service account) or to a whole team.
          */
-        get: operations["iki_server_api_projects_list_members"];
+        get: operations["list_project_members"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5755,7 +5755,7 @@ export interface paths {
          * Give a whole team a role
          * @description Everyone in the team gets the role, including people who join it later.
          */
-        put: operations["iki_server_api_projects_grant_team"];
+        put: operations["grant_team"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5775,7 +5775,7 @@ export interface paths {
          * Give someone a role
          * @description Replaces their direct grant, if any. Their teams' grants still apply.
          */
-        put: operations["iki_server_api_projects_grant_user"];
+        put: operations["grant_user"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5794,7 +5794,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Remove a grant */
-        delete: operations["iki_server_api_projects_remove_member"];
+        delete: operations["remove_project_member"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5814,7 +5814,7 @@ export interface paths {
          *     roles it has that aren't listed are taken away. Each change is audited, and a person is
          *     told.
          */
-        put: operations["iki_server_api_projects_set_lab_roles"];
+        put: operations["set_lab_roles"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5835,7 +5835,7 @@ export interface paths {
          *     An autosave counts as an edit, so a draft being written comes first. Each says who
          *     started it and made the last save, and whether autosaves wait for a checkpoint.
          */
-        get: operations["iki_server_api_notebooks_list_notebook_entries"];
+        get: operations["list_notebook_entries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5856,7 +5856,7 @@ export interface paths {
          * @description Fields a result table of the type can take from cells, for a notebook template the
          *     project keeps: a template has no entry to ask. A field with why_not cannot be selected.
          */
-        get: operations["iki_server_api_notebooks_get_project_result_columns"];
+        get: operations["get_project_result_columns"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5873,7 +5873,7 @@ export interface paths {
             cookie?: never;
         };
         /** List starters for a project's notebook template library */
-        get: operations["iki_server_api_notebook_templates_list_notebook_template_starters"];
+        get: operations["list_notebook_template_starters"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5890,14 +5890,14 @@ export interface paths {
             cookie?: never;
         };
         /** Notifications plugins add to other plugins' types, and which the project sends */
-        get: operations["iki_server_api_notifications_notification_policy"];
+        get: operations["notification_policy"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** Turn a plugin's notification on or off in a project */
-        patch: operations["iki_server_api_notifications_change_notification_policy"];
+        patch: operations["change_notification_policy"];
         trace?: never;
     };
     "/api/v1/projects/{project_id}/outside-apis": {
@@ -5912,7 +5912,7 @@ export interface paths {
          * @description Every installed outside API, by name, with the project's approval if it has one: what
          *     its members see before launching an action that sends data outside.
          */
-        get: operations["iki_server_api_outside_apis_list_project_outside_apis"];
+        get: operations["list_project_outside_apis"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5929,7 +5929,7 @@ export interface paths {
             cookie?: never;
         };
         /** The cards on a project's Overview tab */
-        get: operations["iki_server_api_project_pages_project_overview"];
+        get: operations["project_overview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5953,7 +5953,7 @@ export interface paths {
          *     email address starts with ``q``, then the rest, each by name. It needs you to read the
          *     project.
          */
-        get: operations["iki_server_api_work_nameable"];
+        get: operations["nameable"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5970,7 +5970,7 @@ export interface paths {
             cookie?: never;
         };
         /** The filters and views on a project's Entities tab */
-        get: operations["iki_server_api_project_pages_project_records"];
+        get: operations["project_records"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5992,7 +5992,7 @@ export interface paths {
          *     requests' `asking_project` says, which its `owner_project` condition finds. Its members
          *     can read them, though they can't see those projects; nothing else of theirs shows.
          */
-        get: operations["iki_server_api_requests_list_sent_from"];
+        get: operations["list_sent_from"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6014,7 +6014,7 @@ export interface paths {
          *     still takes them: what its requests' `service` says, and the `sent_to` condition
          *     finds. Its members can read them; nothing else of those projects shows.
          */
-        get: operations["iki_server_api_requests_list_sent_to"];
+        get: operations["list_sent_to"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6036,7 +6036,7 @@ export interface paths {
          *     if given, with the request types it takes. Its members can read them: a service's name
          *     and description are what it shows those it serves.
          */
-        get: operations["iki_server_api_requests_list_services"];
+        get: operations["list_services"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6065,7 +6065,7 @@ export interface paths {
          *     ``#/rows/<n>/values/<field>``, ``…/location``, ``…/amount`` or the row). The audit
          *     trail records them as one change, ``records.sheet_saved``.
          */
-        post: operations["iki_server_api_sheets_save_sheet"];
+        post: operations["save_sheet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6088,7 +6088,7 @@ export interface paths {
          *     is held to every rule an edit is. Nothing is saved, and no HRID is spent. Needs Editor
          *     in the project, and in each record's own.
          */
-        post: operations["iki_server_api_sheets_check_sheet"];
+        post: operations["check_sheet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6106,7 +6106,7 @@ export interface paths {
          * The project's spreadsheet imports
          * @description Yours, and those committed, newest first.
          */
-        get: operations["iki_server_api_spreadsheets_list_imports"];
+        get: operations["list_spreadsheet_imports"];
         put?: never;
         /**
          * Import a spreadsheet
@@ -6114,7 +6114,7 @@ export interface paths {
          *     file the project has as records of a type. Iki checks the file's registered format,
          *     reads it and suggests how its columns map. Needs an Editor.
          */
-        post: operations["iki_server_api_spreadsheets_start_import"];
+        post: operations["start_spreadsheet_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6132,7 +6132,7 @@ export interface paths {
          * The project's saved spreadsheet mappings
          * @description By type, then name.
          */
-        get: operations["iki_server_api_spreadsheets_list_mappings"];
+        get: operations["list_mappings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6155,7 +6155,7 @@ export interface paths {
          *     Available counts stored material eligible for routine use. Amounts are exact decimal
          *     strings in the item's unit. A low-only page can be empty and have a next cursor.
          */
-        get: operations["iki_server_api_stock_project_stock"];
+        get: operations["project_stock"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6172,7 +6172,7 @@ export interface paths {
             cookie?: never;
         };
         /** A catalogue item's lots and storage positions */
-        get: operations["iki_server_api_stock_stock_lots"];
+        get: operations["stock_lots"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6189,7 +6189,7 @@ export interface paths {
             cookie?: never;
         };
         /** Outstanding stock reorders */
-        get: operations["iki_server_api_stock_stock_orders"];
+        get: operations["stock_orders"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6209,7 +6209,7 @@ export interface paths {
          * What a project's triggers fired
          * @description Newest first. `trigger` narrows it to one trigger's.
          */
-        get: operations["iki_server_api_triggers_trigger_firings"];
+        get: operations["trigger_firings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6229,7 +6229,7 @@ export interface paths {
          * Triggers in a project
          * @description Every installed trigger, by name, and whether it's on in the project, as whom.
          */
-        get: operations["iki_server_api_triggers_project_triggers"];
+        get: operations["project_triggers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6251,7 +6251,7 @@ export interface paths {
          * Turn a trigger off in a project
          * @description Changes after this fire nothing; runs it already launched carry on.
          */
-        post: operations["iki_server_api_triggers_disable_trigger"];
+        post: operations["disable_trigger"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6274,7 +6274,7 @@ export interface paths {
          *     either way you must be able to run its action here. Only in the web app: no token, and so
          *     no agent, can turn one on.
          */
-        post: operations["iki_server_api_triggers_enable_trigger"];
+        post: operations["enable_trigger"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6289,13 +6289,13 @@ export interface paths {
             cookie?: never;
         };
         /** A project's webhooks */
-        get: operations["iki_server_api_webhooks_project_webhooks"];
+        get: operations["project_webhooks"];
         put?: never;
         /**
          * Add a webhook to a project
          * @description Iki sends it a ``ping`` at once. The response holds the secret, shown only now.
          */
-        post: operations["iki_server_api_webhooks_create_project_webhook"];
+        post: operations["create_project_webhook"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6313,7 +6313,7 @@ export interface paths {
          * A project's page header
          * @description The project, tab counts, and the caller's role. Project data is for members.
          */
-        get: operations["iki_server_api_project_pages_project_page"];
+        get: operations["project_page"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6334,7 +6334,7 @@ export interface paths {
          * @description For Org Admins and Auditors. Tokens need all projects and read scope, plus admin
          *     scope when relying on the Org Admin role. Keep this response as the JSON export.
          */
-        get: operations["iki_server_api_qa_qa_configuration"];
+        get: operations["qa_configuration"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6357,7 +6357,7 @@ export interface paths {
          *     identifies the held bytes, the finding, and where the bytes are: several project files
          *     can share one source, and so its scan.
          */
-        get: operations["iki_server_api_files_list_quarantine"];
+        get: operations["list_quarantine"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6378,7 +6378,7 @@ export interface paths {
          * @description For Quarantine Admins: a held decision, or a released one, with every place its
          *     bytes are.
          */
-        get: operations["iki_server_api_files_read_quarantine"];
+        get: operations["read_quarantine"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6402,7 +6402,7 @@ export interface paths {
          *     release and in the audit log. Every file covered by this decision becomes usable and
          *     keeps its original finding. An incomplete inspection can't be released.
          */
-        post: operations["iki_server_api_files_release_quarantine"];
+        post: operations["release_quarantine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6420,7 +6420,7 @@ export interface paths {
          * A receipt
          * @description Its ETag is its `revision`.
          */
-        get: operations["iki_server_api_storage_get_receipt"];
+        get: operations["get_receipt"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6430,7 +6430,7 @@ export interface paths {
          * Describe a receipt
          * @description Who handed it over and its note, from the revision you reviewed (If-Match).
          */
-        patch: operations["iki_server_api_storage_update_receipt"];
+        patch: operations["update_receipt"];
         trace?: never;
     };
     "/api/v1/receipts/{receipt_id}/cancel": {
@@ -6447,7 +6447,7 @@ export interface paths {
          * @description An open receipt, abandoned, from the revision you reviewed (If-Match): nothing is
          *     received with it. It's kept, cancelled.
          */
-        post: operations["iki_server_api_storage_cancel_receipt"];
+        post: operations["cancel_receipt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6469,7 +6469,7 @@ export interface paths {
          *     put_away or keep_in_custody. Custody, placements and discrepancy notices are recorded
          *     together.
          */
-        post: operations["iki_server_api_storage_complete_receipt"];
+        post: operations["complete_receipt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6490,7 +6490,7 @@ export interface paths {
          * Remove an observed extra
          * @description From the line's revision you reviewed (If-Match), with a reason.
          */
-        delete: operations["iki_server_api_storage_drop_line"];
+        delete: operations["drop_line"];
         options?: never;
         head?: never;
         /**
@@ -6499,7 +6499,7 @@ export interface paths {
          *     first, it answers `found: "again"` and keeps theirs. Correcting or clearing what was
          *     recorded sends the line's ETag as If-Match (428 without it).
          */
-        patch: operations["iki_server_api_storage_check_line"];
+        patch: operations["check_line"];
         trace?: never;
     };
     "/api/v1/receipts/{receipt_id}/lines/{line_id}/restore": {
@@ -6515,7 +6515,7 @@ export interface paths {
          * Restore a removed extra on an open receipt
          * @description From the line's revision you reviewed (If-Match), with a reason.
          */
-        post: operations["iki_server_api_storage_restore_line"];
+        post: operations["restore_line"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6533,7 +6533,7 @@ export interface paths {
          * A receipt's observation history
          * @description Newest first. Supply a line ID to follow its observations, even after it was removed.
          */
-        get: operations["iki_server_api_storage_receipt_history"];
+        get: operations["receipt_history"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6558,7 +6558,7 @@ export interface paths {
          *     read, for the receipt's revision you reviewed (If-Match). Completing checks the same
          *     again.
          */
-        post: operations["iki_server_api_storage_receipt_placeable"];
+        post: operations["receipt_placeable"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6578,7 +6578,7 @@ export interface paths {
          * Review a receipt's put-away positions
          * @description What completing it would do, for the receipt's revision you reviewed (If-Match).
          */
-        post: operations["iki_server_api_storage_preview_receipt_placement"];
+        post: operations["preview_receipt_placement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6598,7 +6598,7 @@ export interface paths {
          * Scan into a receipt
          * @description Ticks the expected line the code names as matched, or adds an extra line for it.
          */
-        post: operations["iki_server_api_storage_scan_receipt"];
+        post: operations["scan_receipt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6616,7 +6616,7 @@ export interface paths {
          * A reconciliation
          * @description Its ETag is its `revision`.
          */
-        get: operations["iki_server_api_storage_get_reconciliation"];
+        get: operations["get_reconciliation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6638,7 +6638,7 @@ export interface paths {
          * Cancel a reconciliation
          * @description From the revision you reviewed (If-Match), with a reason.
          */
-        post: operations["iki_server_api_storage_cancel_reconciliation"];
+        post: operations["cancel_reconciliation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6660,7 +6660,7 @@ export interface paths {
          *     decision that needs review or a change in the container's recorded contents returns
          *     422.
          */
-        post: operations["iki_server_api_storage_complete_reconciliation"];
+        post: operations["complete_reconciliation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6686,7 +6686,7 @@ export interface paths {
          *     changed finding, supporting scan, or decision on this line answers 412. Superseding a
          *     decision requires a reason in addition to any note supporting the new decision.
          */
-        patch: operations["iki_server_api_storage_resolve_line"];
+        patch: operations["resolve_line"];
         trace?: never;
     };
     "/api/v1/reconciliations/{reconciliation_id}/observations": {
@@ -6700,7 +6700,7 @@ export interface paths {
          * A reconciliation's observation history
          * @description Newest first. Supply a line ID to follow its observations, even after it was removed.
          */
-        get: operations["iki_server_api_storage_reconciliation_history"];
+        get: operations["reconciliation_history"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6736,7 +6736,7 @@ export interface paths {
          *     `{"action":"move","line_id":...}` to move that line with its reviewed revision and a reason.
          *     Any prior observation displaced at the destination must also be reviewed.
          */
-        post: operations["iki_server_api_storage_scan_positions"];
+        post: operations["scan_positions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6754,7 +6754,7 @@ export interface paths {
          * Your registrations
          * @description Newest first.
          */
-        get: operations["iki_server_api_files_list_registrations"];
+        get: operations["list_file_registrations"];
         put?: never;
         /**
          * Register a file from an approved bucket
@@ -6762,7 +6762,7 @@ export interface paths {
          *     recovery policy. Iki reads it to learn its SHA-256 and scan it (202). A version with
          *     a completed in-place registration can be reused immediately (201).
          */
-        post: operations["iki_server_api_files_register_file"];
+        post: operations["register_file"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6781,7 +6781,7 @@ export interface paths {
          * @description The approved buckets and prefixes, set by your administrators, that serve a
          *     project you can see, by URI.
          */
-        get: operations["iki_server_api_files_registration_locations"];
+        get: operations["registration_locations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6798,7 +6798,7 @@ export interface paths {
             cookie?: never;
         };
         /** One of your registrations */
-        get: operations["iki_server_api_files_get_registration"];
+        get: operations["get_registration"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6818,14 +6818,14 @@ export interface paths {
          * Registries
          * @description The default one first, then by name.
          */
-        get: operations["iki_server_api_registries_list_registries"];
+        get: operations["list_registries"];
         put?: never;
         /**
          * Add a registry
          * @description Org Admins. A separate registry isolates its projects' identities from every other's:
          *     for a CRO's client, or a partner program.
          */
-        post: operations["iki_server_api_registries_create_registry"];
+        post: operations["create_registry"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6840,14 +6840,14 @@ export interface paths {
             cookie?: never;
         };
         /** A registry */
-        get: operations["iki_server_api_registries_get_registry"];
+        get: operations["get_registry"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** Change a registry */
-        patch: operations["iki_server_api_registries_patch_registry"];
+        patch: operations["patch_registry"];
         trace?: never;
     };
     "/api/v1/registries/{registry_id}/entries": {
@@ -6862,7 +6862,7 @@ export interface paths {
          * @description Its registrars see each entry, and how many projects hold it: never which, nor
          *     what's in their records.
          */
-        get: operations["iki_server_api_registries_list_registry_entries"];
+        get: operations["list_registry_entries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6883,7 +6883,7 @@ export interface paths {
          * @description Its registrars, and its lab lists' curators, oldest grant first. A registrar curates
          *     every list besides the lists' own curators.
          */
-        get: operations["iki_server_api_registries_list_registry_roles"];
+        get: operations["list_registry_roles"];
         put?: never;
         /**
          * Give someone a registry role
@@ -6891,7 +6891,7 @@ export interface paths {
          *     a list at a time, such as a QC lead for deviation categories. 201 with the new grant,
          *     or 200 with the one they hold already. Being an Org Admin doesn't make someone either.
          */
-        post: operations["iki_server_api_registries_grant_registry_role"];
+        post: operations["grant_registry_role"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6906,14 +6906,14 @@ export interface paths {
             cookie?: never;
         };
         /** A registry role */
-        get: operations["iki_server_api_registries_get_registry_role"];
+        get: operations["get_registry_role"];
         put?: never;
         post?: never;
         /**
          * Take a registry role away
          * @description Org Admins. A curator of a list whose plugin was removed can still be removed.
          */
-        delete: operations["iki_server_api_registries_remove_registry_role"];
+        delete: operations["remove_registry_role"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6931,7 +6931,7 @@ export interface paths {
          * @description The review assignments on records you can read, in the projects whose Admin you
          *     are: with `status=needs_reassignment`, those waiting for you to name a substitute.
          */
-        get: operations["iki_server_api_reviews_list_managed_review_assignments"];
+        get: operations["list_managed_review_assignments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6948,13 +6948,13 @@ export interface paths {
             cookie?: never;
         };
         /** A type's review procedure choices */
-        get: operations["iki_server_api_reviews_get_choices"];
+        get: operations["get_choices"];
         /**
          * Choose a type's review procedure
          * @description Without ``project``: the deployment's default, for Org Admins, with a reason. With
          *     it: the project's choice, for its Admins. Records already made keep their procedure.
          */
-        put: operations["iki_server_api_reviews_put_choice"];
+        put: operations["put_choice"];
         post?: never;
         delete?: never;
         options?: never;
@@ -6972,7 +6972,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Clear a type's review procedure choice */
-        post: operations["iki_server_api_reviews_clear_choice"];
+        post: operations["clear_choice"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6987,13 +6987,13 @@ export interface paths {
             cookie?: never;
         };
         /** A type's review stages, to compose */
-        get: operations["iki_server_api_review_compositions_get_composition"];
+        get: operations["get_composition"];
         /**
          * Save a type's review stages as a new version
          * @description Saves the draft as the next version, which records made from then on follow. A
          *     procedure a plugin's file declares stays as it is: saving makes a copy owned here.
          */
-        put: operations["iki_server_api_review_compositions_put_composition"];
+        put: operations["put_composition"];
         post?: never;
         delete?: never;
         options?: never;
@@ -7014,7 +7014,7 @@ export interface paths {
          * Check a draft of a type's review stages
          * @description The draft checked as saving checks it, saving nothing.
          */
-        post: operations["iki_server_api_review_compositions_check_composition"];
+        post: operations["check_composition"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7029,7 +7029,7 @@ export interface paths {
             cookie?: never;
         };
         /** List installed review procedures */
-        get: operations["iki_server_api_reviews_list_procedures"];
+        get: operations["list_procedures"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7049,7 +7049,7 @@ export interface paths {
          * Runs waiting for approval
          * @description A request an app made, acting for someone, for runs that need their approval.
          */
-        get: operations["iki_server_api_runs_get_run_approval"];
+        get: operations["get_run_approval"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7072,7 +7072,7 @@ export interface paths {
          * @description Queues every run the request holds. Only its person may, in the web app, and only
          *     while they may still run its tier in the project.
          */
-        post: operations["iki_server_api_runs_approve_runs"];
+        post: operations["approve_runs"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7092,7 +7092,7 @@ export interface paths {
          * Decline runs
          * @description Ends every run the request holds, unstarted. Only its person may, in the web app.
          */
-        post: operations["iki_server_api_runs_decline_runs"];
+        post: operations["decline_runs"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7110,7 +7110,7 @@ export interface paths {
          * Run budgets for your tokens, grants and triggers
          * @description In the web app, list live credentials and their monthly budgets, including reservations.
          */
-        get: operations["iki_server_api_preauthorisations_list_run_preauthorisations"];
+        get: operations["list_run_preauthorisations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7131,10 +7131,10 @@ export interface paths {
          * Set or change a monthly run budget
          * @description In person, authorise automatic launches within this amount each UTC calendar month.
          */
-        put: operations["iki_server_api_preauthorisations_set_run_preauthorisation"];
+        put: operations["set_run_preauthorisation"];
         post?: never;
         /** Revoke a run pre-authorisation */
-        delete: operations["iki_server_api_preauthorisations_revoke_run_preauthorisation"];
+        delete: operations["revoke_run_preauthorisation"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7151,7 +7151,7 @@ export interface paths {
          * Runs you can read
          * @description Newest first.
          */
-        get: operations["iki_server_api_runs_list_runs"];
+        get: operations["list_runs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7171,7 +7171,7 @@ export interface paths {
          * A run
          * @description By its ID or HRID (RUN-000123).
          */
-        get: operations["iki_server_api_runs_get_run"];
+        get: operations["get_run"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7193,7 +7193,7 @@ export interface paths {
          *     on, oldest first, as the egress proxy recorded it (ADR 0130): the provenance of the
          *     answers it used.
          */
-        get: operations["iki_server_api_runs_list_api_calls"];
+        get: operations["list_api_calls"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7214,7 +7214,7 @@ export interface paths {
          * @description Files its command wrote besides its results, that its action keeps (ADR 0068): each
          *     attempt's, by attempt then path. At most 1,000 an attempt.
          */
-        get: operations["iki_server_api_runs_list_artifacts"];
+        get: operations["list_artifacts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7235,7 +7235,7 @@ export interface paths {
          * @description Redirects to a signed URL that works for five minutes, which downloads it under its
          *     name. Once its retention is over, it's gone (410).
          */
-        get: operations["iki_server_api_runs_download_artifact"];
+        get: operations["download_artifact"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7255,7 +7255,7 @@ export interface paths {
          * A run's attempts
          * @description Oldest first. A run is attempted again when its machine goes away.
          */
-        get: operations["iki_server_api_runs_list_attempts"];
+        get: operations["list_attempts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7276,7 +7276,7 @@ export interface paths {
          * @description What the attempt's command printed, from `offset` on. Follow a running attempt with
          *     the run's live updates (`GET /runs/{ref}/events`): each `log` event says it grew.
          */
-        get: operations["iki_server_api_runs_attempt_log"];
+        get: operations["attempt_log"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7296,7 +7296,7 @@ export interface paths {
          * Download an attempt's log
          * @description All of it that's kept, as a text file, such as for a record.
          */
-        get: operations["iki_server_api_runs_download_attempt_log"];
+        get: operations["download_attempt_log"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7319,7 +7319,7 @@ export interface paths {
          * @description A queued run is cancelled at once; a running one is asked to stop, and its worker ends
          *     it. Whoever may launch the run's tier in its project may cancel it.
          */
-        post: operations["iki_server_api_runs_cancel_run"];
+        post: operations["cancel_run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7338,7 +7338,7 @@ export interface paths {
          * @description The entities it created, updated or reused, that you can read, in the order it
          *     wrote them.
          */
-        get: operations["iki_server_api_runs_list_effects"];
+        get: operations["list_effects"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7358,7 +7358,7 @@ export interface paths {
          * A run's detail page
          * @description The run, the project and action it names, and the first page of attempts and files.
          */
-        get: operations["iki_server_api_runs_run_page"];
+        get: operations["run_page"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7385,7 +7385,7 @@ export interface paths {
          *     tier in its project may reproduce it; it's refused (409) when this deployment runs
          *     other code for its plugin.
          */
-        post: operations["iki_server_api_runs_reproduce_run"];
+        post: operations["reproduce_run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7405,13 +7405,13 @@ export interface paths {
          *     see, your searches of every project among them. Only your own with ``mine`` (the
          *     sidebar's saved views, ADR 0176).
          */
-        get: operations["iki_server_api_searches_list_saved_searches"];
+        get: operations["list_saved_searches"];
         put?: never;
         /**
          * Save a search
          * @description Checked as you, now. Sharing it with the project takes Editor there.
          */
-        post: operations["iki_server_api_searches_create_saved_search"];
+        post: operations["create_saved_search"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7426,21 +7426,21 @@ export interface paths {
             cookie?: never;
         };
         /** A saved search */
-        get: operations["iki_server_api_searches_get_saved_search"];
+        get: operations["get_saved_search"];
         put?: never;
         post?: never;
         /**
          * Delete a saved search
          * @description Its owner can, and the project's Admins can remove a shared one.
          */
-        delete: operations["iki_server_api_searches_delete_saved_search"];
+        delete: operations["delete_saved_search"];
         options?: never;
         head?: never;
         /**
          * Change a saved search
          * @description Only its owner can change it.
          */
-        patch: operations["iki_server_api_searches_update_saved_search"];
+        patch: operations["update_saved_search"];
         trace?: never;
     };
     "/api/v1/search": {
@@ -7459,7 +7459,7 @@ export interface paths {
          *     comments by their current text, each with the record it's on. The other groups match
          *     names. With no `q`, `recent` lists what you changed or ran lately.
          */
-        get: operations["iki_server_api_everything_search_everything"];
+        get: operations["search_everything"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7476,14 +7476,14 @@ export interface paths {
             cookie?: never;
         };
         /** List service accounts */
-        get: operations["iki_server_api_service_accounts_list_accounts"];
+        get: operations["list_accounts"];
         put?: never;
         /**
          * Create a service account
          * @description Grant it project roles afterwards, like a person. It gets an address under
          *     service-accounts.iki.invalid that project Admins use to add it.
          */
-        post: operations["iki_server_api_service_accounts_create_account"];
+        post: operations["create_account"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7498,14 +7498,14 @@ export interface paths {
             cookie?: never;
         };
         /** A service account */
-        get: operations["iki_server_api_service_accounts_get_account"];
+        get: operations["get_account"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** Rename, describe, deactivate or reactivate a service account */
-        patch: operations["iki_server_api_service_accounts_patch_account"];
+        patch: operations["patch_account"];
         trace?: never;
     };
     "/api/v1/signatures/certification": {
@@ -7516,7 +7516,7 @@ export interface paths {
             cookie?: never;
         };
         /** The organization's certification */
-        get: operations["iki_server_api_signatures_get_certification"];
+        get: operations["get_certification"];
         put?: never;
         /**
          * Record the organization's certification
@@ -7524,7 +7524,7 @@ export interface paths {
          *     are the legally binding equivalent of handwritten ones (21 CFR 11.100(c)). Org Admins
          *     only, signed in to Iki's web app. Each is kept, and the latest is in force.
          */
-        post: operations["iki_server_api_signatures_certify"];
+        post: operations["certify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7539,7 +7539,7 @@ export interface paths {
             cookie?: never;
         };
         /** A signature */
-        get: operations["iki_server_api_signatures_get_signature"];
+        get: operations["get_signature"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7562,7 +7562,7 @@ export interface paths {
          *     the content kept with it is what was signed, and the record's history still holds
          *     that content. Anything changed outside Iki, even in SQL, fails a check.
          */
-        get: operations["iki_server_api_signatures_verify_signature"];
+        get: operations["verify_signature"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7585,7 +7585,7 @@ export interface paths {
          * @description Takes back your signature, with a reason, while setting the state waits for others.
          *     Once the state is set with it, it stays.
          */
-        post: operations["iki_server_api_signatures_withdraw_signature"];
+        post: operations["withdraw_signature"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7600,7 +7600,7 @@ export interface paths {
             cookie?: never;
         };
         /** This deployment's signing keys */
-        get: operations["iki_server_api_signatures_signing_keys_list"];
+        get: operations["signing_keys_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7620,7 +7620,7 @@ export interface paths {
          * How a signing went
          * @description Your own signings only: another's answers 404.
          */
-        get: operations["iki_server_api_signatures_get_signing"];
+        get: operations["get_signing"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7640,7 +7640,7 @@ export interface paths {
          * A spreadsheet import
          * @description Its ``ETag`` is its revision: send it back as If-Match to change it.
          */
-        get: operations["iki_server_api_spreadsheets_get_import"];
+        get: operations["get_spreadsheet_import"];
         put?: never;
         post?: never;
         /**
@@ -7648,7 +7648,7 @@ export interface paths {
          * @description Before it's committed, from the revision you read (If-Match). The workbook stays in
          *     the project.
          */
-        delete: operations["iki_server_api_spreadsheets_discard_import"];
+        delete: operations["discard_spreadsheet_import"];
         options?: never;
         head?: never;
         /**
@@ -7660,7 +7660,7 @@ export interface paths {
          *     those given with it. Choosing another sheet or header row maps the columns afresh,
          *     unless the columns are given too. A preview starts again.
          */
-        patch: operations["iki_server_api_spreadsheets_change_import"];
+        patch: operations["change_import"];
         trace?: never;
     };
     "/api/v1/spreadsheet-imports/{import_id}/commit": {
@@ -7679,7 +7679,7 @@ export interface paths {
          *     revision whose preview you read (If-Match). Rows with problems stop it, unless
          *     ``skip_problems`` leaves them out.
          */
-        post: operations["iki_server_api_spreadsheets_commit_import"];
+        post: operations["commit_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7701,7 +7701,7 @@ export interface paths {
          *     kind: one from the same instrument or vendor maps itself. Send the revision you read
          *     (If-Match): its mapping is what's kept. To replace a saved mapping, PUT it.
          */
-        post: operations["iki_server_api_spreadsheets_save_mapping"];
+        post: operations["save_mapping"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7723,7 +7723,7 @@ export interface paths {
          *     each, by its column, and the records each would duplicate. Send the revision you read
          *     (If-Match). Each preview starts a new revision. Poll until that revision is previewed.
          */
-        post: operations["iki_server_api_spreadsheets_preview_import"];
+        post: operations["preview_import"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7742,7 +7742,7 @@ export interface paths {
          * @description Read its rows in sheet order. Send the preview's If-Match on each page to read
          *     that revision; a superseded preview returns 412. ``outcome`` filters its rows.
          */
-        get: operations["iki_server_api_spreadsheets_import_rows"];
+        get: operations["import_rows"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7765,13 +7765,13 @@ export interface paths {
          *     and the import's revision whose mapping you reviewed (`import_revision`). If either
          *     changed, it answers 412 and nothing changes.
          */
-        put: operations["iki_server_api_spreadsheets_replace_mapping"];
+        put: operations["replace_mapping"];
         post?: never;
         /**
          * Delete a saved mapping
          * @description From the revision of it you read (If-Match). Imports that used it keep saying so.
          */
-        delete: operations["iki_server_api_spreadsheets_delete_mapping"];
+        delete: operations["delete_mapping"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7789,7 +7789,7 @@ export interface paths {
          * @description By ID. Include the current flow and version when the caller supplies a readable
          *     project.
          */
-        get: operations["iki_server_api_starters_list_starters"];
+        get: operations["list_starters"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7816,7 +7816,7 @@ export interface paths {
          *     changes nothing. A starter is the project's choice for its type: new records are
          *     pinned to it, and records already made keep their procedure (ADR 0302).
          */
-        post: operations["iki_server_api_starters_apply_starter"];
+        post: operations["apply_starter"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7839,7 +7839,7 @@ export interface paths {
          *     with the change in the audit log. Projects that chose keep their choice, and records
          *     already made keep their procedure.
          */
-        post: operations["iki_server_api_starters_set_default"];
+        post: operations["set_default"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7860,7 +7860,7 @@ export interface paths {
          * @description For Org Admins, with a reason. Projects that haven't chosen can't create the type's
          *     records until they do (409 `procedure_not_chosen`).
          */
-        post: operations["iki_server_api_starters_clear_default"];
+        post: operations["clear_default"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7881,7 +7881,7 @@ export interface paths {
          * @description Preview the review flow, who plays each of its parts and the role grants for the
          *     project, and which current choice for its type it replaces.
          */
-        post: operations["iki_server_api_starters_preview_starter"];
+        post: operations["preview_starter"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7900,7 +7900,7 @@ export interface paths {
          * @description Matched and damaged records you can read that are still in custody without a location,
          *     longest held first, a page at a time.
          */
-        get: operations["iki_server_api_storage_list_awaiting_put_away"];
+        get: operations["list_awaiting_put_away"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7923,7 +7923,7 @@ export interface paths {
          * @description Each goes back to the position it kept, or to ``to`` and ``position``, in the same
          *     change.
          */
-        post: operations["iki_server_api_storage_check_in"];
+        post: operations["check_in"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7944,7 +7944,7 @@ export interface paths {
          * @description Each keeps its position, which nothing else can take, until it's checked in. ``to``
          *     must be able to read them. Needs Editor in their containers' projects.
          */
-        post: operations["iki_server_api_storage_check_out"];
+        post: operations["check_out"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7962,7 +7962,7 @@ export interface paths {
          * What someone has checked out
          * @description What ``custodian`` (you, by default) has, of what you can read, longest held first.
          */
-        get: operations["iki_server_api_storage_list_checked_out"];
+        get: operations["list_checked_out"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7983,7 +7983,7 @@ export interface paths {
          * @description Where it is, its grid, and what's in each position, with what that holds and how much
          *     is left: a record you can't read shows as a position taken, and nothing more.
          */
-        get: operations["iki_server_api_storage_get_container"];
+        get: operations["get_container"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8003,14 +8003,14 @@ export interface paths {
          * A container's reconciliations
          * @description Newest first.
          */
-        get: operations["iki_server_api_storage_list_reconciliations"];
+        get: operations["list_reconciliations"];
         put?: never;
         /**
          * Start reconciling a container
          * @description Its open reconciliation, or a new one noting what's recorded in each position. Needs
          *     Editor in its project.
          */
-        post: operations["iki_server_api_storage_start_reconciliation"];
+        post: operations["start_reconciliation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8031,7 +8031,7 @@ export interface paths {
          * @description Passes a record that's checked out to someone else: whoever has it, or an Editor of
          *     its container's project, hands it over.
          */
-        post: operations["iki_server_api_storage_hand_over"];
+        post: operations["hand_over"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8046,14 +8046,14 @@ export interface paths {
             cookie?: never;
         };
         /** Label sizes */
-        get: operations["iki_server_api_storage_label_sizes"];
+        get: operations["label_sizes"];
         put?: never;
         /**
          * Prepare labels
          * @description Each record's label, recorded as prepared on it, as ZPL or for the browser to lay out
          *     and print.
          */
-        post: operations["iki_server_api_storage_prepare_labels"];
+        post: operations["prepare_labels"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8078,7 +8078,7 @@ export interface paths {
          *     refused with 409 ``moves_plan_changed`` and what they'd do now. Needs Editor in the
          *     project of each container a record goes into or leaves.
          */
-        post: operations["iki_server_api_storage_move"];
+        post: operations["move"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8097,7 +8097,7 @@ export interface paths {
          * @description The containers you can read that aren't in another you can read: freezers, rooms,
          *     shelves, by HRID. ``project`` narrows them to one project's.
          */
-        get: operations["iki_server_api_storage_list_places"];
+        get: operations["list_places"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8118,7 +8118,7 @@ export interface paths {
          * @description By a link to it in Iki, its HRID, or a storable type's barcode, among the records you
          *     can read.
          */
-        get: operations["iki_server_api_storage_scan"];
+        get: operations["scan"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8141,7 +8141,7 @@ export interface paths {
          * @description Preview a box search, a destination, or the evidence for confirming a selected record.
          *     Each candidate names the record, project and placement that the caller may read.
          */
-        post: operations["iki_server_api_storage_scan_resolve_storage_scan"];
+        post: operations["resolve_storage_scan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8159,10 +8159,10 @@ export interface paths {
          * Teams you can see
          * @description Org Admins see every team; others see the teams they belong to.
          */
-        get: operations["iki_server_api_teams_list_teams"];
+        get: operations["list_teams"];
         put?: never;
         /** Create a team */
-        post: operations["iki_server_api_teams_create_team"];
+        post: operations["create_team"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8177,14 +8177,14 @@ export interface paths {
             cookie?: never;
         };
         /** A team */
-        get: operations["iki_server_api_teams_get_team"];
+        get: operations["get_team"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /** Rename, describe, archive or restore */
-        patch: operations["iki_server_api_teams_patch_team"];
+        patch: operations["patch_team"];
         trace?: never;
     };
     "/api/v1/teams/{team_id}/members": {
@@ -8195,7 +8195,7 @@ export interface paths {
             cookie?: never;
         };
         /** A team's members */
-        get: operations["iki_server_api_teams_list_members"];
+        get: operations["list_team_members"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8216,10 +8216,10 @@ export interface paths {
          * Add someone to a team
          * @description Refused while identity provider groups decide the team's members.
          */
-        put: operations["iki_server_api_teams_add_member"];
+        put: operations["add_member"];
         post?: never;
         /** Remove someone from a team */
-        delete: operations["iki_server_api_teams_remove_member"];
+        delete: operations["remove_team_member"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8238,7 +8238,7 @@ export interface paths {
          * Preview a proposed roster change
          * @description Shows changes in the person's effective roles and named open work without saving.
          */
-        post: operations["iki_server_api_teams_preview_member_change"];
+        post: operations["preview_member_change"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8257,7 +8257,7 @@ export interface paths {
          * Appoint or remove a Team Admin
          * @description Only Org Admins can change the role of an existing team member.
          */
-        put: operations["iki_server_api_teams_set_member_role"];
+        put: operations["set_member_role"];
         post?: never;
         delete?: never;
         options?: never;
@@ -8277,7 +8277,7 @@ export interface paths {
          * @description The IANA time zones pickers offer, in order: UTC, then each region's by name. Any
          *     IANA name is accepted where a time zone is set; these are the ones people choose from.
          */
-        get: operations["iki_server_api_projects_time_zones"];
+        get: operations["time_zones"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8297,7 +8297,7 @@ export interface paths {
          * Installed triggers
          * @description By name.
          */
-        get: operations["iki_server_api_triggers_list_triggers"];
+        get: operations["list_triggers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8317,13 +8317,13 @@ export interface paths {
          * Your uploads
          * @description Newest first.
          */
-        get: operations["iki_server_api_files_list_uploads"];
+        get: operations["list_uploads"];
         put?: never;
         /**
          * Start adding a file
          * @description Answers with the parts to send. An empty file needs none.
          */
-        post: operations["iki_server_api_files_start_upload"];
+        post: operations["start_upload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8338,7 +8338,7 @@ export interface paths {
             cookie?: never;
         };
         /** File upload and scan limits */
-        get: operations["iki_server_api_files_upload_limits"];
+        get: operations["upload_limits"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8355,14 +8355,14 @@ export interface paths {
             cookie?: never;
         };
         /** One of your uploads */
-        get: operations["iki_server_api_files_get_upload"];
+        get: operations["get_upload"];
         put?: never;
         post?: never;
         /**
          * Cancel an upload
          * @description What of it arrived is deleted. A finished upload stays as it is.
          */
-        delete: operations["iki_server_api_files_cancel_upload"];
+        delete: operations["cancel_upload"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8383,7 +8383,7 @@ export interface paths {
          *     ready after its malware scan, or fails if its bytes don't match the SHA-256.
          *     Finishing it again returns its current state.
          */
-        post: operations["iki_server_api_files_complete_upload"];
+        post: operations["complete_upload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8403,7 +8403,7 @@ export interface paths {
          * Sign an upload's parts again
          * @description New URLs, when the earlier ones expired before every part was sent.
          */
-        post: operations["iki_server_api_files_sign_parts"];
+        post: operations["sign_parts"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8421,7 +8421,7 @@ export interface paths {
          * Read one page of the deployment's usage journal
          * @description Requires the usage:read scope and a deployment-wide operator role.
          */
-        get: operations["iki_server_api_usage_usage_page"];
+        get: operations["usage_page"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8441,7 +8441,7 @@ export interface paths {
          * List or look up people
          * @description Org Admins can list everyone. Anyone signed in can look someone up by email.
          */
-        get: operations["iki_server_api_users_list_users"];
+        get: operations["list_users"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8458,7 +8458,7 @@ export interface paths {
             cookie?: never;
         };
         /** A person or service account */
-        get: operations["iki_server_api_users_get_user"];
+        get: operations["get_user"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8469,7 +8469,7 @@ export interface paths {
          * @description Deactivating someone ends their sessions at once. People provisioned over SCIM
          *     are activated and deactivated in the identity provider instead.
          */
-        patch: operations["iki_server_api_users_patch_user"];
+        patch: operations["patch_user"];
         trace?: never;
     };
     "/api/v1/users/{user_id}/org-roles": {
@@ -8480,12 +8480,12 @@ export interface paths {
             cookie?: never;
         };
         /** Someone's org roles */
-        get: operations["iki_server_api_users_get_org_roles"];
+        get: operations["get_org_roles"];
         /**
          * Set someone's org roles
          * @description Replaces the org roles. Service accounts can't be Org Admins.
          */
-        put: operations["iki_server_api_users_put_org_roles"];
+        put: operations["put_org_roles"];
         post?: never;
         delete?: never;
         options?: never;
@@ -8504,7 +8504,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Sign someone out everywhere */
-        delete: operations["iki_server_api_users_end_sessions"];
+        delete: operations["end_sessions"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8525,7 +8525,7 @@ export interface paths {
          *     why; the audit log keeps it. Another Org Admin unlocks theirs, signed in to Iki's web
          *     app: no token, app or AI agent can.
          */
-        post: operations["iki_server_api_signatures_unlock_signing"];
+        post: operations["unlock_signing"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8543,7 +8543,7 @@ export interface paths {
          * The events webhooks can receive
          * @description By type.
          */
-        get: operations["iki_server_api_webhooks_webhook_events"];
+        get: operations["webhook_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8563,7 +8563,7 @@ export interface paths {
          * Supported webhook payload versions
          * @description Oldest first. A subscription can move to any newer version in this list.
          */
-        get: operations["iki_server_api_webhooks_webhook_payload_versions"];
+        get: operations["webhook_payload_versions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8580,7 +8580,7 @@ export interface paths {
             cookie?: never;
         };
         /** Who may add webhooks */
-        get: operations["iki_server_api_webhooks_webhook_policy"];
+        get: operations["webhook_policy"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8590,7 +8590,7 @@ export interface paths {
          * Choose who may add webhooks
          * @description Off: only Org Admins add webhooks, and project webhooks stop sending.
          */
-        patch: operations["iki_server_api_webhooks_change_webhook_policy"];
+        patch: operations["change_webhook_policy"];
         trace?: never;
     };
     "/api/v1/webhooks": {
@@ -8601,10 +8601,10 @@ export interface paths {
             cookie?: never;
         };
         /** The organization's webhooks */
-        get: operations["iki_server_api_webhooks_org_webhooks"];
+        get: operations["org_webhooks"];
         put?: never;
         /** Add an organization webhook */
-        post: operations["iki_server_api_webhooks_create_org_webhook"];
+        post: operations["create_org_webhook"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8619,18 +8619,18 @@ export interface paths {
             cookie?: never;
         };
         /** A webhook */
-        get: operations["iki_server_api_webhooks_get_webhook"];
+        get: operations["get_webhook"];
         put?: never;
         post?: never;
         /**
          * Delete a webhook
          * @description Its delivery log goes with it.
          */
-        delete: operations["iki_server_api_webhooks_delete_webhook"];
+        delete: operations["delete_webhook"];
         options?: never;
         head?: never;
         /** Change or turn off a webhook */
-        patch: operations["iki_server_api_webhooks_patch_webhook"];
+        patch: operations["patch_webhook"];
         trace?: never;
     };
     "/api/v1/webhooks/{webhook_id}/deliveries": {
@@ -8644,7 +8644,7 @@ export interface paths {
          * What was sent, newest first
          * @description Kept 30 days.
          */
-        get: operations["iki_server_api_webhooks_deliveries"];
+        get: operations["deliveries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8661,7 +8661,7 @@ export interface paths {
             cookie?: never;
         };
         /** One delivery, with the body sent */
-        get: operations["iki_server_api_webhooks_get_delivery"];
+        get: operations["get_delivery"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8683,7 +8683,7 @@ export interface paths {
          * Send a delivery again
          * @description The same message (same webhook-id and body), signed afresh.
          */
-        post: operations["iki_server_api_webhooks_redeliver"];
+        post: operations["redeliver"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8700,7 +8700,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Send a test message */
-        post: operations["iki_server_api_webhooks_ping"];
+        post: operations["ping"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8721,7 +8721,7 @@ export interface paths {
          * @description A new secret, shown only now. For a day, messages carry signatures from both, so
          *     you can update your receiver without missing any.
          */
-        post: operations["iki_server_api_webhooks_rotate_secret"];
+        post: operations["rotate_secret"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8739,7 +8739,7 @@ export interface paths {
          * Workflow runs you can read
          * @description Newest first. `GET /runs?workflow_run=` lists a workflow run's runs.
          */
-        get: operations["iki_server_api_workflows_list_workflow_runs"];
+        get: operations["list_workflow_runs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8760,7 +8760,7 @@ export interface paths {
          * @description By its ID or HRID (WF-000123). Its live updates come from
          *     `GET /workflow-runs/{ref}/events`: `workflow` when it or a step changes.
          */
-        get: operations["iki_server_api_workflows_get_workflow_run"];
+        get: operations["get_workflow_run"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8783,7 +8783,7 @@ export interface paths {
          * @description No further step starts, and its running steps' runs are cancelled, as
          *     `POST /runs/{ref}/cancel` would. It ends cancelled once they have.
          */
-        post: operations["iki_server_api_workflows_cancel_workflow_run"];
+        post: operations["cancel_workflow_run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8806,7 +8806,7 @@ export interface paths {
          *     over with their runs and results; the rest run again, and approvals are asked again. Only
          *     a workflow run that failed or was cancelled is re-run, by whoever may start it.
          */
-        post: operations["iki_server_api_workflows_rerun_workflow_run"];
+        post: operations["rerun_workflow_run"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8827,7 +8827,7 @@ export interface paths {
          * @description The step starts, as whoever started the workflow. Someone with its approval's role in
          *     the project may, other than whoever started it, and only in the web app.
          */
-        post: operations["iki_server_api_workflows_approve_workflow_step"];
+        post: operations["approve_workflow_step"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8848,7 +8848,7 @@ export interface paths {
          * @description The step doesn't run, and the workflow fails; whoever started it is told why. As
          *     approving, someone with the role, other than whoever started it, in the web app.
          */
-        post: operations["iki_server_api_workflows_decline_workflow_step"];
+        post: operations["decline_workflow_step"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8866,7 +8866,7 @@ export interface paths {
          * Installed workflows
          * @description Every workflow installed plugins provide, in name order.
          */
-        get: operations["iki_server_api_workflows_list_workflows"];
+        get: operations["list_workflows"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8883,7 +8883,7 @@ export interface paths {
             cookie?: never;
         };
         /** A workflow */
-        get: operations["iki_server_api_workflows_get_workflow"];
+        get: operations["get_workflow"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8908,7 +8908,7 @@ export interface paths {
          *     first steps are launched before it answers; each later one once those it takes from
          *     have succeeded.
          */
-        post: operations["iki_server_api_workflows_start_workflow"];
+        post: operations["start_workflow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -39801,7 +39801,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    iki_server_api_runs_list_actions: {
+    list_actions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -39869,7 +39869,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_get_action: {
+    get_action: {
         parameters: {
             query?: never;
             header?: never;
@@ -39941,7 +39941,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_output_review: {
+    output_review: {
         parameters: {
             query: {
                 project: string;
@@ -40015,7 +40015,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_launch_run: {
+    launch_run: {
         parameters: {
             query?: never;
             header?: never;
@@ -40102,7 +40102,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_launch_runs: {
+    launch_runs: {
         parameters: {
             query?: never;
             header?: never;
@@ -40189,7 +40189,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_check_run: {
+    check_run: {
         parameters: {
             query?: never;
             header?: never;
@@ -40276,7 +40276,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_apps_check_app: {
+    check_app: {
         parameters: {
             query?: never;
             header?: never;
@@ -40352,7 +40352,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_apps_create_app_draft: {
+    create_app_draft: {
         parameters: {
             query?: never;
             header?: never;
@@ -40428,7 +40428,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_apps_get_app_draft: {
+    get_app_draft: {
         parameters: {
             query?: never;
             header?: never;
@@ -40500,7 +40500,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_apps_app_guide: {
+    app_guide: {
         parameters: {
             query?: never;
             header?: never;
@@ -40537,6 +40537,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -40552,7 +40561,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_recovery_backup_health_status: {
+    backup_health_status: {
         parameters: {
             query?: never;
             header?: never;
@@ -40589,6 +40598,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -40604,7 +40622,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_list_batches: {
+    list_batches: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -40674,7 +40692,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_get_batch: {
+    get_batch: {
         parameters: {
             query?: never;
             header?: never;
@@ -40746,7 +40764,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_cancel_batch: {
+    cancel_batch: {
         parameters: {
             query?: never;
             header?: never;
@@ -40833,7 +40851,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_get_export: {
+    get_export: {
         parameters: {
             query?: never;
             header?: never;
@@ -40905,7 +40923,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_download_export: {
+    download_export: {
         parameters: {
             query?: never;
             header?: never;
@@ -40975,7 +40993,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_calculations_list_calculations: {
+    list_calculations: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -41041,7 +41059,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_collections_create_collection: {
+    create_collection: {
         parameters: {
             query?: never;
             header?: never;
@@ -41117,7 +41135,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_collections_freeze_collection: {
+    freeze_collection: {
         parameters: {
             query?: never;
             header?: {
@@ -41229,7 +41247,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_search_comments: {
+    search_comments: {
         parameters: {
             query: {
                 /** @description From the previous page's next_cursor. */
@@ -41299,7 +41317,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_get_comment_thread: {
+    get_comment_thread: {
         parameters: {
             query?: never;
             header?: never;
@@ -41373,7 +41391,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_set_comment_thread_state: {
+    set_comment_thread_state: {
         parameters: {
             query?: never;
             header?: {
@@ -41485,7 +41503,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_list_comment_messages: {
+    list_comment_messages: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -41562,7 +41580,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_reply_to_comment_thread: {
+    reply_to_comment_thread: {
         parameters: {
             query?: never;
             header?: never;
@@ -41651,7 +41669,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_delete_comment_message: {
+    delete_comment_message: {
         parameters: {
             query?: never;
             header?: {
@@ -41760,7 +41778,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_edit_comment_message: {
+    edit_comment_message: {
         parameters: {
             query?: never;
             header?: {
@@ -41873,7 +41891,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_list_comment_message_history: {
+    list_comment_message_history: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -41951,7 +41969,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_components_list_components: {
+    list_components: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -42017,7 +42035,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_components_component_entities: {
+    component_entities: {
         parameters: {
             query?: never;
             header?: never;
@@ -42104,7 +42122,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_costs_list_budgets: {
+    list_budgets: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -42170,7 +42188,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_costs_create_budget: {
+    create_budget: {
         parameters: {
             query?: never;
             header?: never;
@@ -42246,7 +42264,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_costs_delete_budget: {
+    delete_budget: {
         parameters: {
             query?: never;
             header?: never;
@@ -42327,7 +42345,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_costs_update_budget: {
+    update_budget: {
         parameters: {
             query?: never;
             header?: never;
@@ -42414,7 +42432,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_list_rules_to_approve: {
+    list_rules_to_approve: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -42480,7 +42498,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_costs_org_costs: {
+    org_costs: {
         parameters: {
             query?: {
                 /** @description The first day, in UTC. The first of this month unless given. */
@@ -42547,7 +42565,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_costs_org_cost_records: {
+    org_cost_records: {
         parameters: {
             query?: {
                 /** @description The first day, in UTC. The first of this month unless given. */
@@ -42613,7 +42631,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_list_image_bindings: {
+    list_image_bindings: {
         parameters: {
             query?: never;
             header?: never;
@@ -42650,6 +42668,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -42665,7 +42692,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_compute_overview: {
+    compute_overview: {
         parameters: {
             query?: never;
             header?: never;
@@ -42702,6 +42729,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -42717,7 +42753,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_quota_scopes: {
+    quota_scopes: {
         parameters: {
             query: {
                 /** @description From the previous page's next_cursor. */
@@ -42788,7 +42824,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_list_quotas: {
+    list_quotas: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -42854,7 +42890,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_create_quota: {
+    create_quota: {
         parameters: {
             query?: never;
             header?: never;
@@ -42930,7 +42966,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_delete_quota: {
+    delete_quota: {
         parameters: {
             query?: never;
             header?: never;
@@ -43011,7 +43047,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_update_quota: {
+    update_quota: {
         parameters: {
             query?: never;
             header?: never;
@@ -43098,7 +43134,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_list_registrations: {
+    list_worker_registrations: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -43164,7 +43200,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_create_registration: {
+    create_registration: {
         parameters: {
             query?: never;
             header?: never;
@@ -43240,7 +43276,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_approve_token_workers: {
+    approve_token_workers: {
         parameters: {
             query?: never;
             header?: never;
@@ -43327,7 +43363,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_revoke_registration: {
+    revoke_registration: {
         parameters: {
             query?: never;
             header?: never;
@@ -43414,7 +43450,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_setups_list_setups: {
+    list_setups: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -43483,7 +43519,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_setups_create_setup: {
+    create_setup: {
         parameters: {
             query?: never;
             header?: never;
@@ -43559,7 +43595,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_setups_get_setup: {
+    get_setup: {
         parameters: {
             query?: never;
             header?: never;
@@ -43631,90 +43667,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_setups_approve_setup: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ref: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SetupBuildOut"];
-                };
-            };
-            /** @description Not signed in, or the token isn't one Iki gave. */
-            401: {
-                headers: {
-                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem401"];
-                };
-            };
-            /** @description Signed in, but not allowed to: `code` says why. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem403"];
-                };
-            };
-            /** @description There's no such thing, or you can't see it. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem404"];
-                };
-            };
-            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
-            409: {
-                headers: {
-                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
-                    "Retry-After"?: number;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem409"];
-                };
-            };
-            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem422"];
-                };
-            };
-            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
-            429: {
-                headers: {
-                    RateLimit: components["headers"]["RateLimit"];
-                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
-                    "Retry-After": components["headers"]["Retry-After"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem429"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    iki_server_api_setups_cancel_setup: {
+    approve_setup: {
         parameters: {
             query?: never;
             header?: never;
@@ -43797,7 +43750,90 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_setups_setup_log: {
+    cancel_setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupBuildOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Refused by one of Iki's rules, or in conflict with what's recorded. */
+            409: {
+                headers: {
+                    /** @description How many seconds to wait before asking again (RFC 9110), with `file_scanning`. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem409"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setup_log: {
         parameters: {
             query?: {
                 offset?: number;
@@ -43871,7 +43907,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_setups_retire_setup: {
+    retire_setup: {
         parameters: {
             query?: never;
             header?: never;
@@ -43954,7 +43990,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_list_slurm_clusters: {
+    list_slurm_clusters: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -44020,7 +44056,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_list_slurm_accounts: {
+    list_slurm_accounts: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -44097,7 +44133,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_set_slurm_account: {
+    set_slurm_account: {
         parameters: {
             query?: never;
             header?: never;
@@ -44185,7 +44221,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_clear_slurm_account: {
+    clear_slurm_account: {
         parameters: {
             query?: never;
             header?: never;
@@ -44267,7 +44303,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_setups_list_volumes: {
+    list_volumes: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -44333,7 +44369,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_list_worker_federations: {
+    list_worker_federations: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -44399,7 +44435,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_create_worker_federation: {
+    create_worker_federation: {
         parameters: {
             query?: never;
             header?: never;
@@ -44475,7 +44511,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_revoke_worker_federation: {
+    revoke_worker_federation: {
         parameters: {
             query?: never;
             header?: never;
@@ -44558,7 +44594,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_worker_fleet: {
+    worker_fleet: {
         parameters: {
             query?: never;
             header?: never;
@@ -44595,6 +44631,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -44610,7 +44655,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_set_worker_fleet: {
+    set_worker_fleet: {
         parameters: {
             query?: never;
             header?: never;
@@ -44686,7 +44731,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_list_workers: {
+    list_workers: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -44756,7 +44801,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_change_worker: {
+    change_worker: {
         parameters: {
             query?: never;
             header?: never;
@@ -44843,7 +44888,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_approve_worker: {
+    approve_worker: {
         parameters: {
             query?: never;
             header?: never;
@@ -44930,7 +44975,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_reject_worker: {
+    reject_worker: {
         parameters: {
             query?: never;
             header?: never;
@@ -45017,7 +45062,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_compute_revoke_worker: {
+    revoke_worker: {
         parameters: {
             query?: never;
             header?: never;
@@ -45104,7 +45149,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_deployment_calendar: {
+    deployment_calendar: {
         parameters: {
             query?: never;
             header?: never;
@@ -45141,6 +45186,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -45156,7 +45210,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_change_deployment_calendar: {
+    change_deployment_calendar: {
         parameters: {
             query?: never;
             header?: never;
@@ -45232,7 +45286,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_deployment_deployment_preflight: {
+    deployment_preflight: {
         parameters: {
             query?: never;
             header?: never;
@@ -45308,7 +45362,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_list_entities: {
+    list_entities: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -45387,7 +45441,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_create_entity: {
+    create_entity: {
         parameters: {
             query?: never;
             header?: never;
@@ -45472,7 +45526,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_work_assign: {
+    assign: {
         parameters: {
             query?: never;
             header?: never;
@@ -45568,7 +45622,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_count_entities: {
+    count_entities: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -45631,7 +45685,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_lookup_entities: {
+    lookup_entities: {
         parameters: {
             query: {
                 /** @description From the previous page's next_cursor. */
@@ -45704,7 +45758,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_search_entities: {
+    search_entities: {
         parameters: {
             query?: never;
             header?: never;
@@ -45780,7 +45834,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_search_csv: {
+    search_csv: {
         parameters: {
             query?: {
                 /** @description Only these types and their subtypes: repeat it for several. With one, ``where`` and ``columns`` may name its fields; with several, only those every entity has. */
@@ -45864,7 +45918,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_get_entity: {
+    get_entity: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -45949,7 +46003,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_patch_entity: {
+    patch_entity: {
         parameters: {
             query?: never;
             header?: {
@@ -46061,7 +46115,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_amounts_split: {
+    split: {
         parameters: {
             query?: never;
             header?: never;
@@ -46148,7 +46202,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_amounts_get_amount: {
+    get_amount: {
         parameters: {
             query?: never;
             header?: never;
@@ -46222,7 +46276,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_amounts_adjust: {
+    adjust: {
         parameters: {
             query?: never;
             header?: {
@@ -46336,7 +46390,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_amounts_draw: {
+    draw: {
         parameters: {
             query?: never;
             header?: never;
@@ -46423,7 +46477,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_amounts_list_movements: {
+    list_movements: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -46500,7 +46554,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_amounts_transfer: {
+    transfer: {
         parameters: {
             query?: never;
             header?: never;
@@ -46587,7 +46641,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_apps_entity_apps: {
+    entity_apps: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -46664,7 +46718,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_list_bundle_origins: {
+    list_bundle_origins: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -46741,7 +46795,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_list_comment_audit: {
+    list_comment_audit: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -46821,7 +46875,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_list_comment_people: {
+    list_comment_people: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -46901,7 +46955,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_list_comment_threads: {
+    list_comment_threads: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -46980,7 +47034,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_open_comment_thread: {
+    open_comment_thread: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -47071,7 +47125,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_trails_list_contributors: {
+    list_contributors: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -47150,7 +47204,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_graph_downstream: {
+    downstream: {
         parameters: {
             query?: {
                 /** @description Whose record, when an entry's ID or HRID names several (ADR 0115). */
@@ -47237,7 +47291,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_graph_downstream_csv: {
+    downstream_csv: {
         parameters: {
             query?: {
                 /** @description Whose record, when an entry's ID or HRID names several (ADR 0115). */
@@ -47320,7 +47374,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_export_entity: {
+    export_entity: {
         parameters: {
             query: {
                 /** @description Which file, as its type's `exports` list them. */
@@ -47420,7 +47474,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_folders_list_record_folders: {
+    list_record_folders: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -47499,7 +47553,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_graph_get_graph: {
+    get_graph: {
         parameters: {
             query?: {
                 /** @description Whose record, when an entry's ID or HRID names several (ADR 0115). */
@@ -47580,7 +47634,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_hold_entity: {
+    hold_entity: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -47694,7 +47748,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_lift_entity_hold: {
+    lift_entity_hold: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -47808,7 +47862,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_review_hold: {
+    review_hold: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -47923,7 +47977,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_trails_list_imported_history: {
+    list_imported_history: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -48004,7 +48058,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_get_location: {
+    get_location: {
         parameters: {
             query?: never;
             header?: never;
@@ -48076,7 +48130,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_list_events: {
+    list_events: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -48153,7 +48207,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_list_makings: {
+    list_makings: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -48230,7 +48284,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_move_entity: {
+    move_entity: {
         parameters: {
             query?: never;
             header?: {
@@ -48342,7 +48396,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_list_notebook_file_sources: {
+    list_notebook_file_sources: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -48419,7 +48473,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_get_notebook_result_source: {
+    get_notebook_result_source: {
         parameters: {
             query?: never;
             header?: never;
@@ -48491,7 +48545,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_trails_list_organization_events: {
+    list_organization_events: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -48572,7 +48626,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_list_origins: {
+    list_origins: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -48649,7 +48703,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_record_pages_record_overview: {
+    record_overview: {
         parameters: {
             query?: never;
             header?: never;
@@ -48721,7 +48775,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_record_pages_record_page: {
+    record_page: {
         parameters: {
             query?: {
                 /** @description Whose record, when an entry's HRID names several. */
@@ -48796,7 +48850,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_list_entity_projects: {
+    list_entity_projects: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -48873,7 +48927,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_link_entity: {
+    link_entity: {
         parameters: {
             query?: never;
             header?: never;
@@ -48966,7 +49020,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_unlink_entity: {
+    unlink_entity: {
         parameters: {
             query?: never;
             header?: never;
@@ -49048,7 +49102,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_get_provenance: {
+    get_provenance: {
         parameters: {
             query?: never;
             header?: never;
@@ -49122,7 +49176,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_list_receipts: {
+    list_receipts: {
         parameters: {
             query?: never;
             header?: never;
@@ -49194,7 +49248,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_start_receipt: {
+    start_receipt: {
         parameters: {
             query?: never;
             header?: never;
@@ -49277,7 +49331,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_requests_get_request: {
+    get_request: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -49351,7 +49405,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_request_lines_list_sent_in: {
+    list_sent_in: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -49428,7 +49482,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_request_lines_list_lines: {
+    list_lines: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -49506,7 +49560,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_request_lines_set_line_state: {
+    set_line_state: {
         parameters: {
             query?: never;
             header?: never;
@@ -49593,7 +49647,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_reviews_get_review_assignments: {
+    get_review_assignments: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -49667,7 +49721,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_reviews_put_review_assignment: {
+    put_review_assignment: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -49780,7 +49834,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_reviews_list_eligible_reviewers: {
+    list_eligible_reviewers: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -49861,7 +49915,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_list_revisions: {
+    list_revisions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -49943,7 +49997,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_trails_trail_csv: {
+    trail_csv: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -50017,7 +50071,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_get_revision: {
+    get_revision: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -50093,7 +50147,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_signatures_list_signatures: {
+    list_signatures: {
         parameters: {
             query?: {
                 /** @description Check each signature again, now. */
@@ -50169,7 +50223,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_signatures_start_signing: {
+    start_signing: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -50281,7 +50335,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_set_entity_state: {
+    set_entity_state: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -50396,7 +50450,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_requests_submit_request: {
+    submit_request: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -50510,7 +50564,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_work_take: {
+    take: {
         parameters: {
             query?: never;
             header?: {
@@ -50622,7 +50676,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_graph_upstream: {
+    upstream: {
         parameters: {
             query?: {
                 /** @description Whose record, when an entry's ID or HRID names several (ADR 0115). */
@@ -50709,7 +50763,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_graph_upstream_csv: {
+    upstream_csv: {
         parameters: {
             query?: {
                 /** @description Whose record, when an entry's ID or HRID names several (ADR 0115). */
@@ -50792,7 +50846,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notifications_watch: {
+    watch: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -50866,7 +50920,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notifications_choose_watch: {
+    choose_watch: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -50955,7 +51009,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_record_exports_list_record_exports: {
+    list_record_exports: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -51021,7 +51075,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_record_exports_start_record_export: {
+    start_record_export: {
         parameters: {
             query?: never;
             header?: never;
@@ -51106,7 +51160,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_record_exports_get_record_export: {
+    get_record_export: {
         parameters: {
             query?: never;
             header?: never;
@@ -51178,7 +51232,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_record_exports_download_record_export: {
+    download_record_export: {
         parameters: {
             query?: never;
             header?: never;
@@ -51248,7 +51302,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_record_exports_record_export_content_url: {
+    record_export_content_url: {
         parameters: {
             query?: never;
             header?: never;
@@ -51320,7 +51374,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_list_types: {
+    list_types: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -51386,7 +51440,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_get_type: {
+    get_type: {
         parameters: {
             query?: never;
             header?: never;
@@ -51458,7 +51512,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_get_type_flow: {
+    get_type_flow: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -51534,7 +51588,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_sheets_import_template: {
+    import_template: {
         parameters: {
             query?: never;
             header?: never;
@@ -51606,7 +51660,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_get_entry: {
+    get_entry: {
         parameters: {
             query?: never;
             header?: never;
@@ -51680,7 +51734,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_patch_entry: {
+    patch_entry: {
         parameters: {
             query?: never;
             header?: {
@@ -51792,7 +51846,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_add_entry_record: {
+    add_entry_record: {
         parameters: {
             query?: never;
             header?: never;
@@ -51888,7 +51942,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_list_entry_revisions: {
+    list_entry_revisions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -51969,7 +52023,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_get_entry_revision: {
+    get_entry_revision: {
         parameters: {
             query?: never;
             header?: never;
@@ -52042,7 +52096,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_supersede_entry: {
+    supersede_entry: {
         parameters: {
             query?: never;
             header?: {
@@ -52154,7 +52208,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_list_files: {
+    list_files: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -52242,7 +52296,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_count_files: {
+    count_files: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -52315,7 +52369,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_file_formats: {
+    file_formats: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -52392,7 +52446,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_get_file: {
+    get_file: {
         parameters: {
             query?: never;
             header?: never;
@@ -52464,10 +52518,10 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_list_file_actions: {
+    list_file_actions: {
         parameters: {
             query: {
-                project_id: string;
+                project: string;
                 /** @description From the previous page's next_cursor. */
                 cursor?: string | null;
                 /** @description Items per page. */
@@ -52542,7 +52596,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_download_file: {
+    download_file: {
         parameters: {
             query?: never;
             header?: never;
@@ -52634,7 +52688,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_file_content_url: {
+    file_content_url: {
         parameters: {
             query?: never;
             header?: never;
@@ -52728,7 +52782,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_set_draft_discard: {
+    set_draft_discard: {
         parameters: {
             query?: never;
             header?: never;
@@ -52813,7 +52867,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_file_records: {
+    file_records: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -52890,7 +52944,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_file_runs: {
+    file_runs: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -52967,7 +53021,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_file_samples: {
+    file_samples: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -53044,7 +53098,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_installed_formats: {
+    installed_formats: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -53110,7 +53164,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_helm_read_helm: {
+    read_helm: {
         parameters: {
             query?: never;
             header?: never;
@@ -53186,7 +53240,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_get_import: {
+    get_bundle_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -53258,7 +53312,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_discard_import: {
+    discard_bundle_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -53339,7 +53393,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_apply_import: {
+    apply_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -53426,7 +53480,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_complete_import: {
+    complete_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -53518,7 +53572,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_import_entities: {
+    import_entities: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -53598,7 +53652,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_sign_import_parts: {
+    sign_import_parts: {
         parameters: {
             query?: never;
             header?: never;
@@ -53685,7 +53739,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_import_people: {
+    import_people: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -53764,7 +53818,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_set_people_mapping: {
+    set_people_mapping: {
         parameters: {
             query?: never;
             header?: never;
@@ -53851,7 +53905,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_remove_people_mapping: {
+    remove_people_mapping: {
         parameters: {
             query?: never;
             header?: never;
@@ -53934,7 +53988,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_inspection_get_inspection: {
+    get_inspection: {
         parameters: {
             query?: never;
             header?: never;
@@ -54006,7 +54060,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_inspection_download_inspection: {
+    download_inspection: {
         parameters: {
             query?: never;
             header?: never;
@@ -54076,7 +54130,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_inspection_inspection_content_url: {
+    inspection_content_url: {
         parameters: {
             query?: never;
             header?: never;
@@ -54148,7 +54202,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_list_lab_roles: {
+    list_lab_roles: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -54214,7 +54268,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_lists_list_lists: {
+    list_lists: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -54284,7 +54338,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_lists_get_list: {
+    get_list: {
         parameters: {
             query?: {
                 /** @description A project you read, by ID: its registry's lists, which its records pick from. */
@@ -54361,7 +54415,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_lists_list_options: {
+    list_options: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -54452,7 +54506,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_lists_add_option: {
+    add_option: {
         parameters: {
             query?: {
                 /** @description A project you read, by ID: its registry's lists, which its records pick from. */
@@ -54544,7 +54598,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_lists_get_option: {
+    get_option: {
         parameters: {
             query?: {
                 /** @description A project you read, by ID: its registry's lists, which its records pick from. */
@@ -54624,7 +54678,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_lists_patch_option: {
+    patch_option: {
         parameters: {
             query?: {
                 /** @description A project you read, by ID: its registry's lists, which its records pick from. */
@@ -54742,7 +54796,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_lists_archive_option: {
+    archive_option: {
         parameters: {
             query?: {
                 /** @description A project you read, by ID: its registry's lists, which its records pick from. */
@@ -54860,7 +54914,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_lists_move_references: {
+    move_references: {
         parameters: {
             query?: never;
             header?: never;
@@ -54948,7 +55002,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_lists_restore_option: {
+    restore_option: {
         parameters: {
             query?: {
                 /** @description A project you read, by ID: its registry's lists, which its records pick from. */
@@ -55066,7 +55120,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_lists_supersede_option: {
+    supersede_option: {
         parameters: {
             query?: {
                 /** @description A project you read, by ID: its registry's lists, which its records pick from. */
@@ -55184,7 +55238,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_lists_reorder_list: {
+    reorder_list: {
         parameters: {
             query?: {
                 /** @description A project you read, by ID: its registry's lists, which its records pick from. */
@@ -55296,7 +55350,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_me_me: {
+    me: {
         parameters: {
             query?: never;
             header?: never;
@@ -55333,6 +55387,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -55348,7 +55411,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notifications_notification_settings: {
+    notification_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -55385,6 +55448,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -55400,7 +55472,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notifications_change_notification_settings: {
+    change_notification_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -55476,7 +55548,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_work_list_open_work_items: {
+    list_open_work_items: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -55550,7 +55622,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_reviews_list_my_review_assignments: {
+    list_my_review_assignments: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -55617,7 +55689,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_signatures_my_signing: {
+    my_signing: {
         parameters: {
             query?: never;
             header?: never;
@@ -55654,6 +55726,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -55669,7 +55750,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_work_list_work_items: {
+    list_work_items: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -55743,7 +55824,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_list_move_imports: {
+    list_move_imports: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -55809,7 +55890,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_import_move: {
+    import_move: {
         parameters: {
             query?: never;
             header?: never;
@@ -55894,7 +55975,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_get_move_import: {
+    get_move_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -55966,7 +56047,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_abandon_move_import: {
+    abandon_move_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -56053,7 +56134,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_apply_move_import: {
+    apply_move_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -56140,7 +56221,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_set_move_people_mapping: {
+    set_move_people_mapping: {
         parameters: {
             query?: never;
             header?: never;
@@ -56227,7 +56308,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_remove_move_people_mapping: {
+    remove_move_people_mapping: {
         parameters: {
             query?: never;
             header?: never;
@@ -56310,7 +56391,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_move_receipt: {
+    move_receipt: {
         parameters: {
             query?: never;
             header?: never;
@@ -56384,7 +56465,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_retry_move_import: {
+    retry_move_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -56467,7 +56548,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_list_moves: {
+    list_moves: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -56533,7 +56614,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_start_move: {
+    start_move: {
         parameters: {
             query?: never;
             header?: never;
@@ -56609,7 +56690,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_get_move: {
+    get_move: {
         parameters: {
             query?: never;
             header?: never;
@@ -56681,7 +56762,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_abandon_move: {
+    abandon_move: {
         parameters: {
             query?: never;
             header?: never;
@@ -56768,7 +56849,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_end_move: {
+    end_move: {
         parameters: {
             query?: never;
             header?: never;
@@ -56855,7 +56936,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_moves_move_manifest: {
+    move_manifest: {
         parameters: {
             query?: never;
             header?: never;
@@ -56927,7 +57008,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_get_notebook_amendments: {
+    get_notebook_amendments: {
         parameters: {
             query?: never;
             header?: never;
@@ -56999,7 +57080,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_start_notebook_amendment: {
+    start_notebook_amendment: {
         parameters: {
             query?: never;
             header?: {
@@ -57111,7 +57192,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_checkpoint_notebook: {
+    checkpoint_notebook: {
         parameters: {
             query?: never;
             header?: {
@@ -57223,7 +57304,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_list_notebook_children: {
+    list_notebook_children: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -57300,7 +57381,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_get_notebook_draft: {
+    get_notebook_draft: {
         parameters: {
             query?: never;
             header?: never;
@@ -57374,7 +57455,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_save_notebook_draft: {
+    save_notebook_draft: {
         parameters: {
             query?: {
                 changes_only?: boolean;
@@ -57488,7 +57569,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_list_notebook_edits: {
+    list_notebook_edits: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -57565,7 +57646,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_get_notebook_edit: {
+    get_notebook_edit: {
         parameters: {
             query?: never;
             header?: never;
@@ -57638,7 +57719,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_attach_notebook_file: {
+    attach_notebook_file: {
         parameters: {
             query?: never;
             header?: {
@@ -57750,7 +57831,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_list_notebook_file_records: {
+    list_notebook_file_records: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -57830,7 +57911,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_list_notebook_file_versions: {
+    list_notebook_file_versions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -57908,7 +57989,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_get_notebook_protocol_run: {
+    get_notebook_protocol_run: {
         parameters: {
             query?: {
                 revision?: number | null;
@@ -57984,7 +58065,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_finish_notebook_protocol_steps: {
+    finish_notebook_protocol_steps: {
         parameters: {
             query?: never;
             header?: {
@@ -58096,7 +58177,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_record_notebook_protocol_step: {
+    record_notebook_protocol_step: {
         parameters: {
             query?: never;
             header?: {
@@ -58209,7 +58290,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_notebook_references_out: {
+    notebook_references_out: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -58288,7 +58369,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_check_notebook_result_table: {
+    check_notebook_result_table: {
         parameters: {
             query?: never;
             header?: never;
@@ -58375,7 +58456,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_get_notebook_result_columns: {
+    get_notebook_result_columns: {
         parameters: {
             query: {
                 type: string;
@@ -58449,7 +58530,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_get_notebook_result_table: {
+    get_notebook_result_table: {
         parameters: {
             query?: never;
             header?: never;
@@ -58522,7 +58603,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_submit_notebook_result_table: {
+    submit_notebook_result_table: {
         parameters: {
             query?: never;
             header?: {
@@ -58633,10 +58714,10 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_preview_notebook_copy: {
+    preview_notebook_copy: {
         parameters: {
             query: {
-                project_id: string;
+                project: string;
                 section_date: string;
             };
             header?: never;
@@ -58709,7 +58790,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_start_notebook_from: {
+    start_notebook_from: {
         parameters: {
             query?: never;
             header?: never;
@@ -58797,7 +58878,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebook_steps_list_step_work: {
+    list_step_work: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -58874,7 +58955,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_list_notebook_used_by: {
+    list_notebook_used_by: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -58951,7 +59032,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_preview_notebook_working_tables: {
+    preview_notebook_working_tables: {
         parameters: {
             query?: never;
             header?: never;
@@ -59038,10 +59119,10 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_get_notebook_protocol_version: {
+    get_notebook_protocol_version: {
         parameters: {
             query?: {
-                project_id?: string | null;
+                project?: string | null;
             };
             header?: never;
             path: {
@@ -59114,7 +59195,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_edit_notebook_protocol_version: {
+    edit_notebook_protocol_version: {
         parameters: {
             query?: never;
             header?: {
@@ -59226,7 +59307,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_set_notebook_protocol_publication: {
+    set_notebook_protocol_publication: {
         parameters: {
             query?: never;
             header?: {
@@ -59338,7 +59419,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_start_notebook_from_protocol: {
+    start_notebook_from_protocol: {
         parameters: {
             query?: never;
             header?: never;
@@ -59425,10 +59506,10 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_list_notebook_protocols: {
+    list_notebook_protocols: {
         parameters: {
             query: {
-                project_id: string;
+                project: string;
                 /** @description From the previous page's next_cursor. */
                 cursor?: string | null;
                 /** @description Items per page. */
@@ -59492,7 +59573,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_create_notebook_protocol: {
+    create_notebook_protocol: {
         parameters: {
             query?: never;
             header?: never;
@@ -59568,10 +59649,10 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_get_notebook_protocol: {
+    get_notebook_protocol: {
         parameters: {
             query?: {
-                project_id?: string | null;
+                project?: string | null;
             };
             header?: never;
             path: {
@@ -59644,7 +59725,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_edit_notebook_protocol: {
+    edit_notebook_protocol: {
         parameters: {
             query?: never;
             header?: {
@@ -59756,14 +59837,14 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_list_notebook_protocol_versions: {
+    list_notebook_protocol_versions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
-                project_id?: string | null;
+                project?: string | null;
             };
             header?: never;
             path: {
@@ -59834,7 +59915,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_protocols_create_notebook_protocol_version: {
+    create_notebook_protocol_version: {
         parameters: {
             query?: never;
             header?: never;
@@ -59921,7 +60002,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_list_notebook_mentions: {
+    list_notebook_mentions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -59998,10 +60079,10 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebook_templates_list_notebook_templates: {
+    list_notebook_templates: {
         parameters: {
             query: {
-                project_id: string;
+                project: string;
                 /** @description From the previous page's next_cursor. */
                 cursor?: string | null;
                 /** @description Items per page. */
@@ -60067,7 +60148,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebook_templates_create_notebook_template: {
+    create_notebook_template: {
         parameters: {
             query?: never;
             header?: never;
@@ -60143,10 +60224,10 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebook_templates_get_notebook_template: {
+    get_notebook_template: {
         parameters: {
             query?: {
-                project_id?: string | null;
+                project?: string | null;
             };
             header?: never;
             path: {
@@ -60219,7 +60300,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebook_templates_edit_notebook_template: {
+    edit_notebook_template: {
         parameters: {
             query?: never;
             header?: {
@@ -60331,7 +60412,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebook_templates_list_notebook_template_editions: {
+    list_notebook_template_editions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -60408,7 +60489,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebook_templates_create_notebook_template_edition: {
+    create_notebook_template_edition: {
         parameters: {
             query?: never;
             header?: {
@@ -60526,7 +60607,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebook_templates_list_notebook_template_revisions: {
+    list_notebook_template_revisions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -60603,10 +60684,10 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebook_templates_get_notebook_template_revision: {
+    get_notebook_template_revision: {
         parameters: {
             query?: {
-                project_id?: string | null;
+                project?: string | null;
             };
             header?: never;
             path: {
@@ -60678,7 +60759,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebook_templates_start_notebook_from_template: {
+    start_notebook_from_template: {
         parameters: {
             query?: never;
             header?: never;
@@ -60765,7 +60846,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_list_working_units: {
+    list_working_units: {
         parameters: {
             query?: never;
             header?: never;
@@ -60802,6 +60883,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -60817,7 +60907,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notifications_notifications: {
+    notifications: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -60885,7 +60975,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notifications_mark_all: {
+    mark_all: {
         parameters: {
             query?: never;
             header?: never;
@@ -60961,7 +61051,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notifications_summary: {
+    summary: {
         parameters: {
             query?: never;
             header?: never;
@@ -60998,6 +61088,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -61013,7 +61112,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notifications_mark: {
+    mark: {
         parameters: {
             query?: never;
             header?: never;
@@ -61100,7 +61199,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_comments_reply_from_comment_notification: {
+    reply_from_comment_notification: {
         parameters: {
             query?: never;
             header?: never;
@@ -61189,7 +61288,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_outside_apis_list_outside_apis: {
+    list_outside_apis: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -61255,7 +61354,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_outside_apis_approve_outside_api: {
+    approve_outside_api: {
         parameters: {
             query?: never;
             header?: never;
@@ -61342,7 +61441,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_outside_apis_revoke_outside_api: {
+    revoke_outside_api: {
         parameters: {
             query?: never;
             header?: never;
@@ -61424,7 +61523,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_plugins_preflight: {
+    preflight: {
         parameters: {
             query?: never;
             header?: never;
@@ -61511,7 +61610,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_project_roles: {
+    project_roles: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -61577,7 +61676,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_inventory: {
+    inventory: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -61643,7 +61742,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_list_projects: {
+    list_projects: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -61717,7 +61816,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_create_project: {
+    create_project: {
         parameters: {
             query?: never;
             header?: never;
@@ -61793,7 +61892,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_get_project: {
+    get_project: {
         parameters: {
             query?: never;
             header?: never;
@@ -61865,7 +61964,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_patch_project: {
+    patch_project: {
         parameters: {
             query?: never;
             header?: never;
@@ -61952,7 +62051,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_list_exports: {
+    list_exports: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -62029,7 +62128,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_start_export: {
+    start_export: {
         parameters: {
             query?: never;
             header?: never;
@@ -62116,7 +62215,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_calculations_project_calculations: {
+    project_calculations: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -62193,7 +62292,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_calculations_project_calculation: {
+    project_calculation: {
         parameters: {
             query?: never;
             header?: never;
@@ -62268,7 +62367,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_calculations_disable_calculation: {
+    disable_calculation: {
         parameters: {
             query?: never;
             header?: {
@@ -62383,7 +62482,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_calculations_enable_calculation: {
+    enable_calculation: {
         parameters: {
             query?: never;
             header?: {
@@ -62494,7 +62593,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_entities_project_changes: {
+    project_changes: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -62571,7 +62670,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_link_collected_file: {
+    link_collected_file: {
         parameters: {
             query?: never;
             header?: never;
@@ -62659,7 +62758,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_list_collection_rules: {
+    list_collection_rules: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -62736,7 +62835,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_create_collection_rule: {
+    create_collection_rule: {
         parameters: {
             query?: never;
             header?: never;
@@ -62823,7 +62922,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_get_collection_rule: {
+    get_collection_rule: {
         parameters: {
             query?: never;
             header?: never;
@@ -62896,7 +62995,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_update_collection_rule: {
+    update_collection_rule: {
         parameters: {
             query?: never;
             header?: never;
@@ -62984,7 +63083,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_list_collection_acquisitions: {
+    list_collection_acquisitions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -63062,7 +63161,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_control_collection_rule: {
+    control_collection_rule: {
         parameters: {
             query?: never;
             header?: never;
@@ -63150,7 +63249,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_list_collected_files: {
+    list_collected_files: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -63230,7 +63329,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_list_collection_flags: {
+    list_collection_flags: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -63308,7 +63407,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_list_collection_preview: {
+    list_collection_preview: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -63386,7 +63485,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_list_collection_rule_versions: {
+    list_collection_rule_versions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -63464,7 +63563,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_list_collection_workers: {
+    list_collection_workers: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -63541,7 +63640,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_costs_project_costs: {
+    project_costs: {
         parameters: {
             query?: {
                 /** @description The first day, in UTC. The first of this month unless given. */
@@ -63619,7 +63718,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_apps_get_dashboard: {
+    get_dashboard: {
         parameters: {
             query?: never;
             header?: never;
@@ -63691,7 +63790,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_apps_put_dashboard: {
+    put_dashboard: {
         parameters: {
             query?: never;
             header?: never;
@@ -63778,7 +63877,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_apps_delete_dashboard: {
+    delete_dashboard: {
         parameters: {
             query?: never;
             header?: never;
@@ -63859,7 +63958,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_apps_dashboard_choices: {
+    dashboard_choices: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -63936,7 +64035,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_instrument_collection_get_file_collection: {
+    get_file_collection: {
         parameters: {
             query?: never;
             header?: never;
@@ -64009,7 +64108,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_folders_list_folder_contents: {
+    list_folder_contents: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -64096,7 +64195,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_folders_move_folders: {
+    move_folders: {
         parameters: {
             query?: never;
             header?: never;
@@ -64183,7 +64282,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_folders_change_folder_placements: {
+    change_folder_placements: {
         parameters: {
             query?: never;
             header?: never;
@@ -64270,7 +64369,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_folders_search_folders: {
+    search_folders: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -64349,7 +64448,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_folders_create_folder: {
+    create_folder: {
         parameters: {
             query?: never;
             header?: never;
@@ -64436,7 +64535,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_folders_delete_folder: {
+    delete_folder: {
         parameters: {
             query?: {
                 mode?: "empty" | "move_up" | "remove_tree";
@@ -64520,7 +64619,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_folders_rename_folder: {
+    rename_folder: {
         parameters: {
             query?: never;
             header?: never;
@@ -64608,7 +64707,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_grantable_teams: {
+    grantable_teams: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -64685,7 +64784,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_list_imports: {
+    list_bundle_imports: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -64762,7 +64861,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_bundles_start_import: {
+    start_bundle_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -64849,7 +64948,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_inspection_list_inspections: {
+    list_inspections: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -64926,7 +65025,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_inspection_start_inspection: {
+    start_inspection: {
         parameters: {
             query?: never;
             header?: never;
@@ -65013,7 +65112,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_requests_get_intake: {
+    get_intake: {
         parameters: {
             query?: never;
             header?: never;
@@ -65085,7 +65184,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_requests_put_intake: {
+    put_intake: {
         parameters: {
             query?: never;
             header?: never;
@@ -65172,7 +65271,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_list_members: {
+    list_project_members: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -65249,7 +65348,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_grant_team: {
+    grant_team: {
         parameters: {
             query?: never;
             header?: never;
@@ -65337,7 +65436,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_grant_user: {
+    grant_user: {
         parameters: {
             query?: never;
             header?: never;
@@ -65425,7 +65524,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_remove_member: {
+    remove_project_member: {
         parameters: {
             query?: never;
             header?: never;
@@ -65507,7 +65606,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_set_lab_roles: {
+    set_lab_roles: {
         parameters: {
             query?: never;
             header?: never;
@@ -65595,7 +65694,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_list_notebook_entries: {
+    list_notebook_entries: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -65678,7 +65777,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebooks_get_project_result_columns: {
+    get_project_result_columns: {
         parameters: {
             query: {
                 type: string;
@@ -65752,7 +65851,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notebook_templates_list_notebook_template_starters: {
+    list_notebook_template_starters: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -65829,7 +65928,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notifications_notification_policy: {
+    notification_policy: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -65906,7 +66005,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_notifications_change_notification_policy: {
+    change_notification_policy: {
         parameters: {
             query?: never;
             header?: never;
@@ -65993,7 +66092,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_outside_apis_list_project_outside_apis: {
+    list_project_outside_apis: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -66070,7 +66169,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_project_pages_project_overview: {
+    project_overview: {
         parameters: {
             query?: never;
             header?: never;
@@ -66142,7 +66241,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_work_nameable: {
+    nameable: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -66227,7 +66326,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_project_pages_project_records: {
+    project_records: {
         parameters: {
             query?: never;
             header?: never;
@@ -66299,7 +66398,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_requests_list_sent_from: {
+    list_sent_from: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -66376,7 +66475,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_requests_list_sent_to: {
+    list_sent_to: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -66453,7 +66552,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_requests_list_services: {
+    list_services: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -66532,7 +66631,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_sheets_save_sheet: {
+    save_sheet: {
         parameters: {
             query?: never;
             header?: never;
@@ -66639,7 +66738,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_sheets_check_sheet: {
+    check_sheet: {
         parameters: {
             query?: never;
             header?: never;
@@ -66726,7 +66825,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_list_imports: {
+    list_spreadsheet_imports: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -66803,7 +66902,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_start_import: {
+    start_spreadsheet_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -66890,7 +66989,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_list_mappings: {
+    list_mappings: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -66969,7 +67068,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_stock_project_stock: {
+    project_stock: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -67047,7 +67146,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_stock_stock_lots: {
+    stock_lots: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -67125,7 +67224,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_stock_stock_orders: {
+    stock_orders: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -67202,7 +67301,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_triggers_trigger_firings: {
+    trigger_firings: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -67280,7 +67379,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_triggers_project_triggers: {
+    project_triggers: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -67357,7 +67456,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_triggers_disable_trigger: {
+    disable_trigger: {
         parameters: {
             query?: never;
             header?: never;
@@ -67445,7 +67544,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_triggers_enable_trigger: {
+    enable_trigger: {
         parameters: {
             query?: never;
             header?: never;
@@ -67533,7 +67632,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_project_webhooks: {
+    project_webhooks: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -67610,7 +67709,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_create_project_webhook: {
+    create_project_webhook: {
         parameters: {
             query?: never;
             header?: never;
@@ -67697,7 +67796,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_project_pages_project_page: {
+    project_page: {
         parameters: {
             query?: never;
             header?: never;
@@ -67769,7 +67868,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_qa_qa_configuration: {
+    qa_configuration: {
         parameters: {
             query?: never;
             header?: never;
@@ -67806,6 +67905,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -67821,7 +67929,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_list_quarantine: {
+    list_quarantine: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -67893,7 +68001,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_read_quarantine: {
+    read_quarantine: {
         parameters: {
             query?: never;
             header?: never;
@@ -67965,7 +68073,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_release_quarantine: {
+    release_quarantine: {
         parameters: {
             query?: never;
             header?: never;
@@ -68052,7 +68160,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_get_receipt: {
+    get_receipt: {
         parameters: {
             query?: never;
             header?: never;
@@ -68126,7 +68234,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_update_receipt: {
+    update_receipt: {
         parameters: {
             query?: never;
             header?: {
@@ -68238,7 +68346,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_cancel_receipt: {
+    cancel_receipt: {
         parameters: {
             query?: never;
             header?: {
@@ -68350,7 +68458,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_complete_receipt: {
+    complete_receipt: {
         parameters: {
             query?: never;
             header?: {
@@ -68462,7 +68570,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_drop_line: {
+    drop_line: {
         parameters: {
             query?: never;
             header?: {
@@ -68573,7 +68681,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_check_line: {
+    check_line: {
         parameters: {
             query?: never;
             header?: {
@@ -68684,7 +68792,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_restore_line: {
+    restore_line: {
         parameters: {
             query?: never;
             header?: {
@@ -68795,7 +68903,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_receipt_history: {
+    receipt_history: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -68873,7 +68981,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_receipt_placeable: {
+    receipt_placeable: {
         parameters: {
             query?: never;
             header?: {
@@ -68983,7 +69091,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_preview_receipt_placement: {
+    preview_receipt_placement: {
         parameters: {
             query?: never;
             header?: {
@@ -69093,7 +69201,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_scan_receipt: {
+    scan_receipt: {
         parameters: {
             query?: never;
             header?: never;
@@ -69180,7 +69288,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_get_reconciliation: {
+    get_reconciliation: {
         parameters: {
             query?: never;
             header?: never;
@@ -69254,7 +69362,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_cancel_reconciliation: {
+    cancel_reconciliation: {
         parameters: {
             query?: never;
             header?: {
@@ -69366,7 +69474,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_complete_reconciliation: {
+    complete_reconciliation: {
         parameters: {
             query?: never;
             header?: {
@@ -69478,7 +69586,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_resolve_line: {
+    resolve_line: {
         parameters: {
             query?: never;
             header?: {
@@ -69589,7 +69697,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_reconciliation_history: {
+    reconciliation_history: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -69667,7 +69775,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_scan_positions: {
+    scan_positions: {
         parameters: {
             query?: never;
             header?: never;
@@ -69774,7 +69882,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_list_registrations: {
+    list_file_registrations: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -69840,7 +69948,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_register_file: {
+    register_file: {
         parameters: {
             query?: never;
             header?: never;
@@ -69925,7 +70033,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_registration_locations: {
+    registration_locations: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -69991,7 +70099,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_get_registration: {
+    get_registration: {
         parameters: {
             query?: never;
             header?: never;
@@ -70063,7 +70171,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_list_registries: {
+    list_registries: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -70131,7 +70239,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_create_registry: {
+    create_registry: {
         parameters: {
             query?: never;
             header?: never;
@@ -70207,7 +70315,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_get_registry: {
+    get_registry: {
         parameters: {
             query?: never;
             header?: never;
@@ -70279,7 +70387,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_patch_registry: {
+    patch_registry: {
         parameters: {
             query?: never;
             header?: never;
@@ -70366,7 +70474,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_list_registry_entries: {
+    list_registry_entries: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -70448,7 +70556,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_list_registry_roles: {
+    list_registry_roles: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -70530,7 +70638,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_grant_registry_role: {
+    grant_registry_role: {
         parameters: {
             query?: never;
             header?: never;
@@ -70626,7 +70734,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_get_registry_role: {
+    get_registry_role: {
         parameters: {
             query?: never;
             header?: never;
@@ -70699,7 +70807,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_registries_remove_registry_role: {
+    remove_registry_role: {
         parameters: {
             query?: never;
             header?: never;
@@ -70781,7 +70889,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_reviews_list_managed_review_assignments: {
+    list_managed_review_assignments: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -70851,7 +70959,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_reviews_get_choices: {
+    get_choices: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -70925,7 +71033,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_reviews_put_choice: {
+    put_choice: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -71014,7 +71122,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_reviews_clear_choice: {
+    clear_choice: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -71103,7 +71211,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_review_compositions_get_composition: {
+    get_composition: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -71177,7 +71285,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_review_compositions_put_composition: {
+    put_composition: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -71266,7 +71374,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_review_compositions_check_composition: {
+    check_composition: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -71355,7 +71463,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_reviews_list_procedures: {
+    list_procedures: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -71421,7 +71529,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_get_run_approval: {
+    get_run_approval: {
         parameters: {
             query?: never;
             header?: never;
@@ -71493,7 +71601,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_approve_runs: {
+    approve_runs: {
         parameters: {
             query?: never;
             header?: never;
@@ -71576,7 +71684,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_decline_runs: {
+    decline_runs: {
         parameters: {
             query?: never;
             header?: never;
@@ -71663,7 +71771,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_preauthorisations_list_run_preauthorisations: {
+    list_run_preauthorisations: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -71729,7 +71837,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_preauthorisations_set_run_preauthorisation: {
+    set_run_preauthorisation: {
         parameters: {
             query?: never;
             header?: never;
@@ -71816,7 +71924,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_preauthorisations_revoke_run_preauthorisation: {
+    revoke_run_preauthorisation: {
         parameters: {
             query?: never;
             header?: never;
@@ -71897,7 +72005,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_list_runs: {
+    list_runs: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -71972,7 +72080,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_get_run: {
+    get_run: {
         parameters: {
             query?: never;
             header?: never;
@@ -72044,7 +72152,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_list_api_calls: {
+    list_api_calls: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -72121,7 +72229,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_list_artifacts: {
+    list_artifacts: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -72198,7 +72306,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_download_artifact: {
+    download_artifact: {
         parameters: {
             query?: never;
             header?: never;
@@ -72291,7 +72399,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_list_attempts: {
+    list_attempts: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -72368,7 +72476,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_attempt_log: {
+    attempt_log: {
         parameters: {
             query?: {
                 /** @description Bytes of UTF-8 to skip, such as a `next_offset`. */
@@ -72444,7 +72552,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_download_attempt_log: {
+    download_attempt_log: {
         parameters: {
             query?: never;
             header?: never;
@@ -72517,7 +72625,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_cancel_run: {
+    cancel_run: {
         parameters: {
             query?: never;
             header?: never;
@@ -72604,7 +72712,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_list_effects: {
+    list_effects: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -72682,7 +72790,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_run_page: {
+    run_page: {
         parameters: {
             query?: never;
             header?: never;
@@ -72754,7 +72862,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_runs_reproduce_run: {
+    reproduce_run: {
         parameters: {
             query?: never;
             header?: never;
@@ -72841,7 +72949,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_searches_list_saved_searches: {
+    list_saved_searches: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -72911,7 +73019,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_searches_create_saved_search: {
+    create_saved_search: {
         parameters: {
             query?: never;
             header?: never;
@@ -72987,7 +73095,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_searches_get_saved_search: {
+    get_saved_search: {
         parameters: {
             query?: never;
             header?: never;
@@ -73059,7 +73167,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_searches_delete_saved_search: {
+    delete_saved_search: {
         parameters: {
             query?: never;
             header?: never;
@@ -73140,7 +73248,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_searches_update_saved_search: {
+    update_saved_search: {
         parameters: {
             query?: never;
             header?: never;
@@ -73227,7 +73335,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_everything_search_everything: {
+    search_everything: {
         parameters: {
             query?: {
                 /** @description What to look for. */
@@ -73295,7 +73403,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_service_accounts_list_accounts: {
+    list_accounts: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -73361,7 +73469,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_service_accounts_create_account: {
+    create_account: {
         parameters: {
             query?: never;
             header?: never;
@@ -73437,7 +73545,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_service_accounts_get_account: {
+    get_account: {
         parameters: {
             query?: never;
             header?: never;
@@ -73509,7 +73617,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_service_accounts_patch_account: {
+    patch_account: {
         parameters: {
             query?: never;
             header?: never;
@@ -73596,7 +73704,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_signatures_get_certification: {
+    get_certification: {
         parameters: {
             query?: never;
             header?: never;
@@ -73633,6 +73741,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -73648,7 +73765,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_signatures_certify: {
+    certify: {
         parameters: {
             query?: never;
             header?: never;
@@ -73724,7 +73841,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_signatures_get_signature: {
+    get_signature: {
         parameters: {
             query?: never;
             header?: never;
@@ -73796,7 +73913,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_signatures_verify_signature: {
+    verify_signature: {
         parameters: {
             query?: never;
             header?: never;
@@ -73868,7 +73985,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_signatures_withdraw_signature: {
+    withdraw_signature: {
         parameters: {
             query?: never;
             header?: never;
@@ -73955,7 +74072,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_signatures_signing_keys_list: {
+    signing_keys_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -73992,6 +74109,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -74007,7 +74133,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_signatures_get_signing: {
+    get_signing: {
         parameters: {
             query?: never;
             header?: never;
@@ -74079,7 +74205,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_get_import: {
+    get_spreadsheet_import: {
         parameters: {
             query?: never;
             header?: never;
@@ -74153,7 +74279,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_discard_import: {
+    discard_spreadsheet_import: {
         parameters: {
             query?: never;
             header?: {
@@ -74257,7 +74383,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_change_import: {
+    change_import: {
         parameters: {
             query?: never;
             header?: {
@@ -74369,7 +74495,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_commit_import: {
+    commit_import: {
         parameters: {
             query?: never;
             header?: {
@@ -74481,7 +74607,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_save_mapping: {
+    save_mapping: {
         parameters: {
             query?: never;
             header?: {
@@ -74591,7 +74717,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_preview_import: {
+    preview_import: {
         parameters: {
             query?: never;
             header?: {
@@ -74699,7 +74825,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_import_rows: {
+    import_rows: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -74792,7 +74918,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_replace_mapping: {
+    replace_mapping: {
         parameters: {
             query?: never;
             header?: {
@@ -74904,7 +75030,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_spreadsheets_delete_mapping: {
+    delete_mapping: {
         parameters: {
             query?: never;
             header?: {
@@ -75008,7 +75134,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_starters_list_starters: {
+    list_starters: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -75076,7 +75202,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_starters_apply_starter: {
+    apply_starter: {
         parameters: {
             query?: never;
             header?: never;
@@ -75163,7 +75289,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_starters_set_default: {
+    set_default: {
         parameters: {
             query?: never;
             header?: never;
@@ -75250,7 +75376,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_starters_clear_default: {
+    clear_default: {
         parameters: {
             query?: never;
             header?: never;
@@ -75337,7 +75463,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_starters_preview_starter: {
+    preview_starter: {
         parameters: {
             query?: never;
             header?: never;
@@ -75424,7 +75550,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_list_awaiting_put_away: {
+    list_awaiting_put_away: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -75490,7 +75616,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_check_in: {
+    check_in: {
         parameters: {
             query?: never;
             header?: never;
@@ -75566,7 +75692,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_check_out: {
+    check_out: {
         parameters: {
             query?: never;
             header?: never;
@@ -75642,7 +75768,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_list_checked_out: {
+    list_checked_out: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -75710,7 +75836,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_get_container: {
+    get_container: {
         parameters: {
             query?: never;
             header?: never;
@@ -75782,7 +75908,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_list_reconciliations: {
+    list_reconciliations: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -75859,7 +75985,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_start_reconciliation: {
+    start_reconciliation: {
         parameters: {
             query?: never;
             header?: never;
@@ -75942,7 +76068,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_hand_over: {
+    hand_over: {
         parameters: {
             query?: never;
             header?: never;
@@ -76018,7 +76144,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_label_sizes: {
+    label_sizes: {
         parameters: {
             query?: never;
             header?: never;
@@ -76055,6 +76181,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -76070,7 +76205,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_prepare_labels: {
+    prepare_labels: {
         parameters: {
             query?: never;
             header?: never;
@@ -76146,7 +76281,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_move: {
+    move: {
         parameters: {
             query?: never;
             header?: never;
@@ -76222,7 +76357,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_list_places: {
+    list_places: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -76290,7 +76425,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_scan: {
+    scan: {
         parameters: {
             query: {
                 /** @description What was scanned. */
@@ -76354,7 +76489,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_storage_scan_resolve_storage_scan: {
+    resolve_storage_scan: {
         parameters: {
             query?: never;
             header?: never;
@@ -76430,7 +76565,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_teams_list_teams: {
+    list_teams: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -76501,7 +76636,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_teams_create_team: {
+    create_team: {
         parameters: {
             query?: never;
             header?: never;
@@ -76577,7 +76712,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_teams_get_team: {
+    get_team: {
         parameters: {
             query?: never;
             header?: never;
@@ -76649,7 +76784,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_teams_patch_team: {
+    patch_team: {
         parameters: {
             query?: never;
             header?: never;
@@ -76736,7 +76871,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_teams_list_members: {
+    list_team_members: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -76813,7 +76948,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_teams_add_member: {
+    add_member: {
         parameters: {
             query?: {
                 /** @description The `plan` of the preview you reviewed. The change is made only if it still does what that preview showed; otherwise nothing changes (409 `roster_plan_changed`): preview it again. Without it, it's made as things are now. */
@@ -76900,7 +77035,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_teams_remove_member: {
+    remove_team_member: {
         parameters: {
             query?: {
                 /** @description The `plan` of the preview you reviewed. The change is made only if it still does what that preview showed; otherwise nothing changes (409 `roster_plan_changed`): preview it again. Without it, it's made as things are now. */
@@ -76985,7 +77120,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_teams_preview_member_change: {
+    preview_member_change: {
         parameters: {
             query?: never;
             header?: never;
@@ -77073,7 +77208,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_teams_set_member_role: {
+    set_member_role: {
         parameters: {
             query?: never;
             header?: never;
@@ -77161,7 +77296,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_projects_time_zones: {
+    time_zones: {
         parameters: {
             query?: never;
             header?: never;
@@ -77198,6 +77333,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -77213,7 +77357,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_triggers_list_triggers: {
+    list_triggers: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -77279,7 +77423,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_list_uploads: {
+    list_uploads: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -77345,7 +77489,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_start_upload: {
+    start_upload: {
         parameters: {
             query?: never;
             header?: never;
@@ -77421,7 +77565,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_upload_limits: {
+    upload_limits: {
         parameters: {
             query?: never;
             header?: never;
@@ -77458,6 +77602,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -77473,7 +77626,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_get_upload: {
+    get_upload: {
         parameters: {
             query?: never;
             header?: never;
@@ -77545,7 +77698,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_cancel_upload: {
+    cancel_upload: {
         parameters: {
             query?: never;
             header?: never;
@@ -77626,7 +77779,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_complete_upload: {
+    complete_upload: {
         parameters: {
             query?: never;
             header?: never;
@@ -77718,7 +77871,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_files_sign_parts: {
+    sign_parts: {
         parameters: {
             query?: never;
             header?: never;
@@ -77805,7 +77958,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_usage_usage_page: {
+    usage_page: {
         parameters: {
             query?: {
                 cursor?: string;
@@ -77877,7 +78030,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_users_list_users: {
+    list_users: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -77947,7 +78100,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_users_get_user: {
+    get_user: {
         parameters: {
             query?: never;
             header?: never;
@@ -78019,7 +78172,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_users_patch_user: {
+    patch_user: {
         parameters: {
             query?: never;
             header?: never;
@@ -78106,7 +78259,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_users_get_org_roles: {
+    get_org_roles: {
         parameters: {
             query?: never;
             header?: never;
@@ -78178,7 +78331,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_users_put_org_roles: {
+    put_org_roles: {
         parameters: {
             query?: never;
             header?: never;
@@ -78265,7 +78418,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_users_end_sessions: {
+    end_sessions: {
         parameters: {
             query?: never;
             header?: never;
@@ -78346,7 +78499,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_signatures_unlock_signing: {
+    unlock_signing: {
         parameters: {
             query?: never;
             header?: never;
@@ -78431,7 +78584,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_webhook_events: {
+    webhook_events: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -78501,7 +78654,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_webhook_payload_versions: {
+    webhook_payload_versions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -78567,7 +78720,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_webhook_policy: {
+    webhook_policy: {
         parameters: {
             query?: never;
             header?: never;
@@ -78604,6 +78757,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem403"];
                 };
             };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
             429: {
                 headers: {
@@ -78619,7 +78781,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_change_webhook_policy: {
+    change_webhook_policy: {
         parameters: {
             query?: never;
             header?: never;
@@ -78695,7 +78857,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_org_webhooks: {
+    org_webhooks: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -78761,7 +78923,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_create_org_webhook: {
+    create_org_webhook: {
         parameters: {
             query?: never;
             header?: never;
@@ -78837,7 +78999,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_get_webhook: {
+    get_webhook: {
         parameters: {
             query?: never;
             header?: never;
@@ -78909,7 +79071,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_delete_webhook: {
+    delete_webhook: {
         parameters: {
             query?: never;
             header?: never;
@@ -78990,7 +79152,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_patch_webhook: {
+    patch_webhook: {
         parameters: {
             query?: never;
             header?: never;
@@ -79077,7 +79239,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_deliveries: {
+    deliveries: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -79155,7 +79317,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_get_delivery: {
+    get_delivery: {
         parameters: {
             query?: never;
             header?: never;
@@ -79228,7 +79390,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_redeliver: {
+    redeliver: {
         parameters: {
             query?: never;
             header?: never;
@@ -79312,7 +79474,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_ping: {
+    ping: {
         parameters: {
             query?: never;
             header?: never;
@@ -79395,7 +79557,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_webhooks_rotate_secret: {
+    rotate_secret: {
         parameters: {
             query?: never;
             header?: never;
@@ -79478,7 +79640,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_workflows_list_workflow_runs: {
+    list_workflow_runs: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -79549,7 +79711,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_workflows_get_workflow_run: {
+    get_workflow_run: {
         parameters: {
             query?: never;
             header?: never;
@@ -79621,7 +79783,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_workflows_cancel_workflow_run: {
+    cancel_workflow_run: {
         parameters: {
             query?: never;
             header?: never;
@@ -79708,7 +79870,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_workflows_rerun_workflow_run: {
+    rerun_workflow_run: {
         parameters: {
             query?: never;
             header?: never;
@@ -79795,7 +79957,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_workflows_approve_workflow_step: {
+    approve_workflow_step: {
         parameters: {
             query?: never;
             header?: never;
@@ -79883,7 +80045,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_workflows_decline_workflow_step: {
+    decline_workflow_step: {
         parameters: {
             query?: never;
             header?: never;
@@ -79971,7 +80133,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_workflows_list_workflows: {
+    list_workflows: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -80037,7 +80199,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_workflows_get_workflow: {
+    get_workflow: {
         parameters: {
             query?: never;
             header?: never;
@@ -80109,7 +80271,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    iki_server_api_workflows_start_workflow: {
+    start_workflow: {
         parameters: {
             query?: never;
             header?: never;

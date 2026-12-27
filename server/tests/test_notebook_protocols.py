@@ -219,7 +219,7 @@ def test_approval_locks_the_method_and_publication_uses_roles_and_signatures(wor
     assert available["startable"] and available["publication"] == "published"
     assert available["approval_revision"] == approved["revision"]
     assert all(check.ok for check in signing.verify(proof))
-    listed = response(api(world).get("/notebook-protocols", project_id=str(world.project.pk)))
+    listed = response(api(world).get("/notebook-protocols", project=str(world.project.pk)))
     assert [item["id"] for item in listed["items"]] == [method]
     versions = response(api(world).get(f"/notebook-protocols/{method}/versions"))
     assert [item["id"] for item in versions["items"] if item["startable"]] == [ref]
@@ -415,7 +415,7 @@ def test_entry_copy_runs_the_current_protocol_and_generic_actions_cannot_forge_a
     copy_url = f"/notebook-entries/{target.pk}/revisions/{target.revision}"
     preview = response(
         api(world).get(
-            copy_url + "/copy-preview", project_id=str(world.project.pk), section_date=date_in()
+            copy_url + "/copy-preview", project=str(world.project.pk), section_date=date_in()
         )
     )
     assert preview["protocol"] == {
@@ -755,14 +755,14 @@ def test_the_running_project_controls_use_of_shared_publications(world: World) -
     )
     reader = api(receiving)
     dest = str(receiving.project.pk)
-    listed = response(reader.get("/notebook-protocols", project_id=dest))
+    listed = response(reader.get("/notebook-protocols", project=dest))
     assert [item["id"] for item in listed["items"]] == [method]
     assert listed["items"][0]["sharing"] is None
     assert [
-        row["id"] for row in response(reader.get(f"{route}/versions", project_id=dest))["items"]
+        row["id"] for row in response(reader.get(f"{route}/versions", project=dest))["items"]
     ] == [ref]
-    assert reader.get(version(pending), project_id=dest).status_code == 404
-    response(reader.get(version(ref), project_id=dest))
+    assert reader.get(version(pending), project=dest).status_code == 404
+    response(reader.get(version(ref), project=dest))
     response(reader.get(f"/files/{file.pk}"))
     assert (
         api(receiving, "viewer")

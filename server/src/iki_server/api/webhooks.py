@@ -16,6 +16,7 @@ from ninja import Field, Query, Router, Schema, Status
 from pydantic.json_schema import models_json_schema
 
 from iki_server.api.common import caller, project, require, require_scope
+from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef, ProjectRef
@@ -148,7 +149,7 @@ class WebhookCreated(WebhookOut):
         return str(webhook.new_secret)  # type: ignore[attr-defined]
 
 
-class WebhookIn(Schema):
+class WebhookIn(RequestBody):
     payload_version: int = Field(
         default_factory=events.latest,
         strict=True,
@@ -159,7 +160,7 @@ class WebhookIn(Schema):
     events: list[str] = Field(min_length=1, description="Event types to send; see /webhook-events.")
 
 
-class WebhookPatch(Schema):
+class WebhookPatch(RequestBody):
     payload_version: int | None = Field(
         None,
         strict=True,
@@ -239,7 +240,7 @@ class PolicyOut(Schema):
     project_webhooks: bool = Field(description="Project Admins may add webhooks to their projects.")
 
 
-class PolicyIn(Schema):
+class PolicyIn(RequestBody):
     project_webhooks: bool
 
 
