@@ -20,8 +20,9 @@ A state with `blocks_amount: true` prevents draws, transfers and splits
 from the record's amount while it is in that state. The three lifecycles
 and their audit evidence keep their existing behavior.
 
-The type metadata API reports a rule’s `review_required` and a state’s
-`holds_amount` boolean (ADR 0421). Search accepts `review_required` alongside `held` for open rule
+The type metadata API uses the same names as plugin declarations. It
+reports a rule’s `review_required` and a state’s `blocks_amount` boolean
+(ADR 0421). Search accepts `review_required` alongside `held` for open rule
 reviews. If a type already has a field called `review_required`, that name
 continues to address the field, and `held` addresses rule reviews.
 

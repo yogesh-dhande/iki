@@ -12419,11 +12419,11 @@ class StateIn(TypedDict):
 
 class StateOut(TypedDict):
     """One of a state field's states (ADR 0125)."""
+    #: This state prevents draws, transfers and splits from the record's amount.
+    blocks_amount: bool
     description: NotRequired[str | None]
     #: Conditions on setting the field to it, besides `set_by` (ADR 0128): each must be true. `can.states` says, for a record, whether one refuses you.
     guards: NotRequired[list[GuardOut]]
-    #: This state prevents draws, transfers and splits from the record's amount.
-    holds_amount: bool
     label: str
     #: Locks the record against value edits, archiving, restoring and moving. An unsigned lock may declare a reasoned correction through `on_edit`.
     locks: bool

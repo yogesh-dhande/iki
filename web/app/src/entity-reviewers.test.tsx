@@ -32,7 +32,7 @@ const REVIEW = field({
       description: null,
       set_by: ["acme/protein.analyst"],
       locks: false,
-      holds_amount: false,
+      blocks_amount: false,
       reason: "required",
       signatures: [],
     },

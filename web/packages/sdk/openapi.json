@@ -59675,6 +59675,11 @@
       "StateOut": {
         "description": "One of a state field's states (ADR 0125).",
         "properties": {
+          "blocks_amount": {
+            "description": "This state prevents draws, transfers and splits from the record's amount.",
+            "title": "Blocks Amount",
+            "type": "boolean"
+          },
           "description": {
             "anyOf": [
               {
@@ -59693,11 +59698,6 @@
             },
             "title": "Guards",
             "type": "array"
-          },
-          "holds_amount": {
-            "description": "This state prevents draws, transfers and splits from the record's amount.",
-            "title": "Holds Amount",
-            "type": "boolean"
           },
           "label": {
             "title": "Label",
@@ -59762,7 +59762,7 @@
           "label",
           "set_by",
           "locks",
-          "holds_amount",
+          "blocks_amount",
           "reason",
           "signatures"
         ],

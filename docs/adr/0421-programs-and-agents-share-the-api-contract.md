@@ -43,9 +43,10 @@ send on a change and how to interpret fields an installed plugin declares.
 - Each type publishes `schema_version` and one values schema. The top-level
   `required` applies to creates. A writable quantity accepts a canonical
   number or a value with a unit. Conversion and range checks run on the
-  server. Reads give canonical numbers. The API reports a state's
-  `holds_amount` boolean and a rule's `review_required` policy. Plugin
-  declarations use `blocks_amount` for the state.
+  server. Reads give canonical numbers.
+- The API uses the same names as plugin declarations. Every state
+  reports `blocks_amount` as a required boolean. A rule’s
+  `review_required` policy names the roles that can review a save.
 
 ## Consequences
 

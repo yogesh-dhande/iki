@@ -331,7 +331,7 @@ class StateOut(Schema):
         description="The state this field returns to on a value edit under an unsigned lock. The "
         "correction needs a reason and permission to enter this state (ADR 0179).",
     )
-    holds_amount: bool = Field(
+    blocks_amount: bool = Field(
         description="This state prevents draws, transfers and splits from the record's amount.",
     )
     reason: Literal["required", "optional"] | None = Field(
@@ -2312,7 +2312,7 @@ def _state_out(state: State) -> dict[str, Any]:
         "set_by": list(state.set_by),
         "locks": state.locks,
         "on_edit": state.on_edit,
-        "holds_amount": state.holds_amount,
+        "blocks_amount": state.holds_amount,
         "reason": state.reason,
         "guards": [
             {

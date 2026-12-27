@@ -107,7 +107,7 @@ export function flowModel(field: FlowField, roles: Readonly<Record<string, strin
       description: state.description ?? null,
       initial: state.name === field.initial,
       locks: state.locks,
-      holds: state.holds_amount,
+      holds: state.blocks_amount,
       setters,
       signatures,
       reason: state.reason,

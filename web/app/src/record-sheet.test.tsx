@@ -63,7 +63,7 @@ const SAMPLE: Schemas["EntityTypeOut"] = {
       states: [
         { name: "received", label: "Received", locks: false },
         { name: "reviewed", label: "Reviewed", locks: true },
-      ].map((s) => ({ ...s, holds_amount: false, reason: null, set_by: [], signatures: [] })),
+      ].map((s) => ({ ...s, blocks_amount: false, reason: null, set_by: [], signatures: [] })),
     }),
   ],
 };

@@ -36545,6 +36545,11 @@ export interface components {
          * @description One of a state field's states (ADR 0125).
          */
         StateOut: {
+            /**
+             * Blocks Amount
+             * @description This state prevents draws, transfers and splits from the record's amount.
+             */
+            blocks_amount: boolean;
             /** Description */
             description?: string | null;
             /**
@@ -36552,11 +36557,6 @@ export interface components {
              * @description Conditions on setting the field to it, besides `set_by` (ADR 0128): each must be true. `can.states` says, for a record, whether one refuses you.
              */
             guards?: components["schemas"]["GuardOut"][];
-            /**
-             * Holds Amount
-             * @description This state prevents draws, transfers and splits from the record's amount.
-             */
-            holds_amount: boolean;
             /** Label */
             label: string;
             /**

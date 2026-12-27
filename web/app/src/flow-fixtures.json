@@ -50,7 +50,7 @@
                   "set_by": [],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [],
                   "signatures": []
@@ -62,7 +62,7 @@
                   "set_by": ["iki/lab_roles.analyst", "iki/lab_roles.reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -130,7 +130,7 @@
                   "set_by": [],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [],
                   "signatures": []
@@ -142,7 +142,7 @@
                   "set_by": ["iki/lab_roles.reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -228,7 +228,7 @@
                   "set_by": ["iki/lab_roles.analyst", "iki/lab_roles.reviewer", "iki/lab_roles.qa"],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": "required",
                   "guards": [
                     {
@@ -250,7 +250,7 @@
                   "set_by": ["iki/lab_roles.analyst"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -308,7 +308,7 @@
                   "set_by": ["iki/lab_roles.reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -366,7 +366,7 @@
                   "set_by": ["iki/lab_roles.qa"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -466,7 +466,7 @@
               "set_by": ["iki/lab_roles.coordinator"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [],
               "signatures": []
@@ -478,7 +478,7 @@
               "set_by": ["iki/lab_roles.coordinator"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": "required",
               "guards": [],
               "signatures": []
@@ -509,7 +509,7 @@
               "set_by": ["iki/lab_roles.coordinator"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [],
               "signatures": []
@@ -521,7 +521,7 @@
               "set_by": ["iki/lab_roles.coordinator"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [],
               "signatures": []
@@ -533,7 +533,7 @@
               "set_by": ["iki/lab_roles.analyst"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [],
               "signatures": []
@@ -545,7 +545,7 @@
               "set_by": ["iki/lab_roles.reviewer", "iki/lab_roles.qa"],
               "locks": true,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [],
               "signatures": []
@@ -557,7 +557,7 @@
               "set_by": ["iki/lab_roles.coordinator"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": "required",
               "guards": [],
               "signatures": []
@@ -736,7 +736,7 @@
               "set_by": [],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [],
               "signatures": []
@@ -748,7 +748,7 @@
               "set_by": ["iki/lab_roles.coordinator", "iki/lab_roles.analyst"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [
                 {
@@ -770,7 +770,7 @@
               "set_by": ["iki/lab_roles.analyst"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [
                 {
@@ -792,7 +792,7 @@
               "set_by": ["iki/lab_roles.analyst"],
               "locks": true,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [
                 {
@@ -823,7 +823,7 @@
               "set_by": ["iki/lab_roles.reviewer"],
               "locks": true,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [
                 {
@@ -863,7 +863,7 @@
               "set_by": ["iki/lab_roles.reviewer"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": "required",
               "guards": [
                 {
@@ -945,7 +945,7 @@
               "set_by": [],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [],
               "signatures": []
@@ -957,7 +957,7 @@
               "set_by": ["iki/lab_roles.coordinator", "iki/lab_roles.analyst"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [
                 {
@@ -979,7 +979,7 @@
               "set_by": ["iki/lab_roles.analyst"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [
                 {
@@ -1001,7 +1001,7 @@
               "set_by": ["iki/lab_roles.analyst"],
               "locks": true,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [
                 {
@@ -1023,7 +1023,7 @@
               "set_by": ["iki/lab_roles.analyst"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": "required",
               "guards": [
                 {
@@ -1091,7 +1091,7 @@
               "set_by": [],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [],
               "signatures": []
@@ -1103,7 +1103,7 @@
               "set_by": ["iki/lots.qa"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": "required",
               "guards": [],
               "signatures": []
@@ -1115,7 +1115,7 @@
               "set_by": ["iki/lots.qa"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": "required",
               "guards": [],
               "signatures": []
@@ -1156,7 +1156,7 @@
               "set_by": ["iki/lots.qa"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": "required",
               "guards": [
                 {
@@ -1178,7 +1178,7 @@
               "set_by": ["iki/lots.qa"],
               "locks": true,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": null,
               "guards": [
                 {
@@ -1281,7 +1281,7 @@
               "set_by": ["iki/lots.stock_keeper"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": "optional",
               "guards": [
                 {
@@ -1321,7 +1321,7 @@
               "set_by": ["iki/lots.qa"],
               "locks": false,
               "on_edit": null,
-              "holds_amount": false,
+              "blocks_amount": false,
               "reason": "optional",
               "guards": [
                 {
@@ -1352,7 +1352,7 @@
               "set_by": ["iki/lots.qa"],
               "locks": true,
               "on_edit": null,
-              "holds_amount": true,
+              "blocks_amount": true,
               "reason": "required",
               "guards": [],
               "signatures": [
@@ -1373,7 +1373,7 @@
               "set_by": ["iki/lots.qa", "iki/lots.stock_keeper"],
               "locks": true,
               "on_edit": null,
-              "holds_amount": true,
+              "blocks_amount": true,
               "reason": "optional",
               "guards": [
                 {
@@ -1519,7 +1519,7 @@
                   "set_by": [],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [],
                   "signatures": []
@@ -1531,7 +1531,7 @@
                   "set_by": ["iki/lab_roles.reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -1608,7 +1608,7 @@
                   "set_by": [],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [],
                   "signatures": []
@@ -1620,7 +1620,7 @@
                   "set_by": ["iki/lab_roles.analyst", "iki/lab_roles.reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -1679,7 +1679,7 @@
                   "set_by": ["iki/lab_roles.analyst", "iki/lab_roles.reviewer", "iki/lab_roles.qa"],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": "required",
                   "guards": [
                     {
@@ -1701,7 +1701,7 @@
                   "set_by": ["iki/lab_roles.analyst"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -1750,7 +1750,7 @@
                   "set_by": ["iki/lab_roles.reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -1799,7 +1799,7 @@
                   "set_by": ["iki/lab_roles.qa"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -1908,7 +1908,7 @@
                   "set_by": [],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [],
                   "signatures": []
@@ -1920,7 +1920,7 @@
                   "set_by": ["iki/lab_roles.reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -1997,7 +1997,7 @@
                   "set_by": ["iki/lab_roles.analyst", "iki/lab_roles.reviewer", "iki/lab_roles.qa"],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": "required",
                   "guards": [
                     {
@@ -2019,7 +2019,7 @@
                   "set_by": ["iki/lab_roles.analyst"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2068,7 +2068,7 @@
                   "set_by": ["iki/lab_roles.reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2117,7 +2117,7 @@
                   "set_by": ["iki/lab_roles.qa"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2226,7 +2226,7 @@
                   "set_by": [],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [],
                   "signatures": []
@@ -2238,7 +2238,7 @@
                   "set_by": ["iki/core.notebook_author"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2315,7 +2315,7 @@
                   "set_by": [],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [],
                   "signatures": []
@@ -2327,7 +2327,7 @@
                   "set_by": ["iki/core.notebook_reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2408,7 +2408,7 @@
                   ],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": "required",
                   "guards": [
                     {
@@ -2430,7 +2430,7 @@
                   "set_by": ["iki/core.notebook_author"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2497,7 +2497,7 @@
                   "set_by": ["iki/core.notebook_reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2537,7 +2537,7 @@
                   "set_by": ["iki/core.notebook_qa"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2637,7 +2637,7 @@
                   "set_by": [],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [],
                   "signatures": []
@@ -2649,7 +2649,7 @@
                   "set_by": ["iki/lab_roles.reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2717,7 +2717,7 @@
                   "set_by": ["iki/lab_roles.analyst", "iki/lab_roles.reviewer", "iki/lab_roles.qa"],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": "required",
                   "guards": [
                     {
@@ -2739,7 +2739,7 @@
                   "set_by": ["iki/lab_roles.analyst"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2779,7 +2779,7 @@
                   "set_by": ["iki/lab_roles.reviewer"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2819,7 +2819,7 @@
                   "set_by": ["iki/lab_roles.qa"],
                   "locks": true,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [
                     {
@@ -2907,7 +2907,7 @@
                   "set_by": [],
                   "locks": false,
                   "on_edit": null,
-                  "holds_amount": false,
+                  "blocks_amount": false,
                   "reason": null,
                   "guards": [],
                   "signatures": []
