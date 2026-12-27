@@ -2564,3 +2564,41 @@ async def test_an_agent_passes_the_operators_reason_for_a_project_correction(wor
     data(await tool(token, "update_entity", **change, reason=reason))
     history = data(await tool(token, "get_entity_history", ref=ref))["items"]
     assert (history[0]["reason"], history[0]["via"]) == (reason, "mcp")
+
+
+async def test_one_tool_counts_once_and_the_outer_limit_says_when_to_retry(
+    world: World, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from django.utils import timezone
+
+    from iki_server.web import ratelimit
+
+    token = await token_for(world)
+    settings.IKI_API_TOKEN_RATE_LIMIT_PER_MINUTE = 1
+    start = ratelimit._window(timezone.now())
+    monkeypatch.setattr(ratelimit, "_window", lambda now: start)
+    assert data(await tool(token, "whoami"))["name"] == world.users["editor"].name
+    limited = await rpc(token, "tools/call", {"name": "whoami", "arguments": {}})
+    assert limited.status_code == 429
+    assert int(limited["Retry-After"]) > 0
+
+
+async def test_an_inner_limit_keeps_the_problem_and_delay(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.mcp import api
+
+    problem = {"status": 429, "code": "rate_limited", "detail": "Slow down.", "request_id": "r"}
+
+    async def limited(scope: Any, receive: Any, send: Any) -> None:
+        await send(
+            {"type": "http.response.start", "status": 429, "headers": [(b"Retry-After", b"7")]}
+        )
+        await send({"type": "http.response.body", "body": json.dumps(problem).encode()})
+
+    monkeypatch.setattr(api, "_django", lambda: limited)
+    result = await tool(await token_for(world), "whoami")
+    assert result["isError"]
+    assert "rate_limited" in result["content"][0]["text"]
+    assert "Retry in 7 seconds" in result["content"][0]["text"]
+    assert result["_meta"]["org.ikisci/problem"] == {**problem, "retry_after": 7}

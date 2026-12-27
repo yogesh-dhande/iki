@@ -1087,7 +1087,7 @@ fields:
   saved again once unlocked. A bundle's records are worked out again as
   they're brought. Each revision that sets a computed value names the
   evaluator build, the iki-wasm module and its semantics, that worked it out
-  ([ADR 0417](../docs/adr/0417-a-computed-value-names-the-evaluator-that-worked-it-out.md)).
+  ([ADR 0419](../docs/adr/0419-a-computed-value-names-the-evaluator-that-worked-it-out.md)).
 
 Use `set_by_runs: true` for a value Iki or an action run sets, such as one an
 RDKit script works out. Use `computed.cel` for a value Iki derives from fields

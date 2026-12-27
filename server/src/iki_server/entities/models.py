@@ -717,7 +717,7 @@ class RevisionKind(models.TextChoices):
 
 
 class Evaluator(models.Model):
-    """A build of what works out computed values and checks rules (ADR 0297, ADR 0417): the
+    """A build of what works out computed values and checks rules (ADR 0297, ADR 0419): the
     iki-wasm module, by its SHA-256, and what evaluating an expression means with it
     (:data:`iki_spec.rules.SEMANTICS`). The deploy that migrates the database records its
     own build's once, and its ``deployment.migration_finished`` event names it. Never
@@ -733,7 +733,7 @@ class Evaluator(models.Model):
     class Meta:
         db_table = "iki_evaluator"
         db_table_comment = (
-            "Each build of iki-wasm and its evaluation semantics a deploy recorded (ADR 0417)."
+            "Each build of iki-wasm and its evaluation semantics a deploy recorded (ADR 0419)."
         )
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(

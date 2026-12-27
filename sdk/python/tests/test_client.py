@@ -4,6 +4,7 @@ import hashlib
 import inspect
 import io
 import json
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -1705,3 +1706,192 @@ def test_deprecated_operation_warns_without_changing_the_result(
     )
     with pytest.warns(DeprecationWarning, match="GET /api/v1/things is deprecated.*2029"):
         assert client.request("GET", "/things") == ["ok"]
+
+
+def test_client_credentials_stay_in_memory_and_renew_early(
+    fake: FakeIki, monkeypatch: pytest.MonkeyPatch, config: Path
+) -> None:
+    from urllib.parse import parse_qs
+
+    store = store_with(config)
+    personal = store.load(URL)
+    now = 100.0
+    monkeypatch.setattr("time.monotonic", lambda: now)
+    monkeypatch.setenv("IKI_ISSUER", URL)
+    monkeypatch.setenv("IKI_CLIENT_ID", "service")
+    monkeypatch.setenv("IKI_CLIENT_SECRET", "secret")
+    fake.on(
+        "POST",
+        "/oauth/token/",
+        {"access_token": "first", "expires_in": 100},
+        {"access_token": "second", "expires_in": 100},
+    )
+    fake.on("GET", "/api/v1/me", {"name": "Pipeline"})
+    with Client(transport=httpx2.MockTransport(fake.handle), scopes=["read", "run"]) as made:
+        assert made.me()["name"] == "Pipeline"
+        now += 80
+        made.me()
+        now += 11
+        made.me()
+        assert "secret" not in repr(made)
+    assert store.load(URL) == personal
+    grants = fake.sent("POST", "/oauth/token/")
+    assert len(grants) == 2
+    for request in grants:
+        assert str(request.url) == URL + "/oauth/token/"
+        assert request.headers["Authorization"] == "Basic c2VydmljZTpzZWNyZXQ="
+        assert parse_qs(request.content.decode()) == {
+            "grant_type": ["client_credentials"],
+            "scope": ["read run"],
+        }
+    assert [r.headers["Authorization"] for r in fake.sent("GET", "/api/v1/me")] == [
+        "Bearer first",
+        "Bearer first",
+        "Bearer second",
+    ]
+
+
+def test_service_credentials_have_one_issuer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("IKI_CLIENT_ID", "service")
+    with pytest.raises(iki.NotSignedIn, match="IKI_CLIENT_SECRET"):
+        Client()
+    monkeypatch.setenv("IKI_CLIENT_SECRET", "secret")
+    with pytest.raises(iki.NotSignedIn, match="IKI_ISSUER"):
+        Client(URL)
+    monkeypatch.setenv("IKI_ISSUER", URL)
+    with pytest.raises(iki.NotSignedIn, match="issuer"):
+        Client("other.example.com")
+    with pytest.raises(iki.IkiError, match="scope"):
+        Client(scopes=[])
+
+
+def test_a_refused_grant_does_not_expose_secrets_or_use_a_personal_sign_in(
+    fake: FakeIki, config: Path
+) -> None:
+    fake.on("POST", "/oauth/token/", problem(401, "secret"))
+    made = fake.client(store_with(config), client_id="id", client_secret="secret")
+    with pytest.raises(iki.NotSignedIn) as caught:
+        made.me()
+    assert "secret" not in str(caught.value)
+    assert len(fake.requests) == 1
+
+
+def test_concurrent_calls_share_one_renewal(fake: FakeIki, config: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    both = Barrier(2)
+
+    def me(request: httpx2.Request) -> httpx2.Response:
+        if request.headers["Authorization"] == "Bearer first":
+            both.wait(timeout=5)
+            return problem(401, "Expired")
+        return httpx2.Response(200, json={"name": "Pipeline"})
+
+    fake.on(
+        "POST",
+        "/oauth/token/",
+        {"access_token": "first", "expires_in": 60},
+        {"access_token": "second", "expires_in": 60},
+    )
+    fake.on("GET", "/api/v1/me", me)
+    made = fake.client(store_with(config), client_id="service", client_secret="secret")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        calls = [pool.submit(made.me) for _ in range(2)]
+        assert [call.result()["name"] for call in calls] == ["Pipeline", "Pipeline"]
+    assert len(fake.sent("POST", "/oauth/token/")) == 2
+
+
+@pytest.mark.parametrize("service", [False, True])
+def test_renewal_after_four_waits_keeps_the_submission_key(
+    fake: FakeIki, config: Path, service: bool
+) -> None:
+    slow = httpx2.Response(429, headers={"Retry-After": "7"})
+    fake.on("POST", "/api/v1/teams", *([slow] * 4), problem(401, "Expired"), {"id": "t"})
+    fake.on("POST", "/oauth/token/", {"access_token": "fresh", "expires_in": 3600})
+    options = {"client_id": "id", "client_secret": "secret"} if service else {}
+    made = fake.client(store_with(config), **options)
+    assert made.request("POST", "/teams", json={"name": "Core"}) == {"id": "t"}
+    assert fake.slept == [7] * 4
+    assert len(fake.sent("POST", "/oauth/token/")) == (2 if service else 1)
+    sent = fake.sent("POST", "/api/v1/teams")
+    assert len(sent) == 6
+    assert len({r.headers["Idempotency-Key"] for r in sent}) == 1
+
+
+@pytest.mark.parametrize(("delay", "sleeps"), [(7, [7] * 4), (120, [])])
+def test_retry_delay_is_kept_on_refusal(
+    client: Client, fake: FakeIki, delay: int, sleeps: list[int]
+) -> None:
+    fake.on("GET", "/api/v1/me", httpx2.Response(429, headers={"Retry-After": str(delay)}))
+    with pytest.raises(iki.RateLimited) as caught:
+        client.me()
+    assert fake.slept == sleeps
+    assert caught.value.retry_after == delay
+    assert f"Retry after {delay} seconds" in str(caught.value)
+
+
+def offline(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ReadTimeout("no reply", request=request)
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_reads_share_one_retry_budget(fake: FakeIki, client: Client, method: str) -> None:
+    fake.on(method, "/api/v1/me", offline, httpx2.Response(503), offline, offline, {"ok": True})
+    assert client.request(method, "/me") == {"ok": True}
+    assert fake.slept == [1, 2, 4, 8]
+
+
+@pytest.mark.parametrize(("method", "attempts"), [("GET", 5), ("HEAD", 5), ("POST", 1)])
+def test_unreachable_is_typed_and_only_reads_are_repeated(
+    fake: FakeIki, client: Client, method: str, attempts: int
+) -> None:
+    fake.on(method, "/api/v1/me", offline)
+    with pytest.raises(iki.Unreachable):
+        client.request(method, "/me")
+    assert len(fake.requests) == attempts
+
+
+@pytest.mark.parametrize(("cap", "pages"), [(0, 0), (2, 1), (3, 2), (4, 2)])
+def test_a_frame_reads_only_pages_it_uses(cap: int, pages: int) -> None:
+    fetched = []
+
+    def fetch(cursor: str | None) -> dict[str, Any]:
+        fetched.append(cursor)
+        start = int(cursor or "0")
+        return page([{"row": start}, {"row": start + 1}], str(start + 2))
+
+    frame = iki.Results[dict[str, int]](fetch).to_pandas(limit=cap)
+    assert len(fetched) == pages
+    assert len(frame) == cap
+    if cap:
+        assert list(frame["row"]) == list(range(cap))
+
+
+def test_download_restarts_after_a_broken_connection(
+    fake: FakeIki, client: Client, tmp_path: Path
+) -> None:
+    def broken() -> Iterator[bytes]:
+        yield b"partial"
+        raise httpx2.ReadError("disconnected")
+
+    content = b"complete"
+    downloadable(fake, content, hashlib.sha256(content).hexdigest())
+    fake.on(
+        "GET",
+        "/abl1",
+        httpx2.Response(200, content=broken()),
+        httpx2.Response(200, content=content),
+    )
+    assert Path(client.files.download("f1", tmp_path)).read_bytes() == content
+    assert fake.slept == [1]
+
+
+def test_an_unreachable_issuer_is_a_connection_failure(fake: FakeIki, config: Path) -> None:
+    fake.on("POST", "/oauth/token/", offline)
+    with (
+        fake.client(store_with(config), client_id="id", client_secret="secret") as made,
+        pytest.raises(iki.Unreachable),
+    ):
+        made.me()
+    assert len(fake.requests) == 1

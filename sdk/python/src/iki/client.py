@@ -8,12 +8,15 @@ import io
 import os
 import platform
 import re
+import threading
 import time
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import closing
 from datetime import date, datetime
 from decimal import Decimal
 from importlib import metadata
+from itertools import islice
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Unpack, cast
 from urllib.parse import quote
 from uuid import uuid4
@@ -29,6 +32,7 @@ from iki.errors import (
     RunFailed,
     Stale,
     TimedOut,
+    Unreachable,
     from_response,
 )
 from iki.preconditions import if_match, if_none_match_any
@@ -241,11 +245,7 @@ class Results[T]:
 
     def to_pandas(self, limit: int | None = None) -> pd.DataFrame:
         """Everything it finds (or the first `limit`), as a DataFrame."""
-        items: list[T] = []
-        for item in self:
-            if limit is not None and len(items) >= limit:
-                break
-            items.append(item)
+        items = list(islice(self, None if limit is None else max(0, limit)))
         from iki import frames
 
         return self._frame(items) if self._frame else frames.records(items)
@@ -270,7 +270,9 @@ def _pages[T](
 
 class Client:
     """Iki, as you: ``iki.Client()`` uses your sign-in (see ``iki.login``), or
-    ``IKI_URL`` and ``IKI_TOKEN``.
+    a fixed ``IKI_TOKEN`` at ``IKI_URL``. For a service account, set ``IKI_ISSUER``,
+    ``IKI_CLIENT_ID`` and ``IKI_CLIENT_SECRET``, or pass ``issuer``, ``client_id`` and
+    ``client_secret``. Use ``scopes`` to request a subset of the credential's scopes.
 
     Its parts follow the API: ``entities``, ``entries``, ``types``, ``projects``, ``actions``,
     ``runs``, ``files``, ``spreadsheets``, ``work``, ``signatures`` and ``inspections``.
@@ -285,6 +287,10 @@ class Client:
         url: str | None = None,
         *,
         token: str | None = None,
+        client_id: str | None = None,
+        client_secret: str | None = None,
+        issuer: str | None = None,
+        scopes: Sequence[str] | None = None,
         timeout: float = 30.0,
         store: auth.Store | None = None,
         transport: httpx2.BaseTransport | None = None,
@@ -292,18 +298,50 @@ class Client:
         agent_model: str | None = None,
     ) -> None:
         self._store = store or auth.Store()
-        chosen = url or os.environ.get("IKI_URL") or auth.remembered_url(self._store.directory)
-        if not chosen:
-            raise NotSignedIn(
-                "Which Iki? Sign in with iki.login('https://iki.example.com'), or set IKI_URL."
-            )
-        self.url = auth.normalize_url(chosen)
-        self._token = token or os.environ.get("IKI_TOKEN") or None
+        deployment = url or os.environ.get("IKI_URL")
+        if token is None and client_id is None and client_secret is None:
+            token = os.environ.get("IKI_TOKEN") or None
+            client_id = os.environ.get("IKI_CLIENT_ID")
+            client_secret = os.environ.get("IKI_CLIENT_SECRET")
+            # A command's --url may select a deployment, never the recipient of a stored secret.
+            if client_id is not None or client_secret is not None:
+                issuer = issuer or os.environ.get("IKI_ISSUER") or os.environ.get("IKI_URL")
+        elif client_id is not None or client_secret is not None:
+            issuer = issuer or deployment
+        self._token = token
         self._credentials: auth.Credentials | None = None
-        if self._token is None:
-            self._credentials = self._store.load(self.url)
-            if self._credentials is None:
-                raise NotSignedIn(f"You're not signed in to {self.url}: run iki.login().")
+        self._basic: httpx2.BasicAuth | None = None
+        self._renew_at = 0.0
+        self._scope = ""
+        self._auth_lock = threading.Lock()
+        if any(value is not None for value in (issuer, client_id, client_secret, scopes)):
+            if token or not client_id or not client_secret:
+                raise NotSignedIn(
+                    "Provide both IKI_CLIENT_ID and IKI_CLIENT_SECRET without a token."
+                )
+            if not issuer:
+                raise NotSignedIn("Set IKI_ISSUER to the Iki deployment issuing the token.")
+            self.url = auth.normalize_url(issuer)
+            if deployment and auth.normalize_url(deployment) != self.url:
+                raise NotSignedIn("Client credentials can only be used at their issuer.")
+            if scopes is not None:
+                if not scopes or isinstance(scopes, str) or any(not s.strip() for s in scopes):
+                    raise IkiError("Give one or more client credentials scopes.")
+                self._scope = " ".join(scopes)
+            self._basic = httpx2.BasicAuth(client_id, client_secret)
+        else:
+            chosen = deployment or auth.remembered_url(self._store.directory)
+            if not chosen:
+                raise NotSignedIn(
+                    "Which Iki? Run iki.login('https://iki.example.com'), or use iki login."
+                )
+            self.url = auth.normalize_url(chosen)
+            if self._token is None:
+                self._credentials = self._store.load(self.url)
+                if self._credentials is None:
+                    raise NotSignedIn(
+                        f"You're not signed in to {self.url}: run iki.login() or iki login."
+                    )
         self._sleep = sleep
         model = agent_model or os.environ.get("IKI_AGENT_MODEL")
         self._http = httpx2.Client(
@@ -348,14 +386,25 @@ class Client:
     def __repr__(self) -> str:
         return f"<iki.Client {self.url}>"
 
-    def _access_token(self, *, renew: bool = False) -> str:
-        if self._token is not None:
+    def _access_token(self, rejected: str | None = None) -> str:
+        # A concurrent request may already have replaced the rejected token.
+        if self._basic is None and self._token:
             return self._token
-        if self._credentials is None:  # pragma: no cover - made with one or the other
-            raise NotSignedIn(f"You're not signed in to {self.url}: run iki.login().")
-        if renew or self._credentials.expiring():
-            self._credentials = auth.renew(self._http, self._credentials, self._store)
-        return self._credentials.access_token
+        with self._auth_lock, auth.contacting_issuer():
+            if self._credentials is not None:
+                if self._credentials.access_token == rejected or self._credentials.expiring():
+                    self._credentials = auth.renew(self._http, self._credentials, self._store)
+                return self._credentials.access_token
+            if self._basic is not None and (
+                self._token == rejected or time.monotonic() >= self._renew_at
+            ):
+                self._renew_at = 0.0
+                self._token, self._renew_at = auth.client_grant(
+                    self._http, self._basic, self._scope
+                )
+            if not self._token:
+                raise NotSignedIn("No access token supplied.")
+            return self._token
 
     def request(
         self,
@@ -368,8 +417,8 @@ class Client:
     ) -> Any:  # noqa: ANN401 - JSON
         """Calls ``/api/v1`` + `path` and returns its JSON, or raises an ``ApiError``.
 
-        Expired access tokens are renewed, and requests the API asks to wait for (429)
-        are sent again after waiting as long as it says.
+        A 401 allows one renewal. A 429, or a 503 or connection failure on GET or HEAD,
+        allows up to four waits of at most one minute each.
         """
         response = self._send(method, path, params=params, json=json, headers=headers)
         if response.status_code == 204 or not response.content:
@@ -384,7 +433,6 @@ class Client:
         params: Mapping[str, Any] | None = None,
         json: Any = None,  # noqa: ANN401
         headers: Mapping[str, str] | None = None,
-        stream: bool = False,
     ) -> httpx2.Response:
         query = {k: _param(v) for k, v in (params or {}).items() if v is not None}
         if (
@@ -393,13 +441,25 @@ class Client:
             and not any(h.lower() == "idempotency-key" for h in headers or {})
         ):
             headers = {**(headers or {}), "Idempotency-Key": str(uuid4())}
+        read = method.upper() in ("GET", "HEAD")
+        waits = 0
         renewed = False
-        for attempt in range(_RETRIES + 1):
-            sent = {**(headers or {}), "Authorization": f"Bearer {self._access_token()}"}
+        rejected = None
+        while True:
+            token = self._access_token(rejected)
+            rejected = None
+            sent = {**(headers or {}), "Authorization": f"Bearer {token}"}
             request = self._http.build_request(
                 method, "/api/v1" + path, params=query, json=json, headers=sent
             )
-            response = self._http.send(request, stream=stream)
+            try:
+                response = self._http.send(request)
+            except httpx2.TransportError:
+                if not read or waits >= _RETRIES:
+                    raise Unreachable(f"Could not reach {self.url} for {method}.") from None
+                self._sleep(2.0**waits)
+                waits += 1
+                continue
             if "Deprecation" in response.headers:
                 message = f"{method} {request.url.path} is deprecated."
                 if sunset := response.headers.get("Sunset"):
@@ -409,33 +469,30 @@ class Client:
                     ApiDeprecationWarning,
                     stacklevel=2,
                 )
-            if response.status_code == 401 and not renewed and self._credentials is not None:
-                response.close()
-                self._access_token(renew=True)
-                renewed = True
-                continue
             if response.status_code == 401:
-                response.read()
-                raise NotSignedIn(
-                    f"{self.url} refused the sign-in: "
-                    + ("check IKI_TOKEN." if self._token is not None else "run iki.login() again.")
-                )
-            waits = response.status_code == 429 or (
-                response.status_code == 503 and method in ("GET", "HEAD")
-            )
-            if waits and attempt < _RETRIES:
-                response.close()
-                self._sleep(_retry_after(response, attempt))
+                if not renewed and (self._credentials or self._basic):
+                    renewed = True
+                    rejected = token
+                    continue
+                advice = "run iki.login() or iki login again."
+                if self._basic:
+                    advice = "check the client credentials."
+                elif self._token:
+                    advice = "check IKI_TOKEN."
+                raise NotSignedIn(f"{self.url} refused the sign-in: {advice}")
+            if response.status_code < 400:
+                return response
+            delay = _delay(response)
+            retry = response.status_code == 429 or (response.status_code == 503 and read)
+            if retry and waits < _RETRIES and (delay is None or delay <= _LONGEST_WAIT):
+                self._sleep(_retry_after(delay, waits))
+                waits += 1
                 continue
-            if response.status_code >= 400:
-                response.read()
-                try:
-                    body = response.json()
-                except ValueError:
-                    body = None
-                raise from_response(response.status_code, body)
-            return response
-        raise AssertionError("unreachable")  # pragma: no cover
+            try:
+                body = response.json()
+            except ValueError:
+                body = None
+            raise from_response(response.status_code, body, retry_after=delay)
 
     def me(self) -> MeOut:
         """Who you are, with your organization roles."""
@@ -496,12 +553,13 @@ def _param(value: Any) -> Any:  # noqa: ANN401
     return value
 
 
-def _retry_after(response: httpx2.Response, attempt: int) -> float:
-    text = response.headers.get("Retry-After", "")
-    try:
-        wait = float(text)
-    except ValueError:
-        wait = 2.0**attempt
+def _delay(response: httpx2.Response) -> int | None:
+    text = response.headers.get("Retry-After", "").strip()
+    return int(text) if text.isascii() and text.isdecimal() and len(text) <= 15 else None
+
+
+def _retry_after(delay: int | None, attempt: int) -> float:
+    wait = delay if delay is not None else 2.0**attempt
     return min(max(wait, 0.5), _LONGEST_WAIT)
 
 
@@ -3280,7 +3338,6 @@ def _download(
         base = PurePosixPath(name.replace("\\", "/")).name
         target = target / (base if base not in ("", ".", "..") else what)
     partial = target.with_name(target.name + ".part")
-    digest = hashlib.sha256()
     # A signed storage URL needs no Iki credentials, including cookies set by the API.
     signed = client._send("GET", content)
     location = signed.headers.get("Location")
@@ -3291,22 +3348,29 @@ def _download(
         raise IkiError("Iki returned an invalid download address.")
     if signed.request.url.scheme == "https" and url.scheme == "http":
         raise IkiError("Iki returned a download address that downgrades HTTPS to HTTP.")
-    response = client._http.send(httpx2.Request("GET", url), stream=True)
-    try:
-        if response.status_code != 200:
-            raise IkiError(
-                f"The file store refused the download of {what} ({response.status_code}): "
-                "try again."
-            )
-        with partial.open("wb") as out:
-            for chunk in response.iter_bytes():
-                digest.update(chunk)
-                out.write(chunk)
-    except BaseException:
-        partial.unlink(missing_ok=True)
-        raise
-    finally:
-        response.close()
+    for attempt in range(_RETRIES + 1):
+        digest = hashlib.sha256()
+        try:
+            response = client._http.send(httpx2.Request("GET", url), stream=True)
+            with closing(response):
+                if response.status_code != 200:
+                    raise IkiError(
+                        f"The file store refused the download of {what} ({response.status_code}): "
+                        "try again."
+                    )
+                with partial.open("wb") as out:
+                    for chunk in response.iter_bytes():
+                        digest.update(chunk)
+                        out.write(chunk)
+            break
+        except httpx2.TransportError:
+            partial.unlink(missing_ok=True)
+            if attempt == _RETRIES:
+                raise Unreachable("Could not reach the file store to download the file.") from None
+            client._sleep(2.0**attempt)
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
     if sha256 and digest.hexdigest() != sha256:
         partial.unlink(missing_ok=True)
         raise IkiError(f"The download of {what} was damaged: try again.")

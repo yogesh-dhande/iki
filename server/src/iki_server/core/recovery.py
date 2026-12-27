@@ -495,7 +495,7 @@ def finish(
                 else build_identity(image)
                 if image
                 else {"image_digest": None},
-                # What works out computed values and checks rules from here (ADR 0417).
+                # What works out computed values and checks rules from here (ADR 0419).
                 "evaluator": evaluators.described(),
             },
         )

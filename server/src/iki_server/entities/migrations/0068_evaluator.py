@@ -26,7 +26,7 @@ class Migration(migrations.Migration):
                 "db_table": "iki_evaluator",
                 "db_table_comment": (
                     "Each build of iki-wasm and its evaluation semantics a deploy recorded "
-                    "(ADR 0417)."
+                    "(ADR 0419)."
                 ),
                 "constraints": [
                     models.UniqueConstraint(
