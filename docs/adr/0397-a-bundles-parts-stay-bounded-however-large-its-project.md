@@ -3,7 +3,9 @@
 - Status: Accepted (a member's extended header is at most 64 KiB, amended by
   [0406](0406-a-workbooks-span-and-a-bundles-headers-are-bounded-before-theyre-read.md);
   `types.ndjson` and a fifth step of checking a bundle without Iki by
-  [0415](0415-a-bundle-describes-the-types-its-values-are-of.md))
+  [0415](0415-a-bundle-describes-the-types-its-values-are-of.md); a trigger's
+  firings and a folder's records a line each by
+  [0416](0416-a-rows-children-are-a-line-each.md))
 - Date: 2026-12-25
 - Amends: [0096](0096-bundles-carry-entities-between-deployments-with-their-history.md)
   and [0378](0378-a-whole-project-moves-in-its-bundle-with-its-history.md)

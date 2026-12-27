@@ -84,7 +84,8 @@ CARRIED: dict[str, str] = {
     "iki_storage.Place": "storage.ndjson: where each entity is",
     "iki_storage.Event": "storage.ndjson: every move and handover, with its confirmation",
     "iki_entities.Folder": "folders.ndjson: the project's folder tree",
-    "iki_entities.FolderPlacement": "folders.ndjson: the entities placed in each folder",
+    "iki_entities.FolderPlacement": "folder-placements.ndjson: the entities placed in each "
+    "folder, a line each",
     "iki_reviews.Composition": "procedures.ndjson: the app-composed procedure versions",
     "iki_reviews.Choice": "procedures.ndjson: the project's choices naming them",
     "iki_entities.NotebookEdit": "edits.ndjson: every saved edit and checkpoint of an entry",
@@ -110,8 +111,8 @@ CARRIED: dict[str, str] = {
     "iki_runs.ProjectCalculation": "calculations.ndjson: the calculations a whole project's Admin "
     "turned off, or on again (ADR 0310)",
     "iki_runs.ProjectTrigger": "triggers.ndjson: a whole project's triggers, on or off (ADR 0080)",
-    "iki_runs.TriggerFiring": "triggers.ndjson: each trigger's settled firings; one pending, or "
-    "whose run hasn't finished, is still at work and stays with its run",
+    "iki_runs.TriggerFiring": "trigger-firings.ndjson: each trigger's settled firings, a line "
+    "each; one pending, or whose run hasn't finished, is still at work and stays with its run",
     "iki_spreadsheets.SavedMapping": "mappings.ndjson: a whole project's saved spreadsheet "
     "mappings",
     "iki_spreadsheets.SpreadsheetImport": "spreadsheets.ndjson: each committed import whose run "
@@ -310,12 +311,11 @@ COLUMNS: dict[str, Columns] = {
     ),
     "iki_entities.Folder": Columns(_D + "folder", left={"project": _HERE}),
     "iki_entities.FolderPlacement": Columns(
-        _D + "folder/properties/records",
+        _D + "folderPlacement",
         left={
             "id": _ROW,
             "project": _HERE,
-            "folder": _IN,
-            "membership": "rebuilt: the record's link to the project it's imported into",
+            "membership": "rebuilt: the link to the project it's imported into of its `record`",
         },
     ),
     "iki_entities.Intake": Columns(_D + "serviceIntake", left={"project": _HERE}),
@@ -624,9 +624,7 @@ COLUMNS: dict[str, Columns] = {
             "enablement": "deployment: the event that turned it on here; audit.ndjson carries it",
         },
     ),
-    "iki_runs.TriggerFiring": Columns(
-        _D + "projectTrigger/properties/firings/items", left={"trigger": _IN}
-    ),
+    "iki_runs.TriggerFiring": Columns(_D + "triggerFiring"),
     "iki_spreadsheets.SavedMapping": Columns(_D + "savedMapping", left={"project": _HERE}),
     "iki_spreadsheets.SpreadsheetImport": Columns(
         _D + "spreadsheetImport",
