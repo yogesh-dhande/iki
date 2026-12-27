@@ -3,7 +3,7 @@
 from collections.abc import Generator
 from contextlib import closing
 from datetime import datetime
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from django.db.models import QuerySet
 from django.tasks.base import TaskResultStatus
@@ -13,7 +13,7 @@ from iki_server.audit import log as audit
 from iki_server.core import recovery_mode
 from iki_server.core.models import RecoveryItem, RecoveryKind, RecoveryOutcome, RecoverySession
 from iki_server.core.postgresql import cursors
-from iki_server.core.recovery_receipts import Receipt, since
+from iki_server.core.recovery_receipts import Receipt, Unreadable, since
 from iki_server.notifications.models import Notification
 from iki_server.runs import endings
 from iki_server.runs.models import (
@@ -191,8 +191,12 @@ def reconcile(*, operator: str, explanation: str) -> None:
     # Fetch the receipt inventory before taking the exclusive database lock.
     # A failed read must leave the session active and the scan incomplete.
     receipts: dict[tuple[RecoveryKind, UUID], Receipt] = {}
+    unreadable: list[str] = []
     involved = set(session.items.values_list("object_id", flat=True))
     for receipt in since(session.restored_at, involved):
+        if isinstance(receipt, Unreadable):
+            unreadable.append(receipt.key)
+            continue
         key = (receipt.kind, receipt.object_id)
         if receipt.result == "done" or key not in receipts:
             receipts[key] = receipt
@@ -215,13 +219,31 @@ def reconcile(*, operator: str, explanation: str) -> None:
                     data,
                     receipt.observed_at,
                 )
+        # A receipt it can't read may say an effect happened. Each is an item, named by its
+        # key, which the operator settles or accepts by its ID before work resumes.
+        for stored in unreadable:
+            session.items.get_or_create(
+                kind=RecoveryKind.RECEIPT,
+                object_id=_unreadable_id(stored),
+                defaults={"reference": stored[:254]},
+            )
         session.evidence_checked_at = timezone.now()
         session.save(update_fields=["evidence_checked_at"])
         audit.record(
             "deployment.recovery_evidence_checked",
             target=session,
-            data={**data, "receipts": len(receipts), "unresolved": _unresolved(session).count()},
+            data={
+                **data,
+                "receipts": len(receipts),
+                "unreadable": len(unreadable),
+                "unresolved": _unresolved(session).count(),
+            },
         )
+
+
+def _unreadable_id(key: str) -> UUID:
+    """The one item an unreadable receipt is, however often reconciliation finds it."""
+    return uuid5(NAMESPACE_URL, "iki:recovery-receipt:" + key)
 
 
 def settle(

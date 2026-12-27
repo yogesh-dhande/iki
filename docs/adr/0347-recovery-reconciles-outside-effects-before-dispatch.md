@@ -1,6 +1,6 @@
 # 0347. Recovery reconciles outside effects before dispatch
 
-- Status: Accepted
+- Status: Accepted (amended by [0418](0418-a-recovery-receipt-a-later-release-wrote-is-read.md): receipts are versioned and read by the fields a release knows; one it can't read is an unresolved item)
 - Date: 2026-12-03
 - Builds on [0344](0344-deployment-migrations-start-from-a-verified-recovery-point.md)
   and [0345](0345-operators-can-replay-deployment-usage.md)
