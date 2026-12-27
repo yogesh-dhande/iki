@@ -80,7 +80,8 @@ def test_each_definition_is_its_dataclass(cls: type) -> None:
 
 def test_its_values_are_the_models() -> None:
     defs = schemas.load("run-spec")["$defs"]
-    assert defs["action"]["properties"]["tier"]["enum"] == list(TIERS)
+    # A worker's tier, or Iki's own task runner's.
+    assert defs["action"]["properties"]["tier"]["enum"] == [*TIERS, "server"]
     assert defs["stepPin"]["properties"]["tier"]["enum"] == list(TIERS)
     assert defs["condition"]["properties"]["operator"]["enum"] == list(CONDITION_OPERATORS)
     # Iki's own actions keep params of any field type, not only those a plugin declares.

@@ -27,8 +27,8 @@
           "type": "string"
         },
         "tier": {
-          "description": "Where its runs run.",
-          "enum": ["self_hosted", "backend", "container", "vm"]
+          "description": "Where its runs run: a worker's tier, or `server` for an action Iki's own task runner carries out, such as a spreadsheet import.",
+          "enum": ["self_hosted", "backend", "container", "vm", "server"]
         },
         "environment": {
           "description": "The plugin's environment its command runs in.",

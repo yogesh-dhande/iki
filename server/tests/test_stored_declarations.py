@@ -25,7 +25,8 @@ from iki_server.plugins import baseline
 from iki_server.plugins.models import PluginBaseline
 from iki_server.reviews import sync
 from iki_server.runs import workflows
-from iki_server.runs.models import ActionRun, WorkflowRun
+from iki_server.runs.models import RUN_TIERS, SERVER_TIER, ActionRun, WorkflowRun
+from iki_server.spreadsheets import services as spreadsheets
 from iki_spec import model, schemas
 from iki_spec.builtin import core_plugin
 from iki_spec.effective import effective_from_dict
@@ -403,6 +404,18 @@ def test_every_frozen_spec_follows_run_spec_v1() -> None:
         assert not list(validator.iter_errors(spec)), path.name
         assert action.is_valid(spec) == path.name.startswith("action-run"), path.name
     assert not validator.is_valid({**_fixture("action-run.spec.json"), "renamed": True})
+
+
+def test_iki_s_own_actions_follow_run_spec_v1() -> None:
+    action = Draft202012Validator(
+        {"$ref": f"{schemas.url('run-spec')}#/$defs/action"}, registry=schemas.registry()
+    )
+    tiers = schemas.load("run-spec")["$defs"]["action"]["properties"]["tier"]["enum"]
+    assert tiers == list(RUN_TIERS)
+    spec = action_to_dict(spreadsheets.action_for("acme/protein.Protein"))
+    assert spec["tier"] == SERVER_TIER
+    assert {p["type"] for p in spec["params"].values()} >= {"file", "json"}
+    assert not list(action.iter_errors(spec))
 
 
 # --- An attribute added with a default ----------------------------------------------------
