@@ -1,4 +1,4 @@
-"""Small acknowledgements kept outside the restorable database (ADR 0347, ADR 0417).
+"""Small acknowledgements kept outside the restorable database (ADR 0347, ADR 0418).
 
 Each receipt says its layout's ``version``. A later release may add fields to it without
 changing the version, and every release reads the fields it knows of any receipt of a

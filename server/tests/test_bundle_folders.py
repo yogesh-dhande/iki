@@ -80,12 +80,8 @@ def test_a_whole_projects_folders_arrive_with_their_records(world: World, tmp_pa
 
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)
-    assert made["plan"]["sections"]["folders"] == {
-        "folders": 4,
-        "same": 0,
-        "create": 4,
-        "placements": 2,
-    }
+    assert made["plan"]["sections"]["folders"] == {"folders": 4, "same": 0, "create": 4}
+    assert made["plan"]["sections"]["folder-placements"] == {"placements": 2}
     assert applied(api, made)["state"] == "applied"
     prep = Entity.objects.get(type="acme/dna.Plasmid", owner_project=world.project)
     cells = Entity.objects.get(type="acme/protein.Batch", owner_project=world.project)
@@ -105,10 +101,9 @@ def test_records_picked_bring_the_folders_that_hold_them(world: World, tmp_path:
 
     bundle = reading.read(bundle_of(world, tmp_path, the_prep, source=SOURCE), {}, limit=1024**3)
     lines = list(bundle.lines("folders.ndjson"))
-    assert [(line["name"], len(line["records"])) for line in lines] == [
-        ("Cloning", 0),
-        ("pKD46", 1),
-    ]
+    assert [line["name"] for line in lines] == ["Cloning", "pKD46"]
+    (placed,) = bundle.lines("folder-placements.ndjson")
+    assert (placed["folder"], placed["ordinal"]) == (lines[1]["id"], 1)
     created = {
         e["target"]["label"]
         for e in bundle.lines("audit.ndjson")
@@ -128,12 +123,8 @@ def test_a_folder_whose_path_is_here_is_merged_into(world: World, tmp_path: Path
 
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)
-    assert made["plan"]["sections"]["folders"] == {
-        "folders": 4,
-        "same": 1,
-        "create": 3,
-        "placements": 2,
-    }
+    assert made["plan"]["sections"]["folders"] == {"folders": 4, "same": 1, "create": 3}
+    assert made["plan"]["sections"]["folder-placements"] == {"placements": 2}
     plan = BundleImport.objects.get(pk=made["id"]).plan
     decided = {d["label"]: d for d in plan["members"]["folders"].values()}
     assert (decided["Cloning"]["action"], decided["Cloning"]["folder"]) == ("same", str(cloning.pk))

@@ -1,4 +1,4 @@
-# 0417. A recovery receipt a later release wrote is read
+# 0418. A recovery receipt a later release wrote is read
 
 - Status: Accepted
 - Date: 2026-12-27

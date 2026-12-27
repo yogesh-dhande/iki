@@ -12,6 +12,7 @@ them on in batches of a bounded queue. So each step's process stops it first, an
 holds is what a deployment's would.
 """
 
+import datetime as dt
 import hashlib
 import json
 import os
@@ -24,13 +25,14 @@ from typing import Any
 
 from django.conf import settings
 from django.db import connection, connections, transaction
+from django.utils import timezone
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from org_world import World, build_world
 from psycopg import sql
 
 from iki_server.bundles import export, imports, reading
 from iki_server.entities import services
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, Folder, FolderPlacement, ProjectLink
 from iki_server.org.models import (
     OrgRole,
     OrgRoleAssignment,
@@ -38,6 +40,7 @@ from iki_server.org.models import (
     ProjectMembership,
     ProjectRole,
 )
+from iki_server.runs.models import ProjectTrigger, TriggerFiring
 from iki_server.samples import performance
 from iki_server.signatures import offline
 
@@ -117,6 +120,64 @@ def fill(world: World, records: int, revisions: int) -> None:
     )
 
 
+#: A scheduled trigger of the acme plugin.
+NIGHTLY = "acme/protein.fetch_hemoglobin_nightly"
+
+
+def filed(world: World) -> Folder:
+    """Every record of the world's project placed in one folder: a freezer's contents, say."""
+    project = world.project
+    folder = Folder.objects.create(project=project, name="Freezer B214, shelf 2", position=0)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL(
+                "INSERT INTO {placements} (id, project_id, folder_id, membership_id) "
+                "SELECT gen_random_uuid(), %(project)s, %(folder)s, id FROM {links} "
+                "WHERE project_id = %(project)s"
+            ).format(
+                placements=sql.Identifier(FolderPlacement._meta.db_table),
+                links=sql.Identifier(ProjectLink._meta.db_table),
+            ),
+            {"project": project.pk, "folder": folder.pk},
+        )
+    return folder
+
+
+def fired(world: World, times: int) -> ProjectTrigger:
+    """A schedule of the world's project that came round ``times`` times, a night apart, and
+    was skipped each time, as one is while its source is down."""
+    started = timezone.now() - dt.timedelta(days=times + 1)
+    trigger = ProjectTrigger.objects.create(
+        project=world.project,
+        trigger=NIGHTLY,
+        enabled=False,
+        enabled_by=world.users["admin"],
+        enabled_at=started,
+        disabled_by=world.users["admin"],
+        disabled_at=timezone.now(),
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL(
+                "INSERT INTO {firings} (id, trigger_id, event, scheduled_for, state, error, "
+                "failures, created_at, fired_at) "
+                "SELECT gen_random_uuid(), %(trigger)s, 'schedule', at, 'skipped', %(error)s, "
+                "0, at, at + interval '2 minutes' "
+                "FROM (SELECT %(started)s::timestamptz + n * interval '1 day' AS at "
+                "FROM generate_series(1, %(times)s) AS n) AS nights"
+            ).format(firings=sql.Identifier(TriggerFiring._meta.db_table)),
+            {
+                "trigger": trigger.pk,
+                "error": json.dumps(
+                    {"code": "source_unavailable", "message": "UniProt didn't answer in time."}
+                ),
+                "started": started,
+                "times": times,
+            },
+        )
+    return trigger
+
+
 @dataclass(frozen=True)
 class Step:
     name: str
@@ -137,6 +198,10 @@ def measure(records: int, revisions: int, out: Path, spans: InMemorySpanExporter
     def exported() -> dict[str, Any]:
         with transaction.atomic():
             fill(world, records, revisions)
+            # The children that grow without bound, a line each (ADR 0397): every tube in
+            # one folder, and a schedule that fired twice for each.
+            filed(world)
+            fired(world, 2 * records)
             # A deployment's database knows how large its tables are. Told nothing of the
             # records just made, PostgreSQL would plan the export's queries for empty ones.
             with connection.cursor() as cursor:
@@ -153,6 +218,8 @@ def measure(records: int, revisions: int, out: Path, spans: InMemorySpanExporter
 
     wrote = _forked(exported, spans)
     assert wrote["result"]["revisions"] == records * revisions, wrote["result"]
+    assert wrote["result"]["folder-placements"] == records, wrote["result"]
+    assert wrote["result"]["trigger-firings"] == 2 * records, wrote["result"]
 
     def verified() -> dict[str, Any]:
         bundle = reading.read(out, settings.IKI_BUNDLE_TRUSTED_KEYS, limit=2**40)
