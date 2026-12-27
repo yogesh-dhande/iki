@@ -569,6 +569,7 @@ class _Planner:
                     problems=self.problems,
                     notebook_bodies=self.notebook_bodies,
                     decisions=self.members.setdefault(m.name, {}),
+                    planned=self.members,
                 )
             )
             for m in members.registered()

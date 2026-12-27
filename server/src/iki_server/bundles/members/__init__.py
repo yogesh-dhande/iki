@@ -34,6 +34,15 @@ can't be written while the other end isn't here. It doesn't stop the import: it 
   whatever order: after each import is applied, in its transaction, and (``write`` off)
   while one is planned, to say what it would complete and what would conflict.
 
+**Rows that are another member's children** (ADR 0397). A row of which there may be any
+number, such as a trigger's firings or the records placed in a folder, is a line of its own,
+in a member of its own: each line names its parent's ID in the parent member and its
+``ordinal`` among the parent's children, numbered from 1, and the parents come in their
+member's order. The child member names its ``parent`` (:class:`Parent`) and comes right
+after it. Its lines are checked for that as they're read, and its plan and apply sides read
+the parent's decisions (:attr:`Planning.parents`), so it streams its lines, however many a
+parent has.
+
 A member is optional: a bundle without it has nothing of that kind, so a bundle made
 before the member existed still reads, plans and applies. Adding one is a module here that
 calls :func:`register`, a line in :data:`MODULES`, a ``$def`` and a ``counts`` key in
@@ -150,11 +159,19 @@ class Planning:
     #: compared with the reviewed plan's before applying, as the files' and runs' are.
     decisions: dict[str, dict[str, Any]]
     notebook_bodies: dict[str, set[int]] = field(default_factory=dict)
+    #: Every member's decisions so far, by member: those planned before this one.
+    planned: Mapping[str, Mapping[str, Mapping[str, Any]]] = field(default_factory=dict)
     _fates: dict[str, str] | None = None
 
     def lines(self) -> Iterator[dict[str, Any]]:
-        """The member's lines, each checked against its schema; none if the bundle hasn't it."""
-        return self.bundle.lines(self.member.path)
+        """The member's lines, each checked against its schema, and a child member's against
+        its parent's (:class:`Parent`); none if the bundle hasn't it."""
+        return self.member.lines(self.bundle)
+
+    @property
+    def parents(self) -> Mapping[str, Mapping[str, Any]]:
+        """A child member's parent member's decisions, by row."""
+        return _parents(self.member, self.planned)
 
     def fate(self, entity_id: str) -> str | None:
         """What the plan does with the bundle's entity (``EntityPlan``): new, update, skip or
@@ -188,9 +205,16 @@ class Applying:
 
     #: The rows it leaves waiting (:meth:`wait`), which the import keeps once it's written.
     waits: list[Wait] = field(default_factory=list)
+    #: Every member's decisions in the plan being applied, by member.
+    planned: Mapping[str, Mapping[str, Mapping[str, Any]]] = field(default_factory=dict)
 
     def lines(self) -> Iterator[dict[str, Any]]:
-        return self.bundle.lines(self.member.path)
+        return self.member.lines(self.bundle)
+
+    @property
+    def parents(self) -> Mapping[str, Mapping[str, Any]]:
+        """A child member's parent member's decisions, by row."""
+        return _parents(self.member, self.planned)
 
     def fate(self, entity_id: str) -> str | None:
         """What the import did with the bundle's entity (``EntityPlan``)."""
@@ -351,6 +375,23 @@ type Outcome = tuple[str, str]
 
 
 @dataclass(frozen=True)
+class Parent:
+    """The member whose lines a child member's lines are children of (ADR 0397), by its name,
+    and the property of each child's line that holds its parent's ``id``."""
+
+    member: str
+    key: str
+
+
+def _parents(
+    member: Member, planned: Mapping[str, Mapping[str, Mapping[str, Any]]]
+) -> Mapping[str, Mapping[str, Any]]:
+    if member.parent is None:
+        raise TypeError(f"The bundle member {member.name} has no parent.")
+    return planned.get(member.parent.member, {})
+
+
+@dataclass(frozen=True)
 class Member:
     """An optional member: its name (its file is ``<name>.ndjson``, its count and plan section
     are named so), its lines' ``$def`` in ``bundle/v2``, and its sides."""
@@ -386,16 +427,30 @@ class Member:
     #: its rows join this one to, such as a request sent to another project's service. A
     #: move applies those first, or together with this one when they join it too.
     joins: Callable[[Project], Iterable[uuid.UUID]] | None = None
+    #: For a member whose lines are another's children, a child a line (ADR 0397): that
+    #: member, which comes right before it, and how its lines name their parent.
+    parent: Parent | None = None
 
     @property
     def path(self) -> str:
         return f"{self.name}.ndjson"
+
+    def lines(self, bundle: reading.Bundle) -> Iterator[dict[str, Any]]:
+        """Its lines in ``bundle``, each checked against its schema, and a child's against
+        its parent's lines; none if the bundle hasn't it."""
+        if self.parent is None:
+            return bundle.lines(self.path)
+        return bundle.children(self.path, f"{self.parent.member}.ndjson", self.parent.key)
 
 
 def register(member: Member) -> Member:
     """Adds a member: each member's module calls this once, as it's imported."""
     if member.name in _RESERVED or any(m.name == member.name for m in _registered):
         raise ValueError(f"A bundle member is named {member.name} already.")
+    if member.parent is not None and (
+        not _registered or _registered[-1].name != member.parent.member
+    ):
+        raise ValueError(f"The bundle member {member.name} must come right after its parent.")
     _registered.append(member)
     return member
 
