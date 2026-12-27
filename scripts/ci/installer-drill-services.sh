@@ -4,15 +4,22 @@
 # their own, in containers on the host's network, at addresses that no port publishing
 # translates. Expects $work, $host (as the installation reaches this machine) and $bind.
 
-free_port() {
-  python3 -IB - "$bind" <<'PYTHON'
-import socket
-import sys
-
-with socket.socket() as sock:
-    sock.bind((sys.argv[1], 0))
-    print(sock.getsockname()[1])
-PYTHON
+# Give a failed probe its own diagnostics before the cleanup trap removes the service.
+# wait_ready SERVICE LOG-FILE-OR-CONTAINER ATTEMPTS INTERVAL COMMAND...
+wait_ready() {
+  local service=$1 log=$2 attempts=$3 interval=$4 i
+  shift 4
+  for ((i=0; i<attempts; i++)); do
+    if "$@" >/dev/null 2>&1; then return 0; fi
+    sleep "$interval"
+  done
+  echo "Installer drill: $service did not become ready after $attempts probes." >&2
+  if [[ -f $log ]]; then
+    tail -n 40 "$log" >&2
+  else
+    docker logs --tail 40 "$log" >&2 || true
+  fi
+  return 1
 }
 
 # service_certificate DIR CA_FILE: a new CA, and a certificate for $host that it signs.
@@ -42,10 +49,8 @@ run_postgres() {
       exec docker-entrypoint.sh postgres -c listen_addresses="$1" -p "$2" \
         -c ssl=on -c ssl_cert_file=/etc/drill-tls/server.crt \
         -c ssl_key_file=/etc/drill-tls/server.key' postgres "$bind" "$4" >/dev/null
-  for _ in {1..60}; do
-    docker exec "$1" pg_isready -q -h "$bind" -p "$4" -d iki_lab 2>/dev/null && break
-    sleep 1
-  done
+  wait_ready "PostgreSQL on $4" "$1" 60 1 \
+    docker exec "$1" pg_isready -q -h "$bind" -p "$4" -d iki_lab || return 1
   docker exec "$1" psql -qtAX -p "$4" -U postgres -c 'SHOW server_version'
 }
 
@@ -54,12 +59,10 @@ run_postgres() {
 # run_store CONTAINER IMAGE DIR: one store with two gateways, each with a CA and a key of
 # its own, as when an institution replaces its S3 endpoint. Writes DIR/store.env.
 run_store() {
-  local first second plain filer master volume access_a secret_a access_b secret_b
+  local first second access_a secret_a access_b secret_b
   access_a=IKIDRILLA$(openssl rand -hex 6) secret_a=$(openssl rand -hex 20)
   access_b=IKIDRILLB$(openssl rand -hex 6) secret_b=$(openssl rand -hex 20)
-  first=$(free_port) second=$(free_port)
-  master=$(free_grpc_port) volume=$(free_grpc_port) filer=$(free_grpc_port)
-  plain="$(free_grpc_port) $(free_grpc_port)"
+  first=${ports[https-first]} second=${ports[https-second]}
   mkdir -p "$3"
   service_certificate "$3/first" "$3/first-ca.crt"
   service_certificate "$3/second" "$3/second-ca.crt"
@@ -85,12 +88,14 @@ run_store() {
         weed shell -master="$bind:$master"
       gateway first "$first" "$7"
       gateway second "$second" "$8"
-      wait' store "$bind" "$first" "$second" "$master" "$volume" "$filer" $plain >/dev/null
-  for port in "$first" "$second"; do
-    for _ in {1..60}; do
-      curl -sk -o /dev/null "https://$bind:$port/" && break
-      sleep 1
-    done
+      wait' store "$bind" "$first" "$second" "${ports[master]}" "${ports[volume]}" \
+        "${ports[filer]}" "${ports[http-first]}" "${ports[http-second]}" >/dev/null
+  local gateway port
+  for gateway in first second; do
+    port=${ports[https-$gateway]}
+    wait_ready "SeaweedFS $gateway S3 gateway on $port" "$1" 60 1 \
+      curl -s --max-time 3 --noproxy '*' --cacert "$3/$gateway-ca.crt" \
+        --connect-to "$host:$port:$bind:$port" "https://$host:$port/" || return 1
   done
 }
 
@@ -103,7 +108,8 @@ mailpit_image=docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d269
 run_mail() {
   local password tls tls_api plain plain_api
   password=$(openssl rand -hex 16)
-  tls=$(free_port) tls_api=$(free_port) plain=$(free_port) plain_api=$(free_port)
+  tls=${ports[mail-tls]} tls_api=${ports[mail-tls-api]}
+  plain=${ports[mail-plain]} plain_api=${ports[mail-plain-api]}
   service_certificate "$2" "$2/ca.crt"
   printf 'iki-drill:%s\n' "$(openssl passwd -apr1 "$password")" > "$2/auth"
   chmod 644 "$2/auth"
@@ -115,19 +121,11 @@ run_mail() {
     --smtp-auth-file /drill/auth >/dev/null
   docker run --detach --name "$1-plain" --network host "$mailpit_image" \
     --smtp "$bind:$plain" --listen "$bind:$plain_api" >/dev/null
-  for port in "$tls_api" "$plain_api"; do
-    for _ in {1..60}; do
-      curl -fsS -o /dev/null "http://$bind:$port/api/v1/messages" && break
-      sleep 1
-    done
+  local mode
+  for mode in tls plain; do
+    wait_ready "Mailpit $mode" "$1-$mode" 60 1 \
+      curl -fsS --max-time 3 "http://$bind:${ports[mail-$mode-api]}/api/v1/messages" || return 1
   done
-}
-
-# SeaweedFS serves gRPC 10000 above each port.
-free_grpc_port() {
-  local port
-  while port=$(free_port); (( port > 55000 )); do :; done
-  echo "$port"
 }
 
 store_identity() {
