@@ -37,7 +37,7 @@ sign-ins that can be ended and audited, and changes that say why.
   under the deployment's URL. Where there's no keychain, they go in
   `~/.config/iki/credentials.json`, made 0600 in a 0700 folder.
   The CLI shares this sign-in. For pipelines, client credentials get
-  renewable access in memory (ADR 0416). With `IKI_URL` and `IKI_TOKEN`,
+  renewable access in memory (ADR 0417). With `IKI_URL` and `IKI_TOKEN`,
   the caller supplies a fixed access token.
 - **Renewing is locked across processes.** Iki rotates refresh tokens and
   ends the whole sign-in when one is used twice. So renewing takes a file
@@ -54,7 +54,7 @@ sign-ins that can be ended and audited, and changes that say why.
 - **Polite to the server.** Answers that say to wait (429, and 503 for
   reads) share four waits with transport failures on GET and HEAD. A
   `Retry-After` over one minute returns the error with the requested
-  delay. One renewal after a 401 is separate (ADR 0416).
+  delay. One renewal after a 401 is separate (ADR 0417).
 - **Files skip Iki's token.** A download follows Iki's short-lived signed
   URL without the Authorization header, which is for Iki alone. It's
   written beside the target and moved into place only when its SHA-256

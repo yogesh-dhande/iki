@@ -320,7 +320,12 @@ def test_a_whole_projects_setup_arrives_as_its_people_left_it(world: World, tmp_
     }
     (trigger,) = bundle.lines("triggers.ndjson")
     # The SRC domain's firing is still at work at Lab A: it stays there.
-    assert [f["id"] for f in trigger["firings"]] == source["firings"][:2]
+    fired = list(bundle.lines("trigger-firings.ndjson"))
+    assert [(f["trigger"], f["ordinal"], f["id"]) for f in fired] == [
+        (trigger["id"], 1, source["firings"][0]),
+        (trigger["id"], 2, source["firings"][1]),
+    ]
+    assert counts["trigger-firings"] == 2
     # Their runs come, though they changed nothing.
     carried = {r["id"] for r in bundle.lines("runs.ndjson")}
     assert {str(r) for r in source["runs"]} <= carried
@@ -354,15 +359,8 @@ def test_a_whole_projects_setup_arrives_as_its_people_left_it(world: World, tmp_
         "kept": 0,
         "not_installed": [],
     }
-    assert sections["triggers"] == {
-        "triggers": 1,
-        "add": 1,
-        "here": 0,
-        "kept": 0,
-        "firings": 2,
-        "firings_here": 0,
-        "paused": [],
-    }
+    assert sections["triggers"] == {"triggers": 1, "add": 1, "here": 0, "kept": 0, "paused": []}
+    assert sections["trigger-firings"] == {"firings": 2, "here": 0}
     assert sections["mappings"]["add"] == 1
     assert sections["spreadsheets"] == {
         "imports": 1,
@@ -434,8 +432,8 @@ def test_a_whole_projects_setup_arrives_as_its_people_left_it(world: World, tmp_
     assert (again["searches"]["here"], again["searches"]["add"]) == (1, 0)
     assert again["dashboard"]["here"] == 1
     assert again["calculations"]["here"] == 1
-    assert (again["triggers"]["here"], again["triggers"]["firings_here"]) == (1, 2)
-    assert again["triggers"]["firings"] == 0
+    assert again["triggers"]["here"] == 1
+    assert again["trigger-firings"] == {"firings": 0, "here": 2}
     assert again["mappings"]["here"] == 1
     assert again["spreadsheets"]["here"] == 1
 
