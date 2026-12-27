@@ -489,7 +489,7 @@ def exercise_qc() -> None:
     for record, replacement, status, code in (
         (original, {"value": 99.5}, 422, "validation_failed"),
         (original, {"unit": "mg/g"}, 422, "validation_failed"),
-        (version, {"criteria": alternative}, 409, "refused"),
+        (version, {"criteria": alternative}, 409, "locked"),
     ):
         path = f"/entities/{record.pk}"
         before = recorder_api.get(path)
