@@ -1,8 +1,9 @@
-"""Which Iki releases a plugin works with: its ``iki:`` (ADR 0095)."""
+"""Iki releases, plugin requirements (ADR 0095) and deprecation windows (ADR 0411)."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 _PART = re.compile(r"\s*(==|!=|>=|<=|>|<)\s*([0-9]+(?:\.[0-9]+){0,2})\s*")
 _RELEASE = re.compile(r"[0-9]+(?:\.[0-9]+){0,2}")
@@ -19,6 +20,39 @@ def release(version: str) -> tuple[int, int, int]:
         raise ValueError(f"{version!r} isn't a version")
     major, minor, patch = (*(int(n) for n in match.group(0).split(".")), 0, 0)[:3]
     return major, minor, patch
+
+
+def deprecation_lines(since: str, lts_lines: Iterable[str]) -> list[tuple[int, int]]:
+    """The first line keeps the deprecated form. Removal can start at the second."""
+    start = release(since)[:2]
+    return sorted({line for version in lts_lines if (line := release(version)[:2]) >= start})
+
+
+def removal_problem(
+    deprecated_in: str, removed_in: str, lts_lines: Iterable[str], *, planned: bool = False
+) -> str | None:
+    """A form stays on the first LTS line shipping its notice and all its fixes.
+
+    For a planned removal, only reject releases the lines so far already rule out.
+    """
+    since = release(deprecated_in)[:2]
+    removed = release(removed_in)[:2]
+    if removed <= since:
+        return f"it goes in a release after {deprecated_in}, which deprecated it"
+    lines = deprecation_lines(deprecated_in, lts_lines)
+    if not lines:
+        return None if planned else f"no LTS line includes its deprecation in {deprecated_in} yet"
+    first = lines[0]
+    keeps = ".".join(map(str, first))
+    if len(lines) == 1:
+        if planned and removed > first:
+            return None
+        return f"the LTS line {keeps} keeps it, and no later LTS line has started"
+    after = lines[1]
+    if removed < after:
+        upto = ".".join(map(str, after))
+        return f"the LTS line {keeps} keeps it: it goes in {upto} at the earliest"
+    return None
 
 
 def iki() -> str:

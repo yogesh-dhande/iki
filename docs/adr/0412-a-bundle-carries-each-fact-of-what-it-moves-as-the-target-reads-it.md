@@ -1,4 +1,4 @@
-# 0411. A bundle carries each fact of what it moves, as the target reads it
+# 0412. A bundle carries each fact of what it moves, as the target reads it
 
 - Status: Accepted
 - Date: 2026-12-26

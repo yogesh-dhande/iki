@@ -16,6 +16,7 @@ from ninja.errors import AuthenticationError, HttpError, ValidationError
 from ninja.openapi.schema import OpenAPISchema
 from ninja.operation import Operation
 
+from iki_server import __version__
 from iki_server.api import (
     amounts,
     apps,
@@ -27,6 +28,7 @@ from iki_server.api import (
     compute,
     costs,
     deployment,
+    deprecation,
     entities,
     everything,
     files,
@@ -97,6 +99,7 @@ class _Api(NinjaAPI):
         self, *, path_prefix: str | None = None, path_params: dict[str, Any] | None = None
     ) -> OpenAPISchema:
         schema = super().get_openapi_schema(path_prefix=path_prefix, path_params=path_params)
+        deprecation.document_parameters(schema)
         documented(schema)
         webhooks.document(schema)
         return schema
@@ -104,7 +107,7 @@ class _Api(NinjaAPI):
 
 api = _Api(
     title="Iki API",
-    version="1",
+    version=__version__,
     description=(
         "Iki's REST API. Lists use cursors. Errors are RFC 9457 problem details. "
         "Send only the query parameters and request members the operation declares. "

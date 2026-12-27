@@ -153,26 +153,9 @@ def removal_problem(
         return "it isn't deprecated: deprecate it first"
     if deprecation.removed is None:
         return "its row doesn't say the release it goes in"
-    since = releases.release(deprecation.since)[:2]
-    removed = releases.release(deprecation.removed)[:2]
-    if removed <= since:
-        return f"it goes in a release after {deprecation.since}, which deprecated it"
-    starts = sorted(releases.release(line)[:2] for line in lts_lines)
-    first = next((line for line in starts if line >= since), None)
-    if first is None:
-        return (
-            None if planned else f"no LTS line includes its deprecation in {deprecation.since} yet"
-        )
-    keeps = ".".join(map(str, first))
-    after = next((line for line in starts if line > first), None)
-    if after is None:
-        if planned and removed > first:
-            return None
-        return f"the LTS line {keeps} keeps it, and no later LTS line has started"
-    if removed < after:
-        upto = ".".join(map(str, after))
-        return f"the LTS line {keeps} keeps it: it goes in {upto} at the earliest"
-    return None
+    return releases.removal_problem(
+        deprecation.since, deprecation.removed, lts_lines, planned=planned
+    )
 
 
 def mark(tool: Tool, entry: Entry) -> Tool:

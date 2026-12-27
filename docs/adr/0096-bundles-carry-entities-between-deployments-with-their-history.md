@@ -1,6 +1,6 @@
 # 0096. Bundles carry entities between deployments, with their history
 
-- Status: Accepted (identities amended by [0115](0115-registries-keep-identities-projects-keep-records.md); whole projects and their history by [0378](0378-a-whole-project-moves-in-its-bundle-with-its-history.md); people matched across identity providers by [0382](0382-people-move-by-what-their-identity-provider-vouched-for.md); the archive's layout by [0397](0397-a-bundles-parts-stay-bounded-however-large-its-project.md); what runs carry by [0411](0411-a-bundle-carries-each-fact-of-what-it-moves-as-the-target-reads-it.md))
+- Status: Accepted (identities amended by [0115](0115-registries-keep-identities-projects-keep-records.md); whole projects and their history by [0378](0378-a-whole-project-moves-in-its-bundle-with-its-history.md); people matched across identity providers by [0382](0382-people-move-by-what-their-identity-provider-vouched-for.md); the archive's layout by [0397](0397-a-bundles-parts-stay-bounded-however-large-its-project.md); what runs carry by [0412](0412-a-bundle-carries-each-fact-of-what-it-moves-as-the-target-reads-it.md))
 - Date: 2026-11-15
 - Refines: [0015](0015-gitops-config-and-export-import-bundles.md)
 

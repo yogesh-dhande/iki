@@ -1676,3 +1676,19 @@ def test_usage_reads_one_page_at_the_given_cursor(fake: FakeIki, client: Client)
     fake.on("GET", "/api/v1/usage", page)
     assert client.usage_page("previous") == page
     assert fake.requests[-1].url.params["cursor"] == "previous"
+
+
+def test_deprecated_operation_warns_without_changing_the_result(
+    fake: FakeIki, client: Client
+) -> None:
+    fake.on(
+        "GET",
+        "/api/v1/things",
+        httpx2.Response(
+            200,
+            json=["ok"],
+            headers={"Deprecation": "@1803859200", "Sunset": "Fri, 01 Jun 2029 00:00:00 GMT"},
+        ),
+    )
+    with pytest.warns(DeprecationWarning, match="GET /api/v1/things is deprecated.*2029"):
+        assert client.request("GET", "/things") == ["ok"]
