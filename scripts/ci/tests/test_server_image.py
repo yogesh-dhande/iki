@@ -436,7 +436,9 @@ def test_arm_guests_require_kvm_and_share_one_build(
             "-c",
             """
 uname() { echo aarch64; }
-python3() { [[ "$*" == *"/dev/kvm"* && "$kvm" == yes ]]; }
+python3() {
+  if [[ "$*" == *"/dev/kvm"* ]]; then [[ "$kvm" == yes ]]; else command python3 "$@"; fi
+}
 bash() {
   if [[ $1 == scripts/ci/installer-drill-inputs.sh ]]; then
     [[ $3 == arm64 ]] || exit 9
@@ -445,6 +447,7 @@ bash() {
   fi
   [[ $1 == scripts/ci/test-installer-vm.sh ]] || exit 10
   [[ $IKI_INSTALLER_DRILL_INPUTS == "$(cat "$fixture/builds")" ]] || exit 11
+  grep -q "^mirror-$IKI_INSTALLER_DRILL_SCENARIOS " "$IKI_INSTALLER_DRILL_INPUTS/ports" || exit 13
   # No guest can finish until all four have started.
   touch "$fixture/$IKI_INSTALLER_DRILL_SCENARIOS"
   for _ in {1..200}; do
