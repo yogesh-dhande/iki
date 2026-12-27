@@ -40,7 +40,11 @@ def copy_of(world: World, s3: Any, *, pages: str) -> tuple[bytes, dict[str, Any]
     blocks: list[dict[str, Any]] = [
         section(),
         prose("Diluted to 5 µL in PBS at 25 °C; Δ absorbance noted. Ταυτότητα ελέγχου 😀."),
-        {"kind": "image", "image": str(_file(world, s3, gel, "gel.png", "image/png").pk)},
+        {
+            "kind": "image",
+            "image": str(_file(world, s3, gel, "gel.png", "image/png").pk),
+            "caption": "SDS-PAGE, lane 3",
+        },
         {"kind": "table", "table": table(row(1250, "Original sample", None, 98.5, None))},
     ]
     if pages == "multi-page":
@@ -53,7 +57,11 @@ def copy_of(world: World, s3: Any, *, pages: str) -> tuple[bytes, dict[str, Any]
                 "image": str(_file(world, s3, overlay, "overlay.png", "image/png").pk),
                 "caption": "Overlay",
             },
-            {"kind": "file", "file": str(_file(world, s3, csv, "plate.csv", "text/csv").pk)},
+            {
+                "kind": "file",
+                "file": str(_file(world, s3, csv, "plate.csv", "text/csv").pk),
+                "caption": "Plate reader export",
+            },
             {
                 "kind": "table",
                 "table": table(
@@ -65,12 +73,12 @@ def copy_of(world: World, s3: Any, *, pages: str) -> tuple[bytes, dict[str, Any]
                 "kind": "working_table",
                 "working_table": {
                     "columns": [
-                        {"name": "well", "label": "Well"},
+                        {"name": "replicate", "label": "Replicate"},
                         {"name": "volume", "label": "Volume", "unit": "uL"},
                     ],
                     "rows": [
-                        {"id": str(uuid4()), "cells": {"well": "A1", "volume": 50}},
-                        {"id": str(uuid4()), "cells": {"well": "B1", "volume": 25}},
+                        {"id": str(uuid4()), "cells": {"replicate": 1, "volume": 50}},
+                        {"id": str(uuid4()), "cells": {"replicate": 2, "volume": 25.5}},
                     ],
                 },
             },
