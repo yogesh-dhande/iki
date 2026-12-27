@@ -119,7 +119,7 @@ class ProseSpan(RequestBody):
         min_length=1, max_length=10000, description="Literal text, including line breaks."
     )
     marks: list[Mark] | None = Field(None, max_length=6)
-    mention: UUID | None = Field(
+    mention: resolve.RecordRef | None = Field(
         None,
         description="A record, worker run or file this span mentions. Its text is @, with no "
         "marks: readers are shown the target as each can open it. Absent from a span of text.",
@@ -168,7 +168,7 @@ class ImageBlock(_Block):
 
 
 class NotebookRecordPin(RequestBody):
-    record_id: UUID
+    record_id: resolve.RecordRef
     record_revision: int = Field(ge=1, le=2147483647, description="Set by Iki.")
     entry_revision: int | None = Field(None, ge=1, le=2147483647, description="Set by Iki.")
 
@@ -282,7 +282,7 @@ class WorkingColumn(RequestBody):
 
 
 class WorkingRecord(RequestBody):
-    record_id: UUID
+    record_id: resolve.RecordRef
 
 
 class WorkingRow(RequestBody):
@@ -337,12 +337,12 @@ class NotebookWorkingPreviewOut(Schema):
 
 class MentionBlock(_Block):
     kind: Literal["mention"]
-    record_id: UUID
+    record_id: resolve.RecordRef
 
 
 class RecordBlock(_Block):
     kind: Literal["record"]
-    record_id: UUID
+    record_id: resolve.RecordRef
     record_revision: int | None = Field(None, ge=1, le=2147483647, description="Set by Iki.")
     entry_revision: int | None = Field(None, ge=1, le=2147483647, description="Set by Iki.")
     run_snapshot: str | None = Field(None, pattern="^[0-9a-f]{64}$", description="Set by Iki.")
@@ -1057,6 +1057,7 @@ def preview_notebook_working_tables(
     owner = services.owner_of(entry)
     require(user, Action.PROJECT_EDIT, owner)
     blocks = [block.model_dump(mode="json", exclude_none=False) for block in payload.blocks]
+    notebook_references.resolve_body(user, owner.pk, blocks)
     try:
         notebooks.validate_body(blocks)
     except ValueError as error:

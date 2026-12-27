@@ -261,7 +261,7 @@ def test_a_tables_whole_search_is_one_genbank_file_in_its_order(
                 "type": "acme/dna.Plasmid",
                 "project": str(world.project.pk),
                 "q": "pDemo",
-                "sort": {"field": "name", "descending": True},
+                "sort": ["-name"],
             },
         },
     )
@@ -299,8 +299,7 @@ def test_a_search_sorted_by_several_fields_is_exported_in_the_tables_order(
         "type": "acme/dna.Plasmid",
         "project": str(world.project.pk),
         "q": "pTie",
-        "sort": {"field": "topology", "descending": True},
-        "then": [{"field": "name", "descending": True}],
+        "sort": ["-topology", "-name"],
     }
     table = api.post("/entities/search", searched)
     assert table.status_code == 200, table.content

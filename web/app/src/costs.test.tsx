@@ -15,16 +15,16 @@ const PROJECT = project();
 
 function summary(overrides: Partial<Schemas["CostSummaryOut"]> = {}): Schemas["CostSummaryOut"] {
   return {
-    since: "2026-11-01",
-    until: "2026-12-01",
+    from: "2026-11-01",
+    to: "2026-11-30",
     by: "project",
-    totals: [{ currency: "USD", amount: 41.5, seconds: 90_000 }],
+    totals: [{ currency: "USD", amount: "41.5", seconds: 90_000 }],
     groups: [
       {
         key: PROJECT.id,
         label: "Kinase Atlas",
         currency: "USD",
-        amount: 40.25,
+        amount: "40.25",
         seconds: 80_000,
         runs: 12,
       },
@@ -32,7 +32,7 @@ function summary(overrides: Partial<Schemas["CostSummaryOut"]> = {}): Schemas["C
         key: null,
         label: "Idle machines",
         currency: "USD",
-        amount: 1.25,
+        amount: "1.25",
         seconds: 10_000,
         runs: 0,
       },
@@ -57,10 +57,10 @@ describe("how costs read", () => {
 
   it("steps through months in UTC", () => {
     expect(thisMonth(new Date("2026-11-30T23:30:00-05:00"))).toEqual({
-      since: "2026-12-01",
-      until: "2027-01-01",
+      from: "2026-12-01",
+      to: "2026-12-31",
     });
-    expect(shiftMonth("2026-01-01", -1)).toEqual({ since: "2025-12-01", until: "2026-01-01" });
+    expect(shiftMonth("2026-01-01", -1)).toEqual({ from: "2025-12-01", to: "2025-12-31" });
   });
 });
 
@@ -90,15 +90,15 @@ describe("the organization's costs", () => {
       "Idle machinesMachines up with no run to do: the organization’s, not a project’s02 h 47 min$1.25",
       "Total25 h$41.50",
     ]);
-    const { since, until } = thisMonth();
+    const { from, to } = thisMonth();
     expect(calls("GET", "/api/v1/compute/costs").at(-1)?.query.toString()).toBe(
-      `by=project&since=${since}&until=${until}`,
+      `by=project&from=${from}&to=${to}`,
     );
     // The page's own action, in the admin area's top bar.
     const banner = screen.getByRole("banner");
     expect(within(banner).getByRole("link", { name: "Download records (CSV)" })).toHaveAttribute(
       "href",
-      `/api/v1/compute/costs/records.csv?since=${since}&until=${until}`,
+      `/api/v1/compute/costs/records.csv?from=${from}&to=${to}`,
     );
     // There's no next month yet.
     expect(screen.getByRole("button", { name: /→$/ })).toBeDisabled();
@@ -114,7 +114,7 @@ describe("the organization's costs", () => {
     await user.click(screen.getByRole("button", { name: "← February 2026" }));
     expect(router.state.location.search).toEqual({ month: "2026-02", by: "team" });
     expect(calls("GET", "/api/v1/compute/costs").at(-1)?.query.toString()).toBe(
-      "by=team&since=2026-02-01&until=2026-03-01",
+      "by=team&from=2026-02-01&to=2026-02-28",
     );
   });
 
@@ -136,13 +136,13 @@ describe("a project's costs", () => {
     onProject();
     answer(`GET /api/v1/projects/${PROJECT.id}/costs`, {
       ...summary({ by: "action" }),
-      totals: [{ currency: "USD", amount: 40.25, seconds: 80_000 }],
+      totals: [{ currency: "USD", amount: "40.25", seconds: 80_000 }],
       groups: [
         {
           key: "iki/protein.relax",
           label: "iki/protein.relax",
           currency: "USD",
-          amount: 40.25,
+          amount: "40.25",
           seconds: 80_000,
           runs: 12,
         },
@@ -173,10 +173,10 @@ function budget(overrides: Partial<Schemas["BudgetOut"]> = {}): Schemas["BudgetO
     id: "00000000-0000-7000-8000-0000000000b1",
     team: null,
     project: { id: PROJECT.id, name: "Kinase Atlas" },
-    amount: 50,
+    amount: "50.00",
     currency: "USD",
     month: "2026-11-01",
-    spent: 40.25,
+    spent: "40.25",
     percent: 80,
     enforce: true,
     stopped: false,
@@ -254,7 +254,7 @@ describe("budgets", () => {
     signedIn({ can: COMPUTE_ADMIN });
     answer("GET /api/v1/compute/costs", summary());
     answer("GET /api/v1/compute/budgets", page([budget({ project: null })]));
-    answer(`PATCH /api/v1/compute/budgets/${budget().id}`, budget({ project: null, amount: 75 }));
+    answer(`PATCH /api/v1/compute/budgets/${budget().id}`, budget({ project: null, amount: "75" }));
     answer(`DELETE /api/v1/compute/budgets/${budget().id}`, respond(204));
     const { user } = await renderApp("/admin/costs/");
     await user.click(
@@ -282,7 +282,7 @@ describe("budgets", () => {
     answer("GET /api/v1/projects", page([PROJECT]));
     answer(`GET /api/v1/projects/${PROJECT.id}/costs`, {
       ...summary({ by: "action", totals: [], groups: [] }),
-      budget: { ...budget(), spent: 51, percent: 102, stopped: true },
+      budget: { ...budget(), spent: "51", percent: 102, stopped: true },
     });
     await renderApp("/projects/kinase-atlas/");
     const card = (

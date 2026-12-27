@@ -77,7 +77,7 @@ def membership_paths(api: Api, record: str) -> dict[str, list[str]]:
     }
 
 
-@pytest.mark.parametrize("sort", ["position", "name", "updated"])
+@pytest.mark.parametrize("sort", ["position", "name", "-updated_at"])
 def test_folders_keep_their_name_order_beside_records_in_hrid_order(
     world: World, sort: str
 ) -> None:
@@ -93,7 +93,7 @@ def test_folders_keep_their_name_order_beside_records_in_hrid_order(
     folders_alone = contents(viewer, project, kind="folder", sort=sort)
     hrid_order = [r["id"] for r in sorted(made, key=lambda r: str(r["hrid"]))]
     # Sorted by when they changed, the records come newest first.
-    if sort == "updated":
+    if sort == "-updated_at":
         hrid_order.reverse()
     assert contents(viewer, project, kind="record", sort=sort) == hrid_order
     assert contents(viewer, project, sort=sort) == [*folders_alone, *hrid_order]
@@ -109,7 +109,7 @@ def test_folders_keep_their_name_order_beside_records_in_hrid_order(
     old = {
         "position": ("item_kind", "item_position", "item_label", "item_id"),
         "name": ("item_kind", "item_label", "item_id"),
-        "updated": ("item_kind", "-item_updated", "item_label", "item_id"),
+        "-updated_at": ("item_kind", "-item_updated", "item_label", "item_id"),
     }[sort]
     stale = pagination._sign_values(old, [1, *(["prt-000001"] * (len(old) - 2)), made[0]["id"]])
     refused = problem(viewer.get(route, sort=sort, cursor=stale), 422, "validation_failed")
@@ -132,7 +132,7 @@ def test_contents_sort_page_and_filter_without_creating_entity_rows(world: World
     route = prefix(project) + "/folder-contents"
     assert contents(viewer, project) == [b, a, ref, sequence["id"]]
     assert contents(viewer, project, kind="folder", sort="name") == [a, b]
-    assert contents(viewer, project, kind="folder", sort="newest") == [a, b]
+    assert contents(viewer, project, kind="folder", sort="-created_at") == [a, b]
     assert contents(viewer, project, type="iki/core.Sequence") == [b, a, sequence["id"]]
     assert contents(viewer, project, kind="record", type="iki/core.Sequence", exact_type=True) == []
     assert contents(viewer, project, type="iki/core.SomeRemovedType") == [b, a]
@@ -172,19 +172,19 @@ def test_records_say_when_they_changed_and_sort_last_changed_first(world: World)
     newer = protein(editor, world)
     Entity.objects.filter(pk=older["id"]).update(updated_at=dt.datetime(2026, 11, 2, tzinfo=dt.UTC))
     Entity.objects.filter(pk=newer["id"]).update(updated_at=dt.datetime(2026, 11, 3, tzinfo=dt.UTC))
-    assert contents(editor, project, sort="updated") == [folder, newer["id"], older["id"]]
+    assert contents(editor, project, sort="-updated_at") == [folder, newer["id"], older["id"]]
     paged, cursor = [], None
     for _ in range(3):
         query: dict[str, Any] = {"cursor": cursor} if cursor else {}
         found = response(
-            editor.get(prefix(project) + "/folder-contents", sort="updated", limit=1, **query)
+            editor.get(prefix(project) + "/folder-contents", sort="-updated_at", limit=1, **query)
         )
         paged.append(found["items"][0]["id"])
         cursor = found["next_cursor"]
     assert paged == [folder, newer["id"], older["id"]] and cursor is None
-    row = response(editor.get(prefix(project) + "/folder-contents", kind="record", sort="updated"))[
-        "items"
-    ][1]
+    row = response(
+        editor.get(prefix(project) + "/folder-contents", kind="record", sort="-updated_at")
+    )["items"][1]
     assert (row["id"], row["locked"], row["updated_at"]) == (
         older["id"],
         False,
@@ -203,7 +203,8 @@ def test_filing_in_one_folder_only_moves_each_record_from_wherever_it_was(world:
     place(editor, project, [there], None, elisa)
     place(editor, project, [done], None, final)
     route = prefix(project) + "/folder-placements"
-    body = {"records": [twice, there, unfiled, done], "from_folder": None, "to_folder": final}
+    name = response(editor.get(f"/entities/{twice}"))["hrid"]
+    body = {"records": [name, there, unfiled, done], "from_folder": None, "to_folder": final}
     assert response(editor.post(route, {**body, "only": True}))["records"] == [
         twice,
         there,

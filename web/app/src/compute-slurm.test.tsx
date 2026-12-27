@@ -33,7 +33,12 @@ function template(
     egress_proxy_url: "http://iki-egress.hpc.example.com:3128",
     capacity: { cpu: 32, memory: 256 * GI, gpu_count: 4, gpu_memory: 80 * GI, scratch_disk: 0 },
     max_concurrent: 10,
-    price: { per_cpu_hour: 0.04, per_gpu_hour: 1.2, per_memory_gib_hour: 0.005, currency: "GBP" },
+    price: {
+      per_cpu_hour: "0.04",
+      per_gpu_hour: "1.2",
+      per_memory_gib_hour: "0.005",
+      currency: "GBP",
+    },
     jobs: 3,
     ...overrides,
   };

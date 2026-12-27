@@ -331,11 +331,11 @@ def of_run(run: ActionRun) -> dict[str, Any] | None:
     if run.status == RunStatus.PARKED:
         final = False
     return {
-        "amount": float(amount),
+        "amount": amount,
         "currency": currency or None,
         "seconds": float(seconds),
         "final": final,
-        "apis": float(apis) if apis is not None else None,
+        "apis": apis,
     }
 
 
@@ -377,11 +377,11 @@ def estimate(action: Action) -> dict[str, Any] | None:
     typical, seen = typical_cost(action, costs.currency)
     return {
         "template": template.name,
-        "price_per_hour": float(costs.per_hour),
+        "price_per_hour": costs.per_hour,
         "currency": costs.currency,
-        "typical": float(typical) if typical is not None else None,
+        "typical": typical,
         "runs_seen": seen,
-        "timeout_cost": float(costs.of(Decimal(action.timeout))),
+        "timeout_cost": costs.of(Decimal(action.timeout)),
     }
 
 
@@ -413,7 +413,7 @@ def summary(records: QuerySet[CostRecord], by: str) -> dict[str, Any]:
     totals = [
         {
             "currency": r["currency"] or None,
-            "amount": float(r["amount"] or 0),
+            "amount": r["amount"] or 0,
             "seconds": float(r["seconds"]),
         }
         for r in records.values("currency")
@@ -436,7 +436,7 @@ def summary(records: QuerySet[CostRecord], by: str) -> dict[str, Any]:
             if row[key] is not None
             else "Idle machines",
             "currency": row["currency"] or None,
-            "amount": float(row["amount"] or 0),
+            "amount": row["amount"] or 0,
             "seconds": float(row["seconds"]),
             "runs": row["runs"],
         }

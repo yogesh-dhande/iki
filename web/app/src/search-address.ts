@@ -20,8 +20,7 @@ interface Query {
   exact_type?: boolean | null;
   q?: string | null;
   where?: { all?: unknown[] } | Filter | null;
-  sort?: { field: string; descending?: boolean } | null;
-  then?: { field: string; descending: boolean }[] | null;
+  sort?: string[];
 }
 
 /**
@@ -63,15 +62,11 @@ export function toAddress(query: Query): EntitySearch | null {
   if (q) out.q = q;
   // Without a sort of its own, it opens in the grid's order, newest changes first, as
   // every list does (ADR 0176).
-  if (
-    query.sort &&
-    (query.sort.field !== DEFAULT_SORT.field ||
-      Boolean(query.sort.descending) !== DEFAULT_SORT.descending ||
-      Boolean(query.then?.length))
-  ) {
-    out.sort = query.sort.field;
-    if (query.sort.descending) out.desc = true;
-    if (query.then?.length) out.then = query.then.map(sortKeyText);
+  const [first, ...ties] = sortKeysOf(query.sort);
+  if (first && (sortKeyText(first) !== sortKeyText(DEFAULT_SORT) || ties.length)) {
+    out.sort = first.field;
+    if (first.descending) out.desc = true;
+    if (ties.length) out.then = ties.map(sortKeyText);
   }
   // The grid reads only so many filters and so much text from its address. A search that
   // needs more isn't a link: the grid would run it without what it cut.

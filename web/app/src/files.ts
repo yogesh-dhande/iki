@@ -40,7 +40,7 @@ export interface Takes {
   maxSize?: number | undefined;
 }
 
-export const NO_FILTER: FileFilter = { q: "", format: [], sort: "newest" };
+export const NO_FILTER: FileFilter = { q: "", format: [], sort: "-created_at" };
 
 const PAGE = 50;
 
@@ -49,8 +49,8 @@ function query(projectId: string | undefined, filter: FileFilter, takes?: Takes)
     ...(projectId ? { project: projectId } : {}),
     ...(filter.q.trim() ? { q: filter.q.trim() } : {}),
     ...(filter.format.length ? { format: filter.format } : {}),
-    ...(filter.acquiredFrom ? { acquired_from: filter.acquiredFrom } : {}),
-    ...(filter.acquiredTo ? { acquired_to: filter.acquiredTo } : {}),
+    ...(filter.acquiredFrom ? { from: filter.acquiredFrom } : {}),
+    ...(filter.acquiredTo ? { to: filter.acquiredTo } : {}),
     ...(filter.sample ? { sample: filter.sample } : {}),
     ...(filter.run ? { run: filter.run } : {}),
     ...(filter.unused ? { unused: true } : {}),
@@ -91,7 +91,7 @@ export function filesQuery(projectId: string | undefined, filter: FileFilter, ta
 /** How many files match, up to 1,000. */
 export function fileCountQuery(projectId: string | undefined, filter: FileFilter, takes?: Takes) {
   return queryOptions({
-    queryKey: [...FILES, "count", key(projectId, { ...filter, sort: "newest" }, takes)],
+    queryKey: [...FILES, "count", key(projectId, { ...filter, sort: "-created_at" }, takes)],
     queryFn: async ({ signal }) =>
       unwrap(
         await iki.GET("/api/v1/files/count", {
@@ -105,7 +105,7 @@ export function fileCountQuery(projectId: string | undefined, filter: FileFilter
 
 /** The formats of the files that match, whatever format is chosen, with how many each. */
 export function fileFormatsQuery(projectId: string | undefined, filter: FileFilter, takes?: Takes) {
-  const others = { ...filter, format: [], sort: "newest" as const };
+  const others = { ...filter, format: [], sort: "-created_at" as const };
   return queryOptions({
     queryKey: [...FILES, "formats", key(projectId, others, takes)],
     queryFn: ({ signal }) =>
@@ -337,12 +337,12 @@ export function filterOf(search: FileSearch): FileFilter {
   return {
     q: search.q ?? "",
     format: search.format ? search.format.split(",").filter(Boolean) : [],
-    acquiredFrom: search.acquired_from,
-    acquiredTo: search.acquired_to,
+    acquiredFrom: search.from,
+    acquiredTo: search.to,
     sample: search.sample,
     run: search.run,
     ...(search.unused ? { unused: true } : {}),
-    sort: search.sort ?? "newest",
+    sort: search.sort ?? "-created_at",
   };
 }
 
@@ -351,11 +351,11 @@ export function searchOf(filter: FileFilter): FileSearch {
   return {
     ...(filter.q ? { q: filter.q } : {}),
     ...(filter.format.length ? { format: filter.format.join(",") } : {}),
-    ...(filter.acquiredFrom ? { acquired_from: filter.acquiredFrom } : {}),
-    ...(filter.acquiredTo ? { acquired_to: filter.acquiredTo } : {}),
+    ...(filter.acquiredFrom ? { from: filter.acquiredFrom } : {}),
+    ...(filter.acquiredTo ? { to: filter.acquiredTo } : {}),
     ...(filter.sample ? { sample: filter.sample } : {}),
     ...(filter.run ? { run: filter.run } : {}),
     ...(filter.unused ? { unused: true } : {}),
-    ...(filter.sort !== "newest" ? { sort: filter.sort } : {}),
+    ...(filter.sort !== "-created_at" ? { sort: filter.sort } : {}),
   };
 }

@@ -16,7 +16,7 @@ from test_workers import ROOMY, WorkerClient
 from test_workers import worker as backend_worker
 
 from iki_server.audit.models import AuditEvent
-from iki_server.entities.models import Entity
+from iki_server.entities.models import Entity, ProjectLink
 from iki_server.files import instrument_collection
 from iki_server.files.collection_models import CollectionRuleVersion
 from iki_server.notifications.models import Notification
@@ -263,9 +263,10 @@ def test_resume_read_link_and_flag_without_replacing_bytes(world: World, s3: Any
     entity = Entity.objects.create(
         type="iki/core.NotebookEntry", hrid="ELN-000012", owner_project=world.project
     )
+    ProjectLink.objects.create(project=world.project, entity=entity)
     linked = admin.post(
         f"/projects/{world.project.pk}/collected-files/{first['id']}/link",
-        {"entity_id": str(entity.pk)},
+        {"entity_id": entity.hrid},
     )
     assert linked.status_code == 200, linked.content
     assert linked.json()["entity_id"] == str(entity.pk)

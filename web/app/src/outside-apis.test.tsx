@@ -49,7 +49,7 @@ function outsideApi(approved: boolean): Schemas["OutsideApiOut"] {
     },
     jobs: true,
     webhook: true,
-    price: { per_call: 0.01, usage: { gpu_seconds: 0.0011 }, currency: "USD" },
+    price: { per_call: "0.01", usage: { gpu_seconds: "0.0011" }, currency: "USD" },
     actions: [{ action: PREDICT.name, label: PREDICT.label, statement: STATEMENT.statement }],
     approvals: approved
       ? [
@@ -192,7 +192,7 @@ describe("a run that calls an outside API", () => {
           response_sha256: "b".repeat(64),
           started_at: "2026-03-14T09:00:05Z",
           duration_ms: 120,
-          cost: 0.01,
+          cost: "0.01",
           currency: "USD",
         },
       ]),

@@ -176,7 +176,7 @@ def supply_catalogue(page: Page, world: World) -> None:
     page.route(f"**{base}**", stock)
     page.route(re.compile(r"/api/v1/actions(\?[^/]*)?$"), installed_actions)
     page.route(re.compile(r"/api/v1/entity-types(\?[^/]*)?$"), installed_types)
-    page.route(f"**/api/v1/projects/{world.project.slug}/page", project_header)
+    page.route(f"**/api/v1/projects/{world.project.pk}/page", project_header)
 
 
 def check_action(link: Locator, slug: str, action: str, hrid: str) -> None:

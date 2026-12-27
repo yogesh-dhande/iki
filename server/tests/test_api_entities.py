@@ -1,14 +1,19 @@
 """The entities API: types and their schemas, creating, reading, changing, history, projects."""
 
 from typing import Any
+from uuid import UUID
 
 import jsonschema
 import pytest
 from api_client import Api, problem
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world
 from test_oauth import bearer, signed_in_token
 from test_webhooks import make
 
+from iki_server.api.problems import Problem
+from iki_server.entities import resolve
 from iki_server.entities.models import Entity
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.webhooks import services as webhooks
@@ -147,6 +152,34 @@ def test_invalid_values_point_at_their_field(world: World) -> None:
     assert body["errors"] == [
         {"pointer": "#/type", "detail": "There's no entity type acme/dna.Nope."}
     ]
+
+
+def test_a_batch_resolves_names_together_in_the_launch_project(
+    world: World, other: Project
+) -> None:
+    editor = world.users["editor"]
+    api = api_as(world)
+    first = create(api, world.project, {"bases": "GATTACA"}).json()
+    second = create(api, other, {"bases": "GATTACA"}).json()
+    third = create(api, other, {"bases": "GGCC"}).json()
+    name = first["hrid"]
+    assert second["hrid"] == name
+    with pytest.raises(Problem) as ambiguous:
+        resolve.record_ids(editor, [name])
+    assert (ambiguous.value.status, ambiguous.value.code) == (409, "choose_project")
+    with CaptureQueriesContext(connection) as one:
+        assert resolve.record_ids(editor, [name], world.project.pk)[name] == UUID(first["id"])
+    with CaptureQueriesContext(connection) as many:
+        inputs, batch = resolve.inputs(
+            editor,
+            other.pk,
+            {"sample": name.lower()},
+            [name, third["hrid"], UUID(first["id"])] * 100,
+        )
+    assert len(many) == len(one)
+    assert inputs == {"sample": [UUID(second["id"])]}
+    assert batch == [UUID(item["id"]) for item in (second, third, first)] * 100
+    assert resolve.record_ids(world.users["outsider"], [name])[name] == UUID(second["id"])
 
 
 def test_registering_again_gives_each_project_its_record(world: World, other: Project) -> None:
@@ -679,7 +712,7 @@ def test_entities_name_what_their_values_refer_to(world: World, other: Project) 
         "validation_failed",
     )
     assert "isn't in Kinase Atlas" in refused["errors"][0]["detail"]
-    values = {"structure": str(pdb.pk), "chains": [protein["id"]]}
+    values = {"structure": str(pdb.pk), "chains": [protein["hrid"]]}
     made = create(api, world.project, values, "acme/protein.ProteinStructure")
     assert made.status_code == 201, made.content
     assert made.json()["values"]["chains"] == [protein["entry"]["id"]]

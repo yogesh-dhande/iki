@@ -528,6 +528,7 @@ def refs_for(user: Any, project: Project) -> Refs:  # noqa: ANN401
         entries=held_entries(project),
         readable_entries=visible_entries(user),
         project=project.name,
+        record_scope=(user, project.pk),
         namer=Namer(project),
     )
 

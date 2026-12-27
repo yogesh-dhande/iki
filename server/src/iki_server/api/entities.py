@@ -150,7 +150,7 @@ from iki_server.runs.models import (
     RunEffect,
 )
 from iki_server.runs.services import visible_runs
-from iki_server.searches.schema import Condition, SortIn
+from iki_server.searches.schema import Condition, Sort, order
 from iki_server.signatures import changes as sig_changes
 from iki_server.signatures import entries as signed_entries
 from iki_server.signatures import models as signing_models
@@ -1996,14 +1996,7 @@ class SearchIn(RequestBody):
         "spreadsheet import's records, say.",
     )
     where: Condition | None = None
-    sort: SortIn | None = None
-    then: list[SortIn] = Field(
-        default_factory=list,
-        max_length=3,
-        description="Further sorts, in order, for what `sort` ties: a core's queue by its "
-        "ranking, then priority, then when each is needed (ADR 0232). Blanks are last in "
-        "each.",
-    )
+    sort: Sort = Field(default_factory=list)
     cursor: str | None = Field(None, description="From the previous page's next_cursor.")
     limit: int = Field(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT, description="Items per page.")
 
@@ -3404,8 +3397,8 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
     """Entities you can read that match every filter given: a type (with its subtypes), a
     project, archived or not, text in their HRID, title or numbered notebook document
     (``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.
-    Sorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests
-    also sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.
+    Sort by up to four fields in order, prefixing descending fields with ``-``. ID breaks ties.
+    Requests also sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.
 
     A text search over budget returns ``search_too_broad`` (422). For ``narrow_by``
     of ``project``, supply a project. For ``term``, use a longer or more specific ``q``.
@@ -3457,9 +3450,7 @@ def search_entities(request: HttpRequest, payload: SearchIn) -> dict[str, Any]:
         where=payload.where.model_dump(by_alias=True, exclude_unset=True)
         if payload.where
         else None,
-        sort=payload.sort.field if payload.sort else None,
-        descending=payload.sort.descending if payload.sort else False,
-        then=tuple((t.field, t.descending) for t in payload.then),
+        **order(payload.sort),
     )
     with (
         _searching(
@@ -3505,14 +3496,7 @@ class SearchCsvParams(Schema):
         description="Conditions on the type's fields, as JSON: what `POST /entities/search` "
         "takes as `where`.",
     )
-    sort: str | None = Field(None, max_length=100, description="A field to sort by.")
-    descending: bool = False
-    then: list[str] = Field(
-        default_factory=list,
-        max_length=3,
-        description="Further sorts, in order, for what `sort` ties: each a field, with `-` "
-        "first for descending, as `-priority`.",
-    )
+    sort: Sort = Field(default_factory=list)
     columns: list[str] = Field(
         default_factory=list,
         max_length=200,
@@ -3553,9 +3537,7 @@ def search_csv(request: HttpRequest, params: Query[SearchCsvParams]) -> Streamin
         collection=params.collection,
         run=params.run,
         where=where,
-        sort=params.sort,
-        descending=params.descending,
-        then=tuple((t.removeprefix("-"), t.startswith("-")) for t in params.then),
+        **order(params.sort),
     )
     one = params.type[0] if len(params.type) == 1 else None
     entity_type = registry.types().get(one) if one else None

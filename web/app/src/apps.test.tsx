@@ -155,7 +155,7 @@ describe("an app", () => {
       type: "iki/dna.DNASequence",
       project: app([]).owner_project?.id,
       where: GRID.props.where,
-      sort: { field: "name", descending: false },
+      sort: ["name"],
     });
 
     await user.click(within(grid).getByRole("radio", { name: "Pick pTest" }));
@@ -444,7 +444,7 @@ describe("a plugin's component in an app", () => {
         exact_type: false,
         archived: false,
         project: app([]).owner_project?.id,
-        sort: { field: "name", descending: false },
+        sort: ["name"],
       },
       limit: 50,
     });

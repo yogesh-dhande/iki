@@ -489,8 +489,8 @@ class FileFilters(PageParams):
         max_length=50,
         description="Format IDs, media types such as application/x-abi, or image/* for any image.",
     )
-    acquired_from: date | None = Field(None, description="Acquired on this day or later.")
-    acquired_to: date | None = Field(None, description="Acquired on this day or earlier.")
+    from_: date | None = Field(None, alias="from", description="Acquired on this day or later.")
+    to: date | None = Field(None, description="Acquired on this day or earlier.")
     sample: str | None = Field(
         None,
         max_length=64,
@@ -510,9 +510,8 @@ class FileFilters(PageParams):
         None, description="Only unused files when true, or omit them when false."
     )
     sort: listing.Sort = Field(
-        "newest",
-        description="newest or oldest added, name (A to Z) or name_desc, or by when acquired: "
-        "acquired (latest first) or acquired_oldest, unknown last either way.",
+        "-created_at",
+        description="created_at, name or acquired_at. Prefix - for descending. Unknown dates last.",
     )
 
 
@@ -523,8 +522,8 @@ class DraftDiscardIn(RequestBody):
 class FacetParams(Schema):
     project: UUID | None = None
     q: str = Field("", max_length=255, description=_FILE_QUERY)
-    acquired_from: date | None = None
-    acquired_to: date | None = None
+    from_: date | None = Field(None, alias="from")
+    to: date | None = None
     sample: str | None = Field(None, max_length=64)
     run: str | None = Field(None, max_length=64)
     accepts: list[str] = Field(default_factory=list, max_length=50)
@@ -1044,8 +1043,8 @@ def _filters(me: User, params: FileFilters | FacetParams) -> listing.Filters:
     return listing.Filters(
         q=params.q,
         formats=tuple(_media_types(params.format, "format")),
-        acquired_from=params.acquired_from,
-        acquired_to=params.acquired_to,
+        acquired_from=params.from_,
+        acquired_to=params.to,
         sample=sample,
         run=run,
         accepts=tuple(_media_types(params.accepts, "accepts")),

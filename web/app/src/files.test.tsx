@@ -377,13 +377,13 @@ describe("a project's Files", () => {
     await waitFor(() => {
       expect(router.state.location.search).toEqual({
         q: "clone",
-        sort: "acquired",
-        acquired_from: "2026-03-01",
+        sort: "-acquired_at",
+        from: "2026-03-01",
       });
     });
     const asked = calls("GET", "/api/v1/files").at(-1)?.query;
-    expect(asked?.get("sort")).toBe("acquired");
-    expect(asked?.get("acquired_from")).toBe("2026-03-01");
+    expect(asked?.get("sort")).toBe("-acquired_at");
+    expect(asked?.get("from")).toBe("2026-03-01");
     // No type here holds samples.
     expect(
       within(filters).getByText("No type here holds samples, so there are none to filter by."),

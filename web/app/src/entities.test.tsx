@@ -311,7 +311,7 @@ describe("a project's entities", () => {
       project: KINASE.id,
       type: "iki/protein.Protein",
       archived: false,
-      sort: { field: "updated_at", descending: true },
+      sort: ["-updated_at"],
     });
   });
 
@@ -390,7 +390,7 @@ describe("a project's entities", () => {
       await within(pills).findByRole("button", { name: "All types 5 records" }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("combobox", { name: "Type" })).not.toBeInTheDocument();
-    expect(calls("GET", "/api/v1/projects/kinase-atlas/page")).toHaveLength(1);
+    expect(calls("GET", `/api/v1/projects/${KINASE.id}/page`)).toHaveLength(1);
     await user.click(within(pills).getByRole("button", { name: "Protein structure 1 record" }));
     // Archived ones are a filter, as the Filter menu offers it.
     await user.click(screen.getByRole("button", { name: "Filter" }));
@@ -431,8 +431,7 @@ describe("a project's entities", () => {
       project: KINASE.id,
       archived: "false",
       where: JSON.stringify({ all: [{ field: "sequence", op: "motif", value: "NXS" }] }),
-      sort: "name",
-      descending: "true",
+      sort: "-name",
     });
     // Tab reaches it from the search box, before the grid's own rows.
     screen.getByRole("searchbox", { name: "Search" }).focus();
@@ -629,7 +628,7 @@ describe("a project's entities", () => {
     });
     const sent = calls("POST", "/api/v1/entities/search");
     expect(nth(sent, sent.length - 1).body).toMatchObject({
-      sort: { field: "name", descending: true },
+      sort: ["-name"],
     });
   });
 
@@ -686,7 +685,7 @@ describe("a project's entities", () => {
         archived: false,
         where: { all: [{ field: "name", op: "contains", value: "abl" }] },
         // The order it ran in: the grid's, newest changes first.
-        sort: { field: "updated_at", descending: true },
+        sort: ["-updated_at"],
       },
     });
   });
@@ -734,7 +733,7 @@ describe("a project's entities", () => {
     // What it keeps is what the grid ran, which the API runs the same.
     const kept = nth(calls("POST", "/api/v1/saved-searches"), 0).body as { query: unknown };
     // In the grid's own order, newest changes first, which it names.
-    const newest = { field: "updated_at", descending: true };
+    const newest = ["-updated_at"];
     expect(kept.query).toEqual({ ...lineage, sort: newest });
     const ran = calls("POST", "/api/v1/entities/search").at(-1)?.body;
     expect(ran).toEqual({ ...lineage, sort: newest, limit: 100, project: KINASE.id });

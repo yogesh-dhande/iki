@@ -123,10 +123,12 @@ export function gridSearch(filter: EntityFilter) {
     ...(words.text.trim() ? { q: words.text.trim() } : {}),
     ...(conditions.length ? { where: { all: conditions as Schemas["Condition"][] } } : {}),
     ...(filter.sort
-      ? { sort: { field: filter.sort, descending: filter.descending ?? false } }
-      : {}),
-    ...(filter.sort && filter.then?.length
-      ? { then: filter.then.map((t) => ({ field: t.field, descending: t.descending })) }
+      ? {
+          sort: [
+            sortKeyText({ field: filter.sort, descending: filter.descending ?? false }),
+            ...(filter.then ?? []).map(sortKeyText),
+          ],
+        }
       : {}),
   };
 }
@@ -145,11 +147,7 @@ export function searchCsvUrl(filter: EntityFilter, columns: readonly string[] = 
   if (search.archived !== undefined) query.set("archived", String(search.archived));
   if (search.q) query.set("q", search.q);
   if (search.where) query.set("where", JSON.stringify(search.where));
-  if (search.sort) {
-    query.set("sort", search.sort.field);
-    if (search.sort.descending) query.set("descending", "true");
-  }
-  for (const t of search.then ?? []) query.append("then", `${t.descending ? "-" : ""}${t.field}`);
+  for (const field of search.sort ?? []) query.append("sort", field);
   return `/api/v1/entities/search.csv?${query.toString()}`;
 }
 
@@ -328,19 +326,21 @@ export function entityQuery(ref: string, project?: string) {
   });
 }
 
-/** The record and its stable header. The API resolves the project slug with the record. */
+/** The record and its stable header. A project lookup disambiguates shared HRIDs. */
 export const RECORD_PAGES = [...ENTITIES, "page"] as const;
 
 export function recordPageQuery(ref: string, project?: string) {
   return queryOptions({
     queryKey: [...RECORD_PAGES, ref.toUpperCase(), project ?? null],
-    queryFn: async ({ signal }) =>
-      unwrap(
+    queryFn: async ({ signal }) => {
+      const id = project ? (await queryClient.query(projectQuery(project))).id : undefined;
+      return unwrap(
         await iki.GET("/api/v1/entities/{ref}/page", {
-          params: { path: { ref }, query: project ? { project_slug: project } : {} },
+          params: { path: { ref }, query: id ? { project: id } : {} },
           signal,
         }),
-      ),
+      );
+    },
   });
 }
 

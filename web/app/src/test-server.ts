@@ -145,15 +145,7 @@ async function fixture(call: Sent): Promise<unknown> {
 async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
   const get = <T>(path: string, query = new URLSearchParams()) =>
     fixture({ ...call, path, query }) as Promise<T | undefined>;
-  const project = call.query.get("project_slug");
-  const selected = project
-    ? await get<{ items: { id: string }[] }>(
-        "/api/v1/projects",
-        new URLSearchParams({ slug: project }),
-      )
-    : undefined;
-  const query = new URLSearchParams();
-  if (selected?.items[0]) query.set("project", selected.items[0].id);
+  const query = new URLSearchParams(call.query);
   const record = await get<Schemas["EntityOut"] | Response>(path, query);
   if (!record || record instanceof Response) return record;
   recordsById.set(record.id, record);
@@ -296,13 +288,10 @@ function resourceFixture(call: Sent) {
     fixture({ ...call, path, query }) as Promise<T | undefined>;
 }
 
-async function projectPageFixture(call: Sent, slug: string): Promise<unknown> {
+async function projectPageFixture(call: Sent, id: string): Promise<unknown> {
   const get = resourceFixture(call);
-  const found = await get<{ items: Schemas["ProjectOut"][] }>(
-    "/api/v1/projects",
-    new URLSearchParams({ slug }),
-  );
-  const project = found?.items.find((item) => item.slug === slug);
+  const found = await get<{ items: Schemas["ProjectOut"][] }>("/api/v1/projects");
+  const project = found?.items.find((item) => item.id === id);
   if (!project) return undefined;
   const path = `/api/v1/projects/${project.id}`;
   const scope = new URLSearchParams({ project: project.id });
@@ -389,7 +378,7 @@ async function projectOverviewFixture(
       triggers_on: triggers?.items.filter((item) => item.enabled).length ?? 0,
       webhooks: webhooks?.items.length ?? null,
     },
-    costs: costs ?? { since: "", until: "", by: "action", groups: [], totals: [], budget: null },
+    costs: costs ?? { from: "", to: "", by: "action", groups: [], totals: [], budget: null },
     has_plugin_panels:
       components?.items.some((item) => item.slots.some((slot) => slot.slot === "project.page")) ===
       true,
@@ -492,6 +481,18 @@ export const serverFetch: typeof fetch = async (input, init) => {
   }
   // An answer may be a promise, to hold a response back until a test lets it go.
   const value = typeof route === "function" ? await (route as (r: Sent) => unknown)(call) : route;
+  if (
+    call.method === "GET" &&
+    call.path === "/api/v1/projects" &&
+    call.query.has("slug") &&
+    !(value instanceof Response)
+  ) {
+    const projects = value as { items: Schemas["ProjectOut"][] };
+    return respond(
+      200,
+      page(projects.items.filter((item) => item.slug === call.query.get("slug"))),
+    );
+  }
   return value instanceof Response ? value : respond(200, value);
 };
 

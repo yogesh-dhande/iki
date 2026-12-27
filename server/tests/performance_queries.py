@@ -296,7 +296,7 @@ def check_queries() -> None:
 
 def _across_types(api: Api, word: str) -> None:
     """One page across the whole seed. Scale checks the full window at 10M rows."""
-    body = {"q": word, "limit": PAGE_SIZE, "sort": {"field": "hrid"}}
+    body = {"q": word, "limit": PAGE_SIZE, "sort": ["hrid"]}
 
     def invoke() -> dict[str, Any]:
         return _json(api.post("/entities/search", body))

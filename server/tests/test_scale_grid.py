@@ -382,7 +382,7 @@ def _prefix_pages(client: Api, grid: dict[str, Any]) -> None:
     ordering without text, following each result’s own cursor."""
     for field in ("hrid", "created_at", "updated_at", "molecular_weight"):
         for descending in (False, True):
-            page = grid | {"sort": {"field": field, "descending": descending}}
+            page = grid | {"sort": [("-" if descending else "") + (field)]}
             prefix = page | {"q": "PRT-0"}
             for _ in range(3):
                 reference = client.post("/entities/search", page)
@@ -442,12 +442,12 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     pages: dict[str, dict[str, Any]] = {
         "the next page": grid | {"cursor": first["next_cursor"]},
         "a page 90% of the way in": grid | {"cursor": cursor_at(int(rows * 0.9))},
-        "newest first": grid | {"sort": {"field": "created_at", "descending": True}},
-        "by ID": grid | {"sort": {"field": "hrid"}},
-        "by ID, last first": grid | {"sort": {"field": "hrid", "descending": True}},
-        "last changed first": grid | {"sort": {"field": "updated_at", "descending": True}},
-        "heaviest first": grid | {"sort": {"field": "molecular_weight", "descending": True}},
-        "lightest first": grid | {"sort": {"field": "molecular_weight"}},
+        "newest first": grid | {"sort": ["-created_at"]},
+        "by ID": grid | {"sort": ["hrid"]},
+        "by ID, last first": grid | {"sort": ["-hrid"]},
+        "last changed first": grid | {"sort": ["-updated_at"]},
+        "heaviest first": grid | {"sort": ["-molecular_weight"]},
+        "lightest first": grid | {"sort": ["molecular_weight"]},
         "a LIMS ID": grid
         | {"where": {"field": "lims_id", "op": "eq", "value": f"LIMS-{rows // 2}"}},
         "a narrow weight range": grid
@@ -461,8 +461,8 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
         },
         "a word in every name": grid | {"q": "protein"},
         "a word in one name in a hundred": grid | {"q": "kinase"},
-        "a rare word across types": {"q": "aldolase", "limit": LIMIT, "sort": {"field": "hrid"}},
-        "one in a hundred across types": {"q": "kinase", "limit": LIMIT, "sort": {"field": "hrid"}},
+        "a rare word across types": {"q": "aldolase", "limit": LIMIT, "sort": ["hrid"]},
+        "one in a hundred across types": {"q": "kinase", "limit": LIMIT, "sort": ["hrid"]},
         "an HRID": grid | {"q": f"PRT-{rows // 3:09d}"},
         "names containing": grid
         | {"where": {"field": "name", "op": "contains", "value": f"P{rows // 7}"}},
@@ -486,7 +486,7 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     for q in (*prefixes, exact):
         for descending in (False, True):
             key = search._encode(("hrid", descending), exact, entity_id(anchor))
-            request = grid | {"q": q, "sort": {"field": "hrid", "descending": descending}}
+            request = grid | {"q": q, "sort": [("-" if descending else "") + ("hrid")]}
             label = f"{q} by ID, {'descending' if descending else 'ascending'}"
             took[label], answer = _timed(client, request)
             assert answer["items"], label
@@ -524,7 +524,7 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
             "type": TYPE,
             "q": "PRT-0",
             "limit": LIMIT,
-            "sort": {"field": "hrid", "descending": descending},
+            "sort": [("-" if descending else "") + ("hrid")],
         }
         took[f"sparse prefix descending={descending}"], answer = _timed(reader, sparse_page)
         expected = list(reversed(selected_ids)) if descending else selected_ids
@@ -542,7 +542,7 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
                 **filters,
                 "q": "PRT-0",
                 "limit": LIMIT,
-                "sort": {"field": "hrid", "descending": descending},
+                "sort": [("-" if descending else "") + ("hrid")],
             }
             case = f"all types, {scope}, descending={descending}"
             took[case], first_page = _timed(who, query)
@@ -579,7 +579,7 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     # grid hears at once, not when its time is up.
     # Timed as the pages are, the median of a few tries after one to warm up; it answers
     # 422 at scale, so not through _timed.
-    by_unindexed = grid | {"sort": {"field": "temperature_optimum"}}
+    by_unindexed = grid | {"sort": ["temperature_optimum"]}
     unindexed = client.call("POST", "/entities/search", by_unindexed)
     tries = []
     for _ in range(3):
@@ -599,7 +599,7 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     # The lists' default order (ADR 0176): every type the reader can read, last changed
     # first. No type is named, so the index on when records changed reads the page, backwards,
     # and nothing is sorted.
-    newest = {"limit": LIMIT, "sort": {"field": "updated_at", "descending": True}}
+    newest = {"limit": LIMIT, "sort": ["-updated_at"]}
     took["every type's, last changed first"], answer = _timed(client, newest)
     assert answer["items"][0]["hrid"] == template.hrid
     took["every type's, last changed first, the next page"], after = _timed(
@@ -651,7 +651,7 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
     ProjectMembership.objects.create(
         project=sparse, user=world.users["viewer"], role=ProjectRole.VIEWER
     )
-    word = grid | {"project": str(sparse.pk), "q": "protein", "sort": {"field": "hrid"}}
+    word = grid | {"project": str(sparse.pk), "q": "protein", "sort": ["hrid"]}
     for offset in (0, LIMIT * 3):
         request = word.copy()
         if offset:
@@ -666,14 +666,14 @@ def test_the_grid_stays_responsive(rows: int, subtests: pytest.Subtests) -> None
 
     if rows in (10_000_000, 100_000_000):
         # P1 starts many of the earliest names but just one at this end.
-        short = grid | {"q": "P1", "sort": {"field": "hrid"}}
+        short = grid | {"q": "P1", "sort": ["hrid"]}
         name = "short term, dense end"
         took[name], page = _timed(client, short)
         expected_short = [str(entity_id(n)) for n in range(1, 190) if str(n).startswith("1")]
         assert [item["id"] for item in page["items"]] == expected_short[:LIMIT]
         assert page["next_cursor"]
         print(f"{name}: {took[name] * 1000:.0f} ms")  # noqa: T201
-        _too_broad(client, short | {"sort": {"field": "hrid", "descending": True}}, "term")
+        _too_broad(client, short | {"sort": ["-hrid"]}, "term")
     _notebook_mentions(world, client, rows, took)
     _small_readers(world, rows, took, subtests)
     if rows > SMALL:
@@ -699,7 +699,7 @@ def _rare_project_word(
         with subtests.test(name):
             body = grid | wanted
             if field:
-                body["sort"] = {"field": field, "descending": descending}
+                body["sort"] = [("-" if descending else "") + field]
             took[name], answer = _timed(client, body)
             assert [item["id"] for item in answer["items"]] == (
                 expected[::-1] if descending else expected
@@ -760,7 +760,7 @@ def _unrelated_project(rows: int) -> None:
             "type": TYPE,
             "project": str(world.project.pk),
             "limit": LIMIT,
-            "sort": {"field": "hrid"},
+            "sort": ["hrid"],
             "q": "protein",
         },
     )
@@ -798,12 +798,12 @@ def _small_readers(
             ("UUID", {"q": "protein"}, numbers),
             (
                 "record ID",
-                {"type": TYPE, "q": "kinase", "sort": {"field": "hrid"}},
+                {"type": TYPE, "q": "kinase", "sort": ["hrid"]},
                 [n for n in numbers if n % 100 == 1],
             ),
             (
                 "weight",
-                {"type": TYPE, "q": "protein", "sort": {"field": "molecular_weight"}},
+                {"type": TYPE, "q": "protein", "sort": ["molecular_weight"]},
                 sorted(numbers, key=weight),
             ),
         ]
@@ -956,7 +956,7 @@ def _project_words(
                 body: dict[str, Any] = {
                     "project": str(project.pk),
                     "q": "protein",
-                    "sort": {"field": "hrid"},
+                    "sort": ["hrid"],
                     "limit": LIMIT,
                 }
                 if label == "one type":
@@ -1017,7 +1017,7 @@ def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, flo
         mixed = {
             "q": "globulin",
             "limit": LIMIT,
-            "sort": {"field": "hrid", "descending": descending},
+            "sort": [("-" if descending else "") + ("hrid")],
         }
         took[name], page = _timed(client, mixed)
         if rows > search._LINK_LIMIT:
@@ -1046,7 +1046,7 @@ def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, flo
     ):
         for source, term in (("title", title), ("body", passage)):
             name = f"ID in notebook {source}, {where}"
-            query = {**scope, "q": term, "sort": {"field": "hrid"}, "limit": LIMIT}
+            query = {**scope, "q": term, "sort": ["hrid"], "limit": LIMIT}
             took[name], page = _timed(client, query)
             expected = [str(key) for _, key in entries[:LIMIT]]
             if "type" not in scope:
@@ -1057,7 +1057,7 @@ def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, flo
                 name += ", descending, later"
                 middle = len(entries) // 2
                 query["cursor"] = search._encode(("hrid", True), *entries[middle])
-                query["sort"] = {"field": "hrid", "descending": True}
+                query["sort"] = ["-hrid"]
                 took[name], page = _timed(client, query)
                 earlier = entries[middle - 1 :: -1][:LIMIT]
                 assert [item["id"] for item in page["items"]] == [str(key) for _, key in earlier]

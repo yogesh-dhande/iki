@@ -127,10 +127,10 @@ export interface WorkFilter {
   project?: string | undefined;
   type?: string | undefined;
   state?: string | undefined;
-  sort?: "due" | "updated" | undefined;
+  sort?: "due" | "-updated_at" | undefined;
 }
 
-/** My work's address, `?open=true&project=…&type=…&state=…&sort=updated`: its filter. */
+/** My work's address, `?open=true&project=…&type=…&state=…&sort=-updated_at`: its filter. */
 export function validateWorkSearch(search: Record<string, unknown>): WorkFilter {
   const out: WorkFilter = {};
   if (search["open"] === true || search["open"] === "true") out.open = true;
@@ -138,7 +138,7 @@ export function validateWorkSearch(search: Record<string, unknown>): WorkFilter 
     const value = search[key];
     if (typeof value === "string" && value && value.length <= 200) out[key] = value;
   }
-  if (search["sort"] === "updated") out.sort = "updated";
+  if (search["sort"] === "-updated_at") out.sort = "-updated_at";
   return out;
 }
 

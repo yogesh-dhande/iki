@@ -103,9 +103,9 @@ class ProjectFilters(PageParams):
     member: bool | None = Field(
         None, description="true: only projects you have a role in. Org Admins see all names."
     )
-    sort: Literal["created", "name"] = Field(
-        "created",
-        description="created: oldest first. name: archived ones last, then by team and name, "
+    sort: Literal["created_at", "name"] = Field(
+        "created_at",
+        description="created_at: oldest first. name: archived ones last, then by team and name, "
         "as people browse them.",
     )
 

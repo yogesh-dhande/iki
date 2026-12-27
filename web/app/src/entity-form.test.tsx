@@ -336,8 +336,8 @@ describe("creating an entity", () => {
         reason: "",
       });
       // The page read that project's record of it.
-      expect(calls("GET", "/api/v1/entities/PRT-000001/page")[0]?.query.get("project_slug")).toBe(
-        KINASE.slug,
+      expect(calls("GET", "/api/v1/entities/PRT-000001/page")[0]?.query.get("project")).toBe(
+        KINASE.id,
       );
     });
 

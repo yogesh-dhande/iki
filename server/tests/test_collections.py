@@ -72,7 +72,7 @@ def test_a_static_collection_shows_only_members_you_can_read(world: World, secre
     assert made.status_code == 201, made.content
     made = made.json()
     assert sorted(members(admin, made["hrid"])) == ["abl1", "hidden", "src"]
-    assert members(admin, made["hrid"], type="acme/protein.Protein", sort={"field": "name"}) == [
+    assert members(admin, made["hrid"], type="acme/protein.Protein", sort=["name"]) == [
         "abl1",
         "src",
     ]
@@ -99,7 +99,7 @@ def test_a_dynamic_collection_runs_its_search_as_the_reader(world: World, secret
     protein(admin, secret, "hidden", "Homo sapiens")
     made = collection(admin, world, search=HUMAN).json()
     assert made["values"]["search"] == HUMAN
-    assert members(admin, made["hrid"], type="acme/protein.Protein", sort={"field": "name"}) == [
+    assert members(admin, made["hrid"], type="acme/protein.Protein", sort=["name"]) == [
         "abl1",
         "hidden",
     ]
@@ -107,7 +107,7 @@ def test_a_dynamic_collection_runs_its_search_as_the_reader(world: World, secret
     assert members(viewer, made["hrid"]) == ["abl1"]
     # New matches join it.
     protein(admin, world.project, "egfr", "Homo sapiens")
-    assert members(viewer, made["hrid"], type="acme/protein.Protein", sort={"field": "name"}) == [
+    assert members(viewer, made["hrid"], type="acme/protein.Protein", sort=["name"]) == [
         "abl1",
         "egfr",
     ]
@@ -202,7 +202,7 @@ def test_making_a_fixed_list_from_a_search(world: World, secret: Project) -> Non
     protein(admin, world.project, "lacz", "Escherichia coli")
     protein(admin, secret, "hidden", "Homo sapiens")
     editor = api_as(world)
-    made = make(editor, world, {**HUMAN, "sort": "name", "descending": True}, "members")
+    made = make(editor, world, {**HUMAN, "sort": ["-name"]}, "members")
     assert made.status_code == 201, made.content
     body = made.json()
     assert body["values"]["search"] is None
@@ -227,7 +227,7 @@ def test_freezing_text_search_preserves_the_same_ordered_members(
     editor = api_as(world)
     for name in ("alpha kinase", "control", "beta kinase"):
         protein(editor, world.project, name)
-    wanted = {"type": HUMAN["type"], "q": "kinase", "sort": "name", "descending": True}
+    wanted = {"type": HUMAN["type"], "q": "kinase", "sort": ["-name"]}
     frozen = []
     for limit in (0, search._LINK_LIMIT):
         monkeypatch.setattr(search, "_LINK_LIMIT", limit)
