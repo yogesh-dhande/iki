@@ -142,9 +142,10 @@ stays standard-library Python 3.8, as the rest of the helper is.
 
 **Every digest a plugin states uses it.** The qc_release certificate of
 analysis, `coa_digest` and `digest`, is `iki.digest` of the `coa` field, and its
-types say so. Keys that only identify a request inside a plugin, so a repeated
-run finds what an earlier one did, keep their own rules: they are never stated
-to anyone outside the run.
+types say so. A key a plugin keeps so a repeated run finds the record an
+earlier one made, such as an equipment trace's or a delivery receipt's, is an
+identity Iki matches, not a digest of a value anyone checks, and keeps its own
+rules.
 
 **Published test vectors.** `iki_spec/action_helper/canonical-json-vectors.json`
 lists JSON text, its canonical JSON and the SHA-256 of that: whole-valued
