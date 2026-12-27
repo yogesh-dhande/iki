@@ -11548,6 +11548,11 @@
             "title": "Sample",
             "type": "boolean"
           },
+          "schema_version": {
+            "description": "The installed type's schema version.",
+            "title": "Schema Version",
+            "type": "integer"
+          },
           "storage": {
             "anyOf": [
               {
@@ -11569,7 +11574,7 @@
           },
           "values_schema": {
             "additionalProperties": true,
-            "description": "A JSON Schema (2020-12) of the entity's values.",
+            "description": "JSON Schema (2020-12) for values. required applies to creates. On a partial edit validate only the fields sent. Quantities are read as canonical numbers.",
             "title": "Values Schema",
             "type": "object"
           },
@@ -11605,6 +11610,7 @@
           }
         },
         "required": [
+          "schema_version",
           "name",
           "plugin",
           "label",
@@ -50123,17 +50129,6 @@
             "title": "Fields",
             "type": "array"
           },
-          "hold": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HoldRuleOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Earlier name for `review_required`."
-          },
           "key_field": {
             "anyOf": [
               {
@@ -59680,18 +59675,6 @@
       "StateOut": {
         "description": "One of a state field's states (ADR 0125).",
         "properties": {
-          "blocks_amount": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "This state prevents draws, transfers and splits from the record's amount.",
-            "title": "Blocks Amount"
-          },
           "description": {
             "anyOf": [
               {
@@ -59712,8 +59695,7 @@
             "type": "array"
           },
           "holds_amount": {
-            "default": false,
-            "description": "Earlier name for `blocks_amount`.",
+            "description": "This state prevents draws, transfers and splits from the record's amount.",
             "title": "Holds Amount",
             "type": "boolean"
           },
@@ -59780,6 +59762,7 @@
           "label",
           "set_by",
           "locks",
+          "holds_amount",
           "reason",
           "signatures"
         ],
@@ -65502,18 +65485,6 @@
             "maxItems": 100,
             "title": "Teams",
             "type": "array"
-          },
-          "tier": {
-            "default": "self_hosted",
-            "description": "Only `self_hosted`: the operator makes the other tiers' tokens.",
-            "enum": [
-              "self_hosted",
-              "backend",
-              "container",
-              "vm"
-            ],
-            "title": "Tier",
-            "type": "string"
           }
         },
         "required": [
@@ -66971,9 +66942,36 @@
       }
     },
     "securitySchemes": {
-      "BearerAuth": {
-        "scheme": "bearer",
-        "type": "http"
+      "OAuth2": {
+        "description": "Use authorization code with PKCE for people or client credentials for service accounts. A token also needs the caller's roles and access to the projects involved. An empty scope list allows any Iki scope.",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "/oauth/authorize/",
+            "scopes": {
+              "admin": "Administer the organization as you can: people, teams and service accounts.",
+              "apps": "Build and change apps and views.",
+              "read": "See your projects and teams, and read project data.",
+              "run": "Run actions, on every compute tier your project roles allow.",
+              "usage:read": "Read deployment-wide resource usage and allocation history.",
+              "webhooks": "Manage webhooks, which send changes in Iki to other systems.",
+              "write": "Create projects and change their data, settings and members."
+            },
+            "tokenUrl": "/oauth/token/"
+          },
+          "clientCredentials": {
+            "scopes": {
+              "admin": "Administer the organization as you can: people, teams and service accounts.",
+              "apps": "Build and change apps and views.",
+              "read": "See your projects and teams, and read project data.",
+              "run": "Run actions, on every compute tier your project roles allow.",
+              "usage:read": "Read deployment-wide resource usage and allocation history.",
+              "webhooks": "Manage webhooks, which send changes in Iki to other systems.",
+              "write": "Create projects and change their data, settings and members."
+            },
+            "tokenUrl": "/oauth/token/"
+          }
+        },
+        "type": "oauth2"
       },
       "SessionAuth": {
         "in": "cookie",
@@ -66983,7 +66981,7 @@
     }
   },
   "info": {
-    "description": "Iki's REST API. Lists use cursors. Errors are RFC 9457 problem details. Send only the query parameters and request members the operation declares. An unknown name gives 422 validation_failed with the parameter or JSON Pointer. Every response to a signed-in request, or one counted against its address, has RateLimit and RateLimit-Policy headers: what's left of the caller's allowance. Live updates (Server-Sent Events) come from GET /api/v1/events.",
+    "description": "Iki's REST API. Operations marked x-iki-internal assemble web pages and may change. Lists use cursors. Errors are RFC 9457 problem details. Send only the query parameters and request members the operation declares. An unknown name gives 422 validation_failed with the parameter or JSON Pointer. Every response to a signed-in request, or one counted against its address, has RateLimit and RateLimit-Policy headers: what's left of the caller's allowance. Live updates (Server-Sent Events) come from GET /api/v1/events.",
     "title": "Iki API",
     "version": "0.1.0.dev0"
   },
@@ -67114,7 +67112,7 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": []
           },
           {
             "SessionAuth": []
@@ -67223,7 +67221,7 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": []
           },
           {
             "SessionAuth": []
@@ -67343,7 +67341,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -67500,7 +67500,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "run"
+            ]
           },
           {
             "SessionAuth": []
@@ -67657,7 +67660,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "run"
+            ]
           },
           {
             "SessionAuth": []
@@ -67796,7 +67802,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "run"
+            ]
           },
           {
             "SessionAuth": []
@@ -67915,7 +67924,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -68053,7 +68064,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "apps"
+            ]
           },
           {
             "SessionAuth": []
@@ -68164,7 +68178,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -68254,7 +68270,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -68344,7 +68362,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -68504,7 +68525,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -68614,7 +68637,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -68753,7 +68778,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "run"
+            ]
           },
           {
             "SessionAuth": []
@@ -68863,7 +68891,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -68967,7 +68997,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -69090,7 +69122,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -69228,7 +69262,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -69258,18 +69295,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -69433,7 +69462,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -69588,7 +69620,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -69713,7 +69747,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -69742,18 +69778,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -69917,7 +69945,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -70060,7 +70091,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -70222,7 +70255,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -70263,18 +70299,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -70428,7 +70456,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -70467,18 +70498,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -70642,7 +70665,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -70795,7 +70821,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -70918,7 +70946,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -71057,7 +71087,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -71180,7 +71212,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -71316,7 +71350,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -71438,7 +71474,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -71576,7 +71614,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -71699,7 +71739,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -71846,7 +71888,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -71971,7 +72015,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -72061,7 +72107,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -72151,7 +72199,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -72315,7 +72365,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -72438,7 +72490,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -72574,7 +72628,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -72696,7 +72752,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -72834,7 +72892,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -72957,7 +73017,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -73093,7 +73155,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -73233,7 +73297,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -73373,7 +73439,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -73540,7 +73608,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -73680,7 +73750,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -73790,7 +73862,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -73937,7 +74011,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -74066,7 +74142,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -74186,7 +74264,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -74315,7 +74395,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -74438,7 +74520,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -74580,7 +74664,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -74712,7 +74798,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -74859,7 +74947,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -74982,7 +75072,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -75104,7 +75196,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -75239,7 +75333,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -75368,7 +75464,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -75457,7 +75555,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -75574,7 +75674,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -75746,7 +75848,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -75886,7 +75990,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -76026,7 +76132,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -76166,7 +76274,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -76306,7 +76416,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -76395,7 +76507,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -76511,7 +76625,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -76629,7 +76745,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           }
         ],
         "summary": "Check a deployment upgrade using this candidate image",
@@ -76868,7 +76987,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -77022,7 +77143,16 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
+          },
+          {
+            "OAuth2": [
+              "read",
+              "apps"
+            ]
           },
           {
             "SessionAuth": []
@@ -77175,7 +77305,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -77283,7 +77416,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -77463,7 +77598,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -77582,7 +77719,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -77839,7 +77978,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -77999,7 +78140,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -78027,18 +78170,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -78202,7 +78337,16 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
+          },
+          {
+            "OAuth2": [
+              "read",
+              "apps"
+            ]
           },
           {
             "SessionAuth": []
@@ -78359,7 +78503,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -78483,7 +78630,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -78510,39 +78659,23 @@
             }
           },
           {
-            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
             "in": "header",
             "name": "If-Match",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
+              "type": "string"
             }
           },
           {
-            "description": "`*` when nothing was recorded yet, in place of If-Match.",
+            "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
             "in": "header",
             "name": "If-None-Match",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`*` when nothing was recorded yet, in place of If-Match.",
-              "title": "If-None-Match"
+              "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
+              "type": "string"
             }
           },
           {
@@ -78716,7 +78849,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -78873,7 +79009,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -79015,7 +79154,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -79172,7 +79313,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -79314,7 +79458,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -79456,7 +79602,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -79634,7 +79782,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -79806,7 +79956,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -79983,7 +80135,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -80161,7 +80315,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -80322,7 +80479,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -80552,7 +80711,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -80746,7 +80907,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -80966,7 +81129,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -81127,7 +81292,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -81306,7 +81473,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -81353,18 +81522,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -81538,7 +81699,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -81585,18 +81749,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -81760,7 +81916,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -81800,18 +81959,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -81992,9 +82143,6 @@
         },
         "security": [
           {
-            "BearerAuth": []
-          },
-          {
             "SessionAuth": []
           }
         ],
@@ -82172,7 +82320,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -82282,7 +82433,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -82424,7 +82577,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -82566,7 +82721,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -82596,18 +82753,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -82771,7 +82920,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -82912,7 +83064,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -83022,7 +83176,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -83202,7 +83358,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -83344,7 +83502,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -83454,7 +83614,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -83463,7 +83625,8 @@
         "summary": "The sources and project details shown on a record's Overview tab",
         "tags": [
           "record pages"
-        ]
+        ],
+        "x-iki-internal": true
       }
     },
     "/api/v1/entities/{ref}/page": {
@@ -83583,7 +83746,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -83592,7 +83757,8 @@
         "summary": "The record and what its page header shows",
         "tags": [
           "record pages"
-        ]
+        ],
+        "x-iki-internal": true
       }
     },
     "/api/v1/entities/{ref}/projects": {
@@ -83725,7 +83891,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -83857,7 +84025,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -84004,7 +84175,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -84118,7 +84292,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -84228,7 +84404,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -84373,7 +84551,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -84500,7 +84681,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -84642,7 +84825,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -84809,7 +84994,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -84948,7 +85135,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -85074,7 +85264,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -85130,18 +85322,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -85291,7 +85475,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -85471,7 +85658,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -85668,7 +85857,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -85791,7 +85982,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -85945,7 +86138,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -86084,7 +86279,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -86129,18 +86326,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -86308,9 +86497,6 @@
         },
         "security": [
           {
-            "BearerAuth": []
-          },
-          {
             "SessionAuth": []
           }
         ],
@@ -86364,18 +86550,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -86539,7 +86717,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -86586,18 +86767,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -86771,7 +86944,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -86801,18 +86977,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -86976,7 +87144,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -87206,7 +87377,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -87400,7 +87573,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -87526,7 +87701,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -87680,7 +87857,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -87803,7 +87982,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -87957,7 +88138,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -88068,7 +88251,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -88172,7 +88357,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -88283,7 +88470,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -88406,7 +88595,7 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": []
           },
           {
             "SessionAuth": []
@@ -88515,7 +88704,7 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": []
           },
           {
             "SessionAuth": []
@@ -88674,7 +88863,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -88780,7 +88971,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -88904,7 +89097,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -88932,18 +89127,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -89107,7 +89294,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -89282,7 +89471,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -89462,7 +89654,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -89581,7 +89775,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -89611,18 +89807,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -89796,7 +89984,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -90114,7 +90304,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -90362,7 +90554,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -90642,7 +90836,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -90753,7 +90949,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -90906,7 +91104,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -91048,7 +91248,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -91197,7 +91399,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -91330,7 +91534,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -91473,7 +91680,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -91616,7 +91825,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -91759,7 +91970,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -91882,7 +92095,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -92001,7 +92216,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -92124,7 +92341,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -92232,7 +92451,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -92390,7 +92611,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -92556,7 +92779,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -92740,7 +92965,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -92884,7 +93111,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -93046,7 +93275,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -93176,7 +93407,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -93314,7 +93547,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -93425,7 +93660,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -93529,7 +93766,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -93640,7 +93879,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -93763,7 +94004,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -93924,7 +94167,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -94071,7 +94316,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -94332,7 +94579,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -94525,7 +94774,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -94695,7 +94946,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -94770,18 +95023,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -94945,7 +95190,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -95022,18 +95269,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -95197,7 +95436,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -95345,7 +95586,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -95422,18 +95666,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -95597,7 +95833,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -95674,18 +95912,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -95849,7 +96079,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -96064,7 +96296,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -96153,7 +96387,7 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": []
           },
           {
             "SessionAuth": []
@@ -96242,7 +96476,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -96359,7 +96595,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -96541,7 +96779,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -96680,7 +96920,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -96769,7 +97011,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -96951,7 +97195,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -97074,7 +97320,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -97228,7 +97476,11 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -97339,7 +97591,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -97479,7 +97733,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -97637,7 +97893,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -97767,7 +98025,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -97905,7 +98165,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -98018,7 +98280,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -98166,7 +98430,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -98289,7 +98555,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -98425,7 +98693,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -98535,7 +98805,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -98675,7 +98947,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -98815,7 +99089,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -98926,7 +99202,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -99035,7 +99313,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -99062,18 +99342,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -99247,7 +99519,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -99277,18 +99552,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -99462,7 +99729,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -99604,7 +99874,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -99722,7 +99994,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -99750,18 +100024,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -99943,7 +100209,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -100085,7 +100354,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -100203,7 +100474,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -100233,18 +100506,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -100418,7 +100683,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -100597,7 +100865,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -100749,7 +101019,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -100890,7 +101162,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -100920,18 +101194,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -101095,7 +101361,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -101135,18 +101404,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -101310,7 +101571,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -101479,7 +101743,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -101618,7 +101884,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -101737,7 +102006,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -101857,7 +102129,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -101897,18 +102171,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -102076,7 +102342,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -102215,7 +102484,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -102381,7 +102653,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -102523,7 +102798,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -102665,7 +102942,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -102804,7 +103083,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -102945,7 +103227,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -102973,18 +103257,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -103148,7 +103424,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -103178,18 +103457,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -103353,7 +103624,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -103510,7 +103784,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -103643,7 +103920,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -103779,7 +104058,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -103920,7 +104202,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -103948,18 +104232,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -104123,7 +104399,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -104282,7 +104561,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -104437,7 +104718,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -104580,7 +104864,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -104739,7 +105025,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -104875,7 +105163,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -105016,7 +105307,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -105044,18 +105337,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -105219,7 +105504,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -105361,7 +105649,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -105389,18 +105679,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -105591,7 +105873,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -105732,7 +106017,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -105868,7 +106155,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -106025,7 +106314,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -106115,7 +106407,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -106256,7 +106550,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -106374,7 +106670,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -106463,7 +106762,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -106602,7 +106903,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -106766,7 +107069,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -106889,7 +107195,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -107046,9 +107354,6 @@
         },
         "security": [
           {
-            "BearerAuth": []
-          },
-          {
             "SessionAuth": []
           }
         ],
@@ -107178,7 +107483,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -107317,7 +107624,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -107440,7 +107750,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -107563,7 +107875,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -107770,7 +108084,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -107906,7 +108222,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -108016,7 +108335,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -108154,7 +108475,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -108297,7 +108621,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -108453,7 +108780,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -108596,7 +108926,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -108730,7 +109062,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -108767,39 +109101,23 @@
             }
           },
           {
-            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
             "in": "header",
             "name": "If-Match",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
+              "type": "string"
             }
           },
           {
-            "description": "`*` when nothing was recorded yet, in place of If-Match.",
+            "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
             "in": "header",
             "name": "If-None-Match",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`*` when nothing was recorded yet, in place of If-Match.",
-              "title": "If-None-Match"
+              "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
+              "type": "string"
             }
           }
         ],
@@ -108963,7 +109281,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -109000,39 +109321,23 @@
             }
           },
           {
-            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
             "in": "header",
             "name": "If-Match",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
+              "type": "string"
             }
           },
           {
-            "description": "`*` when nothing was recorded yet, in place of If-Match.",
+            "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
             "in": "header",
             "name": "If-None-Match",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "`*` when nothing was recorded yet, in place of If-Match.",
-              "title": "If-None-Match"
+              "description": "Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value.",
+              "type": "string"
             }
           }
         ],
@@ -109186,7 +109491,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -109329,7 +109637,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -109496,7 +109806,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -109638,7 +109951,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -109793,7 +110109,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -109913,7 +110232,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -110060,7 +110382,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -110212,7 +110537,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -110361,7 +110689,15 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
+          },
+          {
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -110540,7 +110876,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -110692,7 +111031,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -110844,7 +111186,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -110996,7 +111341,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -111139,7 +111487,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -111302,7 +111653,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -111425,7 +111778,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "apps"
+            ]
           },
           {
             "SessionAuth": []
@@ -111534,7 +111890,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -111672,7 +112030,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "apps"
+            ]
           },
           {
             "SessionAuth": []
@@ -111815,7 +112176,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -111935,7 +112298,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -112164,7 +112530,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -112304,7 +112672,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -112444,7 +112815,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -112600,7 +112974,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -112755,7 +113131,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -112903,7 +113282,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -113050,7 +113432,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -113193,7 +113578,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -113336,7 +113724,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -113492,7 +113883,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -113635,7 +114029,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -113791,7 +114187,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -113902,7 +114300,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -114040,7 +114440,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -114183,7 +114586,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -114333,7 +114738,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -114483,7 +114891,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -114615,7 +115026,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -114765,7 +115179,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -114955,7 +115372,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -115075,7 +115494,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -115217,7 +115639,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -115359,7 +115783,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -115496,7 +115923,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -115639,7 +116069,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -115749,7 +116181,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -115758,7 +116192,8 @@
         "summary": "The cards on a project's Overview tab",
         "tags": [
           "project pages"
-        ]
+        ],
+        "x-iki-internal": true
       }
     },
     "/api/v1/projects/{project_id}/page": {
@@ -115860,7 +116295,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -115869,7 +116306,8 @@
         "summary": "A project's page header",
         "tags": [
           "project pages"
-        ]
+        ],
+        "x-iki-internal": true
       }
     },
     "/api/v1/projects/{project_id}/people": {
@@ -116070,7 +116508,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -116180,7 +116620,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -116189,7 +116631,8 @@
         "summary": "The filters and views on a project's Entities tab",
         "tags": [
           "project pages"
-        ]
+        ],
+        "x-iki-internal": true
       }
     },
     "/api/v1/projects/{project_id}/sent-from": {
@@ -116323,7 +116766,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -116466,7 +116911,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -116624,7 +117071,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -116816,7 +117265,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -116956,7 +117408,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -117099,7 +117554,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -117255,7 +117712,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -117413,7 +117873,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -117566,7 +118028,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -117718,7 +118182,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -117860,7 +118326,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -118019,7 +118487,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -118162,7 +118632,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -118318,7 +118790,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -118474,9 +118949,6 @@
         },
         "security": [
           {
-            "BearerAuth": []
-          },
-          {
             "SessionAuth": []
           }
         ],
@@ -118616,7 +119088,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -118772,7 +119247,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -118862,7 +119340,15 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
+          },
+          {
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -119032,7 +119518,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -119143,7 +119631,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -119283,7 +119773,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -119408,7 +119900,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -119437,18 +119931,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -119612,7 +120098,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -119643,18 +120132,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -119818,7 +120299,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -119849,18 +120333,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -120034,7 +120510,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -120075,18 +120554,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -120236,7 +120707,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -120272,21 +120746,13 @@
             }
           },
           {
-            "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
+            "description": "Required for corrections or clearing a receipt line. Omit for its first check.",
             "in": "header",
             "name": "If-Match",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "description": "Required for corrections or clearing a receipt line. Omit for its first check.",
+              "type": "string"
             }
           }
         ],
@@ -120436,7 +120902,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -120477,18 +120946,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -120638,7 +121099,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -120798,7 +121262,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -120829,18 +121295,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -120994,7 +121452,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -121025,18 +121486,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -121186,7 +121639,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -121344,7 +121800,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -121469,7 +121928,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -121500,18 +121961,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -121675,7 +122128,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -121706,18 +122162,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -121891,7 +122339,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -121932,18 +122383,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -122093,7 +122536,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -122253,7 +122699,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -122445,7 +122893,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -122568,7 +123019,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -122722,7 +123175,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -122845,7 +123301,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -122963,7 +123421,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -123105,7 +123565,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -123241,7 +123703,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -123351,7 +123815,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -123488,7 +123954,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -123681,7 +124149,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -123881,7 +124351,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -124055,7 +124527,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -124188,7 +124662,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -124306,7 +124782,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -124468,7 +124946,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -124594,7 +125075,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -124748,7 +125231,16 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
+          },
+          {
+            "OAuth2": [
+              "write",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -124903,7 +125395,16 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
+          },
+          {
+            "OAuth2": [
+              "write",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -125029,7 +125530,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -125183,7 +125686,16 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
+          },
+          {
+            "OAuth2": [
+              "write",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -125339,7 +125851,16 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
+          },
+          {
+            "OAuth2": [
+              "write",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -125461,7 +125982,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -125572,7 +126095,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -125720,9 +126245,6 @@
         },
         "security": [
           {
-            "BearerAuth": []
-          },
-          {
             "SessionAuth": []
           }
         ],
@@ -125860,9 +126382,6 @@
         },
         "security": [
           {
-            "BearerAuth": []
-          },
-          {
             "SessionAuth": []
           }
         ],
@@ -125983,9 +126502,6 @@
         },
         "security": [
           {
-            "BearerAuth": []
-          },
-          {
             "SessionAuth": []
           }
         ],
@@ -126103,9 +126619,6 @@
           }
         },
         "security": [
-          {
-            "BearerAuth": []
-          },
           {
             "SessionAuth": []
           }
@@ -126240,9 +126753,6 @@
           }
         },
         "security": [
-          {
-            "BearerAuth": []
-          },
           {
             "SessionAuth": []
           }
@@ -126452,7 +126962,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -126562,7 +127074,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -126704,7 +127218,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -126846,7 +127362,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -126997,7 +127515,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -127139,7 +127659,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -127271,7 +127793,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -127386,7 +127910,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -127525,7 +128051,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "run"
+            ]
           },
           {
             "SessionAuth": []
@@ -127688,7 +128217,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -127798,7 +128329,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -127807,7 +128340,8 @@
         "summary": "A run's detail page",
         "tags": [
           "runs"
-        ]
+        ],
+        "x-iki-internal": true
       }
     },
     "/api/v1/runs/{ref}/reproduce": {
@@ -127955,7 +128489,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "run"
+            ]
           },
           {
             "SessionAuth": []
@@ -128109,7 +128646,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -128245,7 +128784,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -128368,7 +128910,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -128476,7 +129020,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -128614,7 +129160,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -128767,7 +129315,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -128889,7 +129439,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -129025,7 +129577,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -129135,7 +129689,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -129272,7 +129828,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -129361,7 +129919,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -129497,9 +130057,6 @@
         },
         "security": [
           {
-            "BearerAuth": []
-          },
-          {
             "SessionAuth": []
           }
         ],
@@ -129607,7 +130164,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -129718,7 +130277,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -129858,9 +130419,6 @@
         },
         "security": [
           {
-            "BearerAuth": []
-          },
-          {
             "SessionAuth": []
           }
         ],
@@ -129947,7 +130505,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -130058,7 +130618,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -130089,18 +130651,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -130233,7 +130787,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -130356,7 +130913,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -130385,18 +130944,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -130560,7 +131111,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -130591,18 +131145,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -130776,7 +131322,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -130807,18 +131356,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -130986,7 +131527,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -131017,18 +131561,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           },
           {
@@ -131192,7 +131728,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -131406,7 +131945,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -131437,18 +131978,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -131581,7 +132114,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -131610,18 +132146,10 @@
             "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
             "in": "header",
             "name": "If-Match",
-            "required": false,
+            "required": true,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
-              "title": "If-Match"
+              "type": "string"
             }
           }
         ],
@@ -131785,7 +132313,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -131927,7 +132458,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -132066,7 +132599,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -132205,7 +132741,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "write",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -132344,7 +132883,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "write",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -132483,7 +133025,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -132606,7 +133151,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -132744,7 +133291,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -132882,7 +133432,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -133024,7 +133577,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -133134,7 +133689,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -133276,7 +133833,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -133421,7 +133980,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -133559,7 +134121,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -133648,7 +134213,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -133765,7 +134332,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -133903,7 +134472,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -134045,7 +134617,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -134149,7 +134723,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -134268,7 +134844,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -134443,7 +135021,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -134578,7 +135158,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -134688,7 +135270,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -134825,7 +135409,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -134967,7 +135554,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -135118,7 +135707,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -135275,7 +135867,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -135425,7 +136020,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -135575,7 +136173,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -135665,7 +136266,7 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": []
           },
           {
             "SessionAuth": []
@@ -135788,7 +136389,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -135911,7 +136514,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -136047,7 +136652,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -136136,7 +136744,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -136259,7 +136869,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -136375,7 +136988,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -136557,7 +137172,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -136701,7 +137319,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "write"
+            ]
           },
           {
             "SessionAuth": []
@@ -136813,7 +137434,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "usage:read"
+            ]
           }
         ],
         "summary": "Read one page of the deployment's usage journal",
@@ -136987,7 +137610,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -137097,7 +137722,7 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": []
           },
           {
             "SessionAuth": []
@@ -137235,7 +137860,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -137345,7 +137972,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -137483,7 +138112,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -137605,7 +138236,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "admin"
+            ]
           },
           {
             "SessionAuth": []
@@ -137737,9 +138370,6 @@
           }
         },
         "security": [
-          {
-            "BearerAuth": []
-          },
           {
             "SessionAuth": []
           }
@@ -137895,7 +138525,7 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": []
           },
           {
             "SessionAuth": []
@@ -138018,7 +138648,7 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": []
           },
           {
             "SessionAuth": []
@@ -138107,7 +138737,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -138224,7 +138856,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -138346,7 +138980,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -138481,7 +139117,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -138604,7 +139242,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -138712,7 +139352,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -138849,7 +139491,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -139013,7 +139657,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -139133,7 +139779,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -139291,7 +139939,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -139438,7 +140088,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -139568,7 +140220,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "webhooks"
+            ]
           },
           {
             "SessionAuth": []
@@ -139743,7 +140397,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -139853,7 +140509,9 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read"
+            ]
           },
           {
             "SessionAuth": []
@@ -139992,7 +140650,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "run"
+            ]
           },
           {
             "SessionAuth": []
@@ -140149,7 +140810,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "run"
+            ]
           },
           {
             "SessionAuth": []
@@ -140315,9 +140979,6 @@
         },
         "security": [
           {
-            "BearerAuth": []
-          },
-          {
             "SessionAuth": []
           }
         ],
@@ -140463,9 +141124,6 @@
         },
         "security": [
           {
-            "BearerAuth": []
-          },
-          {
             "SessionAuth": []
           }
         ],
@@ -140586,7 +141244,7 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": []
           },
           {
             "SessionAuth": []
@@ -140695,7 +141353,7 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": []
           },
           {
             "SessionAuth": []
@@ -140852,7 +141510,10 @@
         },
         "security": [
           {
-            "BearerAuth": []
+            "OAuth2": [
+              "read",
+              "run"
+            ]
           },
           {
             "SessionAuth": []

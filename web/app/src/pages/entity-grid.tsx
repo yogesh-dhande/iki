@@ -925,7 +925,7 @@ export function EntityGrid({
           placeholder={
             type?.fields.some((f) => f.assignment)
               ? `Search by ID, name, or assigned:me`
-              : type?.rules?.some((r) => r.hold)
+              : type?.rules?.some((r) => r.review_required)
                 ? `Search by ID, name, or needs:review`
                 : type
                   ? `Search ${inSentence(type.label_plural)} by ID or name`

@@ -1,6 +1,7 @@
 # 0411. Deprecated interfaces stay through an LTS line
 
 - Status: Accepted
+- Amended by [0421](0421-programs-and-agents-share-the-api-contract.md)
 - Date: 2026-12-26
 - Amends: [0016](0016-versioned-specs-compatibility-and-lts.md) and
   [0293](0293-a-plugin-made-for-one-iki-release-keeps-working-on-the-next.md)
@@ -43,6 +44,8 @@ release, set its anchor's `released_on` to the ISO calendar date in
 snapshot once. Point releases keep the same baseline.
 
 The contract test compares the server with the latest published document.
+It skips operations the published document marks `x-iki-internal` (ADR 0421).
+A public operation stays public throughout its support window.
 At publication it also checks the preceding one. It checks paths,
 operation IDs, parameters, status codes and the fields and types inside
 request and response bodies. Removing or renaming a member or narrowing

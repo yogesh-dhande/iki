@@ -77,7 +77,7 @@ function rule(more: Partial<Schemas["RuleOut"]> & Pick<Schemas["RuleOut"], "name
     message: "",
     fields: [],
     reads: [],
-    hold: null,
+    review_required: null,
     unique: [],
     no_overlap: null,
     while: null,
@@ -116,7 +116,7 @@ const LOT: Schemas["EntityTypeOut"] = {
       message: "Its purity, {{ record.purity }}%, is under 90%.",
       fields: ["purity"],
       reads: ["purity"],
-      hold: { reviewed_by: ["acme/lab:qa"] },
+      review_required: { reviewed_by: ["acme/lab:qa"] },
     }),
     rule({
       name: "expires_after_made",
@@ -133,7 +133,7 @@ const LOT: Schemas["EntityTypeOut"] = {
       message: "{{ record.protein.hrid }} is BSL-2: biosafety reviews a lot of it.",
       fields: ["protein"],
       reads: ["protein"],
-      hold: { reviewed_by: ["acme/lab:qa"] },
+      review_required: { reviewed_by: ["acme/lab:qa"] },
     }),
     rule({
       name: "one_per_name",

@@ -46,6 +46,7 @@ function listType(
   facts: Schemas["FieldOut"][] = [],
 ): Schemas["EntityTypeOut"] {
   return {
+    schema_version: 1,
     name,
     plugin: "acme/protein",
     label,

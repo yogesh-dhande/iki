@@ -203,6 +203,18 @@ def test_clients_discover_the_server_from_metadata() -> None:
     assert meta["issuer"] == "https://testserver"
     assert meta["authorization_endpoint"] == "https://testserver/oauth/authorize/"
     assert meta["token_endpoint"] == "https://testserver/oauth/token/"
+    document = Browser().get("/api/v1/openapi.json").json()
+    oauth = document["components"]["securitySchemes"]["OAuth2"]
+    assert oauth["type"] == "oauth2"
+    flows = oauth["flows"]
+    assert set(flows) == {"authorizationCode", "clientCredentials"}
+    assert (
+        meta["issuer"] + flows["authorizationCode"]["authorizationUrl"]
+        == meta["authorization_endpoint"]
+    )
+    for flow in flows.values():
+        assert meta["issuer"] + flow["tokenUrl"] == meta["token_endpoint"]
+        assert set(flow["scopes"]) == set(meta["scopes_supported"])
     assert meta["registration_endpoint"] == "https://testserver/oauth/register/"
     assert meta["device_authorization_endpoint"] == "https://testserver/oauth/device-authorization/"
     assert meta["code_challenge_methods_supported"] == ["S256"]

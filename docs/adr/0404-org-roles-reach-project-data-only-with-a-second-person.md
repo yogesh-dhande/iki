@@ -1,6 +1,7 @@
 # 0404. Org roles reach project data only through the operator or a second person
 
 - Status: Accepted
+- Amended by [0421](0421-programs-and-agents-share-the-api-contract.md)
 - Date: 2026-12-25
 - Amends: [0024](0024-project-access-and-org-admin-boundaries.md) (how its
   promise holds for workers and provisioning),
@@ -47,8 +48,8 @@ register with a token the operator makes inside the deployment with
 `iki-server create_registration_token` (`--tier`, `--slurm-cluster`,
 `--auto-approve`, `--expires-in-days`). Running it is the proof of
 authority, as for `setup_link`. `POST /api/v1/compute/registration-tokens`
-makes only self-hosted tokens: it answers 403 for the other tiers, and it
-has no `auto_approve` or `slurm_cluster`. Compute → Workers makes only
+makes only self-hosted tokens. It answers 422 for a request that supplies
+`tier`, `auto_approve` or `slurm_cluster`. Compute → Workers makes only
 self-hosted tokens, and says the operator makes the rest. Operator tokens
 still list there, made by "an operator", and Compute admins can revoke them.
 

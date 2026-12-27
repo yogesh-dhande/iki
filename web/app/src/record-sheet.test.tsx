@@ -35,6 +35,7 @@ afterAll(() => {
 });
 
 const SAMPLE: Schemas["EntityTypeOut"] = {
+  schema_version: 1,
   name: "acme/protein.Sample",
   plugin: "acme/protein",
   label: "Sample",

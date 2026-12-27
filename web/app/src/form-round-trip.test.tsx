@@ -199,6 +199,7 @@ const ENTERED: Case = {
 };
 
 const TYPE: EntityType = {
+  schema_version: 1,
   name: "lab.Thing",
   plugin: "acme/lab",
   label: "Thing",

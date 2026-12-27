@@ -81,9 +81,8 @@ def test_amount_blocking_states_expose_both_metadata_names(world: World) -> None
     found = api_as(world, "viewer").get(f"/entity-types/{SAMPLE}").json()
     custody = next(field for field in found["fields"] if field["name"] == "custody")
     states = {state["name"]: state for state in custody["states"]}
-    assert states["quarantined"]["blocks_amount"] is True
+    assert "blocks_amount" not in states["quarantined"]
     assert states["quarantined"]["holds_amount"] is True
-    assert states["in_lab"]["blocks_amount"] is False
     assert states["in_lab"]["holds_amount"] is False
 
 

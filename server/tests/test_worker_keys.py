@@ -42,7 +42,6 @@ def token(world: World, *, automatic: bool = False, collector: bool = False) -> 
         "/compute/registration-tokens",
         {
             "label": "Instrument room",
-            "tier": "self_hosted",
             "teams": [str(world.team.pk)],
             "collection_only": collector,
         },

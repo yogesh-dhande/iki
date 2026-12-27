@@ -199,3 +199,11 @@ def test_a_later_notice_cannot_claim_an_earlier_line(anchors: list[Anchor]) -> N
         {"deprecated": True, "x-iki-deprecated-since": "1.0", "x-iki-use": "POST /records"}
     )
     assert Comparison(_document(), current).problems()
+
+
+def test_only_pages_published_as_internal_can_change_freely() -> None:
+    old = _document()
+    internal = deepcopy(old)
+    internal["paths"]["/items"]["post"]["x-iki-internal"] = True
+    assert Comparison(old, internal).problems() == ["POST /items: public operation made internal"]
+    assert not Comparison(internal, {**old, "paths": {}}).problems()

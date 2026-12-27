@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
+import type { operations } from "./schema.js";
 import {
   ApiError,
   createIkiClient,
@@ -345,6 +346,12 @@ describe("isProblem", () => {
 });
 
 describe("preconditions", () => {
+  it("requires a non-null ETag to change a record", () => {
+    type Params = operations["patch_entity"]["parameters"];
+    expectTypeOf<Params["header"]>().toEqualTypeOf<{ "If-Match": string }>();
+    expectTypeOf<{ path: { ref: string } }>().not.toExtend<Params>();
+  });
+
   it("names the revision a change replaces as a strong ETag", async () => {
     expect(ifMatch(7)).toEqual({ "If-Match": '"7"' });
     expect(ifNoneMatchAny()).toEqual({ "If-None-Match": "*" });

@@ -161,8 +161,8 @@ function byRules(field: FieldDef, rules: Rule[]): FieldDef {
 function caughtBy(type: EntityType | undefined): FieldDef[] {
   if (!type) return [HELD, BREAKS];
   const checks = (type.rules ?? []).filter((r) => r.kind === "check");
-  const holding = checks.filter((r) => r.hold);
-  const refusing = checks.filter((r) => !r.hold);
+  const holding = checks.filter((r) => r.review_required);
+  const refusing = checks.filter((r) => !r.review_required);
   return [
     ...(holding.length ? [byRules(HELD, holding)] : []),
     ...(refusing.length ? [byRules(BREAKS, refusing)] : []),

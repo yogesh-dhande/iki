@@ -49,7 +49,6 @@ def machine(
         "/compute/registration-tokens",
         {
             "label": "Instrument collector",
-            "tier": "self_hosted",
             "collection_only": True,
             "teams": [str(world.team.pk)],
             "projects": [str(project.pk) for project in projects or []],

@@ -245,16 +245,31 @@ file ID both return 404.
 
 For a worked example, see [Find and read a project's files](../docs/guides/find-and-read-project-files.md).
 
+#### Run results
+
+`get_run(ref)` returns the run, all attempts and a page of `artifacts`. For
+a run that uses outside APIs it also returns a page of `api_calls`. Each
+page has `items` and `next_cursor`. Continue one or both with
+`artifacts_cursor` and `api_calls_cursor`. A continuation returns just the
+pages requested. `get_batch(ref)` returns status counts and a page of
+`runs`. Pass `runs_cursor` to continue, keeping the same `status` filter.
+Each tool takes `limit` (1–100 per page, default 50).
+
 #### Export tools
 
-An agent exports records the person can read as one FASTA, GenBank or SDF
-file (ADR 0229), with the `read` scope.
+An agent with the `read` scope can export records using a built-in format
+or the qualified ID of an installed writer. Choose a format from
+`describe_entity_type` that supports multiple records.
 
 - `export_entities(format, ...)` takes `entities` (IDs or HRIDs, in the
-  file's order) or a search (`type`, `project`, `q`, `where`, `sort`,
-  `archived`, `collection`), up to 10,000 records, and for SDF the `fields`
-  to carry as data. Each record is written at the revision it has when
-  asked. Up to 100 are written at once; more in the background.
+  file's order) or the same selection as `search_entities` (`type`,
+  `exact_type`, `project`, `q`, `where`, `sort`, `archived`, `collection`, `run`).
+  Pass the same `sort` array, such as `["-priority", "name"]`, to keep
+  the order. Both tools default to current records. Set `archived` to
+  `false` explicitly for the same selection in REST, which includes
+  archived records by default. SDF accepts a list of `fields`. An export
+  captures up to 10,000 records at their current revisions. Iki writes
+  up to 100 immediately and larger exports in the background.
 - `get_entity_export(export_id)` returns its `state`, `done` of `count`,
   and once ready its file's name, size, SHA-256 and `notes`, what it
   couldn't hold of each record. A failed export's `refused` says which
@@ -440,6 +455,13 @@ The API lives at `/api/v1` (ADR 0027), described by the OpenAPI document at
 roles, service accounts, teams, projects and project access, entities,
 actions and their runs, and your notifications. Live updates come from `/api/v1/events` (see below).
 
+Programs can use operations whose `security` includes `OAuth2`. Each entry
+lists the scopes for one way to call it. Project access and roles still
+apply. The document publishes authorization code and client credentials
+flows. `SessionAuth` alone means the person must use Iki’s web app.
+Operations marked `x-iki-internal` assemble pages for that app and may
+change with it. Use the resource endpoints for integrations.
+
 To retry a create or launch, send the same `Idempotency-Key` header with the
 same request within 24 hours. Choose a fresh key for new work. Use 1 to 128
 visible ASCII characters excluding commas. A replay returns the resource
@@ -511,8 +533,12 @@ use the same representation, including fractions of a cent.
 
 Every plugin's types share one API (ADR 0035):
 
-- `GET /entity-types` lists the installed types, each with its fields and a
-  JSON Schema of its values.
+- `GET /entity-types` and `GET /entity-types/{name}` give the installed
+  `schema_version`, fields and `values_schema`. The schema’s top-level
+  `required` lists fields for a create. For a partial edit, validate only
+  the fields you send. Writable quantities accept a number in the field’s
+  unit or an object such as `{"value": 310.15, "unit": "K"}`. Iki checks
+  the unit and bounds, and returns the number in the field’s unit.
 - `/entities` lists, creates and changes entities, addressed by ID or HRID
   (`/entities/DNA-000042`). Lists filter by `type` (with its subtypes),
   `project` and `archived`.
@@ -562,7 +588,8 @@ Nothing connects to a worker. A Compute admin manages them under
   registers with it once, with `iki-worker register`, and waits for a
   Compute admin other than the token's maker to approve it (ADR 0401). The
   operator makes the backend, container and VM tiers' tokens with
-  `iki-server create_registration_token`; the API answers 403 for them.
+  `iki-server create_registration_token`. Supplying `tier` to this API
+  gives 422.
 - `POST /compute/registration-tokens/{id}/revoke` stops new registrations.
   Workers that already registered keep working, unless you pass
   `{"workers": true}` for a token that leaked.

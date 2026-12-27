@@ -8144,7 +8144,6 @@ def instrument_collection(
             "/compute/registration-tokens",
             {
                 "label": label,
-                "tier": "self_hosted",
                 "collection_only": True,
                 "teams": [project["team"]["id"]],
                 "projects": [project["id"]],

@@ -441,14 +441,15 @@ function Curate({ entry, type, types }: { entry: Entry; type: EntityType; types:
           facts.map((f) => [f.name, e ? toDraft(f, e.values[f.name], e, e.values) : null]),
         )
       }
-      save={async ({ values, reason, header }) =>
-        unwrap(
+      save={async ({ values, reason, header }) => {
+        if (!header) throw new Error("Changing an entry needs its revision.");
+        return unwrap(
           await iki.PATCH("/api/v1/entries/{ref}", {
-            params: { path: { ref: entry.id }, ...(header ? { header } : {}) },
+            params: { path: { ref: entry.id }, header },
             body: { values, reason },
           }),
-        )
-      }
+        );
+      }}
       refresh={entryQuery(entry.hrid).queryKey}
       reasonHelp="Why, for the record. Every project with it sees it in the history."
       reasonMissing="Say why: every project with it sees it in the history."
