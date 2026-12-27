@@ -64,6 +64,7 @@ def test_operation_parameter_and_field_publish_their_own_notice(anchors: list[An
     api.add_router("", router)
     schema = api.get_openapi_schema(path_prefix="/")
     operation = schema["paths"]["/things"]["get"]
+    assert not operation.get("security")
     fields = schema["components"]["schemas"]["Thing"]["properties"]
     assert "deprecated" not in fields["name"]
     for part, replacement in (

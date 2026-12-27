@@ -252,7 +252,9 @@ def _grants(method: str, name: str) -> list[dict[str, list[str]]]:
 
 
 def document(schema: dict[str, Any]) -> None:
-    schemes = schema["components"]["securitySchemes"]
+    schemes = schema["components"].get("securitySchemes", {})
+    if "BearerAuth" not in schemes:
+        return
     token = {"tokenUrl": reverse("oauth2_provider:token"), "scopes": SCOPES}
     schemes.pop("BearerAuth")
     schemes["OAuth2"] = {
@@ -274,7 +276,9 @@ def document(schema: dict[str, Any]) -> None:
             name = operation["operationId"]
             if name in INTERNAL:
                 operation["x-iki-internal"] = True
-            security = [entry for entry in operation["security"] if "SessionAuth" in entry]
+            if not any("BearerAuth" in entry for entry in operation.get("security", [])):
+                continue
+            security = [entry for entry in operation["security"] if "BearerAuth" not in entry]
             if name not in SESSION_ONLY:
                 security = [*_grants(method, name), *security]
             operation["security"] = security
