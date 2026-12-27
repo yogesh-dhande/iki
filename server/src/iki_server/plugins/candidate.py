@@ -36,7 +36,9 @@ def read(
     name: str, plugin: dict[str, Any], *, installed: Mapping[str, Plugin] | None = None
 ) -> Plugin:
     """Check the compiled dataclasses and the names and expressions preflight will inspect."""
-    if not {"types", "extensions", "settings", "actions", "environments"} <= plugin.keys():
+    # A compiled plugin leaves out what it has none of, but always says which it is. A
+    # source manifest says its kind.
+    if not {"name", "version"} <= plugin.keys() or {"apiVersion", "kind"} & plugin.keys():
         raise ValueError("Choose the manifest.json from the compiled plugin.")
     try:
         _PLUGIN.validate_json(json.dumps(plugin, allow_nan=False), strict=True, extra="forbid")

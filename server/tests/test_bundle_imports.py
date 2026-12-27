@@ -42,7 +42,9 @@ from iki_server.org.models import (
     ProjectMembership,
     ProjectRole,
 )
+from iki_server.runs import catalog
 from iki_server.tasks.runner import Runner
+from iki_spec.model import action_to_dict
 
 pytestmark = pytest.mark.django_db
 
@@ -1285,7 +1287,7 @@ def ran(
         action="acme/protein.compute_properties",
         plugin_version="1.0.0",
         plugin_sha="a" * 40,
-        spec={"name": "compute_properties"},
+        spec=action_to_dict(catalog.actions()["acme/protein.compute_properties"]),
         project=world.project,
         requested_by=world.users["admin"],
         via="web",

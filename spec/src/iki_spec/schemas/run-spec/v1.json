@@ -358,7 +358,7 @@
           "type": "string"
         },
         "type": {
-          "description": "Its type.",
+          "description": "Its type: any field type, since the actions Iki itself provides, such as a spreadsheet import, keep values a plugin's action can't declare.",
           "enum": [
             "string",
             "text",
@@ -366,10 +366,15 @@
             "float",
             "bool",
             "enum",
+            "state",
             "date",
+            "datetime",
             "quantity",
             "file",
-            "list"
+            "ref",
+            "person",
+            "list",
+            "json"
           ]
         },
         "label": {

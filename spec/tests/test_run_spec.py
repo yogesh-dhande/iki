@@ -10,6 +10,7 @@ import pytest
 from iki_spec import model, schemas
 from iki_spec.model import (
     CONDITION_OPERATORS,
+    FIELD_TYPES,
     TIERS,
     Action,
     Field,
@@ -82,8 +83,8 @@ def test_its_values_are_the_models() -> None:
     assert defs["action"]["properties"]["tier"]["enum"] == list(TIERS)
     assert defs["stepPin"]["properties"]["tier"]["enum"] == list(TIERS)
     assert defs["condition"]["properties"]["operator"]["enum"] == list(CONDITION_OPERATORS)
-    param_types = schemas.load("action")["$defs"]["param"]["properties"]["type"]["enum"]
-    assert defs["param"]["properties"]["type"]["enum"] == param_types
+    # Iki's own actions keep params of any field type, not only those a plugin declares.
+    assert defs["param"]["properties"]["type"]["enum"] == list(FIELD_TYPES)
 
 
 def test_a_dump_leaves_out_what_is_at_its_default() -> None:
