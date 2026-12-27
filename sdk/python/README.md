@@ -47,8 +47,26 @@ many servers and clusters, it's kept in a file only you can read
 as needed. A sign-in lasts 30 days, or as long as your deployment sets; then
 `iki.NotSignedIn` asks you to run `iki.login()` again.
 
-For scripts and pipelines, set `IKI_URL` and `IKI_TOKEN` (a service account's
-token, say) instead. Nothing is stored then.
+The CLI shares the sign-in. Use `iki login https://iki.example.com`,
+`iki whoami` and `iki logout` from a terminal.
+
+### Service accounts
+
+For a pipeline, give the service account the project roles it needs. Set
+`IKI_ISSUER` to the deployment origin, such as `https://iki.example.com`.
+Supply `IKI_CLIENT_ID` and `IKI_CLIENT_SECRET` from your secret store.
+`iki.Client()` fetches a token on the first call and renews it before expiry
+and once on a 401. It keeps the credential and token in memory. If set,
+`IKI_URL` must name the same origin and can supply the issuer.
+
+The account's roles and the credential's scopes both apply. To request
+fewer scopes, use `iki.Client(scopes=["read"])`. You can also pass
+`issuer`, `client_id` and `client_secret` to the client directly. To rotate
+a secret, create a second credential, switch jobs to it and revoke the
+first. Revocation ends access for tokens issued with that credential.
+
+For a fixed bearer, set `IKI_URL` and `IKI_TOKEN`. The caller replaces
+that token when it expires. Choose one kind of credential per process.
 
 An AI agent using the SDK may say what model it is, with
 `iki.Client(agent_model="claude-opus-5-5")` or `IKI_AGENT_MODEL`. What it
@@ -503,7 +521,8 @@ your administrator. Its subclasses let you catch what you'd handle differently:
 | `iki.Conflict`             | It can't be done as things are now                            |
 | `iki.Stale`                | It changed since the revision you named (412): read it again  |
 | `iki.PreconditionRequired` | A change didn't name the revision it replaces (428)           |
-| `iki.RateLimited`          | Too many requests, even after waiting as Iki asked            |
+| `iki.RateLimited`          | Too many requests. Check `retry_after` for the delay          |
+| `iki.Unreachable`          | The connection failed. A write may have reached Iki           |
 | `iki.NotSignedIn`          | No sign-in, or it has expired: run `iki.login()`              |
 | `iki.RunFailed`            | A run you waited for didn't succeed                           |
 | `iki.TimedOut`             | The wait expired while the run or file check was in progress  |
@@ -513,8 +532,12 @@ An unknown query parameter or request member raises `iki.Invalid` with
 by name or the member by JSON Pointer. For example, a request to
 `/notebook-templates` takes the project's UUID in `project`.
 
-Requests that Iki asks you to slow down for are sent again after waiting as
-long as it says.
+The SDK waits up to four times for a request. It retries a 429 on any
+method and a 503 or a connection failure on GET and HEAD. Token renewal
+has a separate allowance. If Iki asks for more than 60 seconds, the SDK
+raises the refusal immediately. `ApiError.retry_after` is the delay in
+seconds, or `None` when Iki gave none. A connection failure on a write
+raises `iki.Unreachable` immediately because Iki may have made the change.
 
 Every code, its status and the members it carries are in Iki's OpenAPI
 description (ADR 0290), and `error.problem` is typed from it: compare its
@@ -535,7 +558,8 @@ Every list the API answers is paged (ADR 0291), and every method that reads one
 returns a `Results`: iterate over it and it fetches each page as you reach it,
 following the API's `next_cursor`. `limit` sets how many each page holds, 1–100,
 50 by default. `first()` reads one page at most, and `to_pandas()` makes a
-DataFrame.
+DataFrame. `to_pandas(limit=n)` caps the total rows, fetching only the
+pages needed for those rows. A cap of zero makes no request.
 
 ```python
 for action in iki.actions.list(takes=["iki/protein.Protein"], limit=100):

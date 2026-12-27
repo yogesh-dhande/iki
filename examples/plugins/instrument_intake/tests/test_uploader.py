@@ -12,7 +12,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-import httpx2
 import pytest
 
 import iki
@@ -299,13 +298,12 @@ def test_a_bucket_object_that_is_not_the_export_is_refused(tmp_path: Path, expor
 
 def test_failures_for_now_are_tried_again(tmp_path: Path, exports: Path) -> None:
     fake = FakeIki()
-    request = httpx2.Request("POST", "https://iki.example.org/api/v1/entities")
     fake.fail["create"] = [
-        httpx2.ConnectError("Network unreachable", request=request),
+        iki.Unreachable("Network unreachable"),
         iki.ApiError(503, "Iki is restarting."),
     ]
     fake.fail["lookup"] = [iki.NotSignedIn("expired")]
-    sent = make(tmp_path, fake)
+    sent = make(tmp_path, fake, delegation="grant")
     assert uploader.run(sent) == 0
     assert len(fake.records) == 1
     assert sent.pauses == [2.0, 4.0]
