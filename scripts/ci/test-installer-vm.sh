@@ -85,6 +85,7 @@ if [[ ${1:-} == --parallel ]]; then
   # The four independent scenarios share only the read-only build. Wait for every
   # guest even if one fails, and keep each guest's console together in the report.
   bash scripts/ci/installer-drill-inputs.sh "$work" "$arch"
+  python3 -IB scripts/ci/installer_drill_ports.py > "$work/ports"
   declare -A guests=()
   for scenario in server personal external-17 external-18; do
     IKI_INSTALLER_DRILL_INPUTS=$work IKI_INSTALLER_DRILL_SCENARIOS=$scenario \
@@ -101,10 +102,13 @@ if [[ ${1:-} == --parallel ]]; then
   done
   exit "$status"
 elif [[ -n "${IKI_INSTALLER_DRILL_INPUTS:-}" ]]; then
-  ln -s "$IKI_INSTALLER_DRILL_INPUTS"/{server,inputs.env,iki-installer-*.tar.gz,iki-installer-*.tar.gz.sha256} "$work/"
+  ln -s "$IKI_INSTALLER_DRILL_INPUTS"/{ports,server,inputs.env,iki-installer-*.tar.gz,iki-installer-*.tar.gz.sha256} "$work/"
 else
   bash scripts/ci/installer-drill-inputs.sh "$work" "$arch"
+  python3 -IB scripts/ci/installer_drill_ports.py > "$work/ports"
 fi
+declare -A ports=()
+while read -r listener number; do ports[$listener]=$number; done < "$work/ports"
 # shellcheck source=/dev/null
 . "$work/inputs.env"
 name="iki-installer-$version"
@@ -121,14 +125,13 @@ openssl req -new -newkey rsa:2048 -nodes -subj /CN=10.0.2.2 \
 printf '%s\n' 'subjectAltName=IP:10.0.2.2,IP:127.0.0.1' 'extendedKeyUsage=serverAuth' > mirror.ext
 openssl x509 -req -in mirror.csr -CA mirror-ca.crt -CAkey mirror-ca.key -CAcreateserial \
   -days 2 -extfile mirror.ext -out mirror.crt >/dev/null 2>&1
-port=$(python3 -IB -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+port=${ports[mirror]}
+if [[ -n ${IKI_INSTALLER_DRILL_INPUTS:-} ]]; then port=${ports[mirror-$scenarios]}; fi
 python3 -IB "$root/scripts/ci/oci_mirror.py" "$work/server" mirror.crt mirror.key "$port" \
   "$repository" "$worker_repository" 2> mirror.log &
 mirror_pid=$!
-for _ in {1..50}; do
-  curl -fsS --cacert mirror-ca.crt "https://127.0.0.1:$port/v2/" >/dev/null 2>&1 && break
-  sleep 0.2
-done
+wait_ready "registry mirror" mirror.log 50 0.2 \
+  curl -fsS --max-time 3 --cacert mirror-ca.crt "https://127.0.0.1:$port/v2/"
 for served in "$repository@$previous_digest" "$repository@$digest" \
   "$worker_repository@$previous_worker_digest" "$worker_repository@$worker_digest"; do
   curl -fsS --cacert mirror-ca.crt -o /dev/null \
@@ -161,7 +164,7 @@ start_database() {
   # QEMU's default guest address. The negative fixture runs inside the guest.
   if [[ ${2:-} == published ]]; then host=10.0.2.15; fi
   bind=127.0.0.1
-  db_port=$(free_port)
+  db_port=${ports[postgres-$major]}
   service_certificate "$work/db" "$work/db-ca.crt"
   admin=$(openssl rand -hex 16) owner=$(openssl rand -hex 16)
   app=$(openssl rand -hex 16) check=$(openssl rand -hex 16)
@@ -198,7 +201,7 @@ SQL
 start_new_services() {
   local owner app check port image
   owner=$(openssl rand -hex 16) app=$(openssl rand -hex 16) check=$(openssl rand -hex 16)
-  port=$(free_port)
+  port=${ports[postgres-new]}
   service_certificate "$work/db-new" "$work/db-new-ca.crt"
   database_roles "$owner" "$app" "$check" > "$work/db-new/roles.sql"
   printf '%s\n' "new_db_port=$port" "new_owner_password=$owner" "new_app_password=$app" \
@@ -380,7 +383,7 @@ boot() {
 # The move scenario: the host keeps what one guest hands the next, at 10.0.2.2.
 start_exchange() {
   mkdir -p "$work/exchange"
-  exchange_port=$(python3 -IB -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+  exchange_port=${ports[exchange]}
   python3 -IB - "$work/exchange" "$exchange_port" 2> "$work/exchange.log" <<'PY' &
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -420,11 +423,13 @@ class Exchange(BaseHTTPRequestHandler):
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), Exchange).serve_forever()
 PY
   exchange_pid=$!
+  wait_ready "move exchange" "$work/exchange.log" 50 0.2 \
+    curl -s --max-time 3 "http://127.0.0.1:$exchange_port/"
 }
 
 # move: the personal guest, the lab's guest, then the personal guest again from its disk.
 drill_move() {
-  start_exchange
+  start_exchange || return 1
   boot move-source || return 1
   mv guest.qcow2 personal.qcow2
   boot move-target || return 1
