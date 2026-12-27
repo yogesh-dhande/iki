@@ -5001,6 +5001,32 @@ provider gave them, then by an address verified on both sides; anyone else by
 the email mapping its admin reviews, or as a placeholder. A line from before
 these fields counts as unverified.
 
+Each fact of what goes is written as the target reads it
+([ADR 0412](../docs/adr/0412-a-bundle-carries-each-fact-of-what-it-moves-as-the-target-reads-it.md)).
+A revision's `changed_fields` and `state.field` are named as it was written,
+and `renamed` gives each name a plugin's migration has changed since with its
+name now ([ADR 0148](../docs/adr/0148-a-signature-reads-its-record-through-what-migrations-did-since.md)),
+which an import stores. A record's first revision keeps the identity as given
+where it's spelled other than its entry's (`submitted`), and a record that
+moved names the entry it held before (`moved_from`).
+
+A run names the image it ran in by digest (`environment_image`), never the
+secret it was pulled with. Each input and inclusion of a record of a
+registry entry names the entry revision it read (`entry`: the entry, the
+revision's number and its ID), and each effect the entry revisions it made.
+An import maps those IDs to the entry's history there; a run that read a
+revision no history there holds lists it in `unpinned`, and isn't reproduced
+exactly there. Each attempt gives the names of the secrets its worker was
+given, the labels its worker had, the bytes of log it sent and the attempt
+it resumed, if any. A run the source had imported itself carries `origin`:
+the deployment it ran at by label, ID and HRID, each it came through since,
+and what it read there that didn't come, so each move keeps where it ran
+first.
+
+Every column of every table a bundle carries is written in its line, or
+listed in `iki_server/bundles/coverage.py` as rebuilt by an import or the
+deployment's own, with why: a test checks each against this schema.
+
 ## YAML
 
 Manifests are read as YAML 1.2: only `true` and `false` are booleans, so

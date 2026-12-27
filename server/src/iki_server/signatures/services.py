@@ -18,6 +18,7 @@ its history keeps it. :func:`verify` checks each part again, from the database.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -44,6 +45,7 @@ from iki_server.core.ids import uuid7, uuid_array
 from iki_server.core.postgresql import clock
 from iki_server.entities import access, registry, requests, states
 from iki_server.entities.consistency import type_not_installed
+from iki_server.entities.history import FieldNames
 from iki_server.entities.history import history_changes as history_changes
 from iki_server.entities.models import Entity, ProjectLink, Revision, RevisionKind
 from iki_server.entities.values import Invalid, exact_reference_ids, shape
@@ -603,10 +605,7 @@ def _carries_content(signature: Signature, entity: Entity) -> bool:
     try:
         migrations = since(signature, entity)
         expected = proof.migrated(json.loads(signature.content), migrations)
-        field = signature.field
-        for migration in migrations:
-            if migration["kind"] == "rename" and migration["from"] == field:
-                field = migration["to"]
+        field = proof.named_now(signature.field, migrations)
         expected["revision"] = number = signature.revision + 1
         expected["values"][field] = signature.state
         actual = content_of(entity, number, signature.entry_revision)
@@ -1363,11 +1362,26 @@ def since(signature: Signature, entity: Entity) -> list[dict[str, Any]]:
     return [*before, *(r.change() for r in kept)]
 
 
-def read_through(signature: Mapping[str, Any], changes: list[dict[str, Any]]) -> dict[str, str]:
+def last_changed(signature: Signature, entity: Entity) -> dt.datetime | None:
+    """When the newest of what :func:`since` reads was done here, or vouched for when the
+    record was imported: an instant that stays the same until something more is done, so a
+    signed report vouching for them reads the same each time it's written (ADR 0171). None
+    if nothing was."""
+    times = [row.made_at for row in history_changes(entity, signature.history_seen)]
+    if signature.read_through:
+        made = json.loads(signature.read_through["document"]).get("made_at")
+        if isinstance(made, str):
+            times.append(dt.datetime.fromisoformat(made))
+    return max(times, default=None)
+
+
+def read_through(
+    signature: Mapping[str, Any], changes: list[dict[str, Any]], *, at: dt.datetime | None = None
+) -> dict[str, str]:
     """``changes``, what was done to a signature's record's history since it was signed,
-    vouched for by this deployment's signing key (:func:`proof.read_through`): for a
-    bundle to carry, or an import to keep. ``signature``: its ``id``, ``record`` and
-    ``revision``. Empty if nothing was done."""
+    vouched for by this deployment's signing key (:func:`proof.read_through`) at ``at``,
+    now unless given: for a bundle or a signed report to carry, or an import to keep.
+    ``signature``: its ``id``, ``record`` and ``revision``. Empty if nothing was done."""
     if not changes:
         return {}
     key, private = signing_keys.current()
@@ -1377,7 +1391,7 @@ def read_through(signature: Mapping[str, Any], changes: list[dict[str, Any]]) ->
             changes=changes,
             deployment=deployment(),
             key=key.public,
-            made_at=_instant(timezone.now()),
+            made_at=_instant(at or timezone.now()),
         )
     )
     return {
@@ -1658,9 +1672,17 @@ def verify(signature: Signature, trusted: dict[str, str] | None = None) -> list[
     ).first()
     if revision is not None:
         moved = document.get("change") or {}
-        ok = (revision.number, *changes.carried(revision)) == (
+        field, state_from, state_to = changes.carried(revision)
+        # Both read as the record's type names its fields now (ADR 0148): the revision as it
+        # was written, and the signature through what was done to its record since.
+        then: list[dict[str, Any]] = []
+        if entity is not None:
+            field = FieldNames.for_type(entity.type).current(field, revision.history_seen)
+            with contextlib.suppress(proof.Unexplained):
+                then = since(signature, entity)
+        ok = (revision.number, field, state_from, state_to) == (
             signature.revision + 1,
-            moved.get("field"),
+            proof.named_now(str(moved.get("field")), then),
             moved.get("from"),
             moved.get("to"),
         )

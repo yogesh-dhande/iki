@@ -4,7 +4,7 @@ A scientist working through an entry draws stock for a step, launches the step's
 analysis and sends its samples to a service from the step itself. Each is the ordinary
 operation, a draw from a record's amount (ADR 0139), an action run (ADR 0042), or a request
 made and sent (ADR 0132), made with what says which step it was for:
-the entry and the step's block. The POST receipt (ADR 0412) commits alongside
+the entry and the step's block. The POST receipt (ADR 0413) commits alongside
 the work. The work keeps its own identity for the lifetime of the entry.
 
 A step's work is recorded only while the entry can change: an entry locked by review or

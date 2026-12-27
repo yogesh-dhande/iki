@@ -1126,6 +1126,19 @@
             }
           }
         },
+        "renamed": {
+          "description": "Each field among `changed_fields` and `state.field`, named as the revision was written, that a plugin's migration has renamed since (ADR 0148), with its name now: as the record's history and values name it, and as an import names it.",
+          "type": "object",
+          "additionalProperties": { "type": "string", "maxLength": 63 }
+        },
+        "submitted": {
+          "description": "A record's first, of a registry entry its identity found (ADR 0138): the identity values as given, where they're spelled other than the entry's.",
+          "type": "object"
+        },
+        "moved_from": {
+          "description": "For a record that moved (ADR 0115), the entry it held before; for an entry a registrar registered in place of another's (ADR 0165), that entry. By ID: an import keeps it when that entry is registered there.",
+          "$ref": "#/$defs/uuid"
+        },
         "signatures": {
           "description": "For a revision that set a state with signatures (ADR 0126): those signatures, in order, from `signatures.ndjson`.",
           "type": "array",
@@ -1279,15 +1292,18 @@
         "created_at",
         "effects",
         "environment",
+        "environment_image",
         "error",
         "files",
         "finished_at",
+        "format_version",
         "hrid",
         "id",
         "inputs",
         "lineage",
         "linked",
         "max_attempts",
+        "origin",
         "origins",
         "params",
         "plugin_settings",
@@ -1331,6 +1347,10 @@
         "spec": {
           "description": "The action as it was when it ran.",
           "type": "object"
+        },
+        "format_version": {
+          "description": "How its spec is written; null for a run from before the marker.",
+          "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }]
         },
         "reference_mask": {
           "description": "Typed positions shown as unreadable in its pinned worker input.",
@@ -1376,6 +1396,11 @@
         "environment": {
           "type": "string",
           "maxLength": 63
+        },
+        "environment_image": {
+          "description": "The digest-pinned image it ran in, when the deployment supplied one; empty otherwise. The secret it was pulled with never goes.",
+          "type": "string",
+          "maxLength": 500
         },
         "params": {
           "type": "object"
@@ -1443,99 +1468,11 @@
         },
         "linked": {
           "description": "Runs and their groups it's tied to on the source deployment, which don't go with it.",
-          "type": "object",
-          "required": ["batch", "reproduces", "reused_from", "workflow"],
-          "properties": {
-            "batch": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "required": ["hrid", "id"],
-                  "properties": {
-                    "id": {
-                      "$ref": "#/$defs/uuid"
-                    },
-                    "hrid": {
-                      "type": "string",
-                      "maxLength": 32
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "workflow": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "required": ["hrid", "id", "step"],
-                  "properties": {
-                    "id": {
-                      "$ref": "#/$defs/uuid"
-                    },
-                    "hrid": {
-                      "type": "string",
-                      "maxLength": 32
-                    },
-                    "step": {
-                      "type": "string",
-                      "maxLength": 63
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "reused_from": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "required": ["hrid", "id"],
-                  "properties": {
-                    "id": {
-                      "$ref": "#/$defs/uuid"
-                    },
-                    "hrid": {
-                      "type": "string",
-                      "maxLength": 32
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "reproduces": {
-              "anyOf": [
-                {
-                  "type": "object",
-                  "required": ["hrid", "id"],
-                  "properties": {
-                    "id": {
-                      "$ref": "#/$defs/uuid"
-                    },
-                    "hrid": {
-                      "type": "string",
-                      "maxLength": 32
-                    }
-                  },
-                  "additionalProperties": false
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "additionalProperties": false
+          "$ref": "#/$defs/runLinks"
+        },
+        "origin": {
+          "description": "For a run the source deployment had imported itself (ADR 0096): where it ran and what it read there, as the source kept them; null for a run that ran there.",
+          "anyOf": [{ "$ref": "#/$defs/runOrigin" }, { "type": "null" }]
         },
         "approval": {
           "anyOf": [
@@ -1617,27 +1554,7 @@
         },
         "inputs": {
           "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["entity", "name", "position", "revision"],
-            "properties": {
-              "name": {
-                "type": "string",
-                "maxLength": 63
-              },
-              "position": {
-                "$ref": "#/$defs/count"
-              },
-              "entity": {
-                "$ref": "#/$defs/uuid"
-              },
-              "revision": {
-                "type": "integer",
-                "minimum": 1
-              }
-            },
-            "additionalProperties": false
-          }
+          "items": { "$ref": "#/$defs/runInput" }
         },
         "consent": {
           "description": "Who agreed to send its data to outside APIs, and to what (ADR 0130): only on runs that called any.",
@@ -1740,40 +1657,7 @@
         "included": {
           "description": "What its inputs' references named, that it read too (ADR 0105): only on runs that read any.",
           "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["entity", "field", "index", "input", "position", "revision"],
-            "properties": {
-              "covered_materials": {
-                "description": "Direct input records covered by this included service request at launch.",
-                "type": "array",
-                "uniqueItems": true,
-                "items": { "type": "string", "format": "uuid" }
-              },
-              "input": {
-                "type": "string",
-                "maxLength": 63
-              },
-              "position": {
-                "$ref": "#/$defs/count"
-              },
-              "field": {
-                "type": "string",
-                "maxLength": 63
-              },
-              "index": {
-                "$ref": "#/$defs/count"
-              },
-              "entity": {
-                "$ref": "#/$defs/uuid"
-              },
-              "revision": {
-                "type": "integer",
-                "minimum": 1
-              }
-            },
-            "additionalProperties": false
-          }
+          "items": { "$ref": "#/$defs/runInclusion" }
         },
         "effects": {
           "description": "What it did to the bundle's entities.",
@@ -1799,6 +1683,27 @@
                     "type": "null"
                   }
                 ]
+              },
+              "entry": {
+                "description": "For a record of a registry entry (ADR 0115): the entry it held then, and the revisions of it the run made, by number and ID, of those its history holds.",
+                "type": "object",
+                "required": ["id", "revisions"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/uuid" },
+                  "revisions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["revision", "revision_id"],
+                      "properties": {
+                        "revision": { "type": "integer", "minimum": 1 },
+                        "revision_id": { "$ref": "#/$defs/uuid" }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
               }
             },
             "additionalProperties": false
@@ -1806,27 +1711,7 @@
         },
         "lineage": {
           "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["entity", "input", "parent", "parent_revision"],
-            "properties": {
-              "entity": {
-                "$ref": "#/$defs/uuid"
-              },
-              "parent": {
-                "$ref": "#/$defs/uuid"
-              },
-              "parent_revision": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "input": {
-                "type": "string",
-                "maxLength": 63
-              }
-            },
-            "additionalProperties": false
-          }
+          "items": { "$ref": "#/$defs/runLineage" }
         },
         "files": {
           "description": "The files it read and made, of those the bundle carries, and how (ADR 0177): one of its file params (`param`), held by an input at the revision it read (`input`), or uploaded by its worker (`made`).",
@@ -1943,17 +1828,45 @@
               "finished_at",
               "id",
               "log",
+              "log_size",
               "output",
               "owner",
               "queued_at",
               "resources",
+              "resumed_from",
+              "resumes",
+              "secrets",
               "started_at",
               "state",
               "tier",
               "volumes",
-              "worker"
+              "worker",
+              "worker_labels"
             ],
             "properties": {
+              "secrets": {
+                "description": "The names of the secrets its worker was given, never their values (ADR 0054).",
+                "type": "array",
+                "items": { "type": "string", "maxLength": 255 }
+              },
+              "worker_labels": {
+                "description": "The labels its worker had when it leased it (ADR 0112).",
+                "type": "array",
+                "items": { "type": "string", "maxLength": 50 }
+              },
+              "log_size": {
+                "description": "Bytes of log its worker sent: past the limit they're counted, not kept, so `log` can be shorter.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "resumed_from": {
+                "description": "The attempt whose checkpoint it resumed from (ADR 0069), or null.",
+                "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }]
+              },
+              "resumes": {
+                "description": "The attempt that parked on an outside API's job it took up (ADR 0130), or null.",
+                "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }]
+              },
               "id": {
                 "$ref": "#/$defs/uuid"
               },
@@ -2059,6 +1972,327 @@
             },
             "additionalProperties": false
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "runInput": {
+      "type": "object",
+      "required": ["entity", "name", "position", "revision"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 63
+        },
+        "position": {
+          "$ref": "#/$defs/count"
+        },
+        "entity": {
+          "$ref": "#/$defs/uuid"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "entry": {
+          "description": "For a record of a registry entry (ADR 0115): the entry it read, as the record named it then, and the revision it read, by number and by ID.",
+          "$ref": "#/$defs/entryPin"
+        }
+      },
+      "additionalProperties": false
+    },
+    "runInclusion": {
+      "type": "object",
+      "required": ["entity", "field", "index", "input", "position", "revision"],
+      "properties": {
+        "covered_materials": {
+          "description": "Direct input records covered by this included service request at launch.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "format": "uuid" }
+        },
+        "input": {
+          "type": "string",
+          "maxLength": 63
+        },
+        "position": {
+          "$ref": "#/$defs/count"
+        },
+        "field": {
+          "type": "string",
+          "maxLength": 63
+        },
+        "index": {
+          "$ref": "#/$defs/count"
+        },
+        "entity": {
+          "$ref": "#/$defs/uuid"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "entry": {
+          "description": "For a record of a registry entry (ADR 0115): the entry it read, as the record named it then, and the revision it read, by number and by ID.",
+          "$ref": "#/$defs/entryPin"
+        }
+      },
+      "additionalProperties": false
+    },
+    "runLineage": {
+      "type": "object",
+      "required": ["entity", "input", "parent", "parent_revision"],
+      "properties": {
+        "entity": {
+          "$ref": "#/$defs/uuid"
+        },
+        "parent": {
+          "$ref": "#/$defs/uuid"
+        },
+        "parent_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "input": {
+          "type": "string",
+          "maxLength": 63
+        }
+      },
+      "additionalProperties": false
+    },
+    "runLinks": {
+      "type": "object",
+      "required": ["batch", "follows", "reproduces", "reused_from", "workflow"],
+      "properties": {
+        "follows": {
+          "description": "The run whose results it works out from, for a calculation's run (ADR 0310).",
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["hrid", "id"],
+              "properties": {
+                "id": { "$ref": "#/$defs/uuid" },
+                "hrid": { "type": "string", "maxLength": 32 }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "batch": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["hrid", "id"],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/uuid"
+                },
+                "hrid": {
+                  "type": "string",
+                  "maxLength": 32
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workflow": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["hrid", "id", "step"],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/uuid"
+                },
+                "hrid": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "step": {
+                  "type": "string",
+                  "maxLength": 63
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reused_from": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["hrid", "id"],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/uuid"
+                },
+                "hrid": {
+                  "type": "string",
+                  "maxLength": 32
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reproduces": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["hrid", "id"],
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/uuid"
+                },
+                "hrid": {
+                  "type": "string",
+                  "maxLength": 32
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "runOrigin": {
+      "description": "Where an imported run ran (ADR 0096), as the deployment that imported it kept it: by label and ID, with its HRID there and each deployment it came through since; what it read there, through references and as parents, that didn't come; what it was tied to, and who approved and agreed to it there, by name; each attempt's worker there; and what it read of registry entries that no history where it was imported holds.",
+      "type": "object",
+      "required": [
+        "approval",
+        "consent",
+        "deployment",
+        "deployment_id",
+        "hrid",
+        "included",
+        "inputs",
+        "lineage",
+        "linked",
+        "through",
+        "unpinned",
+        "workers"
+      ],
+      "properties": {
+        "deployment": { "type": "string", "maxLength": 100 },
+        "deployment_id": {
+          "description": "Its deployment ID (ADR 0380), or empty when the bundle it came in didn't give one.",
+          "type": "string",
+          "maxLength": 36
+        },
+        "hrid": { "type": "string", "maxLength": 32 },
+        "through": {
+          "description": "Each deployment it came through after it ran, in order, with its HRID there.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["deployment", "deployment_id", "hrid"],
+            "properties": {
+              "deployment": { "type": "string", "maxLength": 100 },
+              "deployment_id": { "type": "string", "maxLength": 36 },
+              "hrid": { "type": "string", "maxLength": 32 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "linked": { "$ref": "#/$defs/runLinks" },
+        "approval": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": [
+                "agent",
+                "client",
+                "created_at",
+                "decided_at",
+                "decided_by",
+                "note",
+                "requested_by",
+                "state"
+              ],
+              "properties": {
+                "state": { "type": "string", "maxLength": 16 },
+                "requested_by": {
+                  "description": "Who asked for it, by name.",
+                  "anyOf": [{ "type": "string" }, { "type": "null" }]
+                },
+                "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                "client": { "type": "string", "maxLength": 255 },
+                "created_at": { "$ref": "#/$defs/time" },
+                "decided_by": {
+                  "description": "Who approved or declined it, by name.",
+                  "anyOf": [{ "type": "string" }, { "type": "null" }]
+                },
+                "decided_at": { "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }] },
+                "note": { "type": "string" }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "consent": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["given_by", "via", "client", "agent", "statements", "given_at"],
+              "properties": {
+                "given_by": {
+                  "description": "Who agreed, by name.",
+                  "anyOf": [{ "type": "string" }, { "type": "null" }]
+                },
+                "via": { "type": "string", "maxLength": 16 },
+                "client": { "type": "string", "maxLength": 255 },
+                "agent": { "anyOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+                "statements": { "type": "array", "maxItems": 100, "items": { "type": "object" } },
+                "given_at": { "$ref": "#/$defs/time" }
+              },
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "inputs": { "type": "array", "items": { "$ref": "#/$defs/runInput" } },
+        "included": { "type": "array", "items": { "$ref": "#/$defs/runInclusion" } },
+        "lineage": { "type": "array", "items": { "$ref": "#/$defs/runLineage" } },
+        "unpinned": {
+          "description": "Inputs and inclusions whose entry revision no history where it was imported holds: it can't be reproduced exactly there.",
+          "type": "array",
+          "items": {
+            "anyOf": [{ "$ref": "#/$defs/runInput" }, { "$ref": "#/$defs/runInclusion" }]
+          }
+        },
+        "workers": {
+          "description": "Each attempt's worker where it ran, by attempt number.",
+          "type": "object",
+          "additionalProperties": { "type": "string", "maxLength": 255 }
+        }
+      },
+      "additionalProperties": false
+    },
+    "entryPin": {
+      "type": "object",
+      "required": ["id", "revision", "revision_id"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "revision_id": {
+          "description": "The ID of that revision of the entry, which an import maps to the entry's history where it lands.",
+          "$ref": "#/$defs/uuid"
         }
       },
       "additionalProperties": false

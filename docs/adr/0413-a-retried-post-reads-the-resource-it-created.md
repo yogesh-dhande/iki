@@ -1,4 +1,4 @@
-# 0412. A retried POST reads the resource it created
+# 0413. A retried POST reads the resource it created
 
 - Status: Accepted
 - Date: 2026-12-26

@@ -1199,6 +1199,7 @@ class _Writer:
         own, which is something else's here, takes new revision IDs too, as its own are
         likely that thing's revisions'."""
         renamed = entry and str(entity_id) != line["id"]
+        moved = self._moved_from(revisions)
         Revision.objects.bulk_create(
             Revision(
                 id=uuid.uuid5(self.made.pk, f"revision:{r['id']}") if renamed else r["id"],
@@ -1206,7 +1207,9 @@ class _Writer:
                 bundle_import=self.made,
                 number=r["number"],
                 kind=r["kind"],
-                changed_fields=r["changed_fields"],
+                # Named as the type names them now (ADR 0148): its schema is the source's, so
+                # what the source has renamed since it was written is renamed here too.
+                changed_fields=[(r.get("renamed") or {}).get(n, n) for n in r["changed_fields"]],
                 user=self._user(r["user"]),
                 user_name=r.get("user_name", ""),
                 user_email=r.get("user_email", ""),
@@ -1219,9 +1222,13 @@ class _Writer:
                 created_at=r["created_at"],
                 signatures=r.get("signatures") or [],
                 project=self.made.project if entry and r["kind"] not in _REGISTRARS else None,
+                submitted=self._remap(form, r["submitted"]) if r.get("submitted") else None,
+                moved_from_id=moved.get(r.get("moved_from")),
                 **(
                     {
-                        "state_field": r["state"]["field"],
+                        "state_field": (r.get("renamed") or {}).get(
+                            r["state"]["field"], r["state"]["field"]
+                        ),
                         "state_from": r["state"]["from"],
                         "state_to": r["state"]["to"],
                     }
@@ -1250,6 +1257,20 @@ class _Writer:
                 {k: v for k, v in kept.items() if k in fields},
                 number,
             )
+
+    def _moved_from(self, revisions: list[dict[str, Any]]) -> dict[str | None, uuid.UUID]:
+        """The entries the revisions say their record held before it moved (ADR 0115), by
+        their ID in the bundle, as they are here: those registered here, by the ID the
+        import gave them. A record moved from one that isn't here keeps its move's
+        revision, and its entry's values at the time are those its history holds."""
+        named = {uuid.UUID(m) for r in revisions if (m := r.get("moved_from"))}
+        if not named:
+            return {}
+        here = {self.renamed.get(m, m): m for m in named}
+        return {
+            str(here[pk]): pk
+            for pk in Entity.objects.filter(pk__in=here).values_list("pk", flat=True)
+        }
 
     # Signatures -------------------------------------------------------------------------
 
@@ -1506,20 +1527,54 @@ class _Writer:
         hrid = line["hrid"]
         if action == "renumber":
             hrid = run_services._next_hrid()
-        inclusions = line.get("included") or []
+        # A run the source had imported itself ran where it came from first (ADR 0096): what
+        # it read there, and what tied it there, come as that deployment's facts, with what
+        # it read at the source.
+        origin = line["origin"] or {}
+        source = self.made.source or {}
+        given = [*line["inputs"], *origin.get("inputs", [])]
+        inclusions = [*(line.get("included") or []), *origin.get("included", [])]
+        lineage = [*line["lineage"], *origin.get("lineage", [])]
         ids = (
-            [i["entity"] for i in line["inputs"]]
+            [i["entity"] for i in given]
             + [c["entity"] for c in inclusions]
-            + [r["parent"] for r in line["lineage"]]
+            + [r["parent"] for r in lineage]
         )
         here = {str(i) for i in Entity.objects.filter(pk__in=ids).values_list("pk", flat=True)}
+        pins = self._entry_pins([*given, *inclusions])
+        unpinned = [
+            p for p in [*given, *inclusions] if p.get("entry") and id(p) not in pins
+        ] + origin.get("unpinned", [])
         approval = line["approval"]
         if approval is not None:
             approval = {
                 **approval,
                 "requested_by": self._name(approval["requested_by"]),
                 "decided_by": self._name(approval["decided_by"]),
+                "agent": _json_id(self._agent(approval["agent"])),
             }
+        elif origin.get("approval") is not None:
+            approval = {
+                **origin["approval"],
+                "agent": _json_id(self._agent(origin["approval"]["agent"])),
+            }
+        consent = line.get("consent")
+        if consent:
+            consent = {
+                **consent,
+                "given_by": self._name(consent["given_by"]),
+                "agent": _json_id(self._agent(consent["agent"])),
+            }
+        elif origin.get("consent"):
+            consent = {
+                **origin["consent"],
+                "agent": _json_id(self._agent(origin["consent"]["agent"])),
+            }
+        resumed = {
+            str(a["attempt"]): {"resumed_from": a["resumed_from"], "resumes": a["resumes"]}
+            for a in line["attempts"]
+            if a["resumed_from"] is not None or a["resumes"] is not None
+        }
         run = ActionRun.objects.create(
             id=line["id"],
             hrid=hrid,
@@ -1527,6 +1582,7 @@ class _Writer:
             plugin_version=line["plugin_version"],
             plugin_sha=line["plugin_sha"],
             spec=line["spec"],
+            format_version=line["format_version"],
             reference_mask=line.get("reference_mask", []),
             project=self.made.project,
             requested_by=self._requester(line),
@@ -1536,6 +1592,7 @@ class _Writer:
             reason=line["reason"],
             tier=line["tier"],
             environment=line["environment"],
+            environment_image=line["environment_image"],
             volumes=_attempt_volumes(line["attempts"]),
             params=line["params"],
             plugin_settings=line["plugin_settings"],
@@ -1551,26 +1608,44 @@ class _Writer:
             retry_on=line["retry_on"],
             reproduction=line["reproduction"],
             imported={
-                "from": self.made.source_label,
-                "hrid": line["hrid"],
+                # Where it ran, and its HRID there; each deployment it came through since,
+                # with its HRID there.
+                "from": origin.get("deployment", self.made.source_label),
+                "deployment_id": origin.get("deployment_id", source.get("deployment_id", "")),
+                "hrid": origin.get("hrid", line["hrid"]),
+                "through": (
+                    [
+                        *origin["through"],
+                        {
+                            "deployment": self.made.source_label,
+                            "deployment_id": source.get("deployment_id", ""),
+                            "hrid": line["hrid"],
+                        },
+                    ]
+                    if origin
+                    else []
+                ),
                 "import": str(self.made.pk),
-                "linked": line["linked"],
+                "linked": origin.get("linked", line["linked"]),
                 "approval": approval,
                 # Who agreed to send its data to outside APIs there (ADR 0130), by name.
-                **(
-                    {"consent": {**c, "given_by": self._name(c["given_by"])}}
-                    if (c := line.get("consent"))
-                    else {}
-                ),
+                **({"consent": consent} if consent else {}),
                 # What it read that isn't here: kept as it was there.
-                "inputs": [i for i in line["inputs"] if i["entity"] not in here],
+                "inputs": [i for i in given if i["entity"] not in here],
                 **(
                     {"included": gone}
                     if (gone := [c for c in inclusions if c["entity"] not in here])
                     else {}
                 ),
-                "lineage": [r for r in line["lineage"] if r["parent"] not in here],
-                "workers": {str(a["attempt"]): a["worker"] for a in line["attempts"]},
+                "lineage": [r for r in lineage if r["parent"] not in here],
+                # The entry revisions it read that no history here holds: it can't be
+                # reproduced exactly here.
+                **({"unpinned": unpinned} if unpinned else {}),
+                "workers": origin.get("workers")
+                or {str(a["attempt"]): a["worker"] for a in line["attempts"]},
+                # Which earlier attempt each carried on from there, by attempt number: the
+                # checkpoints and parked jobs it resumed stayed where it ran.
+                **({"resumed": resumed} if resumed else {}),
             },
         )
         last = None
@@ -1590,7 +1665,9 @@ class _Writer:
                 finished_at=a["finished_at"],
                 error=a["error"],
                 volumes=a["volumes"],
-                log_size=len(a["log"].encode()),
+                secrets=a["secrets"],
+                worker_labels=a["worker_labels"],
+                log_size=a["log_size"],
             )
             if last is None or job.attempt > last.attempt:
                 last = job
@@ -1642,8 +1719,9 @@ class _Writer:
                 position=i["position"],
                 entity_id=i["entity"],
                 revision=i["revision"],
+                entry_revision=pins.get(id(i)),
             )
-            for i in line["inputs"]
+            for i in given
             if i["entity"] in here
         )
         RunInclusion.objects.bulk_create(
@@ -1656,14 +1734,18 @@ class _Writer:
                 index=c["index"],
                 entity_id=c["entity"],
                 revision=c["revision"],
+                entry_revision=pins.get(id(c)),
             )
             for c in inclusions
             if c["entity"] in here
         )
-        RunEffect.objects.bulk_create(
-            RunEffect(run=run, entity_id=e["entity"], kind=e["kind"], revision=e["revision"])
+        numbered = self._numbered(
+            (e["entry"]["id"], r["revision_id"])
             for e in line["effects"]
+            if e.get("entry")
+            for r in e["entry"]["revisions"]
         )
+        RunEffect.objects.bulk_create(self._effect(run, e, numbered) for e in line["effects"])
         # What it read and made (ADR 0177), so each of those files lists it here too.
         carried = self.made.plan["members"]["files"]
         if any(f["file"] not in carried for f in line["files"]):
@@ -1679,7 +1761,7 @@ class _Writer:
                 parent_revision=r["parent_revision"],
                 input=r["input"],
             )
-            for r in line["lineage"]
+            for r in lineage
             if r["parent"] in here
         )
         kept = ExternalOrigin.objects.bulk_create(
@@ -1720,6 +1802,64 @@ class _Writer:
         )
         self.counts["runs"] += 1
 
+    def _entry_pins(self, read: list[dict[str, Any]]) -> dict[int, int]:
+        """The entry revision each of a run's inputs and inclusions read (ADR 0115), by the
+        ``id()`` of its line, as that revision is numbered here (:meth:`_numbered`). One no
+        history here holds has none."""
+        pinned = [p for p in read if p.get("entry")]
+        numbered = self._numbered((p["entry"]["id"], p["entry"]["revision_id"]) for p in pinned)
+        return {
+            id(p): numbered[key]
+            for p in pinned
+            if (key := (p["entry"]["id"], p["entry"]["revision_id"])) in numbered
+        }
+
+    def _numbered(self, revisions: Iterable[tuple[str, str]]) -> dict[tuple[str, str], int]:
+        """Registry entries' revisions, each given by its entry's ID and its own in the
+        bundle, as they're numbered here: the revision with that ID (or the one an import
+        gave it), of the entry as it's registered here, which an import gave the ID it
+        registered the entry with. One no history here holds isn't in it."""
+        wanted: dict[uuid.UUID, list[tuple[uuid.UUID, tuple[str, str]]]] = {}
+        for entry, revision in revisions:
+            here = self.renamed.get(uuid.UUID(entry), uuid.UUID(entry))
+            pk = uuid.UUID(revision)
+            for candidate in (pk, uuid.uuid5(self.made.pk, f"revision:{pk}")):
+                wanted.setdefault(candidate, []).append((here, (entry, revision)))
+        out: dict[tuple[str, str], int] = {}
+        if not wanted:
+            return out
+        for pk, entity_id, number in Revision.objects.filter(pk__in=wanted).values_list(
+            "pk", "entity_id", "number"
+        ):
+            for here, key in wanted[pk]:
+                if entity_id == here:
+                    out[key] = number
+        return out
+
+    def _effect(
+        self, run: ActionRun, line: dict[str, Any], numbered: dict[tuple[str, str], int]
+    ) -> RunEffect:
+        """What a run did to one of its records, with the registry entry it held then, as
+        it's registered here, and the revisions of it the run made that its history here
+        holds (ADR 0115)."""
+        entry: dict[str, Any] = line.get("entry") or {}
+        here = self.renamed.get(uuid.UUID(entry["id"]), uuid.UUID(entry["id"])) if entry else None
+        made = [
+            numbered[key]
+            for r in entry.get("revisions", ())
+            if (key := (entry["id"], r["revision_id"])) in numbered
+        ]
+        if here is not None and not made and not Entity.objects.filter(pk=here).exists():
+            here = None
+        return RunEffect(
+            run=run,
+            entity_id=line["entity"],
+            kind=line["kind"],
+            revision=line["revision"],
+            entry_id=here,
+            entry_revisions=made,
+        )
+
     def _requester(self, line: dict[str, Any]) -> User:
         user = self._user(line["requested_by"])
         if user is None:
@@ -1731,6 +1871,10 @@ class _Writer:
     def _name(self, source_id: str | None) -> str | None:
         user = self._user(source_id)
         return user.get_full_name() if user is not None else None
+
+
+def _json_id(row: Any) -> str | None:  # noqa: ANN401 - a model, or None
+    return str(row.pk) if row is not None else None
 
 
 def _attempt_volumes(attempts: list[dict[str, Any]]) -> dict[str, Any] | None:

@@ -304,7 +304,9 @@ class CopyPDF(FPDF):
         self.set_margins(17, 19, 17)
         self.set_auto_page_break(True, margin=18)
         self.add_font("Noto", fname=str(FONT))
-        self.alias_nb_pages()
+        # Record text is drawn exactly as stored, so no string in it stands for the page count:
+        # number_pages writes each page's number once the count is known.
+        self.alias_nb_pages("")
         self.add_page()
         self.set_font("Noto", size=10)
 
@@ -316,10 +318,16 @@ class CopyPDF(FPDF):
         self.cell(text=self.label, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         self.ln(3)
 
-    def footer(self) -> None:
-        self.set_y(-13)
+    def number_pages(self) -> None:
+        last = self.page
+        self.set_auto_page_break(False)
         self.set_font("Noto", size=9)
-        self.cell(text=f"Page {self.page_no()} of {{nb}}", align="R")
+        self.set_text_color(55, 65, 81)
+        for page in range(1, last + 1):
+            self.page = page
+            self.set_y(-13)
+            self.cell(text=f"Page {page} of {last}", align="R")
+        self.page = last
 
     def literal(self, text: str) -> str:
         return "".join(
@@ -465,6 +473,7 @@ def write(
         pdf.paragraph(NOTES[note])
     if not evidence.withheld and not evidence.notes:
         pdf.paragraph("Nothing in this export was withheld or omitted.")
+    pdf.number_pages()
     pdf.output(str(path))
 
 

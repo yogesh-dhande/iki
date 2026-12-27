@@ -1,4 +1,4 @@
-"""POST receipts bind a submission to the identities it created (ADR 0412)."""
+"""POST receipts bind a submission to the identities it created (ADR 0413)."""
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event

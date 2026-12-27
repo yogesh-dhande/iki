@@ -98,3 +98,33 @@ def test_every_kind_of_revision_can_travel() -> None:
     )
     kinds = schema["$defs"]["revision"]["properties"]["kind"]["enum"]
     assert sorted(kinds) == sorted(RevisionKind.values)
+
+
+def test_every_column_of_a_carried_table_is_written_or_said_why_not() -> None:
+    # A bundle's reader checks each line against its schema, unknown properties refused: a
+    # column the schema writes is one a bundle carries, and every other is a decision.
+    assert coverage.unaccounted() == []
+
+
+def test_a_column_nobody_decided_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    import dataclasses
+
+    job = coverage.COLUMNS["iki_runs.Job"]
+    left = {k: v for k, v in job.left.items() if k != "priority"}
+    monkeypatch.setitem(
+        coverage.COLUMNS,
+        "iki_runs.Job",
+        dataclasses.replace(
+            job,
+            named={"lease_token": "lease/token"},
+            left={**left, "secrets": "the names of its secrets"},
+        ),
+    )
+    assert coverage.unaccounted() == [
+        "iki_runs.Job.lease_token: bundle/v2.json has no lease/token at "
+        "/$defs/run/properties/attempts/items",
+        "iki_runs.Job.secrets: say whether it's rebuilt or the deployment's",
+        "iki_runs.Job.secrets: it's written, so it isn't left",
+        "iki_runs.Job.priority: write it in its line, or say why it's rebuilt or the "
+        "deployment's own",
+    ]

@@ -242,6 +242,16 @@ def migrated(signed: Mapping[str, Any], changes: Sequence[Mapping[str, Any]]) ->
     return out
 
 
+def named_now(name: str, changes: Sequence[Mapping[str, Any]]) -> str:
+    """A field signed as ``name``, as its record's fields are named after ``changes``
+    (:func:`migrated`): what a revision that set it says it set, read as its type names it
+    now."""
+    for change in changes:
+        if change.get("kind") == "rename" and change.get("from") == name:
+            name = change["to"]
+    return name
+
+
 def _named_here(values: dict[str, Any], change: Mapping[str, Any]) -> None:
     """An import's IDs (ADR 0096): ``fields``, each field's IDs where the bundle came from
     to its IDs here (a person's, or a registry entry's); ``cells``, the same for each of a

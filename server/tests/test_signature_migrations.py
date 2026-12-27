@@ -490,7 +490,8 @@ api = Api(world.browser("admin"))
 done = applied(api, upload(api, world.project, Path({str(archive)!r})))
 assert done["state"] == "applied", done
 record = Entity.objects.get(type="acme/lab.Sample")
-assert Revision.objects.get(entity=record, number=2).state_field == "status"
+# Named as this lab's type names it: the source's rename comes with the revision.
+assert Revision.objects.get(entity=record, number=2).state_field == "phase"
 exit = changes.find(record, "phase", "received")
 assert exit.reversal and exit.reason == "required"
 assert exit.signatures[0].label == "Reversal of Authorship"

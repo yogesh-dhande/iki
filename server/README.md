@@ -447,7 +447,7 @@ as you can read it now, the original status and `Idempotent-Replayed: true`.
 Wait and retry on `409 in_progress`. A different request with that key
 gets `422 idempotency_key_reused`. MCP tools take `idempotency_key` alongside
 their other arguments. Both SDKs supply a key automatically. See
-[ADR 0412](../docs/adr/0412-a-retried-post-reads-the-resource-it-created.md).
+[ADR 0413](../docs/adr/0413-a-retried-post-reads-the-resource-it-created.md).
 
 OpenAPI's `info.version` gives the Iki release. A deprecated operation,
 parameter or field has `deprecated: true`, `x-iki-deprecated-since` and
