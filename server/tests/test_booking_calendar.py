@@ -188,7 +188,7 @@ def test_a_month_of_bookings_by_day_asking_only_for_what_it_shows(
                         ACTIVE,
                     ]
                 },
-                "sort": ["starts_at"],
+                "sort": {"field": "starts_at", "descending": False},
             },
         }
 

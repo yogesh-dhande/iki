@@ -4249,8 +4249,8 @@ FOLDCLOUD = "acme/hosted_models.foldcloud"
 FOLDCLOUD_HOST = "fake-foldcloud.iki.svc"
 #: What the CI fixture charges for its calls, in USD: per call, and per GPU second
 #: the finished job reports. The fake reports half a GPU second per residue.
-FOLDCLOUD_PER_CALL = 0.01
-FOLDCLOUD_PER_GPU_SECOND = 0.0011
+FOLDCLOUD_PER_CALL = Decimal("0.01")
+FOLDCLOUD_PER_GPU_SECOND = Decimal("0.0011")
 
 
 def foldcloud(alice: requests.Session, project: dict[str, Any]) -> None:
@@ -4351,15 +4351,15 @@ def foldcloud(alice: requests.Session, project: dict[str, Any]) -> None:
             or [c["usage"] for c in finished] != [{"gpu_seconds": gpu_seconds}]
         ):
             fail(f"{run['hrid']}'s calls to FoldCloud were recorded as {calls}")
-        if not math.isclose(submitted[0]["cost"], FOLDCLOUD_PER_CALL) or not math.isclose(
-            finished[0]["cost"], gpu_seconds * FOLDCLOUD_PER_GPU_SECOND
+        if (
+            Decimal(submitted[0]["cost"]) != FOLDCLOUD_PER_CALL
+            or Decimal(finished[0]["cost"]) != Decimal(str(gpu_seconds)) * FOLDCLOUD_PER_GPU_SECOND
         ):
             fail(f"{run['hrid']}'s calls cost {[(c['kind'], c['cost']) for c in calls]}")
-        spent = sum(c["cost"] or 0 for c in calls)
+        spent = sum(Decimal(c["cost"] or "0") for c in calls)
         cost = run["cost"] or {}
-        if cost.get("currency") != "USD" or not math.isclose(
-            cost.get("apis") or 0, spent, abs_tol=1e-4
-        ):
+        reported = Decimal(cost.get("apis") or "0")
+        if cost.get("currency") != "USD" or abs(reported - spent) > Decimal("0.0001"):
             fail(f"{run['hrid']} cost {cost}, not its calls' {spent} USD")
         ok(
             f"{action} called FoldCloud through the egress proxy with the organization's key "
