@@ -105,7 +105,7 @@ def to_save(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def edit(record: Entity, key: str = "", **cells: str | None) -> dict[str, Any]:
     return {
         "key": key or record.hrid,
-        "entity": str(record.pk),
+        "entity": record.hrid,
         "revision": record.revision,
         "cells": cells,
     }
@@ -439,7 +439,7 @@ def test_an_agents_save_names_the_person_and_the_agent(world: World) -> None:
             "rows": [
                 {
                     "key": "a",
-                    "entity": str(kd1.pk),
+                    "entity": kd1.hrid,
                     "revision": kd1.revision,
                     "values": {"purity": 99.1},
                 }
@@ -468,7 +468,9 @@ def test_only_an_editor_checks_or_saves(world: World) -> None:
         elsewhere.users["editor"], SAMPLE, elsewhere.project, {"label": "Theirs"}
     ).entity
     record = Entity.objects.get(pk=theirs.pk)
-    [row] = checked(world, [edit(record, purity="9")])
+    given = edit(record, purity="9")
+    problem(check(world, [given]), 404, "not_found")
+    [row] = checked(world, [{**given, "entity": str(record.pk)}])
     assert problems_of(row) == {"": [f"It isn't a record in {world.project.name}."]}
 
 

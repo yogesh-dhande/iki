@@ -10,9 +10,9 @@ export function BudgetMeter({ status, label }: { status: BudgetStatus; label: st
       <meter
         min={0}
         max={status.amount}
-        value={Math.min(status.spent, status.amount)}
-        low={status.amount * 0.8}
-        high={status.amount * 0.999}
+        value={Math.min(Number(status.spent), Number(status.amount))}
+        low={Number(status.amount) * 0.8}
+        high={Number(status.amount) * 0.999}
         optimum={0}
         aria-label={label}
       />

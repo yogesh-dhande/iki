@@ -73,6 +73,7 @@ class Refinement:
     where: Mapping[str, Any] | None = None
     sort: str | None = None
     descending: bool = False
+    then: tuple[tuple[str, bool], ...] = ()
     q: str | None = None
 
 
@@ -233,10 +234,11 @@ def refined(
                 errors.append(
                     (f"{pointer}/field", f"`{field}` isn't a field {component.label} reads.")
                 )
-    if refinement.sort is not None and refinement.sort not in readable:
-        errors.append(
-            ("#/refine/sort/field", f"`{refinement.sort}` isn't a field {component.label} reads.")
-        )
+    for n, field in enumerate([refinement.sort, *(f for f, _ in refinement.then)]):
+        if field is not None and field not in readable:
+            errors.append(
+                (f"#/refine/sort/{n}", f"`{field}` isn't a field {component.label} reads.")
+            )
     if refinement.q and place.q:
         errors.append(("#/refine/q", "The search it shows has text already."))
     if errors:
@@ -258,6 +260,7 @@ def refined(
             where=where,
             sort=sort,
             descending=descending,
+            then=refinement.then if refinement.sort is not None else place.then,
             q=refinement.q if refinement.q else place.q,
         ),
         index,
@@ -296,7 +299,7 @@ def found(
             (
                 p.replace(mine, "#/refine/where", 1)
                 if index is not None and p.startswith(mine)
-                else p.replace("#/sort", "#/refine/sort/field", 1),
+                else p.replace("#/sort", "#/refine/sort", 1),
                 d,
             )
             for p, d in error.errors

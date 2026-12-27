@@ -309,7 +309,7 @@ def test_finding_a_projects_files_by_name_format_and_acquisition(
     page.get_by_role("button", name="Filters").click()
     filters = page.get_by_role("group", name="Filters")
     filters.locator("label", has_text="Acquired from").locator("input").fill("2026-03-01")
-    page.wait_for_url(re.compile(r"acquired_from=2026-03-01"))
+    page.wait_for_url(re.compile(r"from=2026-03-01"))
     expect(table.locator("tbody tr")).to_have_count(1)
     expect(table.locator("tbody tr")).to_contain_text("A01_clone-17-F.ab1")
     assert_clean(page)

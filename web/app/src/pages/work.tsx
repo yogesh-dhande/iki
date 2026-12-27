@@ -101,11 +101,11 @@ export function Work() {
           label="Sort"
           value={search.sort ?? "due"}
           onChange={(value) => {
-            set({ sort: value === "updated" ? "updated" : undefined });
+            set({ sort: value === "-updated_at" ? "-updated_at" : undefined });
           }}
           options={[
             { value: "due", label: "Soonest due first" },
-            { value: "updated", label: "Latest changed first" },
+            { value: "-updated_at", label: "Latest changed first" },
           ]}
         />
       </div>

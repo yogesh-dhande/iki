@@ -526,20 +526,13 @@ class Client:
             return project
         return str(self.projects.get(project)["id"])
 
-    def _entity_id(self, entity: str | Mapping[str, Any]) -> str:
-        if isinstance(entity, Mapping):
-            return str(entity["id"])
-        if _UUID.match(entity):
-            return entity
-        return str(self.entities.get(entity)["id"])
-
     def _inputs(self, inputs: Mapping[str, Any] | None) -> dict[str, str | list[str]]:
         result: dict[str, str | list[str]] = {}
         for name, value in (inputs or {}).items():
             if isinstance(value, str | Mapping):
-                result[name] = self._entity_id(value)
+                result[name] = _id(value)
             else:
-                result[name] = [self._entity_id(v) for v in value]
+                result[name] = [_id(v) for v in value]
         return result
 
 
@@ -563,15 +556,6 @@ def _retry_after(delay: int | None, attempt: int) -> float:
     return min(max(wait, 0.5), _LONGEST_WAIT)
 
 
-def _sort(sort: str | None) -> dict[str, Any] | None:
-    """``"-created_at"`` sorts newest first; ``"name"`` by name."""
-    if not sort:
-        return None
-    if sort.startswith("-"):
-        return {"field": sort[1:], "descending": True}
-    return {"field": sort, "descending": False}
-
-
 class _Part:
     def __init__(self, client: Client) -> None:
         self._client = client
@@ -587,7 +571,7 @@ class Entities(_Part):
         project: str | Mapping[str, Any] | None = None,
         q: str | None = None,
         where: Mapping[str, Any] | None = None,
-        sort: str | None = None,
+        sort: str | Sequence[str] | None = None,
         collection: str | None = None,
         run: str | None = None,
         archived: bool | None = False,
@@ -626,7 +610,7 @@ class Entities(_Part):
             "project": client._project_id(project) if project is not None else None,
             "q": q,
             "where": dict(where) if where is not None else None,
-            "sort": _sort(sort),
+            "sort": [sort] if isinstance(sort, str) else sort,
             "collection": collection,
             "run": run,
             "archived": archived,
@@ -643,7 +627,7 @@ class Entities(_Part):
 
         from iki import frames
 
-        return Results(fetch, frames.entities)
+        return Results(fetch, lambda items: frames.entities(items, client.types.get))
 
     def lookup(
         self,
@@ -1662,7 +1646,7 @@ class Work(_Part):
         project: str | Mapping[str, Any] | Sequence[str | Mapping[str, Any]] | None = None,
         type: str | Sequence[str] | None = None,
         state: Mapping[str, str | Sequence[str]] | None = None,
-        sort: Literal["due", "updated"] = "due",
+        sort: Literal["due", "-updated_at"] = "due",
         limit: int = DEFAULT_LIMIT,
     ) -> Results[WorkItemOut]:
         """Everything assigned to you now, across your projects: soonest due first, or
@@ -1682,7 +1666,7 @@ class Work(_Part):
         project: str | Mapping[str, Any] | Sequence[str | Mapping[str, Any]] | None = None,
         type: str | Sequence[str] | None = None,
         state: Mapping[str, str | Sequence[str]] | None = None,
-        sort: Literal["due", "updated"] = "due",
+        sort: Literal["due", "-updated_at"] = "due",
         limit: int = DEFAULT_LIMIT,
     ) -> Results[WorkItemOut]:
         """Records nobody is assigned that one of your lab roles could take, with
@@ -1783,7 +1767,7 @@ class Notifications(_Part):
     def watching(self, entity: str | Mapping[str, Any]) -> WatchOut:
         """Whether you watch the record (``watching``), muted it (``muted``), or neither
         (``default``)."""
-        path = _path("/entities/{ref}/watch", ref=self._client._entity_id(entity))
+        path = _path("/entities/{ref}/watch", ref=_id(entity))
         return cast("WatchOut", self._client.request("GET", path))
 
     def watch(
@@ -1792,7 +1776,7 @@ class Notifications(_Part):
         mode: Literal["watching", "muted", "default"] = "watching",
     ) -> WatchOut:
         """Watches the record, mutes it, or goes back to ``default``."""
-        path = _path("/entities/{ref}/watch", ref=self._client._entity_id(entity))
+        path = _path("/entities/{ref}/watch", ref=_id(entity))
         return cast("WatchOut", self._client.request("PUT", path, json={"mode": mode}))
 
 
@@ -2137,11 +2121,12 @@ class Projects(_Part):
     def list(
         self,
         *,
+        slug: str | None = None,
         member: bool | None = None,
         archived: bool | None = False,
         limit: int = DEFAULT_LIMIT,
     ) -> Results[ProjectOut]:
-        params = {"member": member, "archived": archived}
+        params = {"slug": slug, "member": member, "archived": archived}
         return _pages(self._client, "/projects", params, limit=limit)
 
     def get(self, project: str) -> ProjectOut:
@@ -2151,9 +2136,8 @@ class Projects(_Part):
                 "ProjectOut",
                 self._client.request("GET", _path("/projects/{id}", id=project)),
             )
-        for found in self.list(archived=None, limit=100):
-            if found["slug"] == project:
-                return found
+        if project and (found := self.list(slug=project, archived=None, limit=1).first()):
+            return found
         raise IkiError(f"No project {project!r} that you can see.")
 
     def costs(
@@ -2161,10 +2145,10 @@ class Projects(_Part):
         project: str,
         *,
         by: str = "action",
-        since: str | date | None = None,
-        until: str | date | None = None,
+        from_: str | date | None = None,
+        to: str | date | None = None,
     ) -> CostSummaryOut:
-        """What the project's runs cost from `since` up to `until` (days, in UTC; this month
+        """What the project's runs cost from `from_` through `to` (days, in UTC; this month
         unless given), by ``action`` or ``template`` (ADR 0070)."""
         found = project if _UUID.match(project) else self.get(project)["id"]
         return cast(
@@ -2172,7 +2156,7 @@ class Projects(_Part):
             self._client.request(
                 "GET",
                 _path("/projects/{id}/costs", id=found),
-                params={"by": by, "since": since, "until": until},
+                params={"by": by, "from": from_, "to": to},
             ),
         )
 
@@ -2238,15 +2222,15 @@ class Costs(_Part):
         self,
         *,
         by: str = "project",
-        since: str | date | None = None,
-        until: str | date | None = None,
+        from_: str | date | None = None,
+        to: str | date | None = None,
     ) -> CostSummaryOut:
-        """Totals from `since` up to `until` (days, in UTC; this month unless given), by
+        """Totals from `from_` through `to` (days, in UTC; this month unless given), by
         ``project``, ``team``, ``template``, ``action`` or ``tier``."""
         return cast(
             "CostSummaryOut",
             self._client.request(
-                "GET", "/compute/costs", params={"by": by, "since": since, "until": until}
+                "GET", "/compute/costs", params={"by": by, "from": from_, "to": to}
             ),
         )
 
@@ -2256,11 +2240,11 @@ class Costs(_Part):
         return _pages(self._client, "/compute/budgets", limit=limit)
 
     def records(
-        self, *, since: str | date | None = None, until: str | date | None = None
+        self, *, from_: str | date | None = None, to: str | date | None = None
     ) -> builtins.list[dict[str, str]]:
         """Every cost record in the period, oldest first, as the CSV download has them."""
         response = self._client._send(
-            "GET", "/compute/costs/records.csv", params={"since": since, "until": until}
+            "GET", "/compute/costs/records.csv", params={"from": from_, "to": to}
         )
         return builtins.list(csv.DictReader(io.StringIO(response.text)))
 
@@ -2348,7 +2332,7 @@ class Runs(_Part):
         body = {
             "project": client._project_id(project),
             "each": each,
-            "entities": [client._entity_id(e) for e in entities],
+            "entities": [_id(e) for e in entities],
             "inputs": client._inputs(inputs),
             "params": dict(params or {}),
             "reason": reason,
@@ -2674,8 +2658,8 @@ class Files(_Part):
         project: str | Mapping[str, Any] | None = None,
         q: str | None = None,
         format: str | Sequence[str] | None = None,
-        acquired_from: date | str | None = None,
-        acquired_to: date | str | None = None,
+        from_: date | str | None = None,
+        to: date | str | None = None,
         sample: str | None = None,
         run: str | None = None,
         accepts: str | Sequence[str] | None = None,
@@ -2686,8 +2670,8 @@ class Files(_Part):
             "project": self._client._project_id(project) if project is not None else None,
             "q": q,
             "format": [format] if isinstance(format, str) else list(format or ()),
-            "acquired_from": acquired_from,
-            "acquired_to": acquired_to,
+            "from": from_,
+            "to": to,
             "sample": sample,
             "run": run,
             "accepts": [accepts] if isinstance(accepts, str) else list(accepts or ()),
@@ -2698,7 +2682,7 @@ class Files(_Part):
     def list(
         self,
         *,
-        sort: FileSort = "newest",
+        sort: FileSort = "-created_at",
         limit: int = DEFAULT_LIMIT,
         **filters: Unpack[FileFilters],
     ) -> Results[FileRowOut]:
@@ -2707,7 +2691,7 @@ class Files(_Part):
         groups), in any case.
 
         Filter by ``project``, ``format`` (a format ID, media type, family or sequence of these),
-        inclusive days ``acquired_from`` and ``acquired_to``, ``sample`` or ``run`` (ID or
+        inclusive days ``from_`` and ``to``, ``sample`` or ``run`` (ID or
         HRID). ``accepts`` and ``max_size`` narrow results to what a file field takes.
         Set ``unused=True`` to find discarded draft files awaiting cleanup, or
         ``unused=False`` to omit them. Sorting by acquisition places unknown dates last.
@@ -3297,8 +3281,8 @@ class Spreadsheets(_Part):
         return cast("SpreadsheetImportOut", found)
 
 
-def _id(imported: str | Mapping[str, Any]) -> str:
-    return str(imported["id"]) if isinstance(imported, Mapping) else imported
+def _id(ref: str | Mapping[str, Any]) -> str:
+    return str(ref["id"]) if isinstance(ref, Mapping) else ref
 
 
 def _revision_of(read: str | Mapping[str, Any], revision: int | None) -> int:

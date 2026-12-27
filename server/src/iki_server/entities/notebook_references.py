@@ -12,7 +12,7 @@ from django.db import connection
 from django.db.models import OuterRef, Q
 from django.db.models.functions import JSONObject
 
-from iki_server.entities import access, notebooks, services
+from iki_server.entities import access, notebooks, resolve, services
 from iki_server.entities.models import NotebookEdit, NotebookRunSnapshot
 from iki_server.entities.values import RowProblems
 from iki_server.files.models import UploadState
@@ -28,6 +28,46 @@ KINDS = frozenset({"mention", "record"})
 PIN_FIELDS = ("record_revision", "entry_revision", "run_snapshot")
 SIGNING_CHECKPOINTS = frozenset({"submit", "sign"})
 MENTION_TEXT = "@"
+
+
+def resolve_body(user: User, project_id: UUID | None, body: object) -> None:
+    """Resolve record slots before the document schema checks the submitted blocks.
+
+    A cell can hold a record or literal text. Leave all other values, including
+    malformed blocks, for the schema to check at their original positions.
+    """
+    slots: list[tuple[dict[str, Any], str, str]] = []
+
+    def take(value: object, field: str = "record_id") -> None:
+        if isinstance(value, dict):
+            ref = value.get(field)
+            if isinstance(ref, str) and resolve.is_hrid(ref):
+                slots.append((value, field, ref))
+
+    if not isinstance(body, list):
+        return
+    for block in body:
+        if not isinstance(block, dict):
+            continue
+        take(block)
+        if isinstance(prose := block.get("prose"), list):
+            for span in prose:
+                take(span, "mention")
+        if isinstance(pins := block.get("file_records"), list):
+            for pin in pins:
+                take(pin)
+        table = block.get("working_table")
+        if isinstance(table, dict) and isinstance(rows := table.get("rows"), list):
+            for row in rows:
+                if isinstance(row, dict):
+                    for name in ("cells", "pins"):
+                        if isinstance(cells := row.get(name), dict):
+                            for cell in cells.values():
+                                take(cell)
+    if slots:
+        ids = resolve.record_ids(user, (ref for _, _, ref in slots), project_id)
+        for slot, field, ref in slots:
+            slot[field] = str(ids[ref])
 
 
 def mentioned(row: Mapping[str, Any]) -> list[UUID]:

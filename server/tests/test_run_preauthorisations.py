@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from threading import Barrier
 from typing import Any
@@ -62,7 +63,11 @@ def test_budget_follows_the_credential(
     assert held["status"] == "awaiting_approval" and held["preauthorisation"] is None
     assert "exceed" in held["approval"]["reason"]
     [shown] = [c["preauthorisation"] for c in runner.every(PATH) if c["preauthorisation"]]
-    assert (shown["spent"], shown["reserved"], shown["remaining"]) == (0, 1, 0)
+    assert tuple(Decimal(shown[k]) for k in ("spent", "reserved", "remaining")) == (
+        Decimal(0),
+        Decimal(1),
+        Decimal(0),
+    )
     assert launch(runner, world.project, {"protein": record}, PREDICT).json()["status"] == "queued"
 
 
@@ -76,17 +81,17 @@ def test_only_the_person_can_set_change_and_revoke(
     token = tokens["access_token"]
     [item] = [c for c in runner.every(PATH) if c["kind"] == "token"]
     path = f"{PATH}/{item['credential']}"
-    assert bearer(token, "PUT", path, {"amount": 10}).status_code == 403
-    assert api_as(world, "admin").put(path, {"amount": 10}).status_code == 403
+    assert bearer(token, "PUT", path, {"amount": "10"}).status_code == 403
+    assert api_as(world, "admin").put(path, {"amount": "10"}).status_code == 403
     assert not RunPreauthorisation.objects.exists()
     later = (timezone.now() + timedelta(days=2)).isoformat()
-    assert runner.put(path, {"amount": 10, "expires_at": later}).status_code == 409
+    assert runner.put(path, {"amount": "10", "expires_at": later}).status_code == 409
     given = budget(runner, "token")
     assert given["expires_at"] == item["expires_at"]
-    assert bearer(token, "PUT", path, {"amount": 20}).status_code == 403
+    assert bearer(token, "PUT", path, {"amount": "20"}).status_code == 403
     assert bearer(token, "DELETE", path).status_code == 403
     assert start(world, token, record)["status"] == "queued"
-    assert runner.put(path, {"amount": 2}).json()["remaining"] == 1
+    assert Decimal(runner.put(path, {"amount": "2"}).json()["remaining"]) == 1
     assert runner.delete(path).status_code == 204
     assert start(world, token, record)["status"] == "awaiting_approval"
     assert list(
@@ -139,7 +144,9 @@ def test_agent_delegations_share_one_grant_across_tokens(
     token = bot.token(consent.grant)
     assert start(world, token, record)["status"] == "queued"
     assert start(world, bot.token(consent.grant), record)["status"] == "awaiting_approval"
-    assert bearer(token, "PUT", f"{PATH}/{given['credential']}", {"amount": 100}).status_code == 403
+    assert (
+        bearer(token, "PUT", f"{PATH}/{given['credential']}", {"amount": "100"}).status_code == 403
+    )
 
 
 def test_coverage_requires_the_persons_launch_rights(
@@ -149,7 +156,7 @@ def test_coverage_requires_the_persons_launch_rights(
     editor = api_as(world)
     signed_in_token(world, scope="read write run")
     [item] = [c for c in editor.every(PATH) if c["kind"] == "grant"]
-    answer = editor.put(f"{PATH}/{item['credential']}", {"amount": 1, "kinds": ["vm"]})
+    answer = editor.put(f"{PATH}/{item['credential']}", {"amount": "1", "kinds": ["vm"]})
     assert answer.status_code == 403
 
 
@@ -184,7 +191,7 @@ def test_a_batch_reserves_only_if_the_whole_launch_fits(
     _, tokens = signed_in_token(world, "runner", scope="read write run")
     for amount, expected in (("1", "awaiting_approval"), ("2", "queued")):
         given = budget(runner, "grant", amount)
-        assert given["reserved"] == 0
+        assert Decimal(given["reserved"]) == 0
         made = bearer(
             tokens["access_token"],
             "POST",
@@ -193,7 +200,7 @@ def test_a_batch_reserves_only_if_the_whole_launch_fits(
         )
         assert made.status_code == 201, made.content
         assert [r["status"] for r in made.json()["runs"]] == [expected, expected]
-    assert budget(runner, "grant", "3")["reserved"] == 2
+    assert Decimal(budget(runner, "grant", "3")["reserved"]) == 2
 
 
 def test_service_account_asks_the_person_who_set_its_budget(

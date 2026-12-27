@@ -28,7 +28,7 @@ export function latestRequestsQuery(
               archived: false,
               limit: LATEST_REQUESTS,
               where,
-              sort: { field: "updated_at", descending: true },
+              sort: ["-updated_at"],
             },
             signal,
           ),

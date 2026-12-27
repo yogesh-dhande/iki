@@ -97,8 +97,8 @@ async def test_find_files_matches_the_files_list_and_counts(world: World) -> Non
         "project": str(world.project.pk),
         "q": "pLaTe",
         "format": ["iki/core.pdb", "image/*"],
-        "acquired_from": "2026-03-14",
-        "acquired_to": "2026-03-31",
+        "from": "2026-03-14",
+        "to": "2026-03-31",
     }
     api = await sync_to_async(api_as)(world, "viewer")
 

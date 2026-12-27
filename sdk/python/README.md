@@ -314,8 +314,8 @@ filters: FileFilters = {
     "project": "plate-assays",  # your project's slug or UUID
     "q": "plate",
     "format": ["text/csv"],
-    "acquired_from": "2026-03-14",
-    "acquired_to": "2026-03-14",
+    "from_": "2026-03-14",
+    "to": "2026-03-14",
 }
 count = iki.files.count(**filters)
 first = iki.files.list(**filters, sort="name").first()
@@ -336,10 +336,9 @@ a list of these. Both acquisition dates are inclusive and accept Python
 dates or ISO date strings. `sample` and `run`
 take an ID or HRID. Use `accepts` and `max_size` (bytes) to match a field
 or action parameter. Omit `project` to include every file you can read.
-`list` accepts `sort` (`newest`, `oldest`, `name`, `name_desc`, `acquired`
-or `acquired_oldest`) and `limit` (1–100, 50 by default). The default order is newest
-added first. `acquired` puts the latest acquisition first. Both acquisition
-sorts put unknown dates last.
+`list` accepts `sort` and `limit` (1–100, 50 by default). Sort by
+`created_at`, `name` or `acquired_at`. Prefix the field with `-` for descending
+order. The default is `-created_at`. Both acquisition sorts put unknown dates last.
 
 `get` returns an `iki.file_types.FileWithUses` dictionary with the file's
 `facts`, `read_groups`, `origin`, readable `samples` and the two **Used by** pages.
@@ -560,6 +559,20 @@ following the API's `next_cursor`. `limit` sets how many each page holds, 1–10
 50 by default. `first()` reads one page at most, and `to_pandas()` makes a
 DataFrame. `to_pandas(limit=n)` caps the total rows, fetching only the
 pages needed for those rows. A cap of zero makes no request.
+
+Iteration returns the original values. For entity DataFrames, the SDK reads
+the definition of each type with references once per conversion. It uses
+HRIDs for readable references, including those inside rows. Text stays
+as written even if it matches a reference's ID.
+
+Search by one sort field or give a sequence such as
+`sort=["-priority", "name"]`. Give a project's slug or ID. The SDK looks up
+a slug with `GET /projects?slug=…` and passes record IDs and HRIDs straight
+to Iki, including a batch's inputs.
+
+Cost reports include both UTC days in `from_` and `to`. For example,
+`iki.costs.summary(from_="2026-03-14", to="2026-03-14")` covers one day.
+Money comes as decimal strings. Use `decimal.Decimal` for calculations.
 
 ```python
 for action in iki.actions.list(takes=["iki/protein.Protein"], limit=100):

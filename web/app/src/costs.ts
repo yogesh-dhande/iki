@@ -12,7 +12,8 @@ export type CostSummary = Schemas["CostSummaryOut"];
 export type OrgCostsBy = "project" | "team" | "template" | "action" | "tier";
 
 /** An amount in its currency: to the cent, and "less than $0.01" for less but not none. */
-export function money(amount: number, currency: string): string {
+export function money(valueInCurrency: number | string, currency: string): string {
+  const amount = Number(valueInCurrency);
   const format = (value: number) =>
     new Intl.NumberFormat("en-GB", {
       style: "currency",
@@ -35,15 +36,15 @@ export function machineTime(seconds: number): string {
   return minutes % 60 ? `${String(hours)} h ${String(minutes % 60)} min` : `${String(hours)} h`;
 }
 
-/** A report's period as the API takes it: `since` up to, not including, `until`. */
+/** A report's period includes both UTC dates. */
 export interface Period {
-  since: string;
-  until: string;
+  from: string;
+  to: string;
 }
 
 export function orgCostsQuery(by: OrgCostsBy, period: Period) {
   return queryOptions({
-    queryKey: ["costs", "org", by, period.since, period.until],
+    queryKey: ["costs", "org", by, period.from, period.to],
     queryFn: async ({ signal }) =>
       unwrap(
         await iki.GET("/api/v1/compute/costs", { params: { query: { by, ...period } }, signal }),
@@ -53,30 +54,30 @@ export function orgCostsQuery(by: OrgCostsBy, period: Period) {
 
 /** The address of the CSV of every cost record in the period. */
 export function recordsUrl(period: Period): string {
-  const query = new URLSearchParams({ since: period.since, until: period.until });
+  const query = new URLSearchParams({ from: period.from, to: period.to });
   return `/api/v1/compute/costs/records.csv?${query.toString()}`;
 }
 
-/** The first day of this month and of next, in UTC, as the API's default period. */
-export function thisMonth(now: Date = new Date()): { since: string; until: string } {
-  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const until = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  return { since: since.toISOString().slice(0, 10), until: until.toISOString().slice(0, 10) };
+/** The first and last days of this month, in UTC, as the API's default period. */
+export function thisMonth(now: Date = new Date()): { from: string; to: string } {
+  const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0));
+  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) };
 }
 
-/** A month back from `since`, or forward: for stepping through months. */
-export function shiftMonth(since: string, by: number): { since: string; until: string } {
-  const [year, month] = since.split("-").map(Number) as [number, number];
+/** A month back from `from`, or forward: for stepping through months. */
+export function shiftMonth(from: string, by: number): { from: string; to: string } {
+  const [year, month] = from.split("-").map(Number) as [number, number];
   return thisMonth(new Date(Date.UTC(year, month - 1 + by, 1)));
 }
 
 /** "November 2026", for a month's period. */
-export function monthName(since: string): string {
+export function monthName(from: string): string {
   return new Intl.DateTimeFormat("en-GB", {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
-  }).format(new Date(`${since}T00:00:00Z`));
+  }).format(new Date(`${from}T00:00:00Z`));
 }
 
 export type Budget = Schemas["BudgetOut"];

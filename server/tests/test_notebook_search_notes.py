@@ -388,7 +388,7 @@ def test_a_whole_id_names_its_record_first_on_the_first_page_only(entries_world:
                 "q": hrid,
                 "project": project,
                 "limit": 2,
-                "sort": {"field": "updated_at", "descending": True},
+                "sort": ["-updated_at"],
                 **cursor,
             },
         ),
@@ -413,7 +413,7 @@ def test_a_whole_id_names_its_record_first_on_the_first_page_only(entries_world:
             {
                 "q": hrid[:-1],
                 "project": project,
-                "sort": {"field": "updated_at", "descending": True},
+                "sort": ["-updated_at"],
             },
         )
     )

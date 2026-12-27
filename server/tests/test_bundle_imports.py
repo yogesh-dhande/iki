@@ -1598,7 +1598,10 @@ def test_a_run_that_parked_brings_each_attempts_output(world: World, tmp_path: P
     assert calls == [(Decimal("0.001234"), "EUR"), (None, "")]
     assert not CostRecord.objects.filter(run=run).exists()
     page = api.get(f"/runs/{run.hrid}/api-calls").json()
-    assert [(c["cost"], c["currency"]) for c in page["items"]] == [(0.001234, "EUR"), (None, None)]
+    assert [(c["cost"], c["currency"]) for c in page["items"]] == [
+        ("0.001234", "EUR"),
+        (None, None),
+    ]
 
 
 def reading_runs(path: Path) -> list[dict[str, Any]]:

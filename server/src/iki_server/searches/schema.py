@@ -1,6 +1,6 @@
 """The query a person can save, supplied directly or in a project bundle."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 
 from ninja import Field
 
@@ -37,15 +37,34 @@ class Condition(RequestBody):
     not_: "Condition | None" = Field(None, alias="not", description="Not this.")
 
 
-class SortIn(RequestBody):
-    field: str = Field(
-        description="A field to sort by: text, numbers, dates or yes/no; or a request's "
-        "`asked_by` or `sent_to`, by the project's name (ADR 0232)."
-    )
-    descending: bool = False
+SortKey = Annotated[str, Field(pattern=r"^-?[a-zA-Z_][a-zA-Z_0-9]*$", max_length=101)]
+Sort = Annotated[
+    list[SortKey],
+    Field(
+        max_length=search.MAX_SORTS,
+        description="Fields in order, with - for descending. Later fields break ties.",
+    ),
+]
 
 
-class QueryIn(RequestBody):
+class Order(TypedDict):
+    sort: str | None
+    descending: bool
+    then: tuple[tuple[str, bool], ...]
+
+
+def order(sort: list[str]) -> Order:
+    """The search engine's order, from signed field names."""
+    keys = [(key.removeprefix("-"), key.startswith("-")) for key in sort]
+    field, descending = keys[0] if keys else (None, False)
+    return Order(sort=field, descending=descending, then=tuple(keys[1:]))
+
+
+def key(field: str, descending: bool) -> str:
+    return ("-" if descending else "") + field
+
+
+class _Filters(RequestBody):
     """A search, as ``POST /entities/search`` takes it, without its project or paging."""
 
     type: str | None = None
@@ -53,30 +72,45 @@ class QueryIn(RequestBody):
     archived: bool | None = None
     q: str | None = Field(None, max_length=search.MAX_TEXT)
     where: Condition | None = None
-    sort: SortIn | None = None
-    then: list[SortIn] = Field(
-        default_factory=list,
-        max_length=3,
-        description="Further sorts, in order, for what `sort` ties (ADR 0232).",
-    )
+
+
+class QueryIn(_Filters):
+    sort: Sort = Field(default_factory=list)
+
+
+class _Tie(RequestBody):
+    field: str
+    descending: bool = False
+
+
+class StoredQuery(_Filters):
+    """Saved searches in project bundles keep the search engine's order."""
+
+    sort: str | None = None
+    descending: bool = False
+    then: list[_Tie] = Field(default_factory=list, max_length=search.MAX_SORTS - 1)
 
 
 def for_storage(query: QueryIn) -> dict[str, Any]:
-    out = query.model_dump(by_alias=True, exclude_unset=True, exclude={"sort", "where", "then"})
+    out = query.model_dump(by_alias=True, exclude_unset=True, exclude={"sort", "where"})
     if query.where is not None:
         out["where"] = query.where.model_dump(by_alias=True, exclude_unset=True)
-    if query.sort is not None:
-        out["sort"] = query.sort.field
-        if query.sort.descending:
+    if query.sort:
+        keys = order(query.sort)
+        out["sort"] = keys["sort"]
+        if keys["descending"]:
             out["descending"] = True
-    if query.then:
-        out["then"] = [{"field": t.field, "descending": t.descending} for t in query.then]
+        if keys["then"]:
+            out["then"] = search.then_json(keys["then"])
     return out
 
 
 def for_input(stored: dict[str, Any]) -> dict[str, Any]:
-    """The API nests the sort direction. Saved searches and their bundles keep it separately."""
+    """Turn the stored order into the field list a caller can send to search."""
     query = dict(stored)
-    if isinstance(query.get("sort"), str) or "descending" in query:
-        query["sort"] = {"field": query.get("sort"), "descending": query.pop("descending", False)}
+    first = query.pop("sort", None)
+    descending = query.pop("descending", False)
+    ties = query.pop("then", None)
+    if first:
+        query["sort"] = [key(first, descending), *(key(f, d) for f, d in search.then_of(ties))]
     return query

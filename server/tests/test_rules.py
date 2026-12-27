@@ -1334,7 +1334,7 @@ def test_a_search_finds_what_rules_hold_and_break_and_says_which(world: World) -
     assert found(world, either) == ["Broken", "Held"]
     # Each result says why: which rule holds it, and which it breaks.
     answer = api_as(world, "editor").post(
-        "/entities/search", {"type": BATCH, "where": either, "sort": {"field": "name"}}
+        "/entities/search", {"type": BATCH, "where": either, "sort": ["name"]}
     )
     broken_out, held_out = answer.json()["items"]
     assert [(h["rule"], h["label"]) for h in held_out["holds"]] == [
@@ -1391,7 +1391,7 @@ def test_a_search_by_rule_names_one_of_its_types(world: World) -> None:
         ("#/where/value", "must name a rule, such as `purity_in_specification`.")
     ]
     assert refused({"field": "breaks", "op": "gt", "value": "x"})[0][0] == "#/where/op"
-    sort = api.post("/entities/search", {"type": BATCH, "sort": {"field": "held"}})
+    sort = api.post("/entities/search", {"type": BATCH, "sort": ["held"]})
     problem(sort, 422, "validation_failed")
     # A rule its plugin no longer has still names what it holds.
     RuleHold.objects.update(rule="purity_at_least_90")

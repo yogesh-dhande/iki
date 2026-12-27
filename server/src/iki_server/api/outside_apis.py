@@ -16,6 +16,7 @@ from ninja import Field, Query, Router, Schema, Status
 from iki_server.accounts.models import User
 from iki_server.api.common import caller, project, require
 from iki_server.api.inputs import RequestBody
+from iki_server.api.money import Money
 from iki_server.api.pagination import PageParams, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
@@ -44,8 +45,8 @@ class ApiActionOut(Schema):
 
 
 class ApiPriceOut(Schema):
-    per_call: float | None
-    usage: dict[str, float] = Field(description="The price of each unit of usage it reports.")
+    per_call: Money | None
+    usage: dict[str, Money] = Field(description="The price of each unit of usage it reports.")
     currency: str
 
 

@@ -53,7 +53,7 @@ def started(world: World, **kw: Any) -> dict[str, Any]:
     """A run of weigh_and_align, started by the editor on two proteins."""
     editor = api_as(world, "editor")
     query, target = protein(editor, world.project, "kit"), protein(editor, world.project, "met")
-    made = start(editor, world, {"query": query["id"], "target": target["id"]}, **kw)
+    made = start(editor, world, {"query": query["hrid"], "target": target["id"]}, **kw)
     assert made.status_code == 201, made.content
     body: dict[str, Any] = made.json()
     return body

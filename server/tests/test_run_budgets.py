@@ -117,11 +117,11 @@ def launch(of: World) -> Any:
 def test_compute_admins_set_budgets_in_the_deployments_currency(priced: World) -> None:
     project = set_budget(priced, project=str(priced.project.pk), amount="500")
     assert (project["amount"], project["currency"], project["warn_at"]) == (
-        500.0,
+        "500.00",
         "USD",
         [50, 80, 100],
     )
-    assert (project["spent"], project["percent"], project["enforce"]) == (0.0, 0, False)
+    assert (project["spent"], project["percent"], project["enforce"]) == ("0", 0, False)
     assert project["project"]["name"] == priced.project.name
     org = set_budget(priced, amount="10000.50", warn_at=[90, 75, 75], enforce=True)
     assert (org["team"], org["project"], org["warn_at"]) == (None, None, [75, 90])
@@ -149,6 +149,7 @@ def test_compute_admins_set_budgets_in_the_deployments_currency(priced: World) -
 def test_a_budget_is_checked(priced: World) -> None:
     admin = api_as(priced, "compute_admin")
     for body in (
+        {"amount": 5.25},
         {"amount": "0"},
         {"amount": "-5"},
         {"amount": "1.234"},
@@ -170,7 +171,7 @@ def test_changing_and_removing_a_budget_is_audited(priced: World) -> None:
     admin = api_as(priced, "compute_admin")
     changed = admin.patch(f"/compute/budgets/{made['id']}", {"amount": "250", "enforce": True})
     assert changed.status_code == 200, changed.content
-    assert (changed.json()["amount"], changed.json()["enforce"]) == (250.0, True)
+    assert (changed.json()["amount"], changed.json()["enforce"]) == ("250.00", True)
     event = AuditEvent.objects.get(action="budget.updated")
     assert event.data["before"]["amount"] == "100.00"
     assert event.data["after"] == {
@@ -211,10 +212,10 @@ def test_a_project_shows_its_own_budget_to_those_who_can_read_it(priced: World) 
     set_budget(priced, project=str(priced.project.pk), amount="4", enforce=True)
     got = api_as(priced, "viewer").get(f"/projects/{priced.project.pk}/costs").json()
     assert got["budget"] == {
-        "amount": 4.0,
+        "amount": "4.00",
         "currency": "USD",
         "month": timezone.now().date().replace(day=1).isoformat(),
-        "spent": 3.0,
+        "spent": "3.000000000000",
         "percent": 75,
         "enforce": True,
         "stopped": False,
