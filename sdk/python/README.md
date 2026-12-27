@@ -20,6 +20,12 @@ table = proteins.to_pandas()  # one row per entity, a column per field
 Everything you do is recorded in Iki as done by you, through the API, with this
 SDK. Your organization's audit log and each entity's history show it.
 
+A deprecated SDK method stays through the end of the first LTS line
+that includes its deprecation. The SDK issues a `DeprecationWarning`
+when an operation sends `Deprecation`. Run Python with `-Wd` to see these
+warnings. The operation's `x-iki-use` in `/api/v1/openapi.json` names its
+replacement.
+
 ## Signing in
 
 `iki.login()` signs in with the device flow, as Iki's CLI does. It shows a code,

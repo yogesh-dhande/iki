@@ -66680,7 +66680,7 @@
   "info": {
     "description": "Iki's REST API. Lists use cursors. Errors are RFC 9457 problem details. Send only the query parameters and request members the operation declares. An unknown name gives 422 validation_failed with the parameter or JSON Pointer. Every response to a signed-in request, or one counted against its address, has RateLimit and RateLimit-Policy headers: what's left of the caller's allowance. Live updates (Server-Sent Events) come from GET /api/v1/events.",
     "title": "Iki API",
-    "version": "1"
+    "version": "0.1.0.dev0"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -1,59 +1,97 @@
-"""A deprecated REST operation says so: in the OpenAPI document, and in each response's
-`Deprecation` and `Sunset` headers (ADR 0293)."""
-
-from __future__ import annotations
+"""Release dates and replacements are shared by OpenAPI and HTTP (ADR 0411)."""
 
 from datetime import date
+from typing import Annotated
 
 import pytest
 from django.http import HttpRequest, HttpResponse
 from django.test import RequestFactory
-from ninja import NinjaAPI
+from ninja import Router, Schema
+from ninja.errors import ValidationError
 
-from iki_server.api.deprecation import Deprecation, deprecated, headers
+from iki_server.api.deprecation import deprecated, headers
 from iki_server.api.middleware import ApiResponseMiddleware
-from iki_server.api.v1 import api
-from iki_server.api.worker import api as worker_api
+from iki_server.api.v1 import _Api, _invalid
+from iki_spec import migration_api
+from iki_spec.migration_api import Anchor
 
 
-@pytest.mark.parametrize("ninja", [api, worker_api], ids=["api", "worker"])
-def test_an_operation_is_deprecated_in_the_document_exactly_when_it_says_when(
-    ninja: NinjaAPI,
-) -> None:
-    for _, router in ninja._routers:
-        for view in router.path_operations.values():
-            for operation in view.operations:
-                dated = getattr(operation.view_func, "iki_deprecation", None) is not None
-                where = f"{operation.methods} {operation.view_func.__qualname__}"
-                assert bool(operation.deprecated) == dated, (
-                    f"{where}: pass deprecated=True to its router and decorate it with "
-                    "@deprecated(...), or neither."
-                )
+@pytest.fixture
+def anchors(monkeypatch: pytest.MonkeyPatch) -> list[Anchor]:
+    rows = [
+        Anchor((0, 1), "a", {}, lts=True, released_on=date(2026, 3, 1)),
+        Anchor((0, 3), "b", {}, released_on=date(2027, 3, 1)),
+    ]
+    monkeypatch.setattr(migration_api, "anchors", lambda: tuple(rows))
+    return rows
 
 
-def test_a_deprecated_operation_says_when_it_was_deprecated_and_when_it_goes() -> None:
-    @deprecated(
-        since="0.3",
-        on=date(2027, 3, 1),
-        sunset=date(2027, 6, 1),
-        use="GET /api/v1/items",
-        link="https://ikisci.org/docs/releases/0.3",
-    )
-    def things(request: HttpRequest) -> dict[str, str]:
-        return {"ok": "yes"}
+def test_only_published_dates_are_sent(anchors: list[Anchor]) -> None:
+    info = deprecated(since="0.3", use="name")
+    assert headers(info) == {"Deprecation": "@1803859200"}
+    anchors.append(Anchor((0, 4), "c", {}, lts=True))
+    assert headers(info) == {"Deprecation": "@1803859200"}
+    assert headers(deprecated(since="0.4", use="name")) == {}
+    anchors[-1] = Anchor((0, 4), "c", {}, lts=True, released_on=date(2028, 2, 29))
+    assert info.sunset == date(2030, 2, 28)
+    assert deprecated(since="0.4", use="name").sunset == info.sunset
 
-    request = RequestFactory().get("/api/v1/things")
-    assert things(request) == {"ok": "yes"}
-    response = ApiResponseMiddleware(lambda r: HttpResponse()).process_response(
-        request, HttpResponse("{}", content_type="application/json")
-    )
-    # RFC 9745: seconds since the epoch, as a structured-field date.
-    assert response["Deprecation"] == "@1803859200"
-    # RFC 8594: an HTTP-date.
-    assert response["Sunset"] == "Tue, 01 Jun 2027 00:00:00 GMT"
-    assert response["Link"] == (
-        '<https://ikisci.org/docs/releases/0.3>; rel="deprecation"; type="text/html"'
-    )
+
+def test_a_notice_names_an_anchor_and_a_replacement(anchors: list[Anchor]) -> None:
+    with pytest.raises(ValueError, match="release anchor"):
+        deprecated(since="0.2", use="name")
+    with pytest.raises(ValueError, match="replacement"):
+        deprecated(since="0.3", use=" ")
+
+
+def test_operation_parameter_and_field_publish_their_own_notice(anchors: list[Anchor]) -> None:
+    anchors.append(Anchor((0, 4), "c", {}, lts=True, released_on=date(2027, 6, 1)))
+    router = Router()
+
+    class Thing(Schema):
+        label: Annotated[str, deprecated(since="0.3", use="name")]
+        name: str
+
+    @router.get("/things", response=Thing)
+    @deprecated(since="0.3", use="GET /items", link="https://ikisci.org/docs/items")
+    def things(
+        request: HttpRequest, text: Annotated[str, deprecated(since="0.3", use="q")]
+    ) -> dict[str, str]:
+        return {"label": text, "name": text}
+
+    api = _Api(urls_namespace="deprecated")
+    api.exception_handler(ValidationError)(_invalid)
+    api.add_router("", router)
+    schema = api.get_openapi_schema(path_prefix="/")
+    operation = schema["paths"]["/things"]["get"]
+    fields = schema["components"]["schemas"]["Thing"]["properties"]
+    assert "deprecated" not in fields["name"]
+    for part, replacement in (
+        (operation, "GET /items"),
+        (operation["parameters"][0], "q"),
+        (fields["label"], "name"),
+    ):
+        assert part["deprecated"] is True
+        assert part["x-iki-deprecated-since"] == "0.3"
+        assert part["x-iki-use"] == replacement
+
+    view = api._get_bound_routers()[-1].path_operations["/things"].operations[0]
+    for query, status in [({"text": "things"}, 200), ({}, 422)]:
+        request = RequestFactory().get("/api/v1/things", query)
+        response = view.run(request)
+        assert isinstance(response, HttpResponse)
+        assert response.status_code == status
+        if status == 200:
+            response["Link"] = '</more>; rel="next"'
+        response = ApiResponseMiddleware(lambda r: HttpResponse()).process_response(
+            request, response
+        )
+        assert response["Deprecation"] == "@1803859200"
+        assert response["Sunset"] == "Fri, 01 Jun 2029 00:00:00 GMT"
+        prefix = '</more>; rel="next", ' if status == 200 else ""
+        assert response["Link"] == prefix + (
+            '<https://ikisci.org/docs/items>; rel="deprecation"; type="text/html"'
+        )
 
 
 def test_other_operations_send_no_deprecation_headers() -> None:
@@ -63,11 +101,3 @@ def test_other_operations_send_no_deprecation_headers() -> None:
     )
     assert "Deprecation" not in response
     assert "Sunset" not in response
-
-
-def test_a_sunset_comes_after_the_deprecation() -> None:
-    with pytest.raises(ValueError, match="sunset comes after"):
-        Deprecation(since="0.3", on=date(2027, 3, 1), sunset=date(2027, 3, 1), use="x")
-    assert "Link" not in headers(
-        Deprecation(since="0.3", on=date(2027, 3, 1), sunset=date(2027, 6, 1), use="x")
-    )

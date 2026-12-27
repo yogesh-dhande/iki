@@ -440,6 +440,15 @@ The API lives at `/api/v1` (ADR 0027), described by the OpenAPI document at
 roles, service accounts, teams, projects and project access, entities,
 actions and their runs, and your notifications. Live updates come from `/api/v1/events` (see below).
 
+OpenAPI's `info.version` gives the Iki release. A deprecated operation,
+parameter or field has `deprecated: true`, `x-iki-deprecated-since` and
+`x-iki-use` (the replacement). The form stays through the end of the first
+LTS line carrying that notice ([ADR 0411](../docs/adr/0411-deprecated-interfaces-stay-through-an-lts-line.md)).
+A deprecated operation sends `Deprecation` with its release date, `Link`
+when it has a guide, and `Sunset` once the retaining line's support end
+is known. The TypeScript SDK's `createIkiClient({ onDeprecated })` calls
+the hook with the method, path template and those three headers.
+
 - **Authentication:** an OAuth access token (`Authorization: Bearer ...`),
   or the browser session with the CSRF token (from the page's `csrf-token`
   meta tag) in `X-CSRFToken` for unsafe methods. A token can do what both

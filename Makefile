@@ -137,6 +137,7 @@ test-contracts: ## Run the light CI contract tests (run make test-wasm first)
 	  server/tests/test_calculations.py::test_calculated_protein_properties_are_read_from_each_saved_revision \
 	  server/tests/test_preflight_candidate.py \
 	  server/tests/test_problems.py \
+	  server/tests/test_openapi_compat.py server/tests/test_deprecation.py \
 	  server/tests/test_web_app.py::test_the_published_openapi_document_is_current \
 	  server/tests/test_web_app.py::test_the_worker_protocol_document_is_current \
 	  server/tests/test_web_app.py::test_every_page_the_app_routes_loads_it \
@@ -180,6 +181,7 @@ core: ## Regenerate the core plugin's app and migrations and the file format ref
 .PHONY: client
 client: ## Regenerate the API clients (TypeScript, and the Python SDK's types) from the OpenAPI document
 	scripts/openapi.sh > web/packages/sdk/openapi.json
+	uv run python server/tests/openapi_compat.py
 	$(PNPM) --filter @ikisci/sdk generate
 	uv run python -m iki_codegen.sdk web/packages/sdk/openapi.json > sdk/python/src/iki/schema.py
 

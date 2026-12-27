@@ -21,6 +21,7 @@ import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from functools import cache
 from importlib import resources
 from pathlib import Path
@@ -51,6 +52,8 @@ class Anchor:
     #: Whether this minor release starts an LTS line (ADR 0394). Its point releases are
     #: the line's, and a release of the line upgrades directly to the next line's.
     lts: bool = False
+    #: Publication freezes the minor release and its API contract.
+    released_on: date | None = None
 
     @property
     def version(self) -> str:
@@ -83,7 +86,13 @@ def _committed() -> tuple[Anchor, ...]:
             'line ("lts": true or false).'
         )
     return tuple(
-        Anchor(_release(row["release"]), row["migration"], dict(row["after"]), row["lts"])
+        Anchor(
+            _release(row["release"]),
+            row["migration"],
+            dict(row["after"]),
+            row["lts"],
+            date.fromisoformat(row["released_on"]) if "released_on" in row else None,
+        )
         for row in rows
     )
 

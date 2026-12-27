@@ -9,6 +9,7 @@ import os
 import platform
 import re
 import time
+import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal
@@ -147,7 +148,12 @@ if TYPE_CHECKING:
         WorkItemOut,
     )
 
-__all__ = ["Client", "Results", "Walk"]
+__all__ = ["ApiDeprecationWarning", "Client", "Results", "Walk"]
+
+
+class ApiDeprecationWarning(DeprecationWarning):
+    """The server marks this operation deprecated in its OpenAPI document."""
+
 
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 #: Runs in these states have ended.
@@ -379,6 +385,15 @@ class Client:
                 method, "/api/v1" + path, params=query, json=json, headers=sent
             )
             response = self._http.send(request, stream=stream)
+            if "Deprecation" in response.headers:
+                message = f"{method} {request.url.path} is deprecated."
+                if sunset := response.headers.get("Sunset"):
+                    message += f" Support ends {sunset!r}."
+                warnings.warn(
+                    f"{message} See x-iki-use in /api/v1/openapi.json for the replacement.",
+                    ApiDeprecationWarning,
+                    stacklevel=2,
+                )
             if response.status_code == 401 and not renewed and self._credentials is not None:
                 response.close()
                 self._access_token(renew=True)

@@ -41,6 +41,27 @@ const PROBLEM = {
 };
 
 describe("createIkiClient", () => {
+  it("reports a deprecated operation and preserves its response", async () => {
+    const onDeprecated = vi.fn();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ items: [] }, { headers: { Deprecation: "@1803859200" } }),
+      )
+      .mockResolvedValueOnce(Response.json({ items: [] }));
+    const client = createIkiClient({ baseUrl: BASE, onDeprecated, fetch });
+    expect((await client.GET("/api/v1/projects")).data).toEqual({ items: [] });
+    await client.GET("/api/v1/projects");
+    expect(onDeprecated).toHaveBeenCalledTimes(1);
+    expect(onDeprecated).toHaveBeenCalledWith({
+      method: "GET",
+      path: "/api/v1/projects",
+      deprecation: "@1803859200",
+      sunset: null,
+      link: null,
+    });
+  });
+
   it("sends the CSRF token on unsafe methods only, with the session", async () => {
     const { requests, fetch } = recorder({ items: [], next_cursor: null });
     const iki = createIkiClient({ baseUrl: "https://iki.test", csrfToken: () => "tok", fetch });

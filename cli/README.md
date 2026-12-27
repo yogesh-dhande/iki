@@ -9,6 +9,11 @@ The `iki` command-line tool for plugin authors and deployments: the
 `iki plugin` commands `validate`, `build`, `makemigrations`, `preflight` and `test`,
 `iki bundle verify`, `iki deploy build`, and `iki starter` for a project's review setup.
 
+A deprecated command or option stays through the end of the first LTS
+line that includes its deprecation. Command help names the replacement.
+The CLI prints API deprecation warnings on standard error so scripts can
+keep reading JSON from standard output.
+
 ## `iki starter`
 
 Use `iki starter list --project "$SERVICE"` to see the installed starters and the
