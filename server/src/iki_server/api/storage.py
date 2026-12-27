@@ -641,8 +641,17 @@ def move(request: HttpRequest, payload: MovesIn) -> dict[str, Any]:
         ) from None
     except Invalid as error:
         raise _invalid(error) from None
+    return _moved(me, events)
+
+
+def _moved(me: User, events: Sequence[Event]) -> dict[str, Any]:
     ends = {x for e in events for x in (e.entity_id, e.from_container_id, e.to_container_id) if x}
     refs = _refs(me, ends)
+    if any(
+        e.entity_id not in refs or (e.to_container_id and e.to_container_id not in refs)
+        for e in events
+    ):
+        raise Problem(404)
     kept = storage.shapes(ends)
     items: list[dict[str, Any]] = []
     for e in events:

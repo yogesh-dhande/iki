@@ -938,9 +938,9 @@ def test_qa_signs_the_reviewed_revision_and_the_requester_receives_it(
     assert delivered["values"] == requester.get(f"/entities/{ref}").json()["values"]
     assert delivered["values"]["purity"] == 97.5
     # This fixture allows a manual return to draft. The completed release freezes it.
-    refused = problem(state(lab, "tech", ref, "review", "draft"), 409, "refused")
+    refused = problem(state(lab, "tech", ref, "review", "draft"), 409, "locked")
     assert "released" in refused["detail"]
-    problem(change(lab, "tech", ref, {"purity": 80}), 409, "refused")
+    problem(change(lab, "tech", ref, {"purity": 80}), 409, "locked")
     assert requester.get(f"/entities/{ref}").json()["revision"] == receipt["released_revision"]
     options = lab.api("tech").get(f"/entities/{ref}").json()["can"]
     assert not options["edit"]

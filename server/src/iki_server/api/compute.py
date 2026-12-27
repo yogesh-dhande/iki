@@ -328,7 +328,7 @@ class WorkerRegistrationOut(Schema):
 
 
 class WorkerRegistrationCreatedOut(WorkerRegistrationOut):
-    token: str = Field(description="Shown once. Give it to the tier's workers as a secret.")
+    token: str | None = Field(description="Shown once. Null on a replay.")
 
 
 def _teams_out(teams: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - prefetched teams

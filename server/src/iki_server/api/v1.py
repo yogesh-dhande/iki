@@ -35,6 +35,7 @@ from iki_server.api import (
     folders,
     graph,
     helm,
+    idempotency,
     inspection,
     instrument_collection,
     lists,
@@ -55,6 +56,7 @@ from iki_server.api import (
     record_pages,
     recovery,
     registries,
+    replays,
     request_lines,
     requests,
     review_compositions,
@@ -100,6 +102,7 @@ class _Api(NinjaAPI):
     ) -> OpenAPISchema:
         schema = super().get_openapi_schema(path_prefix=path_prefix, path_params=path_params)
         deprecation.document_parameters(schema)
+        idempotency.document(schema, replays.CREATIONS)
         documented(schema)
         webhooks.document(schema)
         return schema
@@ -185,6 +188,7 @@ for module in (
     webhooks,
 ):
     strict_queries(module.router)
+    idempotency.install(module.router, replays.CREATIONS)
     api.add_router("", module.router)
 
 

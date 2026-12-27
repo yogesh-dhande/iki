@@ -1,7 +1,7 @@
 """Bench work done from a notebook entry's step (ADR 0335): what each step did.
 
 The work itself is the ordinary operation, a draw or a run, sent with a ``step`` that names
-the entry, the step's block and an idempotency key (:class:`NotebookStepIn`)."""
+the entry and the step's block (:class:`NotebookStepIn`)."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def step_of(user: User, given: NotebookStepIn) -> notebook_steps.Step:
         entry = None
     if entry is None or not notebooks.is_entry(entry.type):
         raise Invalid({"step/entry": ["isn't a notebook entry you can read."]})
-    return notebook_steps.Step(entry, given.block_id, given.idempotency_key)
+    return notebook_steps.Step(entry, given.block_id)
 
 
 class StepWorkDrawOut(Schema):

@@ -80,17 +80,24 @@ def bench_entry(world: World) -> tuple[dict[str, Any], list[str]]:
     return entry, steps
 
 
-def given_step(entry: dict[str, Any], block: str, key: str) -> dict[str, Any]:
-    return {"entry": entry["hrid"], "block_id": block, "idempotency_key": key}
+def given_step(entry: dict[str, Any], block: str) -> dict[str, Any]:
+    return {"entry": entry["hrid"], "block_id": block}
 
 
 def draw(
-    world: World, record: dict[str, Any], step_in: dict[str, Any], who: str = "editor", **kw: Any
+    world: World,
+    record: dict[str, Any],
+    step_in: dict[str, Any],
+    who: str = "editor",
+    *,
+    key: str | None = None,
+    **kw: Any,
 ) -> Any:
     return api(world, who).post(
         f"/entities/{record['id']}/amount/draw",
         {"amount": {"value": "10", "unit": "uL"}, "reason": "Lysate for the assay", **kw}
         | {"step": step_in},
+        headers={"Idempotency-Key": key or str(uuid4())},
     )
 
 
@@ -99,8 +106,8 @@ def test_a_draw_for_a_step_is_recorded_once_whatever_its_retries(world: World) -
     lysate = sample(world, "ABL1 lysate", {"value": "100", "unit": "uL"})
     key = str(uuid4())
 
-    first = response(draw(world, lysate, given_step(entry, thaw, key)))
-    retried = response(draw(world, lysate, given_step(entry, thaw, key)))
+    first = response(draw(world, lysate, given_step(entry, thaw), key=key))
+    retried = response(draw(world, lysate, given_step(entry, thaw), key=key))
     assert retried["movement"]["id"] == first["movement"]["id"]
     assert first["movement"]["used_in"] == entry["id"]
     assert Movement.objects.filter(entity_id=lysate["id"], kind="drawn").count() == 1
@@ -115,28 +122,18 @@ def test_a_draw_for_a_step_is_recorded_once_whatever_its_retries(world: World) -
     (receipt,) = values["material_draws"]
     assert receipt["step"] == thaw and receipt["movement"] == first["movement"]["id"]
 
-    # The key is the step's piece of work: another step, record or kind of work can't take
-    # it, and a new key is new work.
+    # The key binds the step and the record being drawn from.
     for wrong in (
-        draw(world, lysate, given_step(entry, assay, key)),
+        draw(world, lysate, given_step(entry, assay), key=key),
         draw(
             world,
             sample(world, "Other", {"value": "5", "unit": "uL"}),
-            given_step(entry, thaw, key),
-        ),
-        api(world).post(
-            f"/actions/{COMPUTE}/runs",
-            {
-                "project": str(world.project.pk),
-                "inputs": {"protein": protein(api(world), world.project)["id"]},
-                "step": given_step(entry, thaw, key),
-            },
+            given_step(entry, thaw),
+            key=key,
         ),
     ):
-        assert "#/step/idempotency_key" in {
-            e["pointer"] for e in problem(wrong, 422, "validation_failed")["errors"]
-        }
-    response(draw(world, lysate, given_step(entry, thaw, str(uuid4()))))
+        problem(wrong, 422, "idempotency_key_reused")
+    response(draw(world, lysate, given_step(entry, thaw)))
     assert Amount.objects.get(entity_id=lysate["id"]).value == Decimal(80)
 
     listed = response(api(world, "viewer").get(f"/notebook-entries/{entry['id']}/step-work"))
@@ -154,10 +151,19 @@ def test_a_run_launched_from_a_step_is_recorded_once(world: World) -> None:
     body = {
         "project": str(world.project.pk),
         "inputs": {"protein": made["id"]},
-        "step": given_step(entry, assay, key),
+        "step": given_step(entry, assay),
     }
-    first = response(api(world).post(f"/actions/{COMPUTE}/runs", body), 201)
-    retried = response(api(world).post(f"/actions/{COMPUTE}/runs", body), 201)
+    unknown = {**body, "step": {**given_step(entry, assay), "idempotency_key": key}}
+    refused = problem(
+        api(world).post(f"/actions/{COMPUTE}/runs", unknown), 422, "validation_failed"
+    )
+    assert refused["errors"][0]["pointer"] == "#/step/idempotency_key"
+    first = response(
+        api(world).post(f"/actions/{COMPUTE}/runs", body, headers={"Idempotency-Key": key}), 201
+    )
+    retried = response(
+        api(world).post(f"/actions/{COMPUTE}/runs", body, headers={"Idempotency-Key": key}), 201
+    )
     assert retried["id"] == first["id"]
     assert ActionRun.objects.filter(action=COMPUTE).count() == 1
 
@@ -165,10 +171,16 @@ def test_a_run_launched_from_a_step_is_recorded_once(world: World) -> None:
         "project": str(world.project.pk),
         "each": "protein",
         "entities": [made["id"], protein(api(world), world.project, "src")["id"]],
-        "step": given_step(entry, assay, str(uuid4())),
+        "step": given_step(entry, assay),
     }
-    launched = response(api(world).post(f"/actions/{COMPUTE}/runs/batch", batch), 201)
-    again = response(api(world).post(f"/actions/{COMPUTE}/runs/batch", batch), 201)
+    launched = response(
+        api(world).post(f"/actions/{COMPUTE}/runs/batch", batch, headers={"Idempotency-Key": key}),
+        201,
+    )
+    again = response(
+        api(world).post(f"/actions/{COMPUTE}/runs/batch", batch, headers={"Idempotency-Key": key}),
+        201,
+    )
     assert again["batch"]["id"] == launched["batch"]["id"]
     assert [r["id"] for r in again["runs"]] == [r["id"] for r in launched["runs"]]
     assert RunBatch.objects.count() == 1 and ActionRun.objects.count() == 3
@@ -186,7 +198,7 @@ def test_a_run_launched_from_a_step_is_recorded_once(world: World) -> None:
     ProjectMembership.objects.create(
         project=elsewhere, user=world.users["editor"], role=ProjectRole.EDITOR
     )
-    moved = {**body, "project": str(elsewhere.pk), "step": given_step(entry, thaw, str(uuid4()))}
+    moved = {**body, "project": str(elsewhere.pk), "step": given_step(entry, thaw)}
     refused = problem(api(world).post(f"/actions/{COMPUTE}/runs", moved), 422, "validation_failed")
     assert {e["pointer"] for e in refused["errors"]} == {"#/step/entry"}
     assert ActionRun.objects.count() == 3
@@ -198,23 +210,23 @@ def test_work_is_recorded_only_from_a_step_its_editors_can_change(world: World) 
     prose_block = next(b["block_id"] for b in entry["values"]["body"] if b["kind"] != "step")
 
     not_a_step = problem(
-        draw(world, lysate, given_step(entry, prose_block, str(uuid4()))), 422, "validation_failed"
+        draw(world, lysate, given_step(entry, prose_block)), 422, "validation_failed"
     )
     assert {e["pointer"] for e in not_a_step["errors"]} == {"#/step/block_id"}
-    unknown = {"entry": "NBK-999999", "block_id": thaw, "idempotency_key": str(uuid4())}
+    unknown = {"entry": "NBK-999999", "block_id": thaw}
     assert {
         e["pointer"]
         for e in problem(draw(world, lysate, unknown), 422, "validation_failed")["errors"]
     } == {"#/step/entry"}
     # A Viewer of the project can't draw into its entry; nor an outsider read what it did.
-    assert draw(world, lysate, given_step(entry, thaw, str(uuid4())), "viewer").status_code == 403
+    assert draw(world, lysate, given_step(entry, thaw), "viewer").status_code == 403
     assert (
         api(world, "outsider").get(f"/notebook-entries/{entry['id']}/step-work").status_code == 404
     )
 
     # Once its review locks it, work is no longer recorded against it.
     Entity.objects.filter(pk=entry["id"]).update(locked_by=["review"])
-    locked = draw(world, lysate, given_step(entry, thaw, str(uuid4())))
+    locked = draw(world, lysate, given_step(entry, thaw))
     assert locked.status_code == 409, locked.content
     assert not Movement.objects.filter(entity_id=lysate["id"], kind="drawn").exists()
     assert not NotebookStepWork.objects.exists()
@@ -231,14 +243,17 @@ def test_the_same_key_sent_twice_at_once_draws_once() -> None:
     def attempt(_: int) -> str:
         try:
             meet.wait()
-            return str(
-                response(draw(world, lysate, given_step(entry, thaw, key)))["movement"]["id"]
-            )
+            answer = draw(world, lysate, given_step(entry, thaw), key=key)
+            if answer.status_code == 409:
+                problem(answer, 409, "in_progress")
+                return "in_progress"
+            return str(response(answer)["movement"]["id"])
         finally:
             connection.close()
 
     with ThreadPoolExecutor(2) as pool:
         ids = set(pool.map(attempt, range(2)))
+    ids.discard("in_progress")
     assert len(ids) == 1
     assert Movement.objects.filter(entity_id=lysate["id"], kind="drawn").count() == 1
     assert Amount.objects.get(entity_id=lysate["id"]).value == Decimal(90)
@@ -264,6 +279,7 @@ def send(
     to: Any,
     who: str = "editor",
     samples: list[str] | None = None,
+    key: str | None = None,
 ) -> Any:
     body: dict[str, Any] = {
         "type": ASK,
@@ -275,7 +291,7 @@ def send(
         body["step"] = step_in
     if to is not None:
         body["send_to"] = str(to.pk)
-    return api(world, who).post("/entities", body)
+    return api(world, who).post("/entities", body, headers={"Idempotency-Key": key or str(uuid4())})
 
 
 def test_samples_sent_from_a_step_make_one_request_whatever_the_retries(world: World) -> None:
@@ -285,7 +301,7 @@ def test_samples_sent_from_a_step_make_one_request_whatever_the_retries(world: W
     named = [s["id"] for s in lysates]
     key = str(uuid4())
 
-    first = send(world, given_step(entry, assay, key), service, samples=named)
+    first = send(world, given_step(entry, assay), service, samples=named, key=key)
     assert first.status_code == 201, first.content
     made = first.json()
     assert made["reused"] is False
@@ -293,9 +309,9 @@ def test_samples_sent_from_a_step_make_one_request_whatever_the_retries(world: W
     assert sent.service_id == service.pk
     assert RequestLine.objects.filter(request=sent).count() == 2
     # Sent again after a lost answer: the same request, sent once.
-    again = send(world, given_step(entry, assay, key), service, samples=named)
-    assert again.status_code == 200, again.content
-    assert (again.json()["id"], again.json()["reused"]) == (made["id"], True)
+    again = send(world, given_step(entry, assay), service, samples=named, key=key)
+    assert again.status_code == 201 and again["Idempotent-Replayed"] == "true", again.content
+    assert (again.json()["id"], again.json()["reused"]) == (made["id"], False)
     assert Entity.objects.filter(type=ASK).count() == 1
     assert Request.objects.count() == 1
     (work,) = NotebookStepWork.objects.filter(entity_id=entry["id"])
@@ -326,21 +342,21 @@ def test_a_request_from_a_step_is_refused_whole(world: World) -> None:
         return {e["pointer"] for e in problem(answer, 422, "validation_failed")["errors"]}
 
     assert pointers(send(world, None, service, samples=[lysate["id"]])) == {"#/step"}
-    assert pointers(send(world, given_step(entry, thaw, str(uuid4())), None)) == {"#/send_to"}
+    assert pointers(send(world, given_step(entry, thaw), None)) == {"#/send_to"}
     not_a_request = api(world).post(
         "/entities",
         {
             "type": "acme/protein.Sample",
             "project": str(world.project.pk),
             "values": {"label": "S-9"},
-            "step": given_step(entry, thaw, str(uuid4())),
+            "step": given_step(entry, thaw),
             "send_to": str(service.pk),
         },
     )
     assert pointers(not_a_request) == {"#/type"}
     # A project that doesn't take it answers as one that doesn't exist; nothing is made.
     nowhere = Project.objects.create(team=world.team, name="Histology")
-    problem(send(world, given_step(entry, thaw, str(uuid4())), nowhere), 404, "not_found")
-    problem(send(world, given_step(entry, thaw, str(uuid4())), service, "viewer"), 403, "forbidden")
+    problem(send(world, given_step(entry, thaw), nowhere), 404, "not_found")
+    problem(send(world, given_step(entry, thaw), service, "viewer"), 403, "forbidden")
     assert not Entity.objects.filter(type=ASK).exists()
     assert not NotebookStepWork.objects.exists()

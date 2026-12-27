@@ -637,6 +637,69 @@
         "title": "AliquotsOut",
         "type": "object"
       },
+      "AlreadyExistsProblem": {
+        "description": "`already_exists` (409): The name is taken. When visible, existing identifies the object.",
+        "properties": {
+          "code": {
+            "enum": [
+              "already_exists"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, for people.",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "existing": {
+            "properties": {
+              "hrid": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "request_id": {
+            "description": "The request's ID, which helps an administrator find it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "enum": [
+              409
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The HTTP status's phrase.",
+            "type": "string"
+          },
+          "type": {
+            "description": "`about:blank`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail"
+        ],
+        "type": "object"
+      },
       "AmountIn": {
         "additionalProperties": false,
         "properties": {
@@ -10593,7 +10656,7 @@
                 "type": "null"
               }
             ],
-            "description": "For a request (ADR 0132) made from a notebook entry's step (ADR 0335): it's made in the entry's project and sent to `send_to` at once, and recorded against the step. A retry with the same key answers 200 with the request already sent, and `reused`."
+            "description": "For a request (ADR 0132) made from a notebook entry's step (ADR 0335): it's made in the entry's project and sent to `send_to` at once, and recorded against the step. Retry with the same Idempotency-Key to read the sent request."
           },
           "type": {
             "description": "Qualified, such as iki/dna.DNASequence.",
@@ -19975,6 +20038,54 @@
         "title": "HookUserEvent",
         "type": "object"
       },
+      "IdempotencyKeyReusedProblem": {
+        "description": "`idempotency_key_reused` (422): This Idempotency-Key already names another request.",
+        "properties": {
+          "code": {
+            "enum": [
+              "idempotency_key_reused"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, for people.",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "description": "The request's ID, which helps an administrator find it.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "enum": [
+              422
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The HTTP status's phrase.",
+            "type": "string"
+          },
+          "type": {
+            "description": "`about:blank`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code",
+          "detail"
+        ],
+        "type": "object"
+      },
       "IdentityBasis": {
         "enum": [
           "record_link",
@@ -26687,18 +26798,6 @@
             "title": "Edit",
             "type": "integer"
           },
-          "idempotency_key": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Idempotency Key"
-          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/NotebookCaptureRowOut"
@@ -26721,7 +26820,6 @@
         },
         "required": [
           "submission_id",
-          "idempotency_key",
           "complete",
           "edit",
           "rows"
@@ -26894,12 +26992,6 @@
             "title": "Edit",
             "type": "integer"
           },
-          "idempotency_key": {
-            "description": "Generate once for this table submission. Reuse it after a timeout or when resuming after fixing failed rows.",
-            "format": "uuid",
-            "title": "Idempotency Key",
-            "type": "string"
-          },
           "reason": {
             "default": "",
             "maxLength": 2000,
@@ -26909,8 +27001,7 @@
           }
         },
         "required": [
-          "edit",
-          "idempotency_key"
+          "edit"
         ],
         "title": "NotebookCaptureSubmitIn",
         "type": "object"
@@ -29580,7 +29671,7 @@
       },
       "NotebookStepIn": {
         "additionalProperties": false,
-        "description": "The step of a notebook entry this work is done from (ADR 0335). Iki records the work\nagainst the step once per key: send the same key to retry the same work after a\ntimeout, and it's found rather than done again. A new piece of work needs a new key.",
+        "description": "The step this work belongs to (ADR 0335). Retry the same submission with the same\nIdempotency-Key header within 24 hours. A new piece of work needs a new key.",
         "properties": {
           "block_id": {
             "description": "The step block's ID in the entry's document.",
@@ -29593,18 +29684,11 @@
             "maxLength": 64,
             "title": "Entry",
             "type": "string"
-          },
-          "idempotency_key": {
-            "description": "Chosen by the client for this piece of work, such as a random UUID.",
-            "format": "uuid",
-            "title": "Idempotency Key",
-            "type": "string"
           }
         },
         "required": [
           "entry",
-          "block_id",
-          "idempotency_key"
+          "block_id"
         ],
         "title": "NotebookStepIn",
         "type": "object"
@@ -38525,7 +38609,7 @@
         "type": "object"
       },
       "Plain409Problem": {
-        "description": "A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `review_composition_changed`: Someone changed how the type's records are reviewed here since the draft was read: read the current stages, then save again (ADR 0370).; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
+        "description": "A 409 problem that carries no more members: `amendment_exists`: This released version already has an amendment.; `deployment_read_only`: The deployment is in read-only mode.; `deployment_recovery_mode`: The deployment is in recovery mode.; `worker_fleet_full`: The approved self-hosted worker limit has been reached.; `conflict`: It conflicts with what's recorded now.; `in_progress`: This request is running. Retry with the same Idempotency-Key.; `already_done`: The requested change has already been made.; `locked`: The record's state locks it against this change.; `archived`: Restore the archived record before changing it.; `review_assignment_changed`: The assignment version is stale. Read it again before changing it.; `review_composition_changed`: Someone changed how the type's records are reviewed here since the draft was read: read the current stages, then save again (ADR 0370).; `reviewer_ineligible`: This person cannot sign the stage. Refresh the eligible reviewer list.; `signatures_required`: The state needs signatures it doesn't have yet.; `already_on_hold`: The record is on hold already (ADR 0321): its hold is lifted before another.; `not_on_hold`: The record isn't on hold, so there's no hold to lift.; `artifact_not_kept`: The artifact didn't finish uploading.; `file_scanning`: The file is being scanned: try again after `Retry-After`.; `file_quarantined`: The scanner found malware in the file, so it's held.; `file_not_scanned`: The scanner couldn't inspect the file, so it's held.; `scan_unavailable`: The scan can't be used here, as `detail` says.; `roster_plan_changed`: What the roster change does to the person's access changed since it was previewed, and nothing changed: preview it again, then confirm.; `stale_plan`: The bundle's import plan changed since it was made: plan again.; `preflight_unavailable`: The upgrade's preflight can't run now.",
         "properties": {
           "code": {
             "enum": [
@@ -38534,6 +38618,10 @@
               "deployment_recovery_mode",
               "worker_fleet_full",
               "conflict",
+              "in_progress",
+              "already_done",
+              "locked",
+              "archived",
               "review_assignment_changed",
               "review_composition_changed",
               "reviewer_ineligible",
@@ -39565,8 +39653,11 @@
         "description": "An RFC 9457 problem: how every error is described (ADR 0027). `code` is stable, for programs, and says which members it carries (ADR 0290); `detail` is for people.",
         "discriminator": {
           "mapping": {
+            "already_done": "#/components/schemas/Plain409Problem",
+            "already_exists": "#/components/schemas/AlreadyExistsProblem",
             "already_on_hold": "#/components/schemas/Plain409Problem",
             "amendment_exists": "#/components/schemas/Plain409Problem",
+            "archived": "#/components/schemas/Plain409Problem",
             "artifact_deleted": "#/components/schemas/Plain410Problem",
             "artifact_not_kept": "#/components/schemas/Plain409Problem",
             "bad_request": "#/components/schemas/Plain400Problem",
@@ -39589,12 +39680,15 @@
             "helm_unavailable": "#/components/schemas/Plain503Problem",
             "hold_reason_required": "#/components/schemas/HoldReasonRequiredProblem",
             "hold_role_required": "#/components/schemas/HoldRoleRequiredProblem",
+            "idempotency_key_reused": "#/components/schemas/IdempotencyKeyReusedProblem",
+            "in_progress": "#/components/schemas/Plain409Problem",
             "inputs_outside_project": "#/components/schemas/InputsOutsideProjectProblem",
             "insufficient_scope": "#/components/schemas/Plain403Problem",
             "internal_error": "#/components/schemas/Plain500Problem",
             "invalid_json": "#/components/schemas/Plain400Problem",
             "invalid_manifest": "#/components/schemas/Plain422Problem",
             "invalid_token": "#/components/schemas/Plain401Problem",
+            "locked": "#/components/schemas/Plain409Problem",
             "method_not_allowed": "#/components/schemas/Plain405Problem",
             "moves_plan_changed": "#/components/schemas/MovesPlanChangedProblem",
             "no_data": "#/components/schemas/Plain404Problem",
@@ -39706,6 +39800,12 @@
           },
           {
             "$ref": "#/components/schemas/StaleNotebookDraftProblem"
+          },
+          {
+            "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/AlreadyExistsProblem"
           },
           {
             "$ref": "#/components/schemas/RefusedProblem"
@@ -39883,8 +39983,11 @@
         "description": "A 409 problem: one of these codes.",
         "discriminator": {
           "mapping": {
+            "already_done": "#/components/schemas/Plain409Problem",
+            "already_exists": "#/components/schemas/AlreadyExistsProblem",
             "already_on_hold": "#/components/schemas/Plain409Problem",
             "amendment_exists": "#/components/schemas/Plain409Problem",
+            "archived": "#/components/schemas/Plain409Problem",
             "artifact_not_kept": "#/components/schemas/Plain409Problem",
             "choose_project": "#/components/schemas/ChooseProjectProblem",
             "conflict": "#/components/schemas/Plain409Problem",
@@ -39896,7 +39999,9 @@
             "file_quarantined": "#/components/schemas/Plain409Problem",
             "file_scanning": "#/components/schemas/Plain409Problem",
             "guard_refused": "#/components/schemas/GuardRefusedProblem",
+            "in_progress": "#/components/schemas/Plain409Problem",
             "inputs_outside_project": "#/components/schemas/InputsOutsideProjectProblem",
+            "locked": "#/components/schemas/Plain409Problem",
             "moves_plan_changed": "#/components/schemas/MovesPlanChangedProblem",
             "not_on_hold": "#/components/schemas/Plain409Problem",
             "output_review_unready": "#/components/schemas/OutputReviewUnreadyProblem",
@@ -39927,6 +40032,9 @@
           },
           {
             "$ref": "#/components/schemas/StaleNotebookDraftProblem"
+          },
+          {
+            "$ref": "#/components/schemas/AlreadyExistsProblem"
           },
           {
             "$ref": "#/components/schemas/RefusedProblem"
@@ -40044,6 +40152,7 @@
             "component_misdeclared": "#/components/schemas/Plain422Problem",
             "hold_reason_required": "#/components/schemas/HoldReasonRequiredProblem",
             "hold_role_required": "#/components/schemas/HoldRoleRequiredProblem",
+            "idempotency_key_reused": "#/components/schemas/IdempotencyKeyReusedProblem",
             "invalid_manifest": "#/components/schemas/Plain422Problem",
             "not_shown_here": "#/components/schemas/Plain422Problem",
             "notebook_reason_required": "#/components/schemas/NotebookReasonRequiredProblem",
@@ -40063,6 +40172,9 @@
           },
           {
             "$ref": "#/components/schemas/NotebookReasonRequiredProblem"
+          },
+          {
+            "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
           },
           {
             "$ref": "#/components/schemas/Plain422Problem"
@@ -64024,9 +64136,16 @@
             "type": "string"
           },
           "secret": {
-            "description": "The signing secret (Standard Webhooks, whsec_…). Shown only now: store it in your receiver.",
-            "title": "Secret",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The signing secret (Standard Webhooks, whsec_…). Store it in your receiver. Iki shows it once and returns null on replay.",
+            "title": "Secret"
           },
           "url": {
             "title": "Url",
@@ -65132,9 +65251,16 @@
             "type": "string"
           },
           "token": {
-            "description": "Shown once. Give it to the tier's workers as a secret.",
-            "title": "Token",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shown once. Null on a replay.",
+            "title": "Token"
           },
           "workers": {
             "description": "Workers registered with it and not revoked.",
@@ -67063,6 +67189,16 @@
               "title": "Name",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -67084,7 +67220,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -67202,6 +67346,16 @@
               "title": "Name",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -67223,7 +67377,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -67590,7 +67752,18 @@
       "post": {
         "description": "An app to open and look at before saving it, checked as saving it would be. Only\nyou can open it, for a day; nothing is recorded. Open it at\n``/projects/{slug}/apps/drafts/{id}``.",
         "operationId": "create_app_draft",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -67610,7 +67783,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -68746,7 +68927,18 @@
       "post": {
         "description": "Keep the search (a dynamic collection), or the members it finds for you now, in its\norder (a fixed list). Either way it's checked as you.",
         "operationId": "create_collection",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -68766,7 +68958,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -68920,6 +69120,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -68991,6 +69197,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -69241,6 +69453,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -69386,6 +69604,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -69457,6 +69681,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -69675,6 +69905,16 @@
               "title": "Thread Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -69702,6 +69942,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -69869,6 +70115,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -69940,6 +70192,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -70071,6 +70329,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -70142,6 +70406,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -70745,7 +71015,18 @@
       "post": {
         "description": "One per scope: the organization, a team or a project. It's in the currency of the\ndeployment's prices. Enforcing it stops new container and VM runs once it's spent; runs\nalready going finish.",
         "operationId": "create_budget",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -70765,7 +71046,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -71984,7 +72273,18 @@
       "post": {
         "description": "One per scope and tier. Lowering a limit doesn't stop what's running or cancel what's\nwaiting; it holds back what's next.",
         "operationId": "create_quota",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -72004,7 +72304,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -72484,7 +72792,18 @@
       "post": {
         "description": "A token for the teams' machines. Each machine that registers with it waits for a\nCompute admin other than you to compare its fingerprint and approve it.",
         "operationId": "create_registration",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -72504,7 +72823,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -73048,7 +73375,18 @@
       "post": {
         "description": "One build for each place the environment's runs go. Each waits for another Compute\nadmin's approval if its setup asks for it, and is queued otherwise. 409 while one is\nstill going there.",
         "operationId": "create_setup",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -73072,7 +73410,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -73290,6 +73636,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -73301,7 +73657,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -74574,7 +74938,18 @@
       },
       "post": {
         "operationId": "create_worker_federation",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -74594,7 +74969,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -76320,7 +76703,18 @@
       "post": {
         "description": "For a type with an identity, this registers it in the project's registry (ADR\n0115): a new registry entry (201, ``registered``), or the one there is, whoever\nregistered it (201), of which the project gets its own record. If the project has a\nrecord of it already, that's returned as it is (200, ``reused``). Values of the entry's\nthat it has already are kept; a fact given with another value is refused. With a\nfolder, it's filed there in the same transaction.",
         "operationId": "create_entity",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -76340,7 +76734,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "201": {
             "content": {
@@ -76350,7 +76752,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -76529,6 +76939,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -77347,6 +77763,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -77494,6 +77916,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -77565,6 +77993,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -77641,6 +78075,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -77662,7 +78106,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -77797,6 +78249,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -77934,6 +78392,16 @@
               "description": "`*` when nothing was recorded yet, in place of If-Match.",
               "title": "If-None-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -77961,6 +78429,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -78033,6 +78507,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -78109,6 +78589,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -78130,7 +78620,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -78390,6 +78888,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -78411,7 +78919,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -79355,6 +79871,16 @@
               ],
               "title": "Project"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -79382,6 +79908,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -80682,6 +81214,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -80709,6 +81251,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -80781,6 +81329,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -80920,6 +81474,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -80991,6 +81551,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -81140,6 +81706,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -81211,6 +81783,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -81907,6 +82485,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -81978,6 +82562,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -83509,6 +84099,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -83520,7 +84120,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -84475,6 +85083,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -85376,6 +85990,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -85397,7 +86021,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -85467,6 +86099,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -85615,6 +86253,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -85686,6 +86330,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -85797,6 +86447,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -85824,6 +86484,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -85896,6 +86562,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -86018,6 +86690,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -86089,6 +86767,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -86981,7 +87665,18 @@
       "post": {
         "description": "Records you can read as one file of a format each of their types exports (ADR 0229):\nthose picked, in order, or every one a search finds, up to 10,000. Each is written at\nthe revision it has now, read in one snapshot, so editing one afterwards doesn't change\nthe file. Up to 100 are written at once (201, ready to download); more in the\nbackground (202): read the export until it's ready. You may have three waiting in\nthe background at once, and a project's records ten: past that, it's refused (429)\nuntil one is written. A record the format can't be written for fails it, naming each\nsuch record, so no file holds fewer than asked for. Asking and each download are in\nthe audit log.",
         "operationId": "start_record_export",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -87001,7 +87696,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "202": {
             "content": {
@@ -87011,7 +87714,15 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -87960,6 +88671,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -88104,6 +88821,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -88175,6 +88898,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -88251,6 +88980,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -88272,7 +89011,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "201": {
             "content": {
@@ -88282,7 +89029,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -88717,6 +89472,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -88744,6 +89509,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -88816,6 +89587,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -91329,6 +92106,16 @@
               "title": "Import Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -91350,7 +92137,15 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -91469,6 +92264,16 @@
               "title": "Import Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -91480,7 +92285,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "202": {
             "content": {
@@ -91490,7 +92303,15 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -93420,6 +94241,16 @@
               "description": "A registry you can see, by ID: for its registrars, its lists' curators and Org Admins, who may read none of its projects.",
               "title": "Registry"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -93441,7 +94272,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -93622,6 +94461,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -93814,6 +94659,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -93885,6 +94736,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -94054,6 +94911,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -94125,6 +94988,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -94442,6 +95311,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -94513,6 +95388,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -94682,6 +95563,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -94753,6 +95640,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -94962,6 +95855,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -96037,7 +96936,18 @@
       "post": {
         "description": "Checks the manifest's signature with the key this deployment trusts for where it's\nfrom (IKI_BUNDLE_TRUSTED_KEYS), makes a project for each of its projects in the team (or\nfinds the one an earlier import of it went into), and starts an import of each bundle\n(201). Send each archive's parts, then complete each import: each is planned. Importing\nthe same manifest again resumes it (200). Needs an Org Admin, a member of the team, and a\ntoken's admin scope.",
         "operationId": "import_move",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -96057,7 +96967,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "201": {
             "content": {
@@ -96067,7 +96985,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -96427,6 +97353,16 @@
               "title": "Move Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -96448,7 +97384,15 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -96948,6 +97892,16 @@
               "title": "Move Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -96959,7 +97913,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -97189,7 +98151,18 @@
       "post": {
         "description": "Puts this deployment in read-only mode, naming the move, and writes a whole-project\nbundle of each project but samples in the background (202). Once they're all written,\nthe move's manifest is signed: read the move until it's ready. Needs an Org Admin who\nis the Admin of every project, and a token's admin scope.",
         "operationId": "start_move",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -97209,7 +98182,15 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -97942,6 +98923,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -97969,6 +98960,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -98041,6 +99038,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -98135,6 +99138,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -98162,6 +99175,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -98234,6 +99253,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -98632,6 +99657,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -98703,6 +99734,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -99057,6 +100094,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -99084,6 +100131,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -99156,6 +100209,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -99598,6 +100657,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -99744,6 +100809,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -99815,6 +100886,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -99947,6 +101024,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -100018,6 +101101,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -100510,7 +101599,7 @@
     },
     "/api/v1/notebook-entries/{ref}/result-tables/{block_id}": {
       "get": {
-        "description": "Find the submission key and result revisions after reopening the draft. Pending\nrows have not been captured. Use the check operation to see current problems.",
+        "description": "Find the submission and result revisions after reopening the draft. Pending\nrows have not been captured. Use the check operation to see current problems.",
         "operationId": "get_notebook_result_table",
         "parameters": [
           {
@@ -100630,7 +101719,7 @@
     },
     "/api/v1/notebook-entries/{ref}/result-tables/{block_id}/submit": {
       "post": {
-        "description": "Submit the saved table. Each successful row makes a record and keeps its exact\nresult revision for review. If some rows fail, correct the pending rows in the draft\nand retry with the same idempotency key and the new edit number. Already submitted\nrows keep their records. A completed submission can be replayed with its original\nkey and preconditions. Correct a submitted value through the record's API.",
+        "description": "Submit the saved table. Each successful row makes a record and keeps its exact\nresult revision for review. If some rows fail, correct the pending rows in the draft\nand submit the new edit with a new Idempotency-Key. Already submitted\nrows keep their records. A completed submission can be replayed with its original\nkey and preconditions. Correct a submitted value through the record's API.",
         "operationId": "submit_notebook_result_table",
         "parameters": [
           {
@@ -100669,6 +101758,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -100690,7 +101789,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -100760,6 +101867,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -100984,6 +102097,16 @@
               "title": "Number",
               "type": "integer"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -101005,7 +102128,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -101581,6 +102712,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -101725,6 +102862,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -101796,6 +102939,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -101918,6 +103067,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -101989,6 +103144,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -102065,6 +103226,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -102086,7 +103257,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -102326,7 +103505,18 @@
       "post": {
         "description": "Create the method's catalogue record and its first version's draft, together: if\neither is refused, neither is made. The draft follows the project's chosen protocol\napproval; without one, it's refused (409 `procedure_not_chosen`) and a project Admin\nchooses one in its starters.",
         "operationId": "create_notebook_protocol",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -102346,7 +103536,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -102488,6 +103686,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -102633,6 +103837,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -102704,6 +103914,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -102937,6 +104153,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -102958,7 +104184,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -103367,7 +104601,18 @@
       "post": {
         "description": "Save a reusable document in the owning project's library as a Template manager.",
         "operationId": "create_notebook_template",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -103387,7 +104632,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -103529,6 +104782,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -103674,6 +104933,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -103745,6 +105010,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -103979,6 +105250,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -104006,6 +105287,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -104017,7 +105304,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -104087,6 +105382,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -104440,6 +105741,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -104461,7 +105772,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -105157,6 +106476,16 @@
               "title": "Notification Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -105184,6 +106513,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -105427,6 +106762,16 @@
               "title": "Name",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -105448,7 +106793,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -106279,7 +107632,18 @@
       "post": {
         "description": "Any member of the team can create a project in it, and becomes its Admin.",
         "operationId": "create_project",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -106299,7 +107663,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -106797,6 +108169,16 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -106818,7 +108200,15 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -107107,6 +108497,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -107281,6 +108677,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -107352,6 +108754,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -107492,6 +108900,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -107563,6 +108977,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -107792,6 +109212,16 @@
               "title": "Item Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -107813,7 +109243,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -108071,6 +109509,16 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -108092,7 +109540,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -111015,6 +112471,16 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -111036,7 +112502,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -111734,6 +113208,16 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -111755,7 +113239,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -112015,6 +113507,16 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -112036,7 +113538,15 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -114877,6 +116387,16 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -114898,7 +116418,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -114968,6 +116496,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -115326,6 +116860,16 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -115347,7 +116891,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -116825,6 +118377,16 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -116846,7 +118408,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -117604,6 +119174,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -117749,6 +119325,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -117820,6 +119402,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -117943,6 +119531,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -118014,6 +119608,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -118109,6 +119709,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -118136,6 +119746,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -118208,6 +119824,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -118405,6 +120027,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -118598,6 +120226,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -118794,6 +120428,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -119145,6 +120785,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -119331,6 +120977,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -119407,6 +121059,16 @@
               "title": "Receipt Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -119428,7 +121090,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -119564,6 +121234,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -119712,6 +121388,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -119783,6 +121465,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -119878,6 +121566,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -119905,6 +121603,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -119977,6 +121681,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -120173,6 +121883,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -120410,6 +122126,16 @@
               "title": "Reconciliation Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -120431,7 +122157,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -120501,6 +122235,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -120689,7 +122429,18 @@
       "post": {
         "description": "Pins or copies an object from an approved bucket according to the operator's\nrecovery policy. Iki reads it to learn its SHA-256 and scan it (202). A version with\na completed in-place registration can be reused immediately (201).",
         "operationId": "register_file",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -120709,7 +122460,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "202": {
             "content": {
@@ -120719,7 +122478,15 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -121199,7 +122966,18 @@
       "post": {
         "description": "Org Admins. A separate registry isolates its projects' identities from every other's:\nfor a CRO's client, or a partner program.",
         "operationId": "create_registry",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -121219,7 +122997,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -121966,6 +123752,16 @@
               "title": "Registry Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -121987,7 +123783,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "201": {
             "content": {
@@ -121997,7 +123801,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -123633,6 +125445,16 @@
               "title": "Approval Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -123644,7 +125466,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -125840,6 +127670,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -125861,7 +127701,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -126122,7 +127970,18 @@
       "post": {
         "description": "Checked as you, now. Sharing it with the project takes Editor there.",
         "operationId": "create_saved_search",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -126142,7 +128001,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -126883,7 +128750,18 @@
       "post": {
         "description": "Grant it project roles afterwards, like a person. It gets an address under\nservice-accounts.iki.invalid that project Admins use to add it.",
         "operationId": "create_account",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -126903,7 +128781,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -127336,7 +129222,18 @@
       "post": {
         "description": "Records that the organization certified to the FDA that its electronic signatures\nare the legally binding equivalent of handwritten ones (21 CFR 11.100(c)). Org Admins\nonly, signed in to Iki's web app. Each is kept, and the latest is in force.",
         "operationId": "certify",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -127356,7 +129253,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -128119,6 +130024,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -128210,6 +130121,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -128356,6 +130273,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -128427,6 +130350,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -128522,6 +130451,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -128549,6 +130488,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -128621,6 +130566,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -128716,6 +130667,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -128737,7 +130698,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -128807,6 +130776,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -128902,6 +130877,16 @@
               "description": "The ETag of the revision you read, such as `\"3\"`. Required.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -128919,6 +130904,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -128991,6 +130982,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -129210,6 +131207,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -129369,6 +131372,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -129489,6 +131498,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
               }
             }
           },
@@ -129560,6 +131575,12 @@
                 "description": "Its revision, quoted: `\"7\"`. Send it as If-Match to change it.",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }
@@ -130448,7 +132469,18 @@
       "post": {
         "description": "Each goes back to the position it kept, or to ``to`` and ``position``, in the same\nchange.",
         "operationId": "check_in",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -130468,7 +132500,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -130567,7 +132607,18 @@
       "post": {
         "description": "Each keeps its position, which nothing else can take, until it's checked in. ``to``\nmust be able to read them. Needs Editor in their containers' projects.",
         "operationId": "check_out",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -130587,7 +132638,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -131087,6 +133146,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -131098,7 +133167,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -131207,7 +133284,18 @@
       "post": {
         "description": "Passes a record that's checked out to someone else: whoever has it, or an Editor of\nits container's project, hands it over.",
         "operationId": "hand_over",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -131227,7 +133315,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -131532,7 +133628,18 @@
       "post": {
         "description": "Puts each record in its container, at its position or the next free one, or takes it\nout of storage, as one change with one reason. Any move refused refuses them all (422),\nsaying which and why. ``preview`` answers the plan, with each problem, and changes\nnothing; with its ``plan``, the moves are made only as it showed them (ADR 0207), or\nrefused with 409 ``moves_plan_changed`` and what they'd do now. Needs Editor in the\nproject of each container a record goes into or leaves.",
         "operationId": "move",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -131552,7 +133659,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -132188,7 +134303,18 @@
       },
       "post": {
         "operationId": "create_team",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -132208,7 +134334,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -133638,7 +135772,18 @@
       "post": {
         "description": "Answers with the parts to send. An empty file needs none.",
         "operationId": "start_upload",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -133658,7 +135803,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -134095,6 +136248,16 @@
               "title": "Upload Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -134114,7 +136277,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "202": {
             "content": {
@@ -134132,7 +136303,15 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -136027,7 +138206,18 @@
       },
       "post": {
         "operationId": "create_org_webhook",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -136047,7 +138237,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -136818,6 +139016,16 @@
               "title": "Delivery Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -136829,7 +139037,15 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -136947,6 +139163,16 @@
               "title": "Webhook Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -136958,7 +139184,15 @@
                 }
               }
             },
-            "description": "Accepted"
+            "description": "Accepted",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -137630,6 +139864,16 @@
               "title": "Ref",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -137651,7 +139895,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -137778,6 +140030,16 @@
               "title": "Step",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -137799,7 +140061,15 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -138297,6 +140567,16 @@
               "title": "Name",
               "type": "string"
             }
+          },
+          {
+            "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "pattern": "^[\\x21-\\x2b\\x2d-\\x7e]{1,128}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -138318,7 +140598,15 @@
                 }
               }
             },
-            "description": "Created"
+            "description": "Created",
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "True when Iki read the result of an earlier submission.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
           },
           "401": {
             "content": {

@@ -282,7 +282,7 @@ def test_a_locked_records_people_are_locked_with_it(world: World) -> None:
     set_(world, "editor", body["id"], "status", "in_testing")
     set_(world, "editor", body["id"], "status", "in_review")
     set_(world, "admin", body["id"], "status", "reviewed")
-    refused = problem(edit(world, body["id"], {"analyst": pk(world, "viewer")}), 409, "refused")
+    refused = problem(edit(world, body["id"], {"analyst": pk(world, "viewer")}), 409, "locked")
     assert "is locked by its Status (Reviewed)" in refused["detail"]
     bulk = bulk_assign(api_as(world, "admin"), [body["id"]], "analyst", pk(world, "viewer"))
     assert bulk.json()["changed"] == []

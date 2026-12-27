@@ -333,7 +333,7 @@ def test_archived_entities_change_only_after_restoring(world: World) -> None:
     ref = create(api, world.project, {"bases": "ACGT"}).json()["id"]
     archived = patch(api, ref, {"archived": True, "reason": "Retired"}, '"1"')
     assert archived.json()["archived"] and archived["ETag"] == '"2"'
-    problem(patch(api, ref, {"values": {"name": "x"}}, '"2"'), 409, "refused")
+    problem(patch(api, ref, {"values": {"name": "x"}}, '"2"'), 409, "archived")
     both = patch(api, ref, {"archived": False, "values": {"name": "x"}}, '"2"')
     assert both.status_code == 200, both.content
     assert not both.json()["archived"] and both.json()["values"]["name"] == "x"

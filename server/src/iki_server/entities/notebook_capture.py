@@ -14,6 +14,7 @@ from django.http import Http404
 from django.utils import timezone
 
 from iki_server.audit import log
+from iki_server.core.ids import uuid7
 from iki_server.entities import (
     access,
     notebook_library,
@@ -336,7 +337,6 @@ def _out(
         )
     return {
         "submission_id": capture.pk if capture is not None else None,
-        "idempotency_key": capture.key if capture is not None else None,
         "complete": capture is not None and capture.completed_at is not None,
         "edit": edit,
         "rows": rows,
@@ -421,7 +421,6 @@ def submit(
     entry: Entity,
     block_id: UUID,
     *,
-    key: UUID,
     revision: int,
     edit: int,
     reason: str,
@@ -433,8 +432,6 @@ def submit(
     type_name = table["type"]
     project = _may_capture(user, locked, type_name)
     capture = _capture(locked, block_id)
-    if capture is not None and capture.key != key:
-        raise Refused("Resume this table with the idempotency key of its existing submission.")
     links = _links(capture)
     if capture is not None and capture.completed_at is not None:
         return _out(user, table, capture, links, {}, edit=sequence)
@@ -446,9 +443,7 @@ def submit(
     if invalid := _mapping(table):
         raise Invalid(invalid)
     if capture is None:
-        if NotebookCapture.objects.filter(entity=locked, key=key).exists():
-            raise Refused("Use a different idempotency key for each table submission.")
-        capture = NotebookCapture.objects.create(entity=locked, block_id=block_id, key=key)
+        capture = NotebookCapture.objects.create(entity=locked, block_id=block_id, key=uuid7())
         log.record(
             "notebook.results_submitted",
             actor=user,

@@ -552,6 +552,7 @@ function NewEntityForm({
     }) =>
       unwrap(
         await iki.POST("/api/v1/entities", {
+          ...(step && sent.sendTo !== null ? { headers: { "Idempotency-Key": step.key } } : {}),
           body: {
             type: type.name,
             project: project.id,
@@ -560,7 +561,7 @@ function NewEntityForm({
             ...(sent.holdReason !== null ? { hold_reason: sent.holdReason } : {}),
             ...(step && sent.sendTo !== null
               ? {
-                  step: { entry: step.entry, block_id: step.blockId, idempotency_key: step.key },
+                  step: { entry: step.entry, block_id: step.blockId },
                   send_to: sent.sendTo,
                 }
               : {}),

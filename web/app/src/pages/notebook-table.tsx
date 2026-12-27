@@ -403,22 +403,19 @@ function keyName(entryId: string, blockId: string): string {
   return `iki.notebook-capture.${entryId}.${blockId}`;
 }
 
-/** The submission key this browser made for a table, kept until Iki has it: a retry after
- * a lost answer must send the same one. */
-function storedKey(entryId: string, blockId: string): string | null {
+/** A retry of this saved edit keeps its key. A correction submits a new edit. */
+function submissionKey(entryId: string, blockId: string, edit: number): string {
+  const name = keyName(entryId, blockId);
+  const prefix = String(edit) + ":";
+  const key = newRowId();
   try {
-    return window.localStorage.getItem(keyName(entryId, blockId));
+    const saved = window.localStorage.getItem(name);
+    if (saved?.startsWith(prefix)) return saved.slice(prefix.length);
+    window.localStorage.setItem(name, prefix + key);
   } catch {
-    return null;
+    // Browser storage may be unavailable. Iki also identifies submitted rows by ID.
   }
-}
-
-function keepKey(entryId: string, blockId: string, key: string): void {
-  try {
-    window.localStorage.setItem(keyName(entryId, blockId), key);
-  } catch {
-    // Storage is blocked: a retry in this page still has it.
-  }
+  return key;
 }
 
 // --- The table, read ------------------------------------------------------------------------
@@ -680,8 +677,6 @@ export function ResultTableInput({
     }
     const id = blockId ?? controller.getSnapshot().blocks.find((b) => b.key === blockKey)?.block_id;
     if (!id) throw new Error("Save the entry first: the table isn’t in Iki yet.");
-    const key = capture?.idempotency_key ?? storedKey(entryId, id) ?? newRowId();
-    keepKey(entryId, id, key);
     for (let tries = 0; ; tries++) {
       const draft = controller.getSnapshot();
       try {
@@ -689,9 +684,12 @@ export function ResultTableInput({
           await iki.POST("/api/v1/notebook-entries/{ref}/result-tables/{block_id}/submit", {
             params: {
               path: { ref: entryId, block_id: id },
-              header: ifMatch(draft.revision),
+              header: {
+                ...ifMatch(draft.revision),
+                "Idempotency-Key": submissionKey(entryId, id, draft.edit),
+              },
             },
-            body: { edit: draft.edit, idempotency_key: key, reason: draft.reason },
+            body: { edit: draft.edit, reason: draft.reason },
           }),
         );
       } catch (error) {

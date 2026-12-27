@@ -324,6 +324,7 @@ export function AmountDialog({
         const drawn = async () =>
           unwrap(
             await iki.POST("/api/v1/entities/{ref}/amount/draw", {
+              ...(step ? { headers: { "Idempotency-Key": step.key } } : {}),
               params: { path: { ref } },
               body: step
                 ? {
@@ -331,7 +332,6 @@ export function AmountDialog({
                     step: {
                       entry: step.entry.id,
                       block_id: step.blockId,
-                      idempotency_key: step.key,
                     },
                   }
                 : { ...body, used_in: usedIn?.id ?? null },

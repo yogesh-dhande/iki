@@ -120,10 +120,10 @@ def run_tasks() -> None:
 def upload(api: Api, project: Project, path: Path) -> dict[str, Any]:
     """Uploads a bundle as the web app does, and waits for its plan."""
     data = path.read_bytes()
-    started = api.post(
-        f"/projects/{project.pk}/imports",
-        {"name": path.name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()},
-    )
+    route = f"/projects/{project.pk}/imports"
+    payload = {"name": path.name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    headers = {"Idempotency-Key": str(uuid.uuid4())}
+    started = api.post(route, payload, headers=headers)
     assert started.status_code == 201, started.content
     body = started.json()
     assert body["state"] == "uploading"
@@ -134,6 +134,9 @@ def upload(api: Api, project: Project, path: Path) -> dict[str, Any]:
     assert api.post(f"/imports/{body['id']}/complete").status_code == 202
     run_tasks()
     planned: dict[str, Any] = api.get(f"/imports/{body['id']}").json()
+    replay = api.post(route, payload, headers=headers)
+    assert replay.status_code == 201 and replay["Idempotent-Replayed"] == "true"
+    assert replay.json()["id"] == body["id"] and replay.json()["parts"] == []
     return planned
 
 

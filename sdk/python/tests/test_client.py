@@ -158,6 +158,18 @@ def test_it_waits_as_long_as_iki_asks_then_tries_again(fake: FakeIki, client: Cl
     assert fake.slept == [7.0]
 
 
+def test_one_key_per_launch_including_retries(fake: FakeIki, client: Client) -> None:
+    route = "/actions/acme/protein.Fold/runs"
+    slow = httpx2.Response(429, headers={"Retry-After": "1"})
+    fake.on("POST", "/api/v1" + route, slow, {}, {}, {})
+    client.request("POST", route)
+    client.request("POST", route)
+    client.request("POST", route, headers={"idempotency-key": "from-caller"})
+    first, retry, second, explicit = (r.headers["Idempotency-Key"] for r in fake.requests)
+    assert first == retry and first != second
+    assert explicit == "from-caller"
+
+
 def test_it_gives_up_after_waiting_a_few_times(fake: FakeIki, client: Client) -> None:
     fake.on("GET", "/api/v1/me", problem(429, "Too many requests", "rate_limited"))
     with pytest.raises(iki.RateLimited):
@@ -1647,13 +1659,14 @@ def test_notebook_capture_submission_sends_the_saved_edit_and_key(
     from iki.schema import NotebookCaptureSubmitIn
 
     base = "/api/v1/notebook-entries/NBK-000001/result-tables/block"
-    pending = {"submission_id": "sub", "idempotency_key": "key", "complete": False, "rows": []}
+    pending = {"submission_id": "sub", "complete": False, "rows": []}
     fake.on("POST", base + "/submit", pending)
-    payload: NotebookCaptureSubmitIn = {"edit": 9, "idempotency_key": "key"}
+    payload: NotebookCaptureSubmitIn = {"edit": 9}
     assert (
         client.notebooks.submit_result_table("NBK-000001", "block", payload, revision=4) == pending
     )
     assert fake.requests[-1].headers["If-Match"] == '"4"'
+    assert fake.requests[-1].headers["Idempotency-Key"]
     assert json.loads(fake.requests[-1].content) == payload
 
 

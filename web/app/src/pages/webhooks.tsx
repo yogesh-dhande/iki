@@ -408,11 +408,17 @@ function Created({
 }) {
   return (
     <div className="alert alert-success" role="status">
-      <p>
-        <strong>Copy the signing secret now.</strong> It won’t be shown again.
-      </p>
-      <SecretHelp />
-      <CopyValue value={webhook.secret} label="signing secret" />
+      {webhook.secret === null ? (
+        <p>Iki already created this webhook. If you lost its signing secret, rotate it.</p>
+      ) : (
+        <>
+          <p>
+            <strong>Copy the signing secret now.</strong> It won’t be shown again.
+          </p>
+          <SecretHelp />
+          <CopyValue value={webhook.secret} label="signing secret" />
+        </>
+      )}
       <div className="actions">
         {link(webhook.id, "See the webhook")}
         <Button variant="quiet" onClick={onDone}>

@@ -18,6 +18,7 @@ the people it's about are notified (ADR 0030).
 """
 
 from typing import Any, Literal
+from uuid import UUID
 
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -55,6 +56,44 @@ class Refused(Exception):  # noqa: N818 - reads as "the change was refused"
     def __init__(self, message: str, *, field: str | None = None) -> None:
         super().__init__(message)
         self.field = field
+
+
+class AlreadyDone(Refused):
+    code = "already_done"
+
+
+class Archived(Refused):
+    code = "archived"
+
+
+class Locked(Refused):
+    code = "locked"
+
+
+class AlreadyExists(Refused):
+    """Only point to records the caller can see."""
+
+    code = "already_exists"
+
+    def __init__(self, message: str, visible: UUID | None) -> None:
+        super().__init__(message, field="name")
+        self.extensions = {"existing": {"id": str(visible)}} if visible is not None else {}
+
+
+def _team_exists(name: str, by: User) -> AlreadyExists:
+    team = Team.objects.filter(name=name).first()
+    return AlreadyExists(
+        f"There's already a team called “{name}”.",
+        team.pk if team and permissions.can(by, Action.TEAM_VIEW, team) else None,
+    )
+
+
+def _project_exists(team: Team, name: str, by: User) -> AlreadyExists:
+    project = Project.objects.filter(team=team, name=name).first()
+    return AlreadyExists(
+        f"{team.name} already has a project called “{name}”.",
+        project.pk if project and permissions.can(by, Action.PROJECT_SEE, project) else None,
+    )
 
 
 def _require_active(user: User) -> None:
@@ -216,7 +255,7 @@ def create_team(name: str, description: str, *, by: User) -> Team:
             team = Team.objects.create(name=name, description=description)
             audit.record("team.created", actor=by, target=team, team=team)
     except IntegrityError as error:
-        raise Refused(f"There's already a team called “{name}”.", field="name") from error
+        raise _team_exists(name, by) from error
     return team
 
 
@@ -230,7 +269,7 @@ def update_team(team: Team, name: str, description: str, *, by: User) -> None:
                 "team.updated", actor=by, target=team, team=team, data=_changes(before, team)
             )
     except IntegrityError as error:
-        raise Refused(f"There's already a team called “{name}”.", field="name") from error
+        raise _team_exists(name, by) from error
 
 
 def set_team_archived(team: Team, archived: bool, *, by: User) -> None:
@@ -443,9 +482,7 @@ def create_project(
                 data={"time_zone": project.time_zone},
             )
     except IntegrityError as error:
-        raise Refused(
-            f"{team.name} already has a project called “{name}”.", field="name"
-        ) from error
+        raise _project_exists(team, name, by) from error
     return project
 
 
@@ -463,9 +500,7 @@ def update_project(project: Project, name: str, description: str, *, by: User) -
                 data=_changes(before, project),
             )
     except IntegrityError as error:
-        raise Refused(
-            f"{project.team.name} already has a project called “{name}”.", field="name"
-        ) from error
+        raise _project_exists(project.team, name, by) from error
 
 
 def set_project_time_zone(project: Project, zone: str, *, by: User) -> None:

@@ -94,6 +94,16 @@ def _handle(
     )
     with window as paused, read_only.background_window() as why:
         if why:
+            # Starting a move itself closes the write window. Let its caller read
+            # an existing receipt under that fence. A fresh key still gets the refusal.
+            if (
+                request.method == "POST"
+                and request.path_info == "/api/v1/moves"
+                and request.headers.get("Idempotency-Key")
+                and standby_drain.current() is None
+            ):
+                request.iki_replay_only = problem(why)  # type: ignore[attr-defined]
+                return get_response(request)
             return refused(request, why)
         if paused:
             if request.path_info == "/admin/email/" and standby_drain.current() is None:

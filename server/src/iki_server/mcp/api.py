@@ -109,12 +109,15 @@ async def call(
     body: Any = None,  # noqa: ANN401 - JSON
     if_match: str | None = None,
     if_none_match: str | None = None,
+    idempotency_key: str | None = None,
 ) -> Any:  # noqa: ANN401 - JSON
     """The API's answer, or a ``ToolError`` saying what was wrong, as its problem did."""
     agent = _agent.get()
     outer = agent.scope
     headers = [(k, v) for k, v in outer.get("headers", []) if k.lower() in _KEPT]
     headers += [(b"accept", b"application/json")]
+    if idempotency_key is not None:
+        headers += [(b"idempotency-key", idempotency_key.encode())]
     if if_match is not None:
         headers += [(b"if-match", if_match.encode())]
     if if_none_match is not None:

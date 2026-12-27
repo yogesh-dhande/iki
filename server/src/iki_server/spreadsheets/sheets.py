@@ -118,6 +118,16 @@ class Row:
     #: What's wrong with what its cells say, found reading them.
     problems: list[Problem] = field(default_factory=list)
 
+    @property
+    def blank(self) -> bool:
+        return (
+            self.entity is None
+            and not self.values
+            and self.location is None
+            and self.amount is None
+            and not self.problems
+        )
+
 
 @dataclass
 class Outcome:
@@ -611,7 +621,7 @@ def _apply(
             )
         return outcomes
     for row, outcome in new:
-        if not row.values and row.location is None and row.amount is None and not row.problems:
+        if row.blank:
             outcome.kind = "blank"
             continue
         failed = {p.at for p in outcome.problems}

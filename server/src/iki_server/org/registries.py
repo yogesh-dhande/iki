@@ -17,8 +17,18 @@ from django.db.models import Q, QuerySet
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
+from iki_server.org import permissions
 from iki_server.org.models import Project, Registry, RegistryRole, Team, registry_of
-from iki_server.org.services import Refused
+from iki_server.org.services import AlreadyExists, Refused
+
+
+def _exists(name: str | None, by: User) -> AlreadyExists:
+    visible = permissions.can(by, permissions.Action.REGISTRIES_MANAGE)
+    pk = (
+        Registry.objects.filter(name=name).values_list("pk", flat=True).first() if visible else None
+    )
+    return AlreadyExists(f"There's a registry called “{name}” already.", pk)
+
 
 __all__ = [
     "create_registry",
@@ -72,7 +82,7 @@ def create_registry(
                 },
             )
     except IntegrityError as error:
-        raise Refused(f"There's a registry called “{name}” already.", field="name") from error
+        raise _exists(name, by) from error
     return registry
 
 
@@ -106,9 +116,10 @@ def update_registry(
             changes["all_teams"] = [locked.all_teams, all_teams]
             locked.all_teams = all_teams
         try:
-            locked.save()
+            with transaction.atomic():
+                locked.save()
         except IntegrityError as error:
-            raise Refused(f"There's a registry called “{name}” already.", field="name") from error
+            raise _exists(name, by) from error
         if teams is not None:
             chosen = list(teams)
             before = sorted(t.name for t in locked.teams.all())

@@ -301,6 +301,20 @@ def test_a_sheet_cant_set_a_file_the_scan_holds(world: World) -> None:
     assert values_of(lot)["report"] is None
 
 
+def test_replaying_a_sheet_keeps_blank_rows_in_place(world: World) -> None:
+    api = api_as(world)
+    path = f"/projects/{world.project.pk}/sheet-edits"
+    rows = [{"key": "blank"}, {"key": "new", "values": {"label": "Fresh"}}]
+    body = {"type": SAMPLE, "rows": rows, "reason": "Initial stock"}
+    headers = {"Idempotency-Key": "two-rows"}
+    saved = api.post(path, body, headers=headers)
+    assert saved.status_code == 200, saved.content
+    replay = api.post(path, body, headers=headers)
+    assert replay["Idempotent-Replayed"] == "true"
+    assert replay.json() == saved.json()
+    assert [r["kind"] for r in replay.json()["rows"]] == ["blank", "created"]
+
+
 def test_saving_writes_every_change_as_a_revision_with_its_reason(world: World) -> None:
     found = samples(world)
     kd1, kd2 = found["KD-001"], found["KD-002"]

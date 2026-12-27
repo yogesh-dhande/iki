@@ -46,7 +46,7 @@ from iki_server.entities.values import Invalid
 from iki_server.org import lab_roles, permissions
 from iki_server.org.calendar import DateRule, Evaluation
 from iki_server.org.permissions import Action
-from iki_server.org.services import Refused
+from iki_server.org.services import AlreadyDone, Archived, Locked, Refused
 from iki_server.signatures import entries
 from iki_spec.model import SIGNATURE_MEANINGS, Field, Signature, State, stored_in_list_table
 
@@ -681,9 +681,9 @@ def set_state(
         values = values_of(locked)
         current = values.get(field)
         if current == state:
-            raise Refused(f"{locked.hrid}'s {f.label} is {target.label} already.")
+            raise AlreadyDone(f"{locked.hrid}'s {f.label} is {target.label} already.")
         if locked.released_review_revision is not None:
-            raise Refused(_final_release(locked))
+            raise Locked(_final_release(locked))
         target = transitions(locked, f, current or "")[state]
         if target.signatures:
             count = len(target.signatures)
@@ -695,7 +695,9 @@ def set_state(
         found = _why_not_who(user, locked, field, target)
         if found is not None:
             why, forbidden = found
-            raise PermissionDenied(why) if forbidden else Refused(why)
+            if forbidden:
+                raise PermissionDenied(why)
+            raise Archived(why) if locked.archived_at else Refused(why)
         reason = reason.strip()
         change = plan(locked, f, state, user, reason)
         # Checked as a save is (ADR 0127); a return, with its edit's values together.

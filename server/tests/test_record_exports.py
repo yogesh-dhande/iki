@@ -352,7 +352,9 @@ def test_a_large_export_is_written_in_the_background_from_the_revisions_asked_fo
     first = plasmid(world, name="pBefore")
     second = plasmid(world, BASES + "GGATCC", name="pSecond")
     api = api_as(world)
-    response = ask(api, {"format": "fasta", "entities": [first.hrid, second.hrid]})
+    payload = {"format": "fasta", "entities": [first.hrid, second.hrid]}
+    headers = {"Idempotency-Key": "export"}
+    response = api.post("/entity-exports", payload, headers=headers)
     assert response.status_code == 202, response.content
     made = response.json()
     assert (made["state"], made["done"], made["count"]) == ("queued", 0, 2)
@@ -364,6 +366,9 @@ def test_a_large_export_is_written_in_the_background_from_the_revisions_asked_fo
     assert run_tasks() == 1
     ready = api.get(f"/entity-exports/{made['id']}").json()
     assert (ready["state"], ready["done"]) == ("ready", 2)
+    replay = api.post("/entity-exports", payload, headers=headers)
+    assert replay.status_code == 202 and replay["Idempotent-Replayed"] == "true"
+    assert replay.json()["id"] == made["id"] and replay.json()["state"] == "ready"
     expires = datetime.fromisoformat(ready["expires_at"])
     assert timedelta(days=6, hours=23) < expires - timezone.now() <= timedelta(days=7)
     text = downloaded(api, made).decode()

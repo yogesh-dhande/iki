@@ -90,7 +90,7 @@ from iki_server.entities.values import (
     to_json,
 )
 from iki_server.org.models import Project, registry_of
-from iki_server.org.services import Refused
+from iki_server.org.services import Archived, Locked, Refused
 from iki_server.reviews import pins
 from iki_spec.model import (
     ENTERED_UNIT,
@@ -1224,7 +1224,7 @@ def update(
         if locked.purged_at is not None:
             raise Refused(purged(locked))
         if locked.archived_at is not None:
-            raise Refused("The entity is archived: restore it before changing it.")
+            raise Archived("The entity is archived: restore it before changing it.")
         returns: dict[str, str] = {}
         if (
             allow_correction
@@ -1236,7 +1236,7 @@ def update(
         if not returns or set(locked.locked_by) != returns.keys():
             why = states.locked_why(locked)
             if why:
-                raise Refused(why)
+                raise Locked(why)
         form = shape(locked.type)
         why = frozen(form)
         if why:
@@ -1609,7 +1609,7 @@ def set_archived(
             return Saved(_specific(locked))
         why = states.locked_why(locked, doing="be archived or restored")
         if why:
-            raise Refused(why)
+            raise Locked(why)
         why = frozen(shape(locked.type))
         if why:
             raise Refused(why)
