@@ -136,7 +136,7 @@ describe("all entities", () => {
     );
     // Across projects, the search names none; newest changes first.
     expect(lastSearch()).not.toHaveProperty("project");
-    expect(lastSearch()).toMatchObject({ sort: { field: "updated_at", descending: true } });
+    expect(lastSearch()).toMatchObject({ sort: ["-updated_at"] });
     expect(screen.getByRole("button", { name: "Sort: Changed, newest first" })).toBeVisible();
     expect(document.title).toBe("All entities · Example Bio");
   });
@@ -358,7 +358,7 @@ describe("all entities", () => {
       expect(router.state.location.search).toEqual({ sort: "created_at" });
     });
     await waitFor(() => {
-      expect(lastSearch()).toMatchObject({ sort: { field: "created_at", descending: false } });
+      expect(lastSearch()).toMatchObject({ sort: ["created_at"] });
     });
     // Back to the default: the address names no sort.
     await user.click(screen.getByRole("button", { name: "Sort: Created, oldest first" }));

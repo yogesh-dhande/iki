@@ -376,7 +376,7 @@ def test_hidden_matches_do_not_consume_a_grid_page(world: World) -> None:
             "type": "iki/core.View",
             "project": str(world.project.pk),
             "q": q,
-            "sort": {"field": "hrid"},
+            "sort": ["hrid"],
             "limit": 2,
         }
         first = viewer.post("/entities/search", body).json()

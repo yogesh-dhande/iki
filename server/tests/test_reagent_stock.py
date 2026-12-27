@@ -174,7 +174,7 @@ command: [python, ./stock.py]
 def lab_stock() -> None:
     world = build_world()
     api = api_as(world, "viewer")
-    header = api.get(f"/projects/{world.project.slug}/page")
+    header = api.get(f"/projects/{world.project.pk}/page")
     assert header.status_code == 200, header.content
     assert header.json()["has_stock"] is True  # The project has no stock records yet.
 

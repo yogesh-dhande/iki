@@ -599,7 +599,7 @@ async def test_tools_answer_as_the_api_does(world: World) -> None:
             headers={"If-Match": '"1"'},
         )
         assert tagged.status_code == 200, tagged.content
-        run = launch(editor, world.project, {"protein": abl["id"]})
+        run = launch(editor, world.project, {"protein": abl["hrid"]})
         assert run.status_code == 201, run.content
         return abl, run.json()
 
@@ -608,6 +608,7 @@ async def test_tools_answer_as_the_api_does(world: World) -> None:
 
     projects = data(await tool(token, "list_projects", member=True, archived=False))
     assert [p["name"] for p in projects["items"]] == ["Kinase Atlas"]
+    assert data(await tool(token, "list_projects", slug="unknown-project"))["items"] == []
     types = data(await tool(token, "list_entity_types"))
     assert {"name": "acme/protein.Protein", "label": "Protein"}.items() <= next(
         t for t in types["items"] if t["name"] == "acme/protein.Protein"
@@ -2001,7 +2002,7 @@ async def test_agents_run_actions_and_costly_runs_wait_for_the_person(
     check = {
         "name": "acme/protein.compute_properties",
         "project": project,
-        "inputs": {"protein": abl["id"]},
+        "inputs": {"protein": abl["hrid"]},
     }
     assert data(await tool(token, "check_action_run", **check)) == {"ok": True}
     invalid = await tool(token, "check_action_run", **check, params={"unknown": 0})
@@ -2016,7 +2017,7 @@ async def test_agents_run_actions_and_costly_runs_wait_for_the_person(
         "run_action",
         name="acme/protein.compute_properties",
         project=project,
-        inputs={"protein": abl["id"]},
+        inputs={"protein": abl["hrid"]},
         reason="For the summary table",
     )
     queued = data(computed)
@@ -2034,7 +2035,7 @@ async def test_agents_run_actions_and_costly_runs_wait_for_the_person(
             name="acme/protein.compute_properties",
             project=project,
             each="protein",
-            entities=[src["id"], lck["id"]],
+            entities=[src["hrid"], lck["id"]],
             reason="The rest of them",
         )
     )
@@ -2055,7 +2056,7 @@ async def test_agents_run_actions_and_costly_runs_wait_for_the_person(
         "run_action",
         name=PREDICT,
         project=project,
-        inputs={"protein": abl["id"]},
+        inputs={"protein": abl["hrid"]},
         params={"seed": 3},
         reason="Fold it",
     )
@@ -2107,7 +2108,7 @@ async def test_agents_run_workflows_and_are_told_what_waits_for_people(world: Wo
         "run_workflow",
         name="acme/protein.review_then_weigh",
         project=project,
-        inputs={"query": abl["id"], "target": src["id"]},
+        inputs={"query": abl["hrid"], "target": src["id"]},
         reason="Check the pair",
     )
     run = data(started)

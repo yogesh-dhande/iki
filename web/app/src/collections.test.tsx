@@ -87,7 +87,14 @@ describe("collections", () => {
     expect(nth(calls("POST", "/api/v1/collections"), 0).body).toEqual({
       project: KINASE.id,
       name: "Kinase picks",
-      search: SEARCH,
+      search: {
+        project: KINASE.id,
+        type: SEARCH.type,
+        archived: false,
+        where: SEARCH.where,
+        exact_type: false,
+        sort: ["-name"],
+      },
       keep: "search",
       reason: "",
     });
@@ -235,7 +242,7 @@ describe("collections", () => {
       collection: "COL-000001",
       type: "iki/protein.Protein",
       archived: false,
-      sort: { field: "updated_at", descending: true },
+      sort: ["-updated_at"],
     });
   });
 });

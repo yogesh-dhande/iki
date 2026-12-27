@@ -150,16 +150,14 @@ def test_another_projects_files_never_appear(world: World, other: Project) -> No
         {"q": "kinase"},
         {"q": "secret"},
         {"format": "application/x-abi"},
-        {"acquired_from": "2026-01-01"},
+        {"from": "2026-01-01"},
     ]
-    for sort in ("name", "acquired"):
+    for sort in ("name", "-acquired_at"):
         assert "kinase-secret.ab1" not in every(viewer, sort=sort), sort
     for query in queries:
         assert "kinase-secret.ab1" not in every(viewer, **query), query
         count = viewer.get("/files/count", **query).json()
-        assert count["total"] == (
-            0 if query.get("q") == "secret" else 1 - bool(query.get("acquired_from"))
-        )
+        assert count["total"] == (0 if query.get("q") == "secret" else 1 - bool(query.get("from")))
     formats = viewer.every("/files/formats")
     assert formats == [
         {"id": "iki/core.abif", "label": "ABI trace", "media_type": "application/x-abi", "count": 1}
@@ -196,7 +194,7 @@ def test_files_are_found_by_any_part_of_their_name_in_any_case(world: World) -> 
     assert every(viewer, q="_a01", sort="name") == ["Plate7_A01.ab1", "plate8_a01.ab1"]
     # Wildcards are text.
     assert every(viewer, q="%_") == ["100%_done.txt"]
-    assert every(viewer, q="  ab1  ", sort="oldest")[0] == "Plate7_A01.ab1"
+    assert every(viewer, q="  ab1  ", sort="created_at")[0] == "Plate7_A01.ab1"
 
 
 def test_files_are_found_by_what_they_state_as_by_their_name(world: World) -> None:
@@ -322,10 +320,10 @@ def test_files_are_found_by_when_their_data_was_acquired(world: World) -> None:
     add(world.project, "april.fcs", acquired="2026-04-02")
     add(world.project, "unknown.fcs")
     viewer = api_as(world, "viewer")
-    assert every(viewer, acquired_from="2026-03-14", acquired_to="2026-03-31") == ["march.fcs"]
-    assert every(viewer, acquired_from="2026-04-01") == ["april.fcs"]
-    assert every(viewer, sort="acquired") == ["april.fcs", "march.fcs", "unknown.fcs"]
-    assert every(viewer, sort="acquired_oldest") == ["march.fcs", "april.fcs", "unknown.fcs"]
+    assert every(viewer, **{"from": "2026-03-14", "to": "2026-03-31"}) == ["march.fcs"]
+    assert every(viewer, **{"from": "2026-04-01"}) == ["april.fcs"]
+    assert every(viewer, sort="-acquired_at") == ["april.fcs", "march.fcs", "unknown.fcs"]
+    assert every(viewer, sort="acquired_at") == ["march.fcs", "april.fcs", "unknown.fcs"]
     row = next(f for f in viewer.get("/files").json()["items"] if f["name"] == "march.fcs")
     assert row["acquired"]["at"] == "2026-03-14T09:21:07"
     assert row["acquired"]["on"] == "2026-03-14"
@@ -362,7 +360,7 @@ def test_pages_meet_without_gaps_in_every_order(world: World, other: Project, so
     assert across == every(api, sort=sort, limit=100)
     # A cursor of one order isn't one of another.
     first = api.get("/files", sort=sort, limit=1).json()
-    wrong = "name" if sort != "name" else "newest"
+    wrong = "name" if sort != "name" else "-created_at"
     refused = api.get("/files", sort=wrong, cursor=first["next_cursor"])
     assert problem(refused, 422, "validation_failed")["errors"][0]["parameter"] == "cursor"
 
@@ -734,8 +732,8 @@ def test_a_files_own_format_says_when_its_data_was_acquired(world: World, s3: An
         api_as(world, "viewer")
         .get(
             "/files",
-            acquired_from=file.acquired_on.isoformat(),
-            acquired_to=file.acquired_on.isoformat(),
+            **{"from": file.acquired_on.isoformat()},
+            to=file.acquired_on.isoformat(),
         )
         .json()["items"][0]["name"]
         == "A01_sample-12.ab1"

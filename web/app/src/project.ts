@@ -4,7 +4,15 @@ import { unwrap } from "@ikisci/sdk";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 
-import { iki, meQuery, problemOf, useApiMutation, type Project } from "./api";
+import {
+  iki,
+  meQuery,
+  projectQuery,
+  queryClient,
+  problemOf,
+  useApiMutation,
+  type Project,
+} from "./api";
 import { ENTITIES } from "./entities";
 import { useMessages } from "./ui";
 
@@ -15,8 +23,15 @@ export const PROJECT_RECORDS = [...ENTITIES, "project-records"] as const;
 export function projectPageQuery(slug: string) {
   return queryOptions({
     queryKey: [...PROJECT_PAGES, slug],
-    queryFn: async ({ signal }) =>
-      unwrap(await iki.GET("/api/v1/projects/{slug}/page", { params: { path: { slug } }, signal })),
+    queryFn: async ({ signal }) => {
+      const { id } = await queryClient.query(projectQuery(slug));
+      return unwrap(
+        await iki.GET("/api/v1/projects/{project_id}/page", {
+          params: { path: { project_id: id } },
+          signal,
+        }),
+      );
+    },
   });
 }
 

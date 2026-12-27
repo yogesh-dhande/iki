@@ -53,8 +53,15 @@ from iki_server.files.models import File, FileUse
 from iki_server.org.models import Project
 from iki_spec.model import Field
 
-Sort = Literal["newest", "oldest", "name", "name_desc", "acquired", "acquired_oldest"]
-SORTS: tuple[Sort, ...] = ("newest", "oldest", "name", "name_desc", "acquired", "acquired_oldest")
+Sort = Literal["-created_at", "created_at", "name", "-name", "-acquired_at", "acquired_at"]
+SORTS: tuple[Sort, ...] = (
+    "-created_at",
+    "created_at",
+    "name",
+    "-name",
+    "-acquired_at",
+    "acquired_at",
+)
 #: Counts stop here, as search everything's do (ADR 0176): past it, "1,000+".
 COUNT_CAP = 1000
 #: A search that the trigram indexes find no more than this many files for lists them
@@ -200,31 +207,31 @@ def _formats(formats: Iterable[str]) -> Q:
 #: Names sort by their lowercase bytes ("C"), as Python compares them: a page merges two
 #: sets' rows, which must agree on their order with Postgres, or a row could be skipped.
 _NAME = Collate(Lower("name"), "C")
-_DESCENDING = frozenset({"newest", "name_desc", "acquired"})
+_DESCENDING = frozenset({"-created_at", "-name", "-acquired_at"})
 
 
 def _order(sort: Sort) -> list[Any]:
     match sort:
-        case "newest":
+        case "-created_at":
             return [F("id").desc()]
-        case "oldest":
+        case "created_at":
             return [F("id").asc()]
         case "name":
             return [F("lname").asc(), F("id").asc()]
-        case "name_desc":
+        case "-name":
             return [F("lname").desc(), F("id").desc()]
-        case "acquired":
+        case "-acquired_at":
             return [F("acquired_on").desc(nulls_last=True), F("id").desc()]
-        case "acquired_oldest":
+        case "acquired_at":
             return [F("acquired_on").asc(nulls_last=True), F("id").asc()]
 
 
 def _key(file: File, sort: Sort) -> tuple[Any, ...]:
     """A file's place in the order: what sorts it, then its ID. A name's is Postgres's
     lowercase, not Python's, which differ for a few letters."""
-    if sort in ("name", "name_desc"):
+    if sort in ("name", "-name"):
         return (file.lname, file.pk)  # type: ignore[attr-defined]
-    if sort in ("acquired", "acquired_oldest"):
+    if sort in ("-acquired_at", "acquired_at"):
         return (file.acquired_on, file.pk)
     return (file.pk,)
 
@@ -232,9 +239,9 @@ def _key(file: File, sort: Sort) -> tuple[Any, ...]:
 def _merge_key(sort: Sort, key: tuple[Any, ...]) -> tuple[Any, ...]:
     """`key` as Python sorts it, ascending or (for :data:`_DESCENDING`) reversed, in the
     page's order: unknown acquisitions last either way."""
-    if sort == "acquired":
+    if sort == "-acquired_at":
         return (key[0] is not None, key[0] or dt.date.min, key[1])
-    if sort == "acquired_oldest":
+    if sort == "acquired_at":
         return (key[0] is None, key[0] or dt.date.min, key[1])
     return key
 
@@ -242,9 +249,9 @@ def _merge_key(sort: Sort, key: tuple[Any, ...]) -> tuple[Any, ...]:
 def _after(sort: Sort, key: Sequence[Any]) -> Q:
     """Files after `key` in the order."""
     op = "lt" if sort in _DESCENDING else "gt"
-    if sort in ("newest", "oldest"):
+    if sort in ("-created_at", "created_at"):
         return Q(**{f"pk__{op}": key[0]})
-    if sort in ("name", "name_desc"):
+    if sort in ("name", "-name"):
         return Q(**{f"lname__{op}": key[0]}) | Q(lname=key[0], **{f"pk__{op}": key[1]})
     # By when acquired, unknown last either way.
     on, pk = key
@@ -273,11 +280,11 @@ def decode(sort: Sort, cursor: str) -> tuple[Any, ...]:
         raise CursorError
     values = found[1:]
     try:
-        if sort in ("newest", "oldest") and len(values) == 1:
+        if sort in ("-created_at", "created_at") and len(values) == 1:
             return (uuid.UUID(values[0]),)
-        if sort in ("name", "name_desc") and len(values) == 2:
+        if sort in ("name", "-name") and len(values) == 2:
             return (str(values[0]), uuid.UUID(values[1]))
-        if sort in ("acquired", "acquired_oldest") and len(values) == 2:
+        if sort in ("-acquired_at", "acquired_at") and len(values) == 2:
             on = dt.date.fromisoformat(values[0]) if values[0] is not None else None
             return (on, uuid.UUID(values[1]))
     except (TypeError, ValueError):
@@ -290,7 +297,7 @@ def page(
     project: Project | None,
     filters: Filters,
     *,
-    sort: Sort = "newest",
+    sort: Sort = "-created_at",
     cursor: str | None = None,
     limit: int = 50,
 ) -> tuple[list[File], str | None]:

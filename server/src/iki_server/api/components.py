@@ -23,12 +23,12 @@ from iki_server.api.schemas import CalendarDateOut, Page, ProjectRef
 from iki_server.components import places
 from iki_server.components import views as component_views
 from iki_server.components.installed import components
-from iki_server.entities import search
+from iki_server.entities import resolve, search
 from iki_server.entities.guards import draws_of
 from iki_server.entities.values import ids_in, shape
 from iki_server.org.calendar import Evaluation
 from iki_server.org.permissions import Action
-from iki_server.searches.schema import Condition, SortIn
+from iki_server.searches.schema import Condition, Sort, key, order
 from iki_spec.model import Component
 
 router = Router(tags=["components"])
@@ -41,8 +41,7 @@ class SlotSearchOut(Schema):
         description="Its conditions, as the search API takes them. A value can be "
         "`{{ entity }}`, the entity whose page it is, or `{{ me }}`, the person viewing it."
     )
-    sort: str | None
-    descending: bool
+    sort: Sort
 
 
 class SlotOut(Schema):
@@ -107,8 +106,7 @@ def _out(component: Component) -> dict[str, Any]:
                 "label": s.label,
                 "search": {
                     "where": s.search.where,
-                    "sort": s.search.sort or None,
-                    "descending": s.search.descending,
+                    "sort": [key(s.search.sort, s.search.descending)] if s.search.sort else [],
                 }
                 if s.search is not None
                 else None,
@@ -148,7 +146,7 @@ class PlaceSearchIn(RequestBody):
     q: str | None = Field(None, max_length=200)
     collection: str | None = Field(None, max_length=100)
     where: Condition | None = None
-    sort: SortIn | None = None
+    sort: Sort = Field(default_factory=list)
 
 
 class RefineIn(RequestBody):
@@ -159,7 +157,7 @@ class RefineIn(RequestBody):
         description="Conditions on the fields it reads (and `hrid`), added to the place's "
         f"with `all`. At most {places.MAX_CONDITIONS}, nested at most {places.MAX_DEPTH} deep.",
     )
-    sort: SortIn | None = Field(None, description="One of the fields it reads, or `hrid`.")
+    sort: Sort = Field(default_factory=list)
     q: str | None = Field(
         None,
         max_length=places.MAX_QUERY_LENGTH,
@@ -168,15 +166,15 @@ class RefineIn(RequestBody):
 
 
 class ComponentEntitiesIn(RequestBody):
-    entity: UUID | None = Field(
-        None, description="An entity's tab: the record whose page it's on, by ID."
+    entity: resolve.RecordRef | None = Field(
+        None, description="An entity's tab: the record whose page it's on, by ID or HRID."
     )
     search: PlaceSearchIn | None = Field(None, description="A search's results, as the grid's.")
     project: UUID | None = Field(None, description="A project's page.")
     home: bool = Field(False, description="The caller's home.")
     refine: RefineIn | None = None
     cursor: str | None = Field(None, description="From the previous page's next_cursor.")
-    limit: int = Field(100, ge=1, le=100, description="Items per page.")
+    limit: int = Field(50, ge=1, le=100, description="Items per page.")
 
 
 class ComponentPersonOut(Schema):
@@ -233,7 +231,7 @@ def _place(me: Any, payload: ComponentEntitiesIn) -> places.Place:  # noqa: ANN4
             or [{"pointer": "#", "detail": "Give a place."}],
         )
     if payload.entity is not None:
-        return places.Place(entity=payload.entity)
+        return places.Place(entity=resolve.record_ids(me, [payload.entity])[payload.entity])
     if payload.project is not None:
         return places.Place(project=project(me, payload.project, Action.PROJECT_READ))
     if payload.search is not None:
@@ -251,8 +249,7 @@ def _place(me: Any, payload: ComponentEntitiesIn) -> places.Place:  # noqa: ANN4
                 where=wanted.where.model_dump(by_alias=True, exclude_unset=True)
                 if wanted.where
                 else None,
-                sort=wanted.sort.field if wanted.sort else None,
-                descending=wanted.sort.descending if wanted.sort else False,
+                **order(wanted.sort),
             )
         )
     return places.Place(home=True)
@@ -263,8 +260,7 @@ def _refinement(refine: RefineIn | None) -> places.Refinement | None:
         return None
     return places.Refinement(
         where=refine.where.model_dump(by_alias=True, exclude_unset=True) if refine.where else None,
-        sort=refine.sort.field if refine.sort else None,
-        descending=refine.sort.descending if refine.sort else False,
+        **order(refine.sort),
         q=refine.q.strip() if refine.q and refine.q.strip() else None,
     )
 

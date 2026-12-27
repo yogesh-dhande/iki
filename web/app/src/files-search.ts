@@ -4,20 +4,20 @@
 import type { FileSort } from "./files";
 
 export const SORTS: { value: FileSort; label: string }[] = [
-  { value: "newest", label: "Newest added" },
-  { value: "oldest", label: "Oldest added" },
+  { value: "-created_at", label: "Newest added" },
+  { value: "created_at", label: "Oldest added" },
   { value: "name", label: "Name, A to Z" },
-  { value: "name_desc", label: "Name, Z to A" },
-  { value: "acquired", label: "Latest acquired" },
-  { value: "acquired_oldest", label: "Earliest acquired" },
+  { value: "-name", label: "Name, Z to A" },
+  { value: "-acquired_at", label: "Latest acquired" },
+  { value: "acquired_at", label: "Earliest acquired" },
 ];
 
 /** From an address's search: a list's filter, with anything unknown left out. */
 export function validateFileSearch(search: Record<string, unknown>): {
   q?: string;
   format?: string;
-  acquired_from?: string;
-  acquired_to?: string;
+  from?: string;
+  to?: string;
   sample?: string;
   run?: string;
   unused?: true;
@@ -34,8 +34,8 @@ export function validateFileSearch(search: Record<string, unknown>): {
   return {
     ...text("q"),
     ...text("format"),
-    ...day("acquired_from"),
-    ...day("acquired_to"),
+    ...day("from"),
+    ...day("to"),
     ...text("sample"),
     ...text("run"),
     ...(search["unused"] === true || search["unused"] === "true" ? { unused: true } : {}),

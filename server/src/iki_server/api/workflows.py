@@ -44,7 +44,7 @@ from iki_server.api.schemas import (
     StatusWording,
     agent_out,
 )
-from iki_server.entities import schema
+from iki_server.entities import resolve, schema
 from iki_server.entities.values import Invalid
 from iki_server.org import permissions
 from iki_server.runs import approvals, catalog, grants, outside, services, workflows
@@ -246,9 +246,9 @@ def get_workflow(request: HttpRequest, name: str) -> dict[str, Any]:
 
 class WorkflowRunIn(RequestBody):
     project: UUID = Field(description="Where its steps run. Entities they create belong to it.")
-    inputs: dict[str, UUID | list[UUID]] = Field(
+    inputs: dict[str, resolve.RecordRef | list[resolve.RecordRef]] = Field(
         default_factory=dict,
-        description="Entity IDs for each input: one, or a list for inputs that take many.",
+        description="Record IDs or HRIDs for each input, one, or a list for inputs that take many.",
     )
     params: dict[str, Any] = Field(default_factory=dict)
     reason: str = Field("", max_length=2000, description="Why, for the record.")
@@ -581,7 +581,7 @@ def start_workflow(
     me = caller(request)
     of = _workflow(name)
     target = project(me, payload.project, permissions.Action.PROJECT_READ)
-    inputs = {k: v if isinstance(v, list) else [v] for k, v in payload.inputs.items()}
+    inputs, _ = resolve.inputs(me, target.pk, payload.inputs)
     try:
         run = workflows.start(
             me,

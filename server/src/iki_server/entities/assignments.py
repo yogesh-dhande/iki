@@ -529,7 +529,7 @@ class WorkItem:
 
 
 #: How My work can be sorted: soonest due first (undated last), or latest changed first.
-SORTS = ("due", "updated")
+SORTS = ("due", "-updated_at")
 _SALT = "iki.entities.assignments.work"
 
 

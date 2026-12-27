@@ -37,8 +37,7 @@ const BOARD: PluginComponent = {
       label: "Chains",
       search: {
         where: { field: "structures", op: "has", value: "{{ entity }}" },
-        sort: "name",
-        descending: false,
+        sort: ["name"],
       },
     },
     { slot: "search.results", type: "iki/protein.Protein", label: "Board", search: null },
@@ -46,7 +45,7 @@ const BOARD: PluginComponent = {
       slot: "project.page",
       type: "iki/protein.Protein",
       label: "Protein board",
-      search: { where: null, sort: "name", descending: false },
+      search: { where: null, sort: ["name"] },
     },
     {
       slot: "person.home",
@@ -54,8 +53,7 @@ const BOARD: PluginComponent = {
       label: "Proteins you added",
       search: {
         where: { field: "created_by", op: "eq", value: "{{ me }}" },
-        sort: "name",
-        descending: false,
+        sort: ["name"],
       },
     },
   ],
@@ -282,7 +280,7 @@ describe("the grid's results", () => {
         archived: false,
         q: "abl",
         // The grid's own order: newest changes first (ADR 0176).
-        sort: { field: "updated_at", descending: true },
+        sort: ["-updated_at"],
       },
       limit: 3,
     });
@@ -358,7 +356,7 @@ describe("sections", () => {
           slot: "person.home",
           type: "iki/equipment.Booking",
           label,
-          search: { where: null, sort: "starts_at", descending: false },
+          search: { where: null, sort: ["starts_at"] },
         },
       ],
       entities: {

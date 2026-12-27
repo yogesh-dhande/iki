@@ -140,9 +140,9 @@ class WorkFilters(PageParams):
         "`field.state` such as `status.in_review`: in any of a field's, and of every field "
         "named. Types without those state fields have none.",
     )
-    sort: Literal["due", "updated"] = Field(
+    sort: Literal["due", "-updated_at"] = Field(
         "due",
-        description="`due`: soonest due first, undated ones last; `updated`: latest changed first.",
+        description="`due`: soonest first, undated last. `-updated_at` for latest changed first.",
     )
 
 
@@ -255,7 +255,7 @@ def take(
 
 
 class AssignIn(RequestBody):
-    entities: list[UUID] = Field(min_length=1, max_length=assignments.MAX_REASSIGN)
+    entities: list[resolve.RecordRef] = Field(min_length=1, max_length=assignments.MAX_REASSIGN)
     expected_revisions: dict[UUID, Annotated[int, Field(ge=1, strict=True)]] | None = Field(
         None,
         description="Required. Each selected entity's observed revision, by entity ID.",
@@ -306,7 +306,9 @@ def assign(request: HttpRequest, payload: AssignIn) -> dict[str, Any]:
         raise preconditions.required(
             "Send the revision you observed for each entity in expected_revisions."
         )
-    if set(revisions) != set(payload.entities):
+    ids = resolve.record_ids(me, payload.entities)
+    entities = [ids[ref] for ref in payload.entities]
+    if set(revisions) != set(entities):
         raise Problem(
             422,
             "The revisions must match the selection.",
@@ -320,7 +322,7 @@ def assign(request: HttpRequest, payload: AssignIn) -> dict[str, Any]:
     try:
         done = assignments.reassign(
             me,
-            {pk: revisions[pk] for pk in payload.entities},
+            {pk: revisions[pk] for pk in entities},
             payload.field,
             payload.person,
             op=payload.op,

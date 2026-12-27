@@ -1044,8 +1044,11 @@ def prepare(
             ]
         else:
             try:
+                is_body = name == notebooks.BODY and protocols.has_notebook_body(type_name)
+                if is_body:
+                    notebook_references.resolve_body(user, project.pk, value)
                 converted = form.field_value(f, value, refs)
-                if name == notebooks.BODY and protocols.has_notebook_body(type_name):
+                if is_body:
                     converted = converted or []
                     notebooks.validate_body(converted)
                     if template:
@@ -1345,6 +1348,8 @@ def update(
                 continue
             using = service_refs if requests.is_service_field(locked.type, name) else refs
             is_body = name == notebooks.BODY and protocols.has_notebook_body(locked.type)
+            if is_body:
+                notebook_references.resolve_body(user, locked.owner_project_id, value)
             try:
                 # Whoever it names already may stay named, though they couldn't be named
                 # anew (ADR 0122): an edit of something else keeps them.

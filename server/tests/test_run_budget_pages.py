@@ -154,7 +154,7 @@ def test_a_budget_requires_both_the_person_and_the_credential_to_have_launch_rig
         path, prefix = service_token_page(world, role="editor")
         browser = world.browser("org_admin")
     key = prefix.removeprefix("budget-")
-    refused = Api(browser).put(f"{PATH}/{key}", {"amount": 40, "kinds": ["vm"]})
+    refused = Api(browser).put(f"{PATH}/{key}", {"amount": "40", "kinds": ["vm"]})
     assert problem(refused, 403, "forbidden")["detail"] == KIND_DENIED
     answer = post(
         browser,
@@ -297,12 +297,12 @@ def test_only_the_person_who_set_a_shared_tokens_budget_can_change_or_revoke_it(
     key = prefix.removeprefix("budget-")
     endpoint = f"{PATH}/{key}"
     owner = Api(world.browser("org_admin"))
-    assert owner.put(endpoint, {"amount": 10, "kinds": ["vm"]}).status_code == 200
+    assert owner.put(endpoint, {"amount": "10", "kinds": ["vm"]}).status_code == 200
     # Another Org Admin who can also launch VM runs in this project.
     OrgRoleAssignment.objects.create(user=world.users["runner"], role=OrgRole.ORG_ADMIN)
     browser = world.browser("runner")
     api = Api(browser)
-    refused = api.put(endpoint, {"amount": 50, "kinds": ["vm"]})
+    refused = api.put(endpoint, {"amount": "50", "kinds": ["vm"]})
     assert problem(refused, 403, "forbidden")["detail"] == OWNER_REQUIRED
     fields = {"credential": key, f"{prefix}-amount": "50", f"{prefix}-kinds": ["vm"]}
     assert post(browser, path, {"action": "set_budget", **fields}).status_code == 302
@@ -344,7 +344,7 @@ def test_budget_posts_require_csrf_and_a_person_in_the_web_app(
         assert post(browser, path, {**change, f"{prefix}-amount": "20"}).status_code == 403
         assert post(browser, path, revoke).status_code == 403
         api = Api(browser)
-        assert api.put(f"{PATH}/{key}", {"amount": 20, "kinds": ["vm"]}).status_code == 403
+        assert api.put(f"{PATH}/{key}", {"amount": "20", "kinds": ["vm"]}).status_code == 403
         assert api.delete(f"{PATH}/{key}").status_code == 403
     row = RunPreauthorisation.objects.get()
     assert row.amount == 10 and row.revoked_at is None

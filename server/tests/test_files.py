@@ -512,5 +512,5 @@ def test_files_are_listed_newest_first_or_oldest(world: World) -> None:
     assert [f["id"] for f in first["items"]] == made[:0:-1]
     rest = viewer.get("/files", cursor=first["next_cursor"], **query).json()
     assert [f["id"] for f in rest["items"]] == made[:1]
-    oldest = viewer.get("/files", sort="oldest", **query).json()
+    oldest = viewer.get("/files", sort="created_at", **query).json()
     assert [f["id"] for f in oldest["items"]] == made[:2]

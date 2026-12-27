@@ -10,6 +10,7 @@ from ninja import Field, Schema
 from pydantic import AwareDatetime, field_validator, model_validator
 
 from iki_server.api.inputs import RequestBody
+from iki_server.entities.resolve import RecordRef
 from iki_server.runs.models import LABEL_PATTERN
 
 Checksum = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -28,7 +29,7 @@ class CollectionLinkTarget(RequestBody):
         | None
     ) = None
     run_id: UUID | None = None
-    entity_id: UUID | None = None
+    entity_id: RecordRef | None = None
 
     @model_validator(mode="after")
     def one_target(self) -> "CollectionLinkTarget":

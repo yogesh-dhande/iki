@@ -41,6 +41,7 @@ from iki_server.entities import (
     notebook_starters,
     notebook_templates,
     notebooks,
+    resolve,
     services,
 )
 from iki_server.entities.models import Revision
@@ -67,9 +68,9 @@ class NotebookTemplateIn(RequestBody):
     project: UUID
     entry_kind: notebooks.EntryKind = "note"
     title: str = Field(min_length=1, max_length=200)
-    protocol: UUID | None = Field(
+    protocol: resolve.RecordRef | None = Field(
         None,
-        description="An optional protocol catalogue ID. Each start selects its effective version.",
+        description="A protocol catalogue ID or HRID. Each start selects its effective version.",
     )
     sharing: NotebookSharing | None = None
     starter: notebook_starters.Starter | None = Field(
@@ -88,7 +89,9 @@ class NotebookTemplateIn(RequestBody):
 class NotebookTemplateChanges(RequestBody):
     entry_kind: notebooks.EntryKind | None = None
     title: str | None = Field(None, min_length=1, max_length=200)
-    protocol: UUID | None = Field(None, description="Replace or clear the optional protocol.")
+    protocol: resolve.RecordRef | None = Field(
+        None, description="Replace or clear the optional protocol."
+    )
     sharing: NotebookSharing | None = Field(None, description="Null makes the template private.")
     body: list[TemplateBlock] | None = Field(
         None, max_length=200, description="Replace the ordered body. Preserve kept block IDs."
@@ -203,6 +206,11 @@ class NotebookTemplateEdition(Schema):
     protocol: UUID | None
     body: list[TemplateBlock]
     sharing: NotebookSharing | None
+
+
+def _resolve_template(user: User, project_id: UUID | None, values: dict[str, Any]) -> None:
+    if (protocol := values.get("protocol")) and resolve.is_hrid(protocol):
+        values["protocol"] = str(resolve.record_ids(user, [protocol], project_id)[protocol])
 
 
 def _owned(user: User, ref: str) -> NotebookTemplate:
@@ -479,6 +487,7 @@ def create_notebook_template(
         )
     else:
         values["body"] = [stored(block) for block in payload.body]
+    _resolve_template(user, owner.pk, values)
     with _change_errors():
         saved = services.create(user, notebook_templates.TYPE, owner, values)
     template = NotebookTemplate.objects.get(pk=saved.entity.pk)
@@ -522,6 +531,7 @@ def edit_notebook_template(
     user = caller(request)
     template = _owned(user, ref)
     values = payload.model_dump(mode="json", exclude_unset=True, exclude={"archived", "reason"})
+    _resolve_template(user, template.owner_project_id, values)
     expected = preconditions.expected(if_match)
     with _change_errors():
         if payload.archived is not None:
@@ -554,6 +564,7 @@ def create_notebook_template_edition(
     user = caller(request)
     source = _owned(user, ref)
     changes = payload.model_dump(mode="json", exclude_unset=True) if payload is not None else {}
+    _resolve_template(user, source.owner_project_id, changes)
     with _change_errors():
         saved = notebook_templates.new_draft(
             user, source, preconditions.expected(if_match), changes

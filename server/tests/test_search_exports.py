@@ -159,9 +159,7 @@ def test_a_search_downloads_what_it_finds_in_its_order(world: World, lab: dict[s
     warm = {"field": "temperature_optimum", "op": "gte", "value": 0}
     _, rows = download(api_as(world, "viewer"), type=PROTEIN, where=warm)
     assert [r["Name"] for r in by_header(rows)] == ["Insulin"]
-    _, rows = download(
-        api_as(world, "viewer"), type=PROTEIN, sort="temperature_optimum", descending=True
-    )
+    _, rows = download(api_as(world, "viewer"), type=PROTEIN, sort="-temperature_optimum")
     assert [r["Name"] for r in by_header(rows)] == ["Insulin", "ABL1"]
 
 
@@ -292,9 +290,7 @@ def test_each_download_is_in_the_audit_log(world: World, lab: dict[str, Any]) ->
         "collection": None,
         "run": run.hrid,
         "where": warm,
-        "sort": None,
-        "descending": False,
-        "then": [],
+        "sort": [],
     }
     assert event.data["columns"][0] == "hrid"
     # A search that can't run downloads nothing, so nothing is recorded.

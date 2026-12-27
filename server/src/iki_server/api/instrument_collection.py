@@ -15,6 +15,7 @@ from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_by
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef, ProjectRef
+from iki_server.entities import resolve
 from iki_server.entities.models import Entity
 from iki_server.files import instrument_collection as collection
 from iki_server.files.collection_config import CollectionLinkTarget, CollectionRuleConfig
@@ -514,6 +515,10 @@ def link_collected_file(
     actor = caller(request)
     target = project(actor, project_id, MANAGE)
     try:
+        if payload.entity_id is not None:
+            payload.entity_id = resolve.record_ids(actor, [payload.entity_id], project_id)[
+                payload.entity_id
+            ]
         return collection.link(target, item_id, payload, actor)
     except LookupError as error:
         raise Problem(404, str(error)) from error

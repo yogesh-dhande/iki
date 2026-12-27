@@ -680,15 +680,15 @@ function FolderFilters({ project, search }: { project: Project; search: FolderSe
             void navigate({
               search: (prev) => ({
                 ...prev,
-                sort: sort === "updated" || sort === "newest" ? sort : undefined,
+                sort: sort === "-updated_at" || sort === "-created_at" ? sort : undefined,
               }),
               replace: true,
             });
           }}
         >
           <option value="">By name</option>
-          <option value="updated">Last changed first</option>
-          <option value="newest">Newest first</option>
+          <option value="-updated_at">Last changed first</option>
+          <option value="-created_at">Newest first</option>
         </select>
       </span>
     </div>

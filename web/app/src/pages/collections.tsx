@@ -53,15 +53,21 @@ export interface StoredSearch {
 }
 
 /** The grid's search, kept by a dynamic collection; ``project`` limits it to one. */
-export function toStoredSearch(search: EntitySearch, project?: string): StoredSearch {
+export function toStoredSearch(
+  search: EntitySearch,
+  project?: string,
+): Schemas["CollectionSearch"] {
   const show = search.show ?? "current";
   return {
+    exact_type: false,
     ...(project ? { project } : {}),
     ...(search.type ? { type: search.type } : {}),
     ...(show === "all" ? {} : { archived: show === "archived" }),
     ...(search.q ? { q: search.q } : {}),
-    ...(search.filters?.length ? { where: { all: search.filters } } : {}),
-    ...(search.sort ? { sort: search.sort, ...(search.desc ? { descending: true } : {}) } : {}),
+    ...(search.filters?.length ? { where: { all: search.filters as Schemas["Condition"][] } } : {}),
+    ...(search.sort
+      ? { sort: [(search.desc ? "-" : "") + search.sort, ...(search.then ?? [])] }
+      : {}),
   };
 }
 
@@ -105,10 +111,7 @@ export function SaveAsCollection({ project, search }: { project: Project; search
           project: project.id,
           name: name.trim(),
           ...(description.trim() ? { description: description.trim() } : {}),
-          search: toStoredSearch(
-            search,
-            here ? project.id : undefined,
-          ) as Schemas["CollectionSearch"],
+          search: toStoredSearch(search, here ? project.id : undefined),
           keep,
           reason: "",
         },

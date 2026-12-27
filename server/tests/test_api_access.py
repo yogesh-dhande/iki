@@ -1220,7 +1220,7 @@ def grant_budget(
 ) -> Build:
     def build(w: World) -> tuple[str, Any]:
         key = _grant_key(w, owner, existing=operation != "set")
-        body = None if operation == "revoke" else {"amount": 20, "kinds": ["vm"]}
+        body = None if operation == "revoke" else {"amount": "20", "kinds": ["vm"]}
         return f"{RUN_BUDGETS}/{key}", body
 
     return build
@@ -1955,8 +1955,8 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/projects/{project_id}/members", project("/members"), visible(200)),
     (
         "GET",
-        "/projects/{slug}/page",
-        lambda w: (f"/projects/{w.project.slug}/page", None),
+        "/projects/{project_id}/page",
+        lambda w: (f"/projects/{w.project.pk}/page", None),
         visible(200),
     ),
     ("GET", "/projects/{project_id}/overview", project("/overview"), visible(200, org_admin=403)),
@@ -4031,7 +4031,7 @@ def test_operation_matrix(
         items = response.json()["items"]
         if principal in ("runner", "editor"):
             [item] = items
-            assert item["kind"] == "grant" and item["preauthorisation"]["amount"] == 10
+            assert item["kind"] == "grant" and item["preauthorisation"]["amount"] == "10.00"
             assert item["preauthorisation"]["authorised_by"]["id"] == str(world.users[principal].pk)
         else:
             assert items == []
@@ -4090,12 +4090,12 @@ def test_run_budget_bearer_matrix(
     browser = Api(world.browser(owner))
     [credential] = [c for c in browser.every(RUN_BUDGETS) if c["kind"] == kind]
     path = f"{RUN_BUDGETS}/{credential['credential']}"
-    terms = {"amount": 10, "kinds": ["vm"]}
+    terms = {"amount": "10", "kinds": ["vm"]}
     assert bearer(token, "GET", RUN_BUDGETS).status_code == list_status
     assert bearer(token, "PUT", path, terms).status_code == set_status
     assert not RunPreauthorisation.objects.exists()
     assert browser.put(path, terms).status_code == 200
-    assert bearer(token, "PUT", path, {**terms, "amount": 20}).status_code == change_status
+    assert bearer(token, "PUT", path, {**terms, "amount": "20"}).status_code == change_status
     assert bearer(token, "DELETE", path).status_code == revoke_status
     row = RunPreauthorisation.objects.get()
     assert row.amount == 10 and row.revoked_at is None

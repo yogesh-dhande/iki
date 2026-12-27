@@ -22,6 +22,7 @@ from ninja import Field, Query, Router, Schema, Status
 from iki_server.accounts.models import User
 from iki_server.api.common import SCOPE_ORDER, by_scope, caller, require
 from iki_server.api.inputs import RequestBody
+from iki_server.api.money import Money
 from iki_server.api.pagination import PageParams, page, page_by, page_sorted
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page, PersonRef
@@ -1056,6 +1057,13 @@ def delete_quota(request: HttpRequest, quota_id: UUID) -> Any:  # noqa: ANN401
 # --- Slurm clusters (ADR 0133) -------------------------------------------------------------
 
 
+class SlurmPriceOut(Schema):
+    currency: str
+    per_cpu_hour: Money | None
+    per_gpu_hour: Money | None
+    per_memory_gib_hour: Money | None
+
+
 class SlurmTemplateOut(Schema):
     name: str
     partition: str
@@ -1070,7 +1078,7 @@ class SlurmTemplateOut(Schema):
     )
     capacity: dict[str, Any] = Field(description="The most one job may ask for.")
     max_concurrent: int | None = Field(description="The most of its jobs at once.")
-    price: dict[str, Any] | None = Field(
+    price: SlurmPriceOut | None = Field(
         description="What a job pays per hour for each CPU, GPU and GiB of memory it's given."
     )
     jobs: int = Field(description="Its jobs leased now: submitted, waiting or running.")

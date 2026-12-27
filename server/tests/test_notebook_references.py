@@ -53,7 +53,7 @@ def test_reference_pages_follow_document_order_and_bind_the_cursor_to_the_docume
     entry = make(
         world,
         title="Analysis",
-        body=[ref("mention", second["id"]), ref("record", first["id"])],
+        body=[ref("mention", second["hrid"]), ref("record", first["hrid"])],
     )
     url = draft_path(entry) + "/references"
     page = response(author.get(url, limit=1))
@@ -358,7 +358,7 @@ def test_text_mentions_resolve_in_reading_order_and_backlink_the_checkpoint(
         world,
         title="Lysis",
         body=[
-            said("Lysed ", {"mention": lysate["id"]}, " in ", {"mention": buffer["id"]}, "."),
+            said("Lysed ", {"mention": lysate["hrid"]}, " in ", {"mention": buffer["id"]}, "."),
             ref("record", reading["id"]),
             said("Kept ", {"mention": lysate["id"]}, " on ice."),
         ],

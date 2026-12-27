@@ -47,7 +47,10 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
 
 
 def _query(line: dict[str, Any]) -> dict[str, Any]:
-    query = schema.QueryIn.model_validate(schema.for_input(line["query"]))
+    stored = schema.StoredQuery.model_validate(line["query"])
+    query = schema.QueryIn.model_validate(
+        schema.for_input(stored.model_dump(by_alias=True, exclude_unset=True))
+    )
     return schema.for_storage(query)
 
 

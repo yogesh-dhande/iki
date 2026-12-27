@@ -43,11 +43,13 @@ class ProjectPageOut(Schema):
     can_choose_notifications: bool
 
 
-@router.get("/projects/{slug}/page", response=ProjectPageOut, summary="A project's page header")
-def project_page(request: HttpRequest, slug: str, response: HttpResponse) -> dict[str, Any]:
+@router.get(
+    "/projects/{project_id}/page", response=ProjectPageOut, summary="A project's page header"
+)
+def project_page(request: HttpRequest, project_id: UUID, response: HttpResponse) -> dict[str, Any]:
     """The project, tab counts, and the caller's role. Project data is for members."""
     me = caller(request)
-    found = permissions.visible_projects(me).filter(slug=slug).first()
+    found = permissions.visible_projects(me).filter(pk=project_id).first()
     if found is None:
         raise Problem(404, "There’s no such project, or you can’t see it.")
     response["Cache-Control"] = "no-store"
@@ -134,7 +136,7 @@ def project_overview(
             if permissions.can(me, Action.PROJECT_WEBHOOKS_MANAGE, found)
             else None,
         },
-        "costs": costs.project_cost_summary(found, costs.ProjectParams(since=None, until=None)),
+        "costs": costs.project_cost_summary(found, costs.ProjectParams.model_validate({})),
         "has_plugin_panels": any(
             component.entities and any(slot.slot == "project.page" for slot in component.slots)
             for component in installed_components().values()

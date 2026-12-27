@@ -12,8 +12,8 @@ and grant `read` for the project. [Connect an MCP client](../../server/README.md
      "project": "<project-id>",
      "q": "plate",
      "format": ["text/csv"],
-     "acquired_from": "2026-03-14",
-     "acquired_to": "2026-03-14"
+     "from": "2026-03-14",
+     "to": "2026-03-14"
    }
    ```
 
