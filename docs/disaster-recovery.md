@@ -216,6 +216,13 @@ can safely resume. Check the worker's attempt report, the webhook
 receiver's message ID, the mail provider's Message-ID, or the connector's
 external ID and idempotency record. Use a provider reference that can
 be checked again and keep secrets and payloads out of the audit reason.
+A receipt the restored release can't read (one a later release's
+layout version wrote, a damaged document, or one whose content doesn't
+match its key) is an item of kind `receipt`, unresolved, with the
+receipt's key as its reference. The scan's audit event counts them as
+`unreadable`. Read the object at that key, then settle the item, or
+accept it by its ID when disabling recovery mode. A receipt a later
+release wrote with fields this one doesn't know is read like any other.
 The receipt scan can be repeated as evidence arrives. A successful
 send outside may leave a local run without restored results. Iki
 records that decision and holds it from replay.

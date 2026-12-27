@@ -1,6 +1,15 @@
-"""Small acknowledgements kept outside the restorable database."""
+"""Small acknowledgements kept outside the restorable database (ADR 0347, ADR 0417).
+
+Each receipt says its layout's ``version``. A later release may add fields to it without
+changing the version, and every release reads the fields it knows of any receipt of a
+version it reads: so a database restored to an earlier release reads the receipts its newer
+writer kept. A release that changes what a field means gives the layout a new version. A
+receipt that can't be read (a version this release doesn't read, a malformed document, or
+one whose content doesn't match its key) is :class:`Unreadable`, never absent.
+"""
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -19,8 +28,11 @@ ReceiptResult = Literal["started", "done"]
 
 
 class Receipt(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    # A newer release's receipt may carry fields this one doesn't know: it reads the rest.
+    model_config = ConfigDict(extra="ignore", frozen=True)
 
+    #: The layout's version, which a change of what a field means moves.
+    version: Literal[1] = 1
     kind: RecoveryKind
     object_id: UUID
     result: ReceiptResult
@@ -96,6 +108,13 @@ def publish(document: str) -> str:
     return "kept recovery acknowledgement"
 
 
+@dataclass(frozen=True)
+class Unreadable:
+    """A receipt this release can't read, by its key in the receipt store."""
+
+    key: str
+
+
 def read(key: str) -> Receipt | None:
     try:
         with storage.open_object(storage.uri(key)) as obj:
@@ -105,8 +124,9 @@ def read(key: str) -> Receipt | None:
         return None
 
 
-def since(point: datetime, involved: set[UUID]) -> Iterator[Receipt]:
-    """Find effects outside the restore, including earlier receipts for pending work."""
+def since(point: datetime, involved: set[UUID]) -> Iterator[Receipt | Unreadable]:
+    """Find effects outside the restore, including earlier receipts for pending work, and
+    each such receipt that can't be read."""
     if not storage.configured():
         return
     ids = {str(pk) for pk in involved}
@@ -115,13 +135,13 @@ def since(point: datetime, involved: set[UUID]) -> Iterator[Receipt]:
         # A reply can precede the restore point while its database commit follows it.
         # Keep older receipts for work the restored database still has pending.
         relevant = bool(ids.intersection(key.removeprefix(prefix).split("/")))
-        if (
-            (relevant or modified >= point.replace(microsecond=0))
-            and (receipt := read(key))
-            and (relevant or receipt.observed_at >= point)
-            and key
-            == storage.recovery_receipt_key(
-                receipt.kind, receipt.object_id, receipt.result, receipt.job_id
-            )
+        if not (relevant or modified >= point.replace(microsecond=0)):
+            continue
+        receipt = read(key)
+        if receipt is None or key != storage.recovery_receipt_key(
+            receipt.kind, receipt.object_id, receipt.result, receipt.job_id
         ):
+            # Its time can't be trusted either: one written since the point may matter.
+            yield Unreadable(key)
+        elif relevant or receipt.observed_at >= point:
             yield receipt

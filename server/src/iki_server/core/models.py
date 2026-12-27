@@ -254,6 +254,8 @@ class RecoveryKind(models.TextChoices):
     WORKFLOW = "workflow", "Workflow continuation"
     FIRING = "firing", "Queued trigger"
     SCHEDULE = "schedule", "Missed schedule"
+    #: A receipt this release can't read (ADR 0417): the operator settles or accepts it.
+    RECEIPT = "receipt", "Unreadable acknowledgement"
 
 
 class RecoveryOutcome(models.TextChoices):
