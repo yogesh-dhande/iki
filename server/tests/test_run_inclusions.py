@@ -414,6 +414,12 @@ def test_a_bundle_keeps_what_its_runs_read_through_references(
             "index": 0,
             "entity": abl["id"],
             "revision": 2,
+            # Of its registry entry, the revision it read (ADR 0115).
+            "entry": {
+                "id": abl["entry"]["id"],
+                "revision": 1,
+                "revision_id": line["included"][0]["entry"]["revision_id"],
+            },
         }
     ]
     api = api_as(world, "admin")

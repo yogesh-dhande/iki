@@ -26,7 +26,7 @@ from iki_server.entities.values import ids_in, shape
 from iki_server.files import storage
 from iki_server.files.models import Blob, File
 from iki_server.files.scan_state import statuses_for_blobs
-from iki_server.signatures import proof
+from iki_server.signatures import proof, signing_keys
 from iki_server.signatures import services as signatures
 from iki_server.signatures.models import Signature, Withdrawal
 from iki_spec import releases
@@ -169,7 +169,7 @@ class Evidence:
             "plugins": export._plugins(
                 export._Found(entities=export._Records(record.entity for record in self.records))
             ),
-            "signing_keys": export._signing_keys(
+            "signing_keys": signing_keys.bindings(
                 k for line in signature_lines for k in export._keys_of(line)
             ),
             "counts": {

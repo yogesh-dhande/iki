@@ -40,7 +40,7 @@ from iki_server.core import identity
 from iki_server.entities import services
 from iki_server.entities.models import Entity, Revision
 from iki_server.org.models import OrgRole, OrgRoleAssignment
-from iki_server.signatures import offline, proof
+from iki_server.signatures import offline, proof, signing_keys
 from iki_server.signatures import services as signature_services
 from iki_server.signatures.models import ForeignSigningKey, Signature, SigningKey
 
@@ -470,9 +470,7 @@ def test_no_bundle_brings_a_key_that_signs_as_this_deployment(
     made here, by its people."""
     from django.conf import settings
 
-    from iki_server.signatures import signing_keys
-
-    real = export._signing_keys
+    real = signing_keys.bindings
 
     here = settings.IKI_ENVIRONMENT
     here_id = identity.deployment_id()
@@ -486,7 +484,7 @@ def test_no_bundle_brings_a_key_that_signs_as_this_deployment(
         with override_settings(IKI_ENVIRONMENT=here):
             return signed_lot(world)
 
-    monkeypatch.setattr(export, "_signing_keys", as_here)
+    monkeypatch.setattr(signing_keys, "bindings", as_here)
     path = bundle_of(world, tmp_path, made, source=SOURCE)
     assert not SigningKey.objects.exists()
     api = Api(world.browser("admin"))
@@ -514,12 +512,12 @@ def test_a_key_its_source_vouches_for_is_shown_and_recorded(
     """A trusted deployment may bring a third deployment's key it trusts, for signatures
     made there (ADR 0148): shown in the plan as vouched for, and in the audit log once
     trusted."""
-    real = export._signing_keys
+    real = signing_keys.bindings
 
     def vouched(keys: Iterable[str]) -> list[dict[str, str]]:
         return [{**k, "deployment": "Lab B", "deployment_id": LAB_B} for k in real(keys)]
 
-    monkeypatch.setattr(export, "_signing_keys", vouched)
+    monkeypatch.setattr(signing_keys, "bindings", vouched)
 
     def made() -> list[Any]:
         # Signed at Lab B, and exported from Lab A, which trusts Lab B's key.

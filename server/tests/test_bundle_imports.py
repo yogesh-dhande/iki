@@ -1253,6 +1253,7 @@ def ran(
     hrid: str = "RUN-009001",
     parked: dict[str, Any] | None = None,
     advance: bool = True,
+    entry_revision: int | None = None,
 ) -> Any:
     """A finished run that read ``read`` and made ``made``, as a worker leaves it. One that
     ``parked`` first (ADR 0130) has a parked attempt, with that output, before the one that
@@ -1262,7 +1263,8 @@ def ran(
     run's HRID leaves it here: a run renumbered later must not be handed the same number.
     Sequences outlive each test's rollback, so without that the next number drawn depends on
     which tests this database ran before. Not with ``advance=False``: for one whose HRID was
-    drawn from the sequence, or that a test makes elsewhere just past where it is here."""
+    drawn from the sequence, or that a test makes elsewhere just past where it is here.
+    ``entry_revision``: the revision of ``read``'s registry entry it read (ADR 0115)."""
     from django.utils import timezone
 
     from iki_server.entities import hrids
@@ -1324,7 +1326,14 @@ def ran(
     )
     JobLog.objects.create(job=job, offset=0, text="Weighing ABL1\n")
     RunOutput.objects.create(run=run, job=job, document={"creates": []})
-    RunInput.objects.create(run=run, name="protein", position=0, entity_id=read.pk, revision=1)
+    RunInput.objects.create(
+        run=run,
+        name="protein",
+        position=0,
+        entity_id=read.pk,
+        revision=1,
+        entry_revision=entry_revision,
+    )
     RunEffect.objects.create(run=run, entity_id=made.pk, kind="created", revision=1)
     Lineage.objects.create(
         entity_id=made.pk, parent_id=read.pk, parent_revision=1, run=run, input="protein"
@@ -1498,7 +1507,18 @@ def test_export_checks_the_dependencies_of_immutable_run_data(
         run = ran(world, made, read)
         run.via = "trigger"
         run.reason = f"Triggered by {source.hrid}"
-        run.imported = {"inputs": [{"entity": str(source.pk)}]}
+        run.imported = {
+            "from": "Lab A",
+            "hrid": run.hrid,
+            "linked": {
+                "batch": None,
+                "workflow": None,
+                "reused_from": None,
+                "reproduces": None,
+                "follows": None,
+            },
+            "inputs": [{"name": "protein", "position": 0, "entity": str(source.pk), "revision": 1}],
+        }
         run.save(update_fields=["via", "reason", "imported"])
     path = tmp_path / "results.tar.gz"
     complete = export.write(

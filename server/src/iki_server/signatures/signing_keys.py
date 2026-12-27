@@ -121,6 +121,20 @@ def trusted_ids() -> dict[str, str]:
     return out
 
 
+def bindings(keys: Iterable[str]) -> list[dict[str, str]]:
+    """Each of ``keys`` this deployment trusts, with the deployment it trusts it as, and that
+    deployment's ID where it's known: what a bundle or a signed report lists for the keys
+    that signed what it carries, and vouch for what was done to its records' history since
+    (ADR 0148)."""
+    known = trusted()
+    ids = trusted_ids()
+    return [
+        {"key": k, "deployment": known[k], **({"deployment_id": ids[k]} if ids.get(k) else {})}
+        for k in sorted(set(keys))
+        if k in known
+    ]
+
+
 def own() -> list[dict[str, str | None]]:
     """This deployment's keys, as a bundle lists them: each with when it was made and
     retired."""
