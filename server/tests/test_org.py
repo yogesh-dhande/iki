@@ -97,7 +97,7 @@ def test_project_names_are_unique_per_team_and_slugs_everywhere(world: World) ->
     body = problem(
         member.post("/projects", {"team": str(world.team.pk), "name": "kinase atlas"}),
         409,
-        "refused",
+        "already_exists",
     )
     message = "Structural Biology already has a project called “kinase atlas”."
     assert body["detail"] == message

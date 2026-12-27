@@ -82,7 +82,7 @@ from iki_server.entities.values import (
 from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectRole, Registry
 from iki_server.org.permissions import Action
-from iki_server.org.services import Refused
+from iki_server.org.services import AlreadyDone, Archived, Locked, Refused
 from iki_spec.model import ENTERED_UNIT, LIST_LABEL, LIST_POSITION, stored_in_list_table
 
 __all__ = [
@@ -355,7 +355,7 @@ def supersede(
         if locked.revision != expected_revision:
             raise services.Stale(locked.revision)
         if locked.superseded_by_id is not None:
-            raise Refused(f"{locked.hrid} was superseded already.")
+            raise AlreadyDone(f"{locked.hrid} was superseded already.")
         if other.pk == locked.pk:
             raise Invalid({"replacement": ["An entry can't replace itself."]})
         if other.registry_id != locked.registry_id:
@@ -474,7 +474,7 @@ def supersede_as(
     if not said:
         raise Invalid({"reason": ["Say why: its holders are told."]})
     if entry.superseded_by_id is not None or entry.identity_hash is None:
-        raise Refused(f"{entry.hrid} was superseded already.")
+        raise AlreadyDone(f"{entry.hrid} was superseded already.")
     with transaction.atomic(), services._unique_values():
         # The identity's lock first, then the entry's, as registering it takes them: a
         # registration of it waits, then finds the new entry.
@@ -483,7 +483,7 @@ def supersede_as(
         if locked.revision != expected_revision:
             raise services.Stale(locked.revision)
         if locked.superseded_by_id is not None:
-            raise Refused(f"{locked.hrid} was superseded already.")
+            raise AlreadyDone(f"{locked.hrid} was superseded already.")
         if locked.purged_at is not None:
             raise Refused(services.purged(locked))
         why = services.frozen(shape(locked.type))
@@ -726,10 +726,10 @@ def move(
         if old.superseded_by_id is None:
             raise Refused(f"{old.hrid} wasn't superseded: there's nothing to move it to.")
         if locked.archived_at is not None:
-            raise Refused("The record is archived: restore it before moving it.")
+            raise Archived("The record is archived: restore it before moving it.")
         why = states.locked_why(locked, doing="be moved")
         if why:
-            raise Refused(why)
+            raise Locked(why)
         why = services.frozen(shape(locked.type))
         if why:
             raise Refused(why)

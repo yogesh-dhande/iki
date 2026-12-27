@@ -42,7 +42,7 @@ from iki_server.api.schemas import Page, PersonRef
 from iki_server.entities import access, registry
 from iki_server.entities.values import Invalid, shape
 from iki_server.org.permissions import Action, can
-from iki_server.org.services import Refused
+from iki_server.org.services import AlreadyExists, Refused
 from iki_server.spreadsheets import mapping, services
 from iki_server.spreadsheets.cells import SEPARATOR, Column, Locale
 from iki_server.spreadsheets.models import (
@@ -414,7 +414,7 @@ def _call(work: Any) -> Any:  # noqa: ANN401 - whatever it returns
     except Invalid as error:
         raise _invalid(error) from None
     except Refused as error:
-        if error.field:
+        if error.field and not isinstance(error, AlreadyExists):
             raise Problem(
                 422,
                 "Some fields are invalid.",

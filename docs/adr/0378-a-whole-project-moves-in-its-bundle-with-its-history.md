@@ -400,7 +400,7 @@ Part 3a-2 carries the rest of a notebook entry's work: the result tables it
 captured and the bench work done from its steps (ADR 0335).
 
 - **`captures.ndjson`, each result table an entry submitted.** Each line has:
-  - the table's block, its idempotency key, and when every row went in;
+  - the table's block, its submission identity, and when every row went in;
   - each submitted row: its row ID, the edit it was captured from, the
     record it made, and that record's and its entry's revisions.
 

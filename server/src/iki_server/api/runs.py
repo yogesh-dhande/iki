@@ -1710,7 +1710,7 @@ def launch_run(request: HttpRequest, name: str, payload: RunIn, response: HttpRe
         if payload.step is None:
             run = launch()
         else:
-            run, _ = notebook_steps.launch(me, step_of(me, payload.step), target.pk, launch)
+            run = notebook_steps.launch(me, step_of(me, payload.step), target.pk, launch)
     except Invalid as error:
         raise invalid_problem(error) from None
     except services.OutsideProject as error:
@@ -1875,9 +1875,7 @@ def launch_runs(request: HttpRequest, name: str, payload: RunBatchIn) -> Any:  #
         if payload.step is None:
             launched = launch()
         else:
-            launched, _ = notebook_steps.launch_each(
-                me, step_of(me, payload.step), target.pk, launch
-            )
+            launched = notebook_steps.launch_each(me, step_of(me, payload.step), target.pk, launch)
     except Invalid as error:
         raise invalid_problem(error) from None
     except services.OutsideProject as error:

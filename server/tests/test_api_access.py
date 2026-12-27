@@ -790,12 +790,11 @@ def capture_request(operation: str) -> Build:
         if operation == "status":
             return path, None
         if operation == "submit":
-            return path + "/submit", {"edit": edit, "idempotency_key": str(key)}, headers
+            return path + "/submit", {"edit": edit}, {**headers, "Idempotency-Key": str(key)}
         saved = notebook_capture.submit(
             w.users["editor"],
             entity,
             UUID(block_id),
-            key=key,
             revision=entity.revision,
             edit=edit,
             reason="",

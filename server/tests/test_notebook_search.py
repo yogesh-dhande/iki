@@ -285,7 +285,7 @@ def submit_table(api: Api, url: str, draft: dict[str, Any], block_id: str) -> di
     return response(
         api.post(
             f"{url}/result-tables/{block_id}/submit",
-            {"idempotency_key": str(uuid4()), "edit": draft["edit"]},
+            {"edit": draft["edit"]},
             headers=seen(draft["revision"]),
         )
     )

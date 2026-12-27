@@ -538,10 +538,6 @@ class NotebookCaptureCheckIn(RequestBody):
 
 class NotebookCaptureSubmitIn(RequestBody):
     edit: int = Field(ge=1, description="The saved draft edit containing the table to submit.")
-    idempotency_key: UUID = Field(
-        description="Generate once for this table submission. Reuse it after a timeout "
-        "or when resuming after fixing failed rows.",
-    )
     reason: str = Field("", max_length=2000, pattern=r"^[^\x00]*$")
 
 
@@ -571,7 +567,6 @@ class NotebookCaptureRowOut(Schema):
 
 class NotebookCaptureOut(Schema):
     submission_id: UUID | None
-    idempotency_key: UUID | None
     complete: bool
     edit: int
     rows: list[NotebookCaptureRowOut]
@@ -1315,7 +1310,7 @@ def get_notebook_result_columns(request: HttpRequest, ref: str, type: str) -> di
     summary="Read a saved result table's submission status",
 )
 def get_notebook_result_table(request: HttpRequest, ref: str, block_id: UUID) -> dict[str, Any]:
-    """Find the submission key and result revisions after reopening the draft. Pending
+    """Find the submission and result revisions after reopening the draft. Pending
     rows have not been captured. Use the check operation to see current problems."""
     return notebook_capture.status(caller(request), _entry(request, ref, draft=True), block_id)
 
@@ -1335,7 +1330,7 @@ def submit_notebook_result_table(
 ) -> dict[str, Any]:
     """Submit the saved table. Each successful row makes a record and keeps its exact
     result revision for review. If some rows fail, correct the pending rows in the draft
-    and retry with the same idempotency key and the new edit number. Already submitted
+    and submit the new edit with a new Idempotency-Key. Already submitted
     rows keep their records. A completed submission can be replayed with its original
     key and preconditions. Correct a submitted value through the record's API."""
     entity = _entry(request, ref, draft=True)
@@ -1344,7 +1339,6 @@ def submit_notebook_result_table(
             caller(request),
             entity,
             block_id,
-            key=payload.idempotency_key,
             revision=preconditions.expected(if_match),
             edit=payload.edit,
             reason=payload.reason.strip(),

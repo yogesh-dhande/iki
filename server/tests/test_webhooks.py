@@ -820,10 +820,13 @@ def test_there_is_a_limit_per_project(world: World) -> None:
 
 def test_the_secret_is_shown_once(world: World) -> None:
     api = Api(world.browser("admin"))
-    created = api.post(
-        f"/projects/{world.project.pk}/webhooks",
-        {"url": "https://hooks.example.com/p", "events": ["project.updated"]},
-    )
+    path = f"/projects/{world.project.pk}/webhooks"
+    payload = {"url": "https://hooks.example.com/p", "events": ["project.updated"]}
+    headers = {"Idempotency-Key": "add-webhook"}
+    created = api.post(path, payload, headers=headers)
+    replay = api.post(path, payload, headers=headers)
+    assert replay.status_code == 201 and replay["Idempotent-Replayed"] == "true"
+    assert replay.json()["secret"] is None and replay.json()["id"] == created.json()["id"]
     assert created.status_code == 201, created.content
     body = created.json()
     assert body["secret"].startswith("whsec_")

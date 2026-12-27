@@ -511,7 +511,7 @@ class ImportStartedOut(ImportOut):
 
     @staticmethod
     def resolve_parts(made: BundleImport) -> list[dict[str, Any]]:
-        return files.parts(made.upload)
+        return files.parts(made.upload) if made.state == ImportState.UPLOADING else []
 
 
 class ImportEntityOut(Schema):

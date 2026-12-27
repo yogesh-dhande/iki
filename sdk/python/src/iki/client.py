@@ -16,10 +16,12 @@ from decimal import Decimal
 from importlib import metadata
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal, Unpack, cast
 from urllib.parse import quote
+from uuid import uuid4
 
 import httpx2
 
 from iki import auth
+from iki._posts import POSTS
 from iki.errors import (
     IkiError,
     ImportFailed,
@@ -30,6 +32,13 @@ from iki.errors import (
     from_response,
 )
 from iki.preconditions import if_match, if_none_match_any
+
+# Qualified action names contain the plugin's namespace and name.
+_CREATES = re.compile(
+    "|".join(
+        re.sub(r"\{\w+\}", "[^/]+", path.replace("{name}", "[^/]+(?:/[^/]+)?")) for path in POSTS
+    )
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -378,6 +387,12 @@ class Client:
         stream: bool = False,
     ) -> httpx2.Response:
         query = {k: _param(v) for k, v in (params or {}).items() if v is not None}
+        if (
+            method.upper() == "POST"
+            and _CREATES.fullmatch(path)
+            and not any(h.lower() == "idempotency-key" for h in headers or {})
+        ):
+            headers = {**(headers or {}), "Idempotency-Key": str(uuid4())}
         renewed = False
         for attempt in range(_RETRIES + 1):
             sent = {**(headers or {}), "Authorization": f"Bearer {self._access_token()}"}

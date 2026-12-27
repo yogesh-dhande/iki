@@ -60,7 +60,7 @@ from iki_server.files.models import File
 from iki_server.observability.errors import reportable
 from iki_server.org import permissions
 from iki_server.org.models import Project, registry_of
-from iki_server.org.services import Refused
+from iki_server.org.services import AlreadyExists, Refused
 from iki_server.runs import imports
 from iki_server.runs.models import SERVER_TIER, ActionRun, RunStatus
 from iki_server.spreadsheets import cells, mapping
@@ -660,14 +660,23 @@ def save_mapping(
         saved.header_row, saved.locale = imported.header_row, imported.locale
         saved.updated_by, saved.updated_at = user, timezone.now()
         try:
-            saved.save()
+            with transaction.atomic():
+                saved.save()
         except IntegrityError as error:
             diag = getattr(error.__cause__, "diag", None)
             if getattr(diag, "constraint_name", None) != "iki_spreadsheet_mapping_name":
                 raise
-            raise Refused(
-                f"The project has a mapping called {name} already.", field="name"
-            ) from error
+            visible = permissions.can(user, permissions.Action.PROJECT_READ, imported.project)
+            pk = (
+                SavedMapping.objects.filter(
+                    project_id=imported.project_id, type=imported.type, name=name
+                )
+                .values_list("pk", flat=True)
+                .first()
+                if visible
+                else None
+            )
+            raise AlreadyExists(f"The project has a mapping called {name} already.", pk) from error
         if imported.applied_mapping is None:
             previous = imported.mapping_source
             _remember_mapping(imported, saved, 1.0)

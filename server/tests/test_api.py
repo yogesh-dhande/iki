@@ -682,7 +682,7 @@ def test_failed_changes_change_nothing(world: World) -> None:
     problem(
         api.patch(f"/projects/{world.archived.pk}", {"archived": False, "name": "Taken"}),
         409,
-        "refused",
+        "already_exists",
     )
     world.archived.refresh_from_db()
     assert world.archived.is_archived

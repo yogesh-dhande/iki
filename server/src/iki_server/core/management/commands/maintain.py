@@ -1,7 +1,7 @@
 """``iki-server maintain``: routine cleanup. The Helm chart runs it as a CronJob.
 
 - Deletes expired sessions (they are already ignored; this keeps the table small).
-- Prunes rate-limit windows older than an hour.
+- Prunes rate-limit windows older than an hour and POST receipts after 24 hours.
 - Deletes expired OAuth tokens, codes and device grants.
 - Deletes self-registered OAuth apps nobody asked to approve within a week.
 - Deletes finished background tasks after a week (failed ones after 30 days).
@@ -34,6 +34,7 @@ from iki_server.audit.commands import ServiceCommand
 from iki_server.bundles import exports as bundle_exports
 from iki_server.bundles import imports as bundle_imports
 from iki_server.core import read_only, recovery_mode, standby_drain
+from iki_server.core.models import IdempotencyReceipt
 from iki_server.entities import app_drafts, record_exports
 from iki_server.files import drafts, scan_recovery
 from iki_server.files import services as files
@@ -73,6 +74,9 @@ class Command(ServiceCommand):
     def _maintain(self) -> None:
         sessions, _ = UserSession.objects.filter(expire_date__lt=timezone.now()).delete()
         counters = ratelimit.prune()
+        receipts, _ = IdempotencyReceipt.objects.filter(
+            created_at__lte=timezone.now() - IdempotencyReceipt.lifetime
+        ).delete()
         tasks = task_maintenance.prune()
         deliveries = webhook_maintenance.prune()
         cleanup = Cleanup()
@@ -105,6 +109,7 @@ class Command(ServiceCommand):
             skipped_cleanup_items=cleanup.skipped,
             expired_sessions=sessions,
             rate_limit_windows=counters,
+            expired_receipts=receipts,
             abandoned_oauth_apps=apps,
             finished_tasks=tasks,
             old_webhook_deliveries=deliveries,

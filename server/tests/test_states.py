@@ -317,7 +317,7 @@ def test_a_state_change_is_checked(world: World) -> None:
     roles(world, viewer=(ANALYST, QA))
     made = sample(world)
     hrid = made["hrid"]
-    same = problem(put(world, "viewer", made["id"], "status", "received"), 409, "refused")
+    same = problem(put(world, "viewer", made["id"], "status", "received"), 409, "already_done")
     assert same["detail"] == f"{hrid}'s Status is Received already."
     unknown = problem(
         put(world, "viewer", made["id"], "status", "shipped"), 422, "validation_failed"
@@ -351,7 +351,7 @@ def test_an_archived_record_keeps_its_states(world: World) -> None:
     assert patch(api_as(world), made["id"], {"archived": True}, '"1"').status_code == 200
     body = api_as(world, "editor").get(f"/entities/{made['id']}").json()
     assert offered(body)["in_testing"] == "It's archived: restore it first."
-    refused = problem(put(world, "editor", made["id"], "status", "in_testing"), 409, "refused")
+    refused = problem(put(world, "editor", made["id"], "status", "in_testing"), 409, "archived")
     assert refused["detail"] == "It's archived: restore it first."
 
 
@@ -394,9 +394,9 @@ def test_a_locked_record_refuses_every_change_but_its_states(world: World) -> No
 
     # Through the API.
     changed = patch(api_as(world), ref, {"values": {"notes": "x"}, "reason": "R"}, '"4"')
-    assert problem(changed, 409, "refused")["detail"] == why
+    assert problem(changed, 409, "locked")["detail"] == why
     archived = patch(api_as(world), ref, {"archived": True}, '"4"')
-    assert problem(archived, 409, "refused")["detail"] == (
+    assert problem(archived, 409, "locked")["detail"] == (
         f"{hrid} is locked by its Status (Reviewed): it can’t be archived or restored {UNLOCKS}."
     )
     # Through the services, as runs and imports write.
@@ -427,7 +427,7 @@ def test_a_locked_record_refuses_every_change_but_its_states(world: World) -> No
     held = set_(world, "viewer", ref, "custody", "quarantined", "Seal broken")
     assert held["locked_by"] == ["status", "custody"]
     both = patch(api_as(world), ref, {"values": {"notes": "x"}}, '"6"')
-    assert problem(both, 409, "refused")["detail"] == (
+    assert problem(both, 409, "locked")["detail"] == (
         f"{hrid} is locked by its Status (Reviewed) and its Custody (Quarantined): it can’t be "
         f"changed {UNLOCKS} and its Custody is set to In the lab (Analyst or QA) or Disposed "
         "(QA)."
@@ -472,7 +472,7 @@ def test_state_changes_are_in_the_audit_log(world: World) -> None:
     released = set_(world, "viewer", body["id"], "status", "released", "Meets spec")
     assert released["locked"] is True
     # Only QA sends it back from released, as from anywhere.
-    problem(put(world, "admin", body["id"], "status", "released"), 409, "refused")
+    problem(put(world, "admin", body["id"], "status", "released"), 409, "already_done")
     reopened = set_(world, "viewer", body["id"], "status", "in_testing", "Wrong lot")
     assert (reopened["values"]["status"], reopened["locked"]) == ("in_testing", False)
     history = api_as(world, "viewer").get(f"/entities/{body['id']}/revisions").json()["items"]
@@ -731,7 +731,7 @@ def test_who_may_set_a_state(world: World, field: str) -> None:
         answer = put(
             world, principal, made["id"], field, state, reason, etag=f'"{entity.revision}"'
         )
-        assert problem(answer, 409, "refused")["detail"] == "It's archived: restore it first."
+        assert problem(answer, 409, "archived")["detail"] == "It's archived: restore it first."
     Entity.objects.filter(pk=made["id"]).update(archived_at=None)
     Project.objects.filter(pk=world.project.pk).update(archived_at=timezone.now())
     for principal in direct:

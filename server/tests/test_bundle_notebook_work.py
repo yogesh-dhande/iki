@@ -176,8 +176,7 @@ def drew(world: World, entry: Entity, step: str, record: Entity, ul: int) -> Non
     with audit.using(audit.Context(via="web")):
         notebook_steps.draw(
             editor,
-            notebook_steps.Step(entry, uuid.UUID(step), uuid.uuid4()),
-            record,
+            notebook_steps.Step(entry, uuid.UUID(step)),
             lambda into: amounts.draw(
                 editor,
                 record,
@@ -194,7 +193,7 @@ def launched(world: World, entry: Entity, step: str, run: ActionRun) -> None:
     with audit.using(audit.Context(via="mcp", oauth_client="Bench assistant", agent=ASSISTANT)):
         notebook_steps.launch(
             world.users["editor"],
-            notebook_steps.Step(entry, uuid.UUID(step), uuid.uuid4()),
+            notebook_steps.Step(entry, uuid.UUID(step)),
             world.project.pk,
             lambda: run,
         )
@@ -211,7 +210,7 @@ def captured(world: World, entry: dict[str, Any], step: str) -> str:
     submitted = response(
         api.post(
             f"{url}/result-tables/{block}/submit",
-            {"idempotency_key": str(uuid.uuid4()), "edit": draft["edit"]},
+            {"edit": draft["edit"]},
             headers=seen(draft["revision"]),
         )
     )

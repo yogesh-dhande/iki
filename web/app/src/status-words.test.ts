@@ -14,7 +14,6 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import api from "../../packages/sdk/openapi.json";
 import { STATUS_WORDS } from "./status-words";
 
 const SRC = join(process.cwd(), "src");
@@ -33,6 +32,7 @@ interface Schema {
   enum?: unknown[];
   anyOf?: Schema[];
   allOf?: Schema[];
+  properties?: Record<string, Schema>;
 }
 
 /** A schema's string values, following a `$ref` or a nullable `anyOf`. */
@@ -46,10 +46,11 @@ function valuesOf(schema: Schema | undefined, schemas: Record<string, Schema>): 
 /** Every `status` or `state` the API sends, with its values. */
 function apiStatuses(): Status[] {
   const found: Status[] = [];
-  const schemas = api.components.schemas as unknown as Record<
-    string,
-    Schema & { properties?: Record<string, Schema> }
-  >;
+  // Read the document at test time so the compiler only needs the schema fields we use.
+  const document = JSON.parse(
+    readFileSync(join(SRC, "../../packages/sdk/openapi.json"), "utf8"),
+  ) as { components: { schemas: Record<string, Schema> } };
+  const schemas = document.components.schemas;
   for (const [schema, { properties = {} }] of Object.entries(schemas)) {
     for (const key of ["status", "state"]) {
       const values = valuesOf(properties[key], schemas);

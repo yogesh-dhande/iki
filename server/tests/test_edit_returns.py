@@ -102,7 +102,7 @@ def test_a_second_lock_and_a_destination_guard_still_refuse_a_correction(
     api = api_as(world, "editor")
     body = {"reason": "Read instrument file again", "values": {"purity": 97}}
     assert not api.get(f"/entities/{ref}").json()["can"]["correct"]
-    refused = problem(patch(api, ref, body, '"4"'), 409, "refused")
+    refused = problem(patch(api, ref, body, '"4"'), 409, "locked")
     assert "Custody" in refused["detail"]
 
     # Both locks now allow a return. A destination guard can still refuse.

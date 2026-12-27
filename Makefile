@@ -184,6 +184,8 @@ client: ## Regenerate the API clients (TypeScript, and the Python SDK's types) f
 	uv run python server/tests/openapi_compat.py
 	$(PNPM) --filter @ikisci/sdk generate
 	uv run python -m iki_codegen.sdk web/packages/sdk/openapi.json > sdk/python/src/iki/schema.py
+	uv run python -m iki_codegen.sdk web/packages/sdk/openapi.json --posts py > sdk/python/src/iki/_posts.py
+	uv run python -m iki_codegen.sdk web/packages/sdk/openapi.json --posts ts > web/packages/sdk/src/posts.ts
 
 .PHONY: first-party
 first-party: ## List each first-party plugin's current tree (ADR 0114) and the HRID prefixes Iki keeps (ADR 0033)
