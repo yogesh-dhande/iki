@@ -1345,8 +1345,8 @@
           "maxLength": 40
         },
         "spec": {
-          "description": "The action as it was when it ran.",
-          "type": "object"
+          "description": "The action as it was when it ran, as the run keeps it: `run-spec/v1` for format 1.",
+          "$ref": "https://ikisci.org/schemas/run-spec/v1#/$defs/action"
         },
         "format_version": {
           "description": "How its spec is written; null for a run from before the marker.",

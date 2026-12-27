@@ -540,7 +540,8 @@ def manifests(
         at = _Reading(
             run,
             Manifest(
-                {name: [] for name in run.spec["inputs"]}, param_files=input_files.of_params(run)
+                {name: [] for name in run.spec.get("inputs", {})},
+                param_files=input_files.of_params(run),
             ),
             set(run.reference_mask),
         )
@@ -558,13 +559,13 @@ def manifests(
         }
         for row in given[run.pk]:
             item = document(
-                at, row, f"/{row.name}/{row.position}", run.spec["inputs"].get(row.name)
+                at, row, f"/{row.name}/{row.position}", run.spec.get("inputs", {}).get(row.name)
             )
-            derived = (run.spec["inputs"].get(row.name) or {}).get("derived_from")
+            derived = (run.spec.get("inputs", {}).get(row.name) or {}).get("derived_from")
             if derived and derived["input"] in made_from:
                 # Checked when the run was launched (ADR 0321).
                 item["derived_from"] = str(made_from[derived["input"]])
-            if includes := run.spec["inputs"].get(row.name, {}).get("include"):
+            if includes := run.spec.get("inputs", {}).get(row.name, {}).get("include"):
                 pinned_here = nested[(row.name, row.position)]
                 item["included"] = {name: pinned_here.get(name, []) for name in includes}
             at.result.inputs.setdefault(row.name, []).append(item)

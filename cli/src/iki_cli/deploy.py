@@ -250,6 +250,11 @@ def _deployed(path: Path) -> dict[str, Plugin]:
     snapshot = json.loads(path.read_text("utf-8"))
     if not isinstance(snapshot, dict) or not isinstance(snapshot.get("revision"), str):
         raise ValueError("expected a snapshot from iki-server export_plugin_baseline")
+    if snapshot.get("format_version") != 1:
+        raise ValueError(
+            f"the snapshot has format_version {snapshot.get('format_version')!r}, and this "
+            "release reads format 1"
+        )
     manifests = snapshot.get("manifests")
     if not isinstance(manifests, dict):
         raise ValueError("the snapshot must contain a map of deployed plugin manifests")

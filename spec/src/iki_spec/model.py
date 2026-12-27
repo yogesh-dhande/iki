@@ -7,7 +7,10 @@ YAML, so every rule `iki plugin validate` enforces holds for them.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import re
+import types
+import typing
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from typing import Any
@@ -85,6 +88,7 @@ __all__ = [
     "Workflow",
     "WorkflowStep",
     "action_from_dict",
+    "action_to_dict",
     "entered_unit_field",
     "names_people",
     "person_role",
@@ -98,6 +102,7 @@ __all__ = [
     "unique_rules",
     "with_entered_units",
     "workflow_from_dict",
+    "workflow_to_dict",
 ]
 
 FIELD_TYPES = (
@@ -3133,111 +3138,132 @@ def plugin_to_dict(plugin: Plugin) -> dict[str, Any]:
     return _to_json(plugin)  # type: ignore[no-any-return]
 
 
+def action_to_dict(action: Action) -> dict[str, Any]:
+    """An action as a run keeps it (``run-spec/v1``); :func:`action_from_dict` reads it back
+    to an equal `Action`."""
+    return _to_json(action)  # type: ignore[no-any-return]
+
+
+def workflow_to_dict(workflow: Workflow) -> dict[str, Any]:
+    """A workflow as its run keeps it (``run-spec/v1``); :func:`workflow_from_dict` reads it
+    back to an equal `Workflow`."""
+    return _to_json(workflow)  # type: ignore[no-any-return]
+
+
+# Every dump of these dataclasses follows one rule: an attribute equal to its default is
+# left out, and reading fills it in again. So a release that adds an attribute with a
+# default writes every existing declaration as it was written before, byte for byte, and
+# its digests stay the same. A default is part of the stored format: changing one changes
+# what every dump that leaves it out means.
+
+
 def _to_json(value: Any) -> Any:  # noqa: ANN401 - walks dataclasses of JSON-shaped values
     if isinstance(value, _DATACLASSES):
-        return {
-            f.name: _to_json(getattr(value, f.name))
-            for f in fields(value)
-            if not (isinstance(value, Draws) and f.name == "target" and value.target is None)
-            and not (isinstance(value, EntityType) and f.name == "draws" and value.draws == Draws())
-            and not (
-                isinstance(value, EntityType) and f.name == "service" and value.service == Service()
-            )
-            and not (isinstance(value, Service) and getattr(value, f.name) is None)
-            and not (f.name == "annotations" and not getattr(value, f.name))
-            and not (isinstance(value, Plugin) and f.name == "formats" and not value.formats)
-            and not (
-                isinstance(value, Extension)
-                and f.name == "notifications"
-                and not value.notifications
-            )
-            and not (isinstance(value, Action) and f.name == "keeps" and value.keeps is None)
-            and not (isinstance(value, Action) and f.name == "holds" and not value.holds)
-            and not (isinstance(value, Action) and f.name == "checks" and not value.checks)
-            and not (
-                isinstance(value, Viewer)
-                and f.name in {"overlays", "fragments"}
-                and not getattr(value, f.name)
-            )
-            and not (
-                isinstance(value, Input) and f.name == "derived_from" and value.derived_from is None
-            )
-            and not (isinstance(value, Plugin) and f.name == "writers" and not value.writers)
-            and not (
-                f.name in {"reason_on_clear", "cel", "cel_reads", "units", "value_labels"}
-                and isinstance(value, Field)
-                and not getattr(value, f.name)
-            )
-            and not (
-                isinstance(value, RequestSpec)
-                and f.name in {"materials", "completed_field", "completed_states"}
-                and not getattr(value, f.name)
-            )
-            and not (
-                isinstance(value, ResultSpec) and f.name == "material" and value.material is None
-            )
-            and not (isinstance(value, Refinement) and _unnarrowed(f.name, value))
-            and not (
-                isinstance(value, EntityType) and f.name == "list_spec" and value.list_spec is None
-            )
-            and not (isinstance(value, EntityType) and f.name == "review" and value.review is None)
-            and not (isinstance(value, EntityType) and f.name == "holds" and value.holds is None)
-            and not (isinstance(value, State) and f.name == "evidence" and not value.evidence)
-            and not (
-                isinstance(value, ReviewState | State) and f.name == "returns" and not value.returns
-            )
-            and not (isinstance(value, ReviewFlow) and f.name == "guards" and not value.guards)
-            and not (
-                isinstance(value, ReviewState) and f.name == "signatures" and not value.signatures
-            )
-            and not (isinstance(value, Field) and f.name == "procedure" and not value.procedure)
-            and not (isinstance(value, Field) and f.name == "group" and value.group is None)
-            and not (isinstance(value, Field) and f.name == "made_by" and value.made_by is None)
-            and not (
-                isinstance(value, EntityType | FieldGroup)
-                and f.name == "includes"
-                and not value.includes
-            )
-            and not (
-                isinstance(value, Plugin)
-                and f.name in {"groups", "group_pins", "dependency_versions"}
-                and not getattr(value, f.name)
-            )
-            and not (isinstance(value, Field) and f.name == "added" and not value.added)
-            and not (
-                isinstance(value, State)
-                and f.name in {"maker", "independent_of"}
-                and not getattr(value, f.name)
-            )
-            and not (
-                isinstance(value, Plugin) and f.name == "procedures" and not getattr(value, f.name)
-            )
-            and not (
-                f.name in {"customer_image_required", "iki_runtime", "iki_runtime_helm"}
-                and isinstance(value, Environment)
-                and not getattr(value, f.name)
-            )
-            and not (
-                isinstance(value, Rule)
-                and f.name in {"recheck_before_signing", "reference_revisions"}
-                and not getattr(value, f.name)
-            )
-            and not (
-                isinstance(value, Guard)
-                and f.name in {"standing", "referrers", "added_by"}
-                and not getattr(value, f.name)
-            )
-            and not (
-                isinstance(value, EntityType | Extension)
-                and f.name in {"referred_by", "guards"}
-                and not getattr(value, f.name)
-            )
-        }
+        return _encoded(value)
     if isinstance(value, dict):
         return {k: _to_json(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_to_json(v) for v in value]
     return value
+
+
+def _encoded(value: Any) -> dict[str, Any]:  # noqa: ANN401 - any dataclass instance
+    """A dataclass's attributes as JSON, each one equal to its default left out."""
+    cls: type = type(value)
+    defaults = _defaults(cls)
+    out: dict[str, Any] = {}
+    for f in fields(value):
+        encoded = _to_json(getattr(value, f.name))
+        if f.name in defaults and _same(encoded, defaults[f.name]):
+            continue
+        out[f.name] = encoded
+    return out
+
+
+@functools.cache
+def _defaults(cls: type) -> dict[str, Any]:
+    """Each attribute of ``cls`` that has a default, and that default as JSON."""
+    out: dict[str, Any] = {}
+    for f in fields(cls):
+        if f.default is not dataclasses.MISSING:
+            out[f.name] = _to_json(f.default)
+        elif f.default_factory is not dataclasses.MISSING:
+            out[f.name] = _to_json(f.default_factory())
+    return out
+
+
+def _same(a: Any, b: Any) -> bool:  # noqa: ANN401 - JSON values
+    """Whether two JSON values are the same, `True` never the same as `1`."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
+    return bool(a == b)
+
+
+def _filled(hint: Any, data: Any) -> Any:  # noqa: ANN401 - a type hint, and JSON
+    """``data``, a JSON dump of ``hint``, with each attribute it leaves out at its default,
+    at every depth its type hints reach: the dump as it would be with nothing left out,
+    which is what every reader below takes."""
+    if data is None:
+        return None
+    if isinstance(hint, typing.TypeAliasType):
+        return _filled(hint.__value__, data)
+    origin = typing.get_origin(hint)
+    if origin is typing.Union or origin is types.UnionType:
+        options = [a for a in typing.get_args(hint) if a is not type(None)]
+        if len(options) == 1:
+            return _filled(options[0], data)
+        # One of several dataclasses: the one whose attributes the dump fits, when it fits
+        # only one. A reader that tells them apart otherwise reads every attribute itself.
+        fits = [
+            a
+            for a in options
+            if isinstance(a, type) and dataclasses.is_dataclass(a) and _fits(a, data)
+        ]
+        return _filled(fits[0], data) if len(fits) == 1 else data
+    if isinstance(hint, type) and dataclasses.is_dataclass(hint):
+        if not isinstance(data, dict):
+            return data  # a shorter spelling its reader knows, such as a secret's name
+        hints = _hints(hint)
+        out = {k: _filled(hints[k], v) if k in hints else v for k, v in data.items()}
+        for name, default in _defaults(hint).items():
+            if name not in out:
+                out[name] = _filled(hints[name], _fresh(default))
+        return out
+    if origin is dict and isinstance(data, dict):
+        _, values = typing.get_args(hint)
+        return {k: _filled(values, v) for k, v in data.items()}
+    if origin is tuple and isinstance(data, list | tuple):
+        args = typing.get_args(hint)
+        if len(args) == 2 and args[1] is Ellipsis:
+            return [_filled(args[0], v) for v in data]
+        if len(args) == len(data):
+            return [_filled(a, v) for a, v in zip(args, data, strict=True)]
+    return data
+
+
+def _fits(cls: type, data: Any) -> bool:  # noqa: ANN401 - JSON
+    if not isinstance(data, dict):
+        return False
+    names = {f.name for f in fields(cls)}
+    return names - _defaults(cls).keys() <= data.keys() <= names
+
+
+def _fresh(value: Any) -> Any:  # noqa: ANN401 - JSON
+    """A copy of a default's JSON that a reader may change."""
+    if isinstance(value, dict):
+        return {k: _fresh(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_fresh(v) for v in value]
+    return value
+
+
+@functools.cache
+def _hints(cls: type) -> dict[str, Any]:
+    return typing.get_type_hints(cls)
 
 
 def _viewer(data: dict[str, Any]) -> Viewer:
@@ -3259,6 +3285,7 @@ def _export(data: dict[str, Any]) -> AnyExport:
 
 
 def plugin_from_dict(data: dict[str, Any]) -> Plugin:
+    data = _filled(Plugin, data)
     return Plugin(
         **{
             **data,
@@ -3361,7 +3388,7 @@ def plugin_from_dict(data: dict[str, Any]) -> Plugin:
             # ...or lab roles.
             "roles": {k: LabRole(**v) for k, v in (data.get("roles") or {}).items()},
             # ...or outside APIs.
-            "apis": {k: outside_api(v) for k, v in (data.get("apis") or {}).items()},
+            "apis": {k: _outside_api(v) for k, v in (data.get("apis") or {}).items()},
             # ...or writers.
             "writers": {k: _writer(v) for k, v in (data.get("writers") or {}).items()},
             # ...or review procedures (ADR 0301).
@@ -3416,7 +3443,7 @@ def procedure_to_dict(procedure: ReviewProcedure) -> dict[str, Any]:
 
 
 def procedure_from_dict(data: dict[str, Any]) -> ReviewProcedure:
-    return _procedure(data)
+    return _procedure(_filled(ReviewProcedure, data))
 
 
 def _procedure(data: dict[str, Any]) -> ReviewProcedure:
@@ -3610,7 +3637,7 @@ def _component(data: dict[str, Any]) -> Component:
 
 def workflow_from_dict(data: dict[str, Any]) -> Workflow:
     """A workflow from its JSON form, as a workflow run keeps it."""
-    return _workflow(data)
+    return _workflow(_filled(Workflow, data))
 
 
 def _workflow(data: dict[str, Any]) -> Workflow:
@@ -3649,8 +3676,8 @@ def _input(data: dict[str, Any]) -> Input:
 
 
 def action_from_dict(data: dict[str, Any]) -> Action:
-    """An action from its JSON form (``dataclasses.asdict``), as a run keeps it."""
-    return _action(data)
+    """An action from its JSON form (:func:`action_to_dict`), as a run keeps it."""
+    return _action(_filled(Action, data))
 
 
 def _action(data: dict[str, Any]) -> Action:
@@ -3685,7 +3712,7 @@ def _action(data: dict[str, Any]) -> Action:
             ),
             "metrics": {n: Metric(**m) for n, m in (data.get("metrics") or {}).items()},
             # Actions built before outside APIs call none.
-            "apis": tuple(api_use(u) for u in data.get("apis") or ()),
+            "apis": tuple(_api_use(u) for u in data.get("apis") or ()),
             "retry_on": tuple(data["retry_on"]),
             "software": tuple(Software(**w) for w in data.get("software") or ()),
             "checks": {n: LaunchCheck(**item) for n, item in (data.get("checks") or {}).items()},
@@ -3695,6 +3722,10 @@ def _action(data: dict[str, Any]) -> Action:
 
 def outside_api(data: dict[str, Any]) -> OutsideApi:
     """An outside API from its JSON form, as a plugin's manifest or a run keeps it."""
+    return _outside_api(_filled(OutsideApi, data))
+
+
+def _outside_api(data: dict[str, Any]) -> OutsideApi:
     jobs = data.get("jobs")
     return OutsideApi(
         **{
@@ -3718,11 +3749,16 @@ def outside_api(data: dict[str, Any]) -> OutsideApi:
 
 
 def api_use(data: dict[str, Any]) -> ApiUse:
+    """An action's use of an outside API from its JSON form, as a run keeps it."""
+    return _api_use(_filled(ApiUse, data))
+
+
+def _api_use(data: dict[str, Any]) -> ApiUse:
     return ApiUse(
         name=data["name"],
         inputs={n: tuple(f) for n, f in (data.get("inputs") or {}).items()},
         params=tuple(data.get("params") or ()),
-        api=outside_api(data["api"]) if data.get("api") else None,
+        api=_outside_api(data["api"]) if data.get("api") else None,
     )
 
 
@@ -3825,16 +3861,6 @@ def _refinement(data: dict[str, Any]) -> Refinement:
             "cells": {n: _refinement(c) for n, c in (data.get("cells") or {}).items()},
         }
     )
-
-
-def _unnarrowed(name: str, r: Refinement) -> bool:
-    """Whether a refinement leaves ``name`` as its parent's, so its JSON leaves it out."""
-    if name in ("default", "has_default"):
-        return not r.has_default
-    if name == "required":
-        return not r.required
-    value = getattr(r, name)
-    return value is None or (isinstance(value, tuple | dict) and not value)
 
 
 def _rule(data: dict[str, Any]) -> Rule:

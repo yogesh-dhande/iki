@@ -441,7 +441,8 @@ another version built.
 For an upgrade, export the baseline from the deployment's database using
 `iki-server export_plugin_baseline > deployed-plugins.json`. Pass
 `--baseline deployed-plugins.json` to the offline build, including in CI.
-The build then requires a higher `schema_version` for changed record
+The file says how it's written with `format_version: 1`, and the build reads
+only a format it knows. The build then requires a higher `schema_version` for changed record
 contracts and field groups, even if the plugin's author didn't run
 `iki plugin test --upgrade-from`. It also checks providers against their
 [consumers’ release ranges](../spec/README.md#plugin-dependency-versions).

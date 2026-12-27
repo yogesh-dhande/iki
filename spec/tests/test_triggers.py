@@ -237,7 +237,7 @@ def test_plugins_built_before_triggers_have_none(tmp_path: Path) -> None:
     result = make(tmp_path)
     assert result.plugin is not None
     data = plugin_to_dict(result.plugin)
-    del data["triggers"]
+    data.pop("triggers", None)
     assert plugin_from_dict(data).triggers == {}
 
 

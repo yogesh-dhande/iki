@@ -1,0 +1,58 @@
+{
+  "tiers": {
+    "align": {
+      "action": "acme/protein.align_pair",
+      "sha": "4a36b67a91875191d48d177f2d6597e651c8b174",
+      "tier": "backend"
+    },
+    "weigh": {
+      "action": "acme/protein.compute_properties",
+      "sha": "4a36b67a91875191d48d177f2d6597e651c8b174",
+      "tier": "backend"
+    }
+  },
+  "workflow": {
+    "file": "workflows/review_then_weigh.yaml",
+    "inputs": {
+      "query": {
+        "label": "Query",
+        "name": "query",
+        "schema_version": ">=1",
+        "type": "acme/protein.Protein"
+      },
+      "target": {
+        "label": "Target",
+        "name": "target",
+        "schema_version": ">=1",
+        "type": "acme/protein.Protein"
+      }
+    },
+    "label": "Review, then weigh",
+    "name": "review_then_weigh",
+    "plugin": "acme/protein",
+    "steps": {
+      "align": {
+        "action": "acme/protein.align_pair",
+        "id": "align",
+        "inputs": {
+          "query": "$inputs.query",
+          "target": "$inputs.target"
+        },
+        "label": "Align"
+      },
+      "weigh": {
+        "action": "acme/protein.compute_properties",
+        "approval": {
+          "instructions": "Check the alignment before the target is weighed.",
+          "role": "runner"
+        },
+        "id": "weigh",
+        "inputs": {
+          "protein": "$inputs.target"
+        },
+        "label": "Weigh",
+        "needs": ["align"]
+      }
+    }
+  }
+}

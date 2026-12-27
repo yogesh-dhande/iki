@@ -1,6 +1,6 @@
 # 0383. Plugin contracts keep their meaning across releases
 
-- Status: Accepted (refined by [0394](0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md): an LTS line lasts 24 months)
+- Status: Accepted (refined by [0394](0394-an-lts-line-lasts-24-months-and-upgrades-to-the-next.md): an LTS line lasts 24 months; and by [0413](0413-a-stored-declaration-leaves-out-what-is-at-its-default.md): stored declarations leave out what is at its default, and run specs follow `run-spec/v1`)
 - Date: 2026-12-11
 - Amends: [0016](0016-versioned-specs-compatibility-and-lts.md) and
   [0293](0293-a-plugin-made-for-one-iki-release-keeps-working-on-the-next.md)

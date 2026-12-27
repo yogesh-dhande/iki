@@ -23,6 +23,7 @@ def test_exports_the_deployed_baseline(monkeypatch: pytest.MonkeyPatch) -> None:
     stdout = StringIO()
     call_command("export_plugin_baseline", stdout=stdout)
     exported = json.loads(stdout.getvalue())
+    assert exported["format_version"] == baseline.FORMAT_VERSION == 1
     assert exported["revision"] == "a" * 64
     assert {
         name: plugin_from_dict(data) for name, data in exported["manifests"].items()
