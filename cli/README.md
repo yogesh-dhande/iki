@@ -14,6 +14,10 @@ line that includes its deprecation. Command help names the replacement.
 The CLI prints API deprecation warnings on standard error so scripts can
 keep reading JSON from standard output.
 
+The CLI uses the Python SDK for API calls. When a command creates or
+launches work, the SDK keeps the same `Idempotency-Key` through automatic
+retries. Running the command again starts a new submission.
+
 ## `iki starter`
 
 Use `iki starter list --project "$SERVICE"` to see the installed starters and the

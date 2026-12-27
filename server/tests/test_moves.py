@@ -252,9 +252,17 @@ def test_starting_a_move_makes_the_deployment_read_only_and_bundles_each_project
 ) -> None:
     api = Api(world.browser("admin"))
     protein(world, world.project, "MKTAYIAK", name="pET28-ABL1 prep")
-    started = api.post("/moves", {"reason": "Moving my work to the institute's Iki"})
+    payload = {"reason": "Moving my work to the institute's Iki"}
+    headers = {"Idempotency-Key": "move"}
+    started = api.post("/moves", payload, headers=headers)
     assert started.status_code == 202, started.content
     body = started.json()
+    replay = api.post("/moves", payload, headers=headers)
+    assert replay.status_code == 202 and replay["Idempotent-Replayed"] == "true"
+    assert replay.json()["id"] == body["id"]
+    problem(
+        api.post("/moves", payload, headers={"Idempotency-Key": "new"}), 409, "deployment_read_only"
+    )
     assert body["state"] == "exporting"
     assert f"move {body['id']}" in read_only.reason()
     assert "Moving my work to the institute's Iki" in read_only.reason()

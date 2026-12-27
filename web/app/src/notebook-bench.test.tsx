@@ -343,14 +343,15 @@ describe("bench work from an entry's step", () => {
       ),
     ).toBeInTheDocument();
     const [first, second] = calls("POST", DRAW).map((c) => c.body as Record<string, unknown>);
-    const key = (first?.["step"] as { idempotency_key?: string } | undefined)?.idempotency_key;
+    const key = calls("POST", DRAW)[0]?.headers.get("Idempotency-Key");
+    expect(calls("POST", DRAW)[1]?.headers.get("Idempotency-Key")).toBe(key);
     expect(key).toMatch(/^[0-9a-f-]{36}$/);
     expect(first).toEqual({
       amount: { value: "10", unit: "uL" },
       purpose: "routine",
       reason: "",
       confirm: "",
-      step: { entry: ENTRY_ID, block_id: THAW, idempotency_key: key },
+      step: { entry: ENTRY_ID, block_id: THAW },
     });
     // The same key both times: Iki records the draw once.
     expect(second).toEqual(first);
@@ -444,13 +445,14 @@ describe("bench work from an entry's step", () => {
     const [first, second] = calls("POST", "/api/v1/entities").map(
       (c) => c.body as Record<string, unknown>,
     );
-    const key = (first?.["step"] as { idempotency_key?: string } | undefined)?.idempotency_key;
+    const key = calls("POST", "/api/v1/entities")[0]?.headers.get("Idempotency-Key");
+    expect(calls("POST", "/api/v1/entities")[1]?.headers.get("Idempotency-Key")).toBe(key);
     expect(key).toMatch(/^[0-9a-f-]{36}$/);
     expect(first).toMatchObject({
       type: REQUEST.name,
       project: KINASE.id,
       values: { title: "Purity of the ABL1 lysates" },
-      step: { entry: "NBK-000001", block_id: ASSAY, idempotency_key: key },
+      step: { entry: "NBK-000001", block_id: ASSAY },
       send_to: CORE.id,
     });
     // The same key both times: Iki makes and sends the request once.

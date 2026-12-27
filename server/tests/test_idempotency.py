@@ -1,0 +1,126 @@
+"""POST receipts bind a submission to the identities it created (ADR 0414)."""
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from typing import Any
+
+import pytest
+from api_client import Api, problem
+from django.core.management import call_command
+from django.db import connections
+from django.utils import timezone
+from org_world import build_world
+
+from iki_server.api.replays import CREATIONS
+from iki_server.core.models import IdempotencyReceipt
+from iki_server.org import services
+from iki_server.org.models import Project, ProjectMembership, Team, TeamMembership
+
+pytestmark = pytest.mark.django_db
+KEY = {"Idempotency-Key": "one-submission"}
+
+
+def test_all_creates_and_launches_publish_the_header() -> None:
+    paths = Api().get("/openapi.json").json()["paths"]
+    covered = set()
+    for path in paths.values():
+        if "post" not in path:
+            continue
+        post = path["post"]
+        offered = [p for p in post.get("parameters", []) if p["name"] == "Idempotency-Key"]
+        if {"201", "202"} & post["responses"].keys():
+            assert offered, post["operationId"]
+        if offered:
+            assert len(offered) == 1 and offered[0]["in"] == "header"
+            assert not offered[0]["required"]
+            covered.add(post["operationId"])
+    assert covered == CREATIONS.keys()
+
+
+def test_current_record_and_current_access_on_replay() -> None:
+    world = build_world()
+    api = Api(world.browser("team_member"))
+    body = {"name": "A", "team": str(world.team.pk)}
+    made = api.post("/projects", body, headers=KEY)
+    assert made.status_code == 201 and "Idempotent-Replayed" not in made
+    pk = made.json()["id"]
+    receipt = IdempotencyReceipt.objects.get()
+    assert receipt.resources == [["project", pk]]
+    Project.objects.filter(pk=pk).update(name="Edited")
+    body = dict(reversed(body.items()))
+    replay = api.post("/projects", body, headers=KEY)
+    assert replay.status_code == 201 and replay["Idempotent-Replayed"] == "true"
+    assert replay.json()["id"] == pk and replay.json()["name"] == "Edited"
+    problem(
+        api.post("/projects", {**body, "name": "B"}, headers=KEY), 422, "idempotency_key_reused"
+    )
+    ProjectMembership.objects.filter(project_id=pk).delete()
+    problem(api.post("/projects", body, headers=KEY), 404, "not_found")
+    assert not Project.objects.filter(name__in=["A", "B"]).exists()
+
+
+def test_failures_leave_the_key_free_and_receipts_expire_at_24_hours() -> None:
+    world = build_world()
+    api = Api(world.browser("org_admin"))
+    duplicate = api.post("/teams", {"name": world.team.name}, headers=KEY)
+    assert problem(duplicate, 409, "already_exists")["existing"] == {"id": str(world.team.pk)}
+    problem(
+        api.post("/teams", {"name": "A"}, headers={"Idempotency-Key": "a,b"}),
+        422,
+        "validation_failed",
+    )
+    assert not IdempotencyReceipt.objects.exists()
+    assert api.post("/teams", {"name": "A"}, headers=KEY).status_code == 201
+    old = timezone.now() - IdempotencyReceipt.lifetime
+    IdempotencyReceipt.objects.update(created_at=old)
+    assert api.post("/teams", {"name": "B"}, headers=KEY).status_code == 201
+    call_command("maintain")
+    assert IdempotencyReceipt.objects.count() == 1
+    IdempotencyReceipt.objects.update(created_at=old)
+    call_command("maintain")
+    assert not IdempotencyReceipt.objects.exists()
+
+
+def test_same_key_per_caller_and_operation() -> None:
+    world = build_world()
+    TeamMembership.objects.create(team=world.team, user=world.users["org_admin"])
+    admin = Api(world.browser("org_admin"))
+    team = admin.post("/teams", {"name": "A"}, headers=KEY)
+    assert team.status_code == 201
+    body = {"team": str(world.team.pk), "name": "B"}
+    assert admin.post("/projects", body, headers=KEY).status_code == 201
+    member = Api(world.browser("team_member"))
+    duplicate = member.post("/projects", body, headers=KEY)
+    assert "existing" not in problem(duplicate, 409, "already_exists")
+    assert member.post("/projects", {**body, "name": "C"}, headers=KEY).status_code == 201
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_concurrent_submission_never_waits_for_the_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = build_world()
+    first, second = (Api(world.browser("org_admin")) for _ in range(2))
+    entered, finish = Event(), Event()
+    create = services.create_team
+
+    def paused(*args: Any, **kwargs: Any) -> Team:
+        entered.set()
+        assert finish.wait(15)
+        return create(*args, **kwargs)
+
+    monkeypatch.setattr(services, "create_team", paused)
+
+    def send() -> int:
+        try:
+            return first.post("/teams", {"name": "A"}, headers=KEY).status_code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(send)
+        try:
+            assert entered.wait(15)
+            problem(second.post("/teams", {"name": "A"}, headers=KEY), 409, "in_progress")
+        finally:
+            finish.set()
+        assert result.result() == 201
+    assert Team.objects.filter(name="A").count() == 1

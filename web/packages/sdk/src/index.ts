@@ -20,6 +20,7 @@ import createClient, {
   type PathSerializer,
 } from "openapi-fetch";
 
+import { posts } from "./posts.js";
 import type { components, paths } from "./schema.js";
 
 export type { components, paths };
@@ -223,7 +224,14 @@ export function createIkiClient(options: ClientOptions = {}): IkiClient {
   });
   const redirectedReads = new WeakSet<Request>();
   const sign: Middleware = {
-    async onRequest({ request }) {
+    async onRequest({ request, schemaPath }) {
+      if (
+        request.method === "POST" &&
+        posts.has(schemaPath) &&
+        !request.headers.has("Idempotency-Key")
+      ) {
+        request.headers.set("Idempotency-Key", crypto.randomUUID());
+      }
       const token = await options.accessToken?.();
       if (token) {
         request.headers.set("Authorization", `Bearer ${token}`);

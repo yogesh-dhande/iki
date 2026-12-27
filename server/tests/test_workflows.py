@@ -174,6 +174,23 @@ def test_a_workflow_can_be_read_while_a_step_waits_on_an_outside_api(world: Worl
     assert shown.json()["steps"][0]["run"]["status"] == "parked"
 
 
+def test_retrying_a_workflow_returns_the_same_run_and_steps(world: World) -> None:
+    api = api_as(world, "editor")
+    query, target = protein(api, world.project, "kit"), protein(api, world.project, "met")
+    path = f"/workflows/{WEIGH_AND_ALIGN}/runs"
+    body = {
+        "project": str(world.project.pk),
+        "inputs": {"query": query["id"], "target": target["id"]},
+    }
+    headers = {"Idempotency-Key": "panel"}
+    first = api.post(path, body, headers=headers)
+    replay = api.post(path, body, headers=headers)
+    assert replay.status_code == first.status_code == 201
+    assert replay["Idempotent-Replayed"] == "true"
+    assert replay.json()["id"] == first.json()["id"]
+    assert replay.json()["steps"][0]["run"]["id"] == first.json()["steps"][0]["run"]["id"]
+
+
 def test_starting_a_workflow_launches_its_first_steps(world: World) -> None:
     body = started(world, reason="Kinase panel")
     assert body["hrid"].startswith("WF-")

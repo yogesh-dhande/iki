@@ -291,7 +291,7 @@ def _plain_sample(world: Any, make: Callable[..., Entity], work: Entity) -> None
     assert current.json()["locked"] and current.json()["values"]["status"] == "done"
     assert not Signature.objects.filter(entity=sample).exists()
     measurement = {"values": {"measurements": [{"method": "A280", "value": "0.81", "unit": "AU"}]}}
-    problem(analyst.patch(path, measurement, headers={"If-Match": current["ETag"]}), 409, "refused")
+    problem(analyst.patch(path, measurement, headers={"If-Match": current["ETag"]}), 409, "locked")
 
     # Reopened only with a reason, then measured and done again.
     problem(advance(analyst, "retesting"), 422, "validation_failed")

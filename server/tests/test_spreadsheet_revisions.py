@@ -329,7 +329,7 @@ def test_a_template_replacement_requires_the_reviewed_template_and_import(
     for headers in (None, {"If-Match": "*"}, {"If-Match": 'W/"1"'}):
         problem(api.put(url, body, headers=headers), 428, "precondition_required")
     duplicate = api.post(f"{path}/mappings", {"name": "Saved"}, headers=seen(source))
-    assert problem(duplicate, 422, "validation_failed")["errors"][0]["pointer"] == "#/name"
+    assert problem(duplicate, 409, "already_exists")["errors"][0]["pointer"] == "#/name"
     # The way a mapping was once replaced is refused, not taken as a new mapping.
     old_way = {"name": "Overwrite", "replace": template["id"], "target_revision": 1}
     refused = problem(
@@ -372,7 +372,7 @@ def test_competing_creates_of_a_template_name_leave_the_losing_source_untouched(
     def save_from_b() -> dict[str, Any]:
         try:
             result = other.post(f"{path_b}/mappings", {"name": "Shared"}, headers=seen(b))
-            return problem(result, 422, "validation_failed")
+            return problem(result, 409, "already_exists")
         finally:
             connections.close_all()
 

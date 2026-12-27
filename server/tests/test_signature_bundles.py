@@ -34,7 +34,7 @@ from test_states import ANALYST, QA, REVIEWER, roles
 from iki_cli import bundle as cli
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, reading
+from iki_server.bundles import declarations, export, reading
 from iki_server.bundles import keys as keys_module
 from iki_server.core import identity
 from iki_server.entities import services
@@ -97,6 +97,48 @@ def test_a_bundle_carries_its_records_signatures(world: World, tmp_path: Path) -
     code, said = verify(path, "--key", key["key"])
     assert code == 0, said
     assert "you don't trust test's key" in said  # only its signatures were checked
+
+
+def test_a_bundle_reads_a_records_values_with_their_labels_and_units(
+    world: World, tmp_path: Path
+) -> None:
+    """A lot's values read from the bundle alone (ADR 0415): ``types.ndjson`` names each
+    field's label and each quantity's unit by its path, a row's cell's too, and its states'
+    labels. What was signed names the same units, by the same paths."""
+
+    def made() -> list[Any]:
+        # Human serum albumin's signal peptide (UniProt P02768, residues 1-18).
+        albumin = protein(world, "MKWVTFISLLFLFSSAYS", name="albumin signal peptide")
+        inputs = [{"protein": str(albumin.pk), "volume": {"value": 250, "unit": "uL"}}]
+        return signed_lot(world, concentration={"value": 2.5, "unit": "mg/mL"}, inputs=inputs)
+
+    bundle = reading.read(bundle_of(world, tmp_path, made), TRUSTED, limit=1024**3)
+    units = {"concentration": "mg/mL", "inputs[].volume": "mL"}
+    plugins = {p["name"]: p for p in bundle.manifest["plugins"]}
+    assert plugins["acme/protein"]["types"]["acme/protein.Lot"]["units"] == units
+    first = next(bundle.lines("signatures.ndjson"))
+    assert json.loads(first["content"])["units"] == units
+    records = list(bundle.records("entities.ndjson"))
+    described = bundle.types()
+    assert bundle.manifest["counts"]["types"] == len(described)
+    entries = {e["type"] for e in bundle.lines("entries.ndjson")}
+    assert {r["type"] for r in records} | entries == set(described)
+    lot = next(r for r in records if r["type"] == "acme/protein.Lot")
+    # Its values at its last revision, read with nothing but its type's line.
+    values = offline._values_at(lot, len(lot["revisions"]))
+    shown = {s.path: s for s in declarations.shown(described["acme/protein.Lot"], values)}
+    concentration = shown["concentration"]
+    assert (concentration.label, concentration.value, concentration.unit) == (
+        "Concentration",
+        2.5,
+        "mg/mL",
+    )
+    volume = shown["inputs[0].volume"]
+    assert (volume.label, volume.unit) == ("Inputs: Volume", "mL")
+    assert volume.value == pytest.approx(0.25)
+    assert shown["inputs[0].volume_unit"].value == "uL"
+    assert (shown["status"].value, shown["status"].means) == ("in_review", "In review")
+    assert offline.verify(bundle)[0].valid
 
 
 def test_a_bundle_keeps_the_submission_and_the_signed_return(world: World, tmp_path: Path) -> None:
@@ -248,7 +290,11 @@ def test_offline_verification_reads_history_through_the_migrations_since(
     [check] = [c for c in found.checks if not c.ok]
     assert "`label` was signed in no unit, but a migration converted it from g" in check.detail
     # An empty quantity converts to an empty one.
-    empty = {"values": {"mass": None, "masses": [1.5, None]}, "units": {"mass": "g", "masses": "g"}}
+    # A list of quantities' unit is its items' (ADR 0415).
+    empty = {
+        "values": {"mass": None, "masses": [1.5, None]},
+        "units": {"mass": "g", "masses[]": "g"},
+    }
     grams = {**converted, "from_unit": "g", "to_unit": "mg"}
     changes = [{**grams, "field": "mass"}, {**grams, "field": "masses"}]
     assert proof.migrated(empty, changes)["values"] == {"mass": None, "masses": [1500.0, None]}

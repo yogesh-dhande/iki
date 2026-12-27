@@ -30,7 +30,7 @@ from iki_server.entities.models import Entity
 from iki_server.org import permissions
 from iki_server.org import services as org
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
-from iki_server.reviews import choices, pins
+from iki_server.reviews import choices, pins, sync
 from iki_server.reviews.models import Choice, Composition, Flow, FlowState, Procedure
 
 pytestmark = pytest.mark.django_db
@@ -323,6 +323,14 @@ def test_a_record_under_a_plugin_procedure_not_deployed_here_is_a_problem(
         "which isn't "
         f"installed here: deploy acme/protein {release}, then plan the import again."
     ) in made["plan"]["problems"]
+    # The bundle carries the SOP's definition, to be read, never to install (ADR 0415).
+    [line] = [
+        line
+        for line in reading.read(path, {}, limit=1024**3).lines("procedures.ndjson")
+        if line["qualified"] == LAB
+    ]
+    assert line["definition"]["label"] == "Two-person release (SOP-QC-007)"
+    assert not Procedure.objects.filter(qualified=LAB).exists()
 
 
 def test_a_definition_that_isnt_its_digest_is_refused(world: World, tmp_path: Path) -> None:
@@ -406,10 +414,12 @@ def test_a_whole_project_brings_its_choices_of_plugin_procedures_by_name(
         line["qualified"]: line
         for line in reading.read(path, {}, limit=1024**3).lines("procedures.ndjson")
     }
-    # Core's Regulated QC, chosen before the release was composed, goes by name and digest.
+    # Core's Regulated QC, chosen before the release was composed, goes by name and digest,
+    # with its definition to be read (ADR 0415): core installs it, never the bundle.
     core = lines[CORE]
-    assert core["definition"] is None and core["composition"] is None
-    assert core["digest"] == Procedure.objects.get(qualified=CORE).digest
+    installed = Procedure.objects.get(qualified=CORE)
+    assert core["definition"] == installed.definition and core["composition"] is None
+    assert core["digest"] == installed.digest == sync.digest(core["definition"])
     [was] = core["choices"]
     assert was["flow"] == "regulated_qc" and was["superseded_at"] is not None
 

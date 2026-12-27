@@ -37,6 +37,8 @@ class ApiResponseMiddleware(MiddlewareMixin):
             # Keep cookies set further in (a refreshed session, the CSRF cookie).
             replacement.cookies = response.cookies
             response = replacement
+        if getattr(request, "iki_replayed", False) and response.status_code < 300:
+            response["Idempotent-Replayed"] = "true"
         deprecation.add_headers(request, response)
         decision = getattr(request, "iki_rate_limit", None)
         if decision is not None:

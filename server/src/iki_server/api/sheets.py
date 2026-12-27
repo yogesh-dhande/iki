@@ -392,17 +392,7 @@ def save_sheet(request: HttpRequest, project_id: UUID, payload: SheetEditSaveIn)
             code="precondition_required",
             errors=missing,
         )
-    rows = [
-        sheets.Row(
-            r.key,
-            r.entity,
-            r.revision,
-            dict(r.values),
-            sheets.Place(r.location.container, r.location.position) if r.location else None,
-            r.amount.model_dump(mode="json") if r.amount else None,
-        )
-        for r in payload.rows
-    ]
+    rows = _submitted_rows(payload)
     try:
         outcomes = sheets.save(
             me,
@@ -452,6 +442,24 @@ def save_sheet(request: HttpRequest, project_id: UUID, payload: SheetEditSaveIn)
             "Some fields are invalid.",
             errors=[{"pointer": f"#/{k}", "detail": " ".join(v)} for k, v in error.errors.items()],
         ) from None
+    return _saved(outcomes)
+
+
+def _submitted_rows(payload: SheetEditSaveIn) -> list[sheets.Row]:
+    return [
+        sheets.Row(
+            r.key,
+            r.entity,
+            r.revision,
+            dict(r.values),
+            sheets.Place(r.location.container, r.location.position) if r.location else None,
+            r.amount.model_dump(mode="json") if r.amount else None,
+        )
+        for r in payload.rows
+    ]
+
+
+def _saved(outcomes: list[sheets.Outcome]) -> dict[str, Any]:
     out = [
         {
             "key": o.key,

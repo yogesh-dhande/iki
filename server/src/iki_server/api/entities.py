@@ -1714,8 +1714,7 @@ class EntityIn(RequestBody):
         None,
         description="For a request (ADR 0132) made from a notebook entry's step (ADR 0335): "
         "it's made in the entry's project and sent to `send_to` at once, and recorded "
-        "against the step. A retry with the same key answers 200 with the request already "
-        "sent, and `reused`.",
+        "against the step. Retry with the same Idempotency-Key to read the sent request.",
     )
     send_to: UUID | None = Field(
         None,
@@ -4031,7 +4030,7 @@ def _send_from_step(me: User, target: Project, payload: EntityIn, response: Http
         return made
 
     try:
-        made, replayed = notebook_steps.send(me, step_of(me, payload.step), target.pk, make)
+        made = notebook_steps.send(me, step_of(me, payload.step), target.pk, make)
     except Invalid as error:
         # The step's problems are the step's; the rest are the request's values'.
         if any(k.split("/")[0] == "step" for k in error.errors):
@@ -4046,9 +4045,9 @@ def _send_from_step(me: User, target: Project, payload: EntityIn, response: Http
     except Refused as refused:
         raise Problem(409, str(refused), code="refused") from None
     entity = Entity.objects.select_related("created_by").get(pk=made.pk)
-    out = {**_one(me, entity, response), "reused": replayed, "registered": False}
+    out = {**_one(me, entity, response), "reused": False, "registered": False}
     response["Location"] = f"/api/v1/entities/{entity.pk}"
-    return Status(200 if replayed else 201, out)
+    return Status(201, out)
 
 
 def _top_level(errors: dict[str, list[str]]) -> Problem:

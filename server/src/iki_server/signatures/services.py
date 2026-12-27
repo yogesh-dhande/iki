@@ -70,7 +70,7 @@ from iki_server.signatures.models import (
     Withdrawal,
 )
 from iki_server.signatures.proof import manifestation as manifestation
-from iki_spec.model import SIGNATURE_MEANINGS
+from iki_spec.model import SIGNATURE_MEANINGS, path_field, quantity_units
 from iki_spec.model import Signature as Wanted
 
 #: What each person agrees to before their first signature (21 CFR 11.100).
@@ -1230,7 +1230,8 @@ def content_of(
     entity: Entity, revision: int, entry_revision: int | None, *, own: bool = False
 ) -> dict[str, Any]:
     """The record's content at a revision (``proof.content``), from its history tables:
-    every field it has had, as history keeps it, with each quantity's unit, and for a record
+    every field it has had, as history keeps it, with each quantity's unit by its path (a
+    row's cells' too, ADR 0137), and for a record
     of a registry entry, the entry's at ``entry_revision``, unless ``own``: the record's own
     fields only. The entry is the one the record named at that revision: it may have moved
     to another since, when its entry was superseded (ADR 0115)."""
@@ -1260,12 +1261,10 @@ def content_of(
         )
         if row is None:
             continue
+        units.update(quantity_units(part.fields))
         for name, f in part.fields.items():
             value = _json(row.get(name))
             values[name] = value
-            measured = f.items if f.type == "list" and f.items is not None else f
-            if measured.type == "quantity" and measured.unit:
-                units[name] = measured.unit
             is_file = f.type == "file" or (f.items is not None and f.items.type == "file")
             if is_file and value:
                 file_ids.update(value if isinstance(value, list) else [value])
@@ -1797,7 +1796,7 @@ def _imported_check(signature: Signature, entity: Entity) -> proof.Check:
         return _changed(signature, entity, [])
     entry_fields = set() if exact else set(signed.get("entry_fields") or ())
     values = {k: v for k, v in signed.get("values", {}).items() if k not in entry_fields}
-    units = {k: u for k, u in signed.get("units", {}).items() if k in values}
+    units = {k: u for k, u in signed.get("units", {}).items() if path_field(k) in values}
     named = _strings(values)
     files = {k: v for k, v in signed.get("files", {}).items() if k in named}
     if (

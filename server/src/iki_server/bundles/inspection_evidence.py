@@ -121,7 +121,10 @@ class Evidence:
                 pdfs[name] = path
                 copies.append({**copy, "path": name})
         signature_lines = [s for record in self.records for s in record.signatures]
+        types = {record.entity.type for record in self.records}
         for name, rows in {
+            # What its values mean (ADR 0415), first, as in every bundle.
+            "types.ndjson": export.type_lines(types),
             "entities.ndjson": (record.history for record in self.records),
             "signatures.ndjson": iter(signature_lines),
             "people.ndjson": iter(self.people.values()),
@@ -180,6 +183,7 @@ class Evidence:
                 "outside": self.withheld,
                 "runs": 0,
                 "signatures": len(signature_lines),
+                "types": len(types),
             },
             "inspection": self.summary(),
             "members": members,

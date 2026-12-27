@@ -29,6 +29,7 @@ from iki_server.api.folders import (
     PlacementChangeIn,
 )
 from iki_server.api.graph import FollowedName
+from iki_server.api.idempotency import KEY_PATTERN
 from iki_server.api.inspection import InspectionPickIn
 from iki_server.api.instrument_collection import CollectionRuleControl
 from iki_server.api.notebook_templates import (
@@ -102,6 +103,13 @@ CHANGE = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
 )
 
+IdempotencyKey = Annotated[
+    str,
+    Field(
+        pattern=KEY_PATTERN,
+        description="Use one unique key for this submission and its retries within 24 hours.",
+    ),
+]
 Ref = Annotated[str, Field(description="Its ID, or its HRID such as PRT-000123.", max_length=64)]
 ExportId = Annotated[UUID, Field(description="The export's ID, as export_entities gave it.")]
 Depth = Annotated[
@@ -920,10 +928,16 @@ def build() -> catalogue.Server:
         return answer(await call("GET", where))
 
     @server.tool(annotations=ADD, title="Create instrument collection rule")
-    async def create_collection_rule(project: UUID, config: CollectionRuleConfig) -> CallToolResult:
+    async def create_collection_rule(
+        project: UUID, config: CollectionRuleConfig, idempotency_key: IdempotencyKey | None = None
+    ) -> CallToolResult:
         """Set up collection from an instrument folder a worker already permits locally."""
         where = path("/projects/{p}/collection-rules", p=str(project))
-        return answer(await call("POST", where, body=config.model_dump(mode="json")))
+        return answer(
+            await call(
+                "POST", where, body=config.model_dump(mode="json"), idempotency_key=idempotency_key
+            )
+        )
 
     @server.tool(annotations=CHANGE, title="Update instrument collection rule")
     async def update_collection_rule(
@@ -997,10 +1011,15 @@ def build() -> catalogue.Server:
         project: UUID,
         collection: UUID,
         target: CollectionLinkTarget,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Link an unmatched collection to one run or record in its project."""
         where = path("/projects/{p}/collected-files/{c}/link", p=str(project), c=str(collection))
-        return answer(await call("POST", where, body=target.model_dump(mode="json")))
+        return answer(
+            await call(
+                "POST", where, body=target.model_dump(mode="json"), idempotency_key=idempotency_key
+            )
+        )
 
     @server.tool(annotations=CHANGE, title="Control an instrument collection rule")
     async def control_collection_rule(
@@ -1243,6 +1262,7 @@ def build() -> catalogue.Server:
                 description="For SDF: the fields it carries as data. All it can, if left out.",
             ),
         ] = None,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Entities the person can read, as one FASTA, GenBank or SDF file (ADR 0229), up to
         10,000, each at the revision it has now. Up to 100 are written straight away; more
@@ -1269,7 +1289,10 @@ def build() -> catalogue.Server:
             body["search"] = {k: v for k, v in search.items() if v is not None}
         return answer(
             await call(
-                "POST", "/entity-exports", body={k: v for k, v in body.items() if v is not None}
+                "POST",
+                "/entity-exports",
+                body={k: v for k, v in body.items() if v is not None},
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -1298,6 +1321,7 @@ def build() -> catalogue.Server:
         ],
         reason: Reason,
         linked: bool = False,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Queue a PDF copy of one record revision or a verifiable pack of selected records.
         For a linked pack, pick one record and set linked to true. All selected revisions
@@ -1312,6 +1336,7 @@ def build() -> catalogue.Server:
                     "reason": reason,
                     "linked": linked,
                 },
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -1541,7 +1566,10 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=ADD, title="Open a comment thread")
     async def open_comment_thread(
-        ref: Ref, comment: CommentThreadIn, project: UUID | None = None
+        ref: Ref,
+        comment: CommentThreadIn,
+        project: UUID | None = None,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Post to the numbered revision you read. A section names a block ID, and a
         table observation names both the block and row ID. Mentions are Iki person IDs.
@@ -1552,23 +1580,27 @@ def build() -> catalogue.Server:
                 path("/entities/{ref}/comment-threads", ref=ref),
                 query={"project": str(project) if project else None},
                 body=comment.model_dump(mode="json", exclude_none=True),
+                idempotency_key=idempotency_key,
             )
         )
 
     @server.tool(annotations=ADD, title="Reply to a comment thread")
-    async def reply_to_comment_thread(thread_id: UUID, comment: CommentIn) -> CallToolResult:
+    async def reply_to_comment_thread(
+        thread_id: UUID, comment: CommentIn, idempotency_key: IdempotencyKey | None = None
+    ) -> CallToolResult:
         """Post a reply on the thread's pinned revision. A resolved thread must reopen first."""
         return answer(
             await call(
                 "POST",
                 path("/comment-threads/{thread}/messages", thread=str(thread_id)),
                 body=comment.model_dump(mode="json"),
+                idempotency_key=idempotency_key,
             )
         )
 
     @server.tool(annotations=ADD, title="Reply to a mention notification")
     async def reply_to_comment_notification(
-        notification_id: UUID, comment: CommentIn
+        notification_id: UUID, comment: CommentIn, idempotency_key: IdempotencyKey | None = None
     ) -> CallToolResult:
         """Open the discussion from a mention notification belonging to the authorizing person."""
         return answer(
@@ -1576,6 +1608,7 @@ def build() -> catalogue.Server:
                 "POST",
                 path("/notifications/{id}/reply", id=str(notification_id)),
                 body=comment.model_dump(mode="json"),
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -1662,13 +1695,16 @@ def build() -> catalogue.Server:
         )
 
     @server.tool(annotations=ADD, title="Create a project folder")
-    async def create_folder(project: UUID, folder: FolderIn) -> CallToolResult:
+    async def create_folder(
+        project: UUID, folder: FolderIn, idempotency_key: IdempotencyKey | None = None
+    ) -> CallToolResult:
         """Create a folder at the top level or inside a same-project parent."""
         return answer(
             await call(
                 "POST",
                 path("/projects/{project}/folders", project=str(project)),
                 body=folder.model_dump(mode="json"),
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -1806,7 +1842,10 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=ADD, title="Start an amendment to a released notebook entry")
     async def start_notebook_amendment(
-        ref: Ref, revision: Revision, addendum: NotebookAmendmentIn
+        ref: Ref,
+        revision: Revision,
+        addendum: NotebookAmendmentIn,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Open a reasoned addendum against the released entry revision you read.
         It stays in draft until people sign it under the source's review procedure."""
@@ -1816,6 +1855,7 @@ def build() -> catalogue.Server:
                 path("/notebook-entries/{ref}/amendments", ref=ref),
                 if_match=f'"{revision}"',
                 body=stored(addendum),
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -1902,7 +1942,10 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=CHANGE, title="Attach or replace a notebook file")
     async def attach_notebook_file(
-        ref: Ref, revision: Revision, attachment: NotebookFileAttach
+        ref: Ref,
+        revision: Revision,
+        attachment: NotebookFileAttach,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Attach a project's file ID to the saved draft. Upload new bytes through Files first.
         A replacement keeps the block ID and caption. Attaching never runs format triggers."""
@@ -1912,6 +1955,7 @@ def build() -> catalogue.Server:
                 path("/notebook-entries/{ref}/file-blocks", ref=ref),
                 if_match=f'"{revision}"',
                 body=attachment.model_dump(mode="json", exclude_none=True),
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -2028,7 +2072,7 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=READ, title="Read a notebook result table's submission")
     async def get_notebook_result_table(ref: Ref, block_id: UUID) -> CallToolResult:
-        """Read the saved table's submitted rows, pinned results and retry key."""
+        """Read the saved table's submitted rows and pinned results."""
         return answer(
             await call(
                 "GET",
@@ -2042,10 +2086,15 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=ADD, title="Submit or resume a notebook result table")
     async def submit_notebook_result_table(
-        ref: Ref, revision: Revision, block_id: UUID, submission: NotebookCaptureSubmitIn
+        ref: Ref,
+        revision: Revision,
+        block_id: UUID,
+        submission: NotebookCaptureSubmitIn,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Turn the saved table rows into typed records. Fix failed rows in the draft and
-        retry with the same key. Use the record API to correct an already submitted row."""
+        submit the corrected edit with a new key. Use the record API to correct a row
+        that has a record."""
         return answer(
             await call(
                 "POST",
@@ -2056,6 +2105,7 @@ def build() -> catalogue.Server:
                 ),
                 body=submission.model_dump(mode="json"),
                 if_match=f'"{revision}"',
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -2066,7 +2116,10 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=CHANGE, title="Checkpoint a notebook entry")
     async def checkpoint_notebook(
-        ref: Ref, revision: Revision, checkpoint: NotebookCheckpointIn
+        ref: Ref,
+        revision: Revision,
+        checkpoint: NotebookCheckpointIn,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Save pending edits as an entity revision, at a manual checkpoint, after idle,
         or before signing or submission. A person reviews and signs the revision in Iki."""
@@ -2076,6 +2129,7 @@ def build() -> catalogue.Server:
                 path("/notebook-entries/{ref}/checkpoints", ref=ref),
                 if_match=f'"{revision}"',
                 body=checkpoint.model_dump(mode="json"),
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -2137,7 +2191,10 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=ADD, title="Start a notebook entry from a revision")
     async def start_notebook_from(
-        ref: Ref, revision: Revision, into: NotebookStartFromIn
+        ref: Ref,
+        revision: Revision,
+        into: NotebookStartFromIn,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Reuse layout, method instructions, prompts and empty tables. A protocol run
         starts from the current effective version. Review the reuse policy in the preview."""
@@ -2150,6 +2207,7 @@ def build() -> catalogue.Server:
                     number=revision,
                 ),
                 body=into.model_dump(mode="json", exclude_none=True),
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -2167,12 +2225,19 @@ def build() -> catalogue.Server:
         )
 
     @server.tool(annotations=ADD, title="Create a notebook protocol")
-    async def create_notebook_protocol(protocol: NotebookProtocolIn) -> CallToolResult:
+    async def create_notebook_protocol(
+        protocol: NotebookProtocolIn, idempotency_key: IdempotencyKey | None = None
+    ) -> CallToolResult:
         """Create the method's catalogue record with its first version's draft, together:
         if either is refused, neither is made. Write the method in the draft's body.
         A person submits and approves it by electronic signature in Iki."""
         return answer(
-            await call("POST", "/notebook-protocols", body=protocol.model_dump(mode="json"))
+            await call(
+                "POST",
+                "/notebook-protocols",
+                body=protocol.model_dump(mode="json"),
+                idempotency_key=idempotency_key,
+            )
         )
 
     @server.tool(annotations=READ, title="Read a notebook protocol")
@@ -2219,7 +2284,7 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=ADD, title="Draft a notebook protocol version")
     async def create_notebook_protocol_version(
-        ref: Ref, draft: ProtocolVersionIn
+        ref: Ref, draft: ProtocolVersionIn, idempotency_key: IdempotencyKey | None = None
     ) -> CallToolResult:
         """Draft a method with ordered notebook blocks under the project's review procedure.
         A person submits and approves it by electronic signature in Iki."""
@@ -2228,6 +2293,7 @@ def build() -> catalogue.Server:
                 "POST",
                 path("/notebook-protocols/{ref}/versions", ref=ref),
                 body=draft.model_dump(mode="json", exclude_none=True),
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -2275,7 +2341,9 @@ def build() -> catalogue.Server:
         )
 
     @server.tool(annotations=ADD, title="Start a notebook entry from a protocol")
-    async def start_notebook_from_protocol(ref: Ref, into: NotebookStartFromIn) -> CallToolResult:
+    async def start_notebook_from_protocol(
+        ref: Ref, into: NotebookStartFromIn, idempotency_key: IdempotencyKey | None = None
+    ) -> CallToolResult:
         """Run the current effective version from the owning project or a project it is
         shared with. Required steps start pending."""
         return answer(
@@ -2283,6 +2351,7 @@ def build() -> catalogue.Server:
                 "POST",
                 path("/notebook-protocol-versions/{ref}/start-from", ref=ref),
                 body=into.model_dump(mode="json", exclude_none=True),
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -2360,10 +2429,17 @@ def build() -> catalogue.Server:
         )
 
     @server.tool(annotations=ADD, title="Create a notebook entry template")
-    async def create_notebook_template(template: NotebookTemplateIn) -> CallToolResult:
+    async def create_notebook_template(
+        template: NotebookTemplateIn, idempotency_key: IdempotencyKey | None = None
+    ) -> CallToolResult:
         """Draft a blank form as a Template manager. Publish it through notebook template review."""
         return answer(
-            await call("POST", "/notebook-templates", body=template.model_dump(mode="json"))
+            await call(
+                "POST",
+                "/notebook-templates",
+                body=template.model_dump(mode="json"),
+                idempotency_key=idempotency_key,
+            )
         )
 
     @server.tool(annotations=READ, title="Read a notebook entry template")
@@ -2393,7 +2469,10 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=ADD, title="Draft a successor notebook template edition")
     async def create_notebook_template_edition(
-        ref: Ref, revision: Revision, changes: NotebookTemplateChanges | None = None
+        ref: Ref,
+        revision: Revision,
+        changes: NotebookTemplateChanges | None = None,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Copy a published edition into a separately reviewed draft."""
         return answer(
@@ -2402,6 +2481,7 @@ def build() -> catalogue.Server:
                 path("/notebook-templates/{ref}/editions", ref=ref),
                 body=changes.model_dump(mode="json", exclude_unset=True) if changes else {},
                 if_match=f'"{revision}"',
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -2445,13 +2525,16 @@ def build() -> catalogue.Server:
         )
 
     @server.tool(annotations=ADD, title="Start a notebook entry using a template")
-    async def start_notebook_from_template(ref: Ref, into: NotebookStartFromIn) -> CallToolResult:
+    async def start_notebook_from_template(
+        ref: Ref, into: NotebookStartFromIn, idempotency_key: IdempotencyKey | None = None
+    ) -> CallToolResult:
         """Start an entry from a current approved edition and its protocol's effective version."""
         return answer(
             await call(
                 "POST",
                 path("/notebook-templates/{ref}/start-from", ref=ref),
                 body=into.model_dump(mode="json", exclude_none=True),
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -2544,6 +2627,7 @@ def build() -> catalogue.Server:
             UUID | None,
             Field(description="The service's project, from list_services. Requires step."),
         ] = None,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """A new entity in the project. For a type with an identity, it registers it: a
         new identity gets a registry ID (`registered`); one registered already gets the
@@ -2553,7 +2637,7 @@ def build() -> catalogue.Server:
         are refused, each error naming its rule; see hold_reason for rules that hold. To
         create and send a request from a notebook step in the same operation, give step
         and send_to together. Confirm the service and the samples it will receive with
-        the person first. Use the same step key to recover the request after a timeout."""
+        the person first. Use the same idempotency_key to recover the request after a timeout."""
         body: dict[str, Any] = {
             "type": type,
             "project": str(project),
@@ -2567,7 +2651,7 @@ def build() -> catalogue.Server:
             body["step"] = step.model_dump(mode="json")
         if send_to is not None:
             body["send_to"] = str(send_to)
-        return answer(await call("POST", "/entities", body=body))
+        return answer(await call("POST", "/entities", body=body, idempotency_key=idempotency_key))
 
     @server.tool(annotations=CHANGE, title="Change an entity")
     async def update_entity(
@@ -2667,6 +2751,7 @@ def build() -> catalogue.Server:
                 max_length=112,
             ),
         ] = None,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Puts a record on hold (ADR 0321), for a type that can be held: get_entity's
         can.hold says whether the person may, and as which roles. While it's held it can't
@@ -2683,6 +2768,7 @@ def build() -> catalogue.Server:
                 path("/entities/{ref}/hold", ref=ref),
                 body=body,
                 if_match=f'"{revision}"',
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -2760,6 +2846,7 @@ def build() -> catalogue.Server:
         ],
         reason: Reason,
         hold_reason: HoldReason = "",
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Saves what check_record_sheet checked, each change a revision with the reason,
         every row or none. Each new record goes at the position the check found, never
@@ -2778,7 +2865,12 @@ def build() -> catalogue.Server:
         if hold_reason:
             body["hold_reason"] = hold_reason
         return answer(
-            await call("POST", path("/projects/{p}/sheet-edits", p=str(project)), body=body)
+            await call(
+                "POST",
+                path("/projects/{p}/sheet-edits", p=str(project)),
+                body=body,
+                idempotency_key=idempotency_key,
+            )
         )
 
     @server.tool(annotations=READ, title="List the services a project may ask")
@@ -2809,6 +2901,7 @@ def build() -> catalogue.Server:
         revision: Revision,
         service: Annotated[UUID, Field(description="The service's project, from list_services.")],
         reason: Reason,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Sends a request (ADR 0132) to another project's service, for good: the service's
         people can then read it and the records its `sends` fields name, such as its
@@ -2820,6 +2913,7 @@ def build() -> catalogue.Server:
             await call(
                 "POST",
                 path("/entities/{ref}/submit", ref=ref),
+                idempotency_key=idempotency_key,
                 body={"service": str(service), "reason": reason},
                 if_match=f'"{revision}"',
             )
@@ -2866,6 +2960,7 @@ def build() -> catalogue.Server:
             ),
         ] = DrawPurpose.ROUTINE,
         step: NotebookStepIn | None = None,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Records that some of a sample, aliquot or other record with an amount was used
         up. Refused if it hasn't that much or is ineligible for that purpose. Only
@@ -2874,7 +2969,14 @@ def build() -> catalogue.Server:
         body = {"amount": amount.model_dump(mode="json"), "reason": reason, "purpose": purpose}
         if step is not None:
             body["step"] = step.model_dump(mode="json")
-        return answer(await call("POST", path("/entities/{ref}/amount/draw", ref=ref), body=body))
+        return answer(
+            await call(
+                "POST",
+                path("/entities/{ref}/amount/draw", ref=ref),
+                body=body,
+                idempotency_key=idempotency_key,
+            )
+        )
 
     @server.tool(annotations=CHANGE, title="Transfer some of an amount")
     async def transfer_amount(
@@ -2882,13 +2984,19 @@ def build() -> catalogue.Server:
         to: Annotated[str, Field(max_length=64, description="The record it goes to.")],
         amount: Annotated[AmountIn, Field(description="How much to move.")],
         reason: Reason,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Moves some of one record's amount into another's: pooled, or topped up. Each
         keeps a movement naming the other, and the one it went to depends on the one it
         came from (a `transfer` edge)."""
         body = {"to": to, "amount": amount.model_dump(mode="json"), "reason": reason}
         return answer(
-            await call("POST", path("/entities/{ref}/amount/transfer", ref=ref), body=body)
+            await call(
+                "POST",
+                path("/entities/{ref}/amount/transfer", ref=ref),
+                body=body,
+                idempotency_key=idempotency_key,
+            )
         )
 
     @server.tool(annotations=CHANGE, title="Adjust an amount")
@@ -2904,6 +3012,7 @@ def build() -> catalogue.Server:
                 "or null if it had none recorded.",
             ),
         ],
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Records an absolute count, from the amount you read. If the balance changed since,
         nothing is recorded: ask the person to recount before recording a new count."""
@@ -2915,6 +3024,7 @@ def build() -> catalogue.Server:
                 body=body,
                 if_match=f'"{amount_revision}"' if amount_revision is not None else None,
                 if_none_match="*" if amount_revision is None else None,
+                idempotency_key=idempotency_key,
             )
         )
 
@@ -2931,6 +3041,7 @@ def build() -> catalogue.Server:
                 "each. Unique fields, such as a label, need one each."
             ),
         ] = None,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Splits a record with an amount into `count` new aliquot records, each holding
         `each` of it, and takes exactly that much from it: all of them, or none. Each
@@ -2942,7 +3053,14 @@ def build() -> catalogue.Server:
         }
         if values is not None:
             body["values"] = values
-        return answer(await call("POST", path("/entities/{ref}/aliquots", ref=ref), body=body))
+        return answer(
+            await call(
+                "POST",
+                path("/entities/{ref}/aliquots", ref=ref),
+                body=body,
+                idempotency_key=idempotency_key,
+            )
+        )
 
     @server.tool(annotations=READ, title="How to write an app")
     async def describe_apps() -> CallToolResult:
@@ -2993,6 +3111,7 @@ def build() -> catalogue.Server:
         ],
         description: Annotated[str, Field(max_length=10000)] = "",
         reason: Annotated[str, Field(max_length=2000, description="Why, for its history.")] = "",
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """A new app, and where the person can open it. It shows each person what they
         may read, never more. To change one, update_entity its `spec` (each save is a
@@ -3001,7 +3120,7 @@ def build() -> catalogue.Server:
         if description:
             values["description"] = description
         body = {"type": "iki/core.App", "project": str(project), "values": values, "reason": reason}
-        made = await call("POST", "/entities", body=body)
+        made = await call("POST", "/entities", body=body, idempotency_key=idempotency_key)
         page = web_url(f"/entities/{made['hrid']}/")
         return answer(made, note=f"Created {made['hrid']}. The person can open it at {page}")
 
@@ -3022,6 +3141,7 @@ def build() -> catalogue.Server:
         ],
         description: Annotated[str, Field(max_length=10000)] = "",
         reason: Annotated[str, Field(max_length=2000, description="Why, for its history.")] = "",
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """A saved view (iki/core.View): entities in Iki's viewers, each pinned to a revision, so
         it shows them as they were, whatever changes later. Structures are drawn together in
@@ -3053,7 +3173,7 @@ def build() -> catalogue.Server:
             "values": values,
             "reason": reason,
         }
-        made = await call("POST", "/entities", body=body)
+        made = await call("POST", "/entities", body=body, idempotency_key=idempotency_key)
         page = web_url(f"/entities/{made['hrid']}/")
         return answer(made, note=f"Saved {made['hrid']}. The person can open it at {page}")
 
@@ -3074,6 +3194,7 @@ def build() -> catalogue.Server:
                 max_length=64,
             ),
         ] = None,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """A draft of an app for the person to open and look at before you create_app it:
         the page it answers with shows it as it would be, with what they may read. Only
@@ -3081,7 +3202,7 @@ def build() -> catalogue.Server:
         body: dict[str, Any] = {"project": str(project), "name": name, "spec": spec}
         if entity:
             body["entity"] = entity
-        draft = await call("POST", "/apps/drafts", body=body)
+        draft = await call("POST", "/apps/drafts", body=body, idempotency_key=idempotency_key)
         page = web_url(f"/projects/{draft['project']['slug']}/apps/drafts/{draft['id']}")
         return answer(
             draft,
@@ -3233,6 +3354,7 @@ def build() -> catalogue.Server:
         params: Params | None = None,
         reuse: Reuse = True,
         step: NotebookStepIn | None = None,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Queues one run of an action. Its inputs, params and the person's role are
         checked first. For corrections or edits after reopening, ask for the operator's reason and
@@ -3243,7 +3365,7 @@ def build() -> catalogue.Server:
         agrees to what's sent by approving, as an agent can't for them. A run that reuses an
         identical run's results ends at once (`reused_from`). Follow it with get_run.
         To record this launch against a notebook step, give step. Run in the entry's
-        project and keep the same step key when retrying the launch."""
+        project and keep the same idempotency_key when retrying the launch."""
         body = {
             "project": str(project),
             "inputs": _ids(inputs),
@@ -3253,7 +3375,12 @@ def build() -> catalogue.Server:
         }
         if step is not None:
             body["step"] = step.model_dump(mode="json")
-        run = await call("POST", path("/actions/{name}/runs", name=name), body=body)
+        run = await call(
+            "POST",
+            path("/actions/{name}/runs", name=name),
+            body=body,
+            idempotency_key=idempotency_key,
+        )
         return answer(run, note=waiting([run]))
 
     @server.tool(annotations=ADD, title="Run an action on each of several entities")
@@ -3279,12 +3406,13 @@ def build() -> catalogue.Server:
         params: Params | None = None,
         reuse: Reuse = True,
         step: NotebookStepIn | None = None,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Queues one run for each entity, all or none: if any can't run, none is queued
         and the error says which. Inputs must be in the project, as for run_action. Runs
         that need approval are approved together.
         To record this launch against a notebook step, give step. Run in the entry's
-        project and keep the same step key when retrying the launch."""
+        project and keep the same idempotency_key when retrying the launch."""
         body = {
             "project": str(project),
             "each": each,
@@ -3296,7 +3424,12 @@ def build() -> catalogue.Server:
         }
         if step is not None:
             body["step"] = step.model_dump(mode="json")
-        made = await call("POST", path("/actions/{name}/runs/batch", name=name), body=body)
+        made = await call(
+            "POST",
+            path("/actions/{name}/runs/batch", name=name),
+            body=body,
+            idempotency_key=idempotency_key,
+        )
         batch = made["batch"]
         return answer(
             {"batch": batch, "runs": [_brief(run) for run in made["runs"]]},
@@ -3337,12 +3470,19 @@ def build() -> catalogue.Server:
         )
 
     @server.tool(annotations=ADD, title="Reproduce a run exactly")
-    async def reproduce_run(ref: Ref, reason: RunReason) -> CallToolResult:
+    async def reproduce_run(
+        ref: Ref, reason: RunReason, idempotency_key: IdempotencyKey | None = None
+    ) -> CallToolResult:
         """Queues a run that does a run again exactly: the same plugin commit, params,
         settings, inputs at the revisions it read, and seed. It writes nothing; once it
         ends, get_run's `reproduction` says whether its results match. On the container
         and VM tiers it waits for the person to approve it, as run_action does."""
-        run = await call("POST", path("/runs/{ref}/reproduce", ref=ref), body={"reason": reason})
+        run = await call(
+            "POST",
+            path("/runs/{ref}/reproduce", ref=ref),
+            body={"reason": reason},
+            idempotency_key=idempotency_key,
+        )
         return answer(run, note=waiting([run]))
 
     @server.tool(annotations=READ, title="List workflows")
@@ -3380,6 +3520,7 @@ def build() -> catalogue.Server:
             dict[str, Any] | None,
             Field(description="Its params, as describe_workflow's params_schema says."),
         ] = None,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Starts a workflow: its inputs, params and the person's role for every step's tier
         are checked first, and its first steps start at once. Each step is a run started
@@ -3393,7 +3534,12 @@ def build() -> catalogue.Server:
             "params": params or {},
             "reason": reason,
         }
-        run = await call("POST", path("/workflows/{name}/runs", name=name), body=body)
+        run = await call(
+            "POST",
+            path("/workflows/{name}/runs", name=name),
+            body=body,
+            idempotency_key=idempotency_key,
+        )
         return answer(run, note=workflow_waiting(run))
 
     @server.tool(annotations=READ, title="List workflow runs")
@@ -3443,13 +3589,17 @@ def build() -> catalogue.Server:
     async def rerun_workflow_run(
         ref: Annotated[str, Field(description="Its ID or HRID, such as WF-000123.")],
         reason: RunReason,
+        idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
         """Starts a workflow run that failed or was cancelled again, for the person: a new
         workflow run of the workflow as it was, on the same inputs and params. Steps that
         succeeded are carried over with their results; the rest run again, waiting for
         approval as run_workflow's do."""
         run = await call(
-            "POST", path("/workflow-runs/{ref}/rerun", ref=ref), body={"reason": reason}
+            "POST",
+            path("/workflow-runs/{ref}/rerun", ref=ref),
+            body={"reason": reason},
+            idempotency_key=idempotency_key,
         )
         return answer(run, note=workflow_waiting(run))
 

@@ -41,6 +41,21 @@ const PROBLEM = {
 };
 
 describe("createIkiClient", () => {
+  it("selects a key per submission and preserves the caller's key", async () => {
+    const { requests, fetch } = recorder({});
+    const client = createIkiClient({ baseUrl: BASE, fetch });
+    const body = { name: "Team", description: "" };
+    await client.POST("/api/v1/teams", { body });
+    await client.POST("/api/v1/teams", { body });
+    await client.POST("/api/v1/teams", { body, headers: { "Idempotency-Key": "explicit" } });
+    await client.GET("/api/v1/teams");
+    const keys = requests.map((r) => r.headers.get("Idempotency-Key"));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe("explicit");
+    expect(keys[3]).toBeNull();
+  });
+
   it("reports a deprecated operation and preserves its response", async () => {
     const onDeprecated = vi.fn();
     const fetch = vi

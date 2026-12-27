@@ -1474,6 +1474,16 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
 
 /** The token, shown once, just after it's made. */
 function MadeToken({ token, onDone }: { token: RegistrationCreated; onDone: () => void }) {
+  if (token.token === null) {
+    return (
+      <div className="alert alert-warning" role="status">
+        <p>Iki already issued this token. If you lost it, revoke it and create another.</p>
+        <Button variant="quiet" onClick={onDone}>
+          Done
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="alert alert-success" role="status">
       <p>

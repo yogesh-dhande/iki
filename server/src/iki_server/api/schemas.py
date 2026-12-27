@@ -700,12 +700,8 @@ class NotebookAmendmentChain(Schema):
 
 
 class NotebookStepIn(RequestBody):
-    """The step of a notebook entry this work is done from (ADR 0335). Iki records the work
-    against the step once per key: send the same key to retry the same work after a
-    timeout, and it's found rather than done again. A new piece of work needs a new key."""
+    """The step this work belongs to (ADR 0335). Retry the same submission with the same
+    Idempotency-Key header within 24 hours. A new piece of work needs a new key."""
 
     entry: str = Field(max_length=64, description="The notebook entry, by ID or HRID.")
     block_id: UUID = Field(description="The step block's ID in the entry's document.")
-    idempotency_key: UUID = Field(
-        description="Chosen by the client for this piece of work, such as a random UUID."
-    )

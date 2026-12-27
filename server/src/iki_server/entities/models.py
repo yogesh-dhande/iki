@@ -1506,8 +1506,8 @@ class NotebookStepWork(models.Model):
     """Bench work done from a step of a notebook entry (ADR 0335): stock drawn for it or an
     analysis launched, recorded once against the step whatever its retries.
 
-    A retry sends the same ``key``: the entry has one piece of work per key, so a second
-    submission finds the first and does nothing more. Append-only, as the work it records."""
+    The permanent work key travels with the entry in bundles. The caller's
+    Idempotency-Key belongs to the short-lived POST receipt."""
 
     APPEND_ONLY = True
 

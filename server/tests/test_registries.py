@@ -797,7 +797,7 @@ def test_a_registrar_registers_an_entry_again_as_another_type_of_its_identity(
             headers=record_read(outsider, there),
         ),
         409,
-        "refused",
+        "locked",
     )
     assert outsider.get(there).json()["entry"]["id"] == entry
     Entity.objects.filter(pk=held["id"]).update(locked_by=[])
