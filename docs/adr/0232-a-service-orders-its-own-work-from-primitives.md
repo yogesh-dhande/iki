@@ -75,12 +75,12 @@ records. The input takes only records the project owns. It never takes records s
 into the project, or requests sent to it.
 
 **The queue sorts by several fields, and by either side's project.** A search's `sort`
-can be followed by up to three `then` sorts for rows that tie. Blanks come last in each
+holds up to four fields in order. Each breaks ties in the ones before it. Blanks come last in each
 sort. Pages are still keyset pages. Requests also sort by `asked_by` and `sent_to`, by
 the project's name. That name is already visible to both sides; other records leave the
 column blank. An enum, or a state field's states, sorts in the order its type declares
 them. Priority sorts routine before urgent, so the descending order puts urgent first.
-Saved searches, the CSV download, the API and the MCP search tool take `then`. The grid
+Saved searches, CSV downloads and MCP use the same signed fields (ADR 0420). The grid
 puts each further sort in a "Then by" menu.
 
 `examples/plugins/request_priority` uses the new primitives. A sequencing core keeps a

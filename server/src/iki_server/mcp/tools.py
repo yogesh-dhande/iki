@@ -71,7 +71,7 @@ from iki_server.mcp import catalogue
 from iki_server.mcp.api import Query, call, path, web_url
 from iki_server.org.services import RosterOperation
 from iki_server.runs.models import RunStatus
-from iki_server.searches.schema import Condition, SortIn
+from iki_server.searches.schema import Condition, Sort
 
 INSTRUCTIONS = """\
 Iki is a scientific data platform: typed entities (DNA, proteins, compounds, datasets…)
@@ -302,7 +302,9 @@ class SheetRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     key: str = Field(max_length=64, description="Yours, to match the answer's rows to these.")
-    entity: UUID | None = Field(default=None, description="The record's ID; none for a new one.")
+    entity: Ref | None = Field(
+        default=None, description="The record's ID or HRID, none for a new one."
+    )
     revision: int | None = Field(
         default=None, ge=1, description="The record's revision whose values you read."
     )
@@ -341,9 +343,9 @@ class SheetLocale(BaseModel):
 
 
 Inputs = Annotated[
-    dict[str, UUID | list[UUID]],
+    dict[str, Ref | list[Ref]],
     Field(
-        description="Entity IDs for each of describe_action's inputs: one, or a list for "
+        description="Entity IDs or HRIDs for each of describe_action's inputs: one, or a list for "
         "inputs that take many."
     ),
 ]
@@ -484,8 +486,8 @@ def build() -> catalogue.Server:
             ),
         ] = None,
         sort: Annotated[
-            Literal["due", "updated"],
-            Field(description="due: soonest due first; updated: latest changed first."),
+            Literal["due", "-updated_at"],
+            Field(description="due: soonest due first; -updated_at for latest changed first."),
         ] = "due",
         limit: Limit = DEFAULT_LIMIT,
         cursor: Cursor = None,
@@ -623,6 +625,9 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=READ, title="List projects")
     async def list_projects(
+        slug: Annotated[
+            str | None, Field(description="Exact project slug, as in its web address.")
+        ] = None,
         member: Annotated[
             bool | None, Field(description="true: only projects the person has a role in.")
         ] = None,
@@ -633,7 +638,13 @@ def build() -> catalogue.Server:
         """Projects the person can see, with their role, the lab roles they hold there
         (`my_lab_roles`) and what they can do in each (`can`). Entities and runs belong to
         projects; tools take a project's ID."""
-        query = {"member": member, "archived": archived, "limit": limit, "cursor": cursor}
+        query = {
+            "slug": slug,
+            "member": member,
+            "archived": archived,
+            "limit": limit,
+            "cursor": cursor,
+        }
         return answer(await call("GET", "/projects", query=query))
 
     @server.tool(annotations=READ, title="List teams")
@@ -799,12 +810,11 @@ def build() -> catalogue.Server:
                 description="Format IDs, media types or families, such as iki/core.csv or image/*.",
             ),
         ] = None,
-        acquired_from: Annotated[
-            date | None, Field(description="Acquired on this day or later.")
+        from_: Annotated[
+            date | None,
+            Field(validation_alias="from", description="Acquired on this day or later."),
         ] = None,
-        acquired_to: Annotated[
-            date | None, Field(description="Acquired on this day or earlier.")
-        ] = None,
+        to: Annotated[date | None, Field(description="Acquired on this day or earlier.")] = None,
         sample: Annotated[
             str | None,
             Field(
@@ -830,10 +840,10 @@ def build() -> catalogue.Server:
         sort: Annotated[
             FileSort,
             Field(
-                description="newest or oldest added, name (A to Z) or name_desc, acquired "
-                "(latest first) or acquired_oldest. Unknown acquisition dates come last."
+                description="created_at, name or acquired_at. Prefix - for descending. "
+                "Unknown dates last."
             ),
-        ] = "newest",
+        ] = "-created_at",
         limit: Limit = DEFAULT_LIMIT,
         cursor: Cursor = None,
     ) -> CallToolResult:
@@ -848,8 +858,8 @@ def build() -> catalogue.Server:
             "project": str(project) if project else None,
             "q": q,
             "format": format,
-            "acquired_from": acquired_from.isoformat() if acquired_from else None,
-            "acquired_to": acquired_to.isoformat() if acquired_to else None,
+            "from": from_.isoformat() if from_ else None,
+            "to": to.isoformat() if to else None,
             "sample": sample,
             "run": run,
             "accepts": accepts,
@@ -1142,15 +1152,7 @@ def build() -> catalogue.Server:
                 "each record's holds and breaches say which, and why."
             ),
         ] = None,
-        sort: Annotated[SortIn | None, Field(description="A field to sort by.")] = None,
-        then: Annotated[
-            list[SortIn] | None,
-            Field(
-                max_length=3,
-                description="Further sorts, in order, for what sort ties: a queue by its "
-                "service's ranking, then priority, then needed_by.",
-            ),
-        ] = None,
+        sort: Sort | None = None,
         archived: Annotated[
             bool | None, Field(description="false (the default): current ones only.")
         ] = False,
@@ -1173,9 +1175,7 @@ def build() -> catalogue.Server:
         if where is not None:
             body["where"] = where.model_dump(by_alias=True, exclude_unset=True)
         if sort is not None:
-            body["sort"] = sort.model_dump(by_alias=True, exclude_unset=True)
-        if then:
-            body["then"] = [t.model_dump(by_alias=True, exclude_unset=True) for t in then]
+            body["sort"] = sort
         return answer(
             await call(
                 "POST", "/entities/search", body={k: v for k, v in body.items() if v is not None}
@@ -1248,7 +1248,7 @@ def build() -> catalogue.Server:
         where: Annotated[
             Condition | None, Field(description="Conditions on fields, as search_entities takes.")
         ] = None,
-        sort: Annotated[SortIn | None, Field(description="A field to sort by.")] = None,
+        sort: Sort | None = None,
         archived: Annotated[
             bool | None, Field(description="false (the default): current ones only.")
         ] = False,
@@ -1285,7 +1285,7 @@ def build() -> catalogue.Server:
             if where is not None:
                 search["where"] = where.model_dump(by_alias=True, exclude_unset=True)
             if sort is not None:
-                search["sort"] = sort.model_dump(by_alias=True, exclude_unset=True)
+                search["sort"] = sort
             body["search"] = {k: v for k, v in search.items() if v is not None}
         return answer(
             await call(
@@ -3335,7 +3335,7 @@ def build() -> catalogue.Server:
                 path("/actions/{name}/runs/check", name=name),
                 body={
                     "project": str(project),
-                    "inputs": _ids(inputs),
+                    "inputs": inputs or {},
                     "params": params or {},
                     "reason": reason,
                     "add_to_project": add_to_project,
@@ -3368,7 +3368,7 @@ def build() -> catalogue.Server:
         project and keep the same idempotency_key when retrying the launch."""
         body = {
             "project": str(project),
-            "inputs": _ids(inputs),
+            "inputs": inputs or {},
             "params": params or {},
             "reason": reason,
             "reuse": reuse,
@@ -3391,16 +3391,16 @@ def build() -> catalogue.Server:
         ],
         each: Annotated[str, Field(description="The input each run takes one entity for.")],
         entities: Annotated[
-            list[UUID],
+            list[Ref],
             Field(
                 min_length=1,
                 max_length=MAX_BATCH,
-                description=f"Entity IDs: one run for each, in order, at most {MAX_BATCH}.",
+                description=f"IDs or HRIDs, one run each, in order, at most {MAX_BATCH}.",
             ),
         ],
         reason: LaunchReason = "",
         inputs: Annotated[
-            dict[str, UUID | list[UUID]] | None,
+            dict[str, Ref | list[Ref]] | None,
             Field(description="Every run's other inputs, as for run_action."),
         ] = None,
         params: Params | None = None,
@@ -3416,8 +3416,8 @@ def build() -> catalogue.Server:
         body = {
             "project": str(project),
             "each": each,
-            "entities": [str(entity) for entity in entities],
-            "inputs": _ids(inputs),
+            "entities": entities,
+            "inputs": inputs or {},
             "params": params or {},
             "reason": reason,
             "reuse": reuse,
@@ -3510,9 +3510,9 @@ def build() -> catalogue.Server:
         ],
         reason: RunReason,
         inputs: Annotated[
-            dict[str, UUID | list[UUID]] | None,
+            dict[str, Ref | list[Ref]] | None,
             Field(
-                description="Entity IDs for each of describe_workflow's inputs: one, or a "
+                description="Entity IDs or HRIDs for each of describe_workflow's inputs: one, or a "
                 "list for inputs that take many."
             ),
         ] = None,
@@ -3530,7 +3530,7 @@ def build() -> catalogue.Server:
         get_workflow_run."""
         body = {
             "project": str(project),
-            "inputs": _ids(inputs),
+            "inputs": inputs or {},
             "params": params or {},
             "reason": reason,
         }
@@ -3614,11 +3614,4 @@ def _brief(run: dict[str, Any]) -> dict[str, Any]:
         "status": run["status"],
         "entities": [i["hrid"] for i in run["inputs"]],
         **({"error": run["error"]["message"]} if run.get("error") else {}),
-    }
-
-
-def _ids(inputs: dict[str, UUID | list[UUID]] | None) -> dict[str, str | list[str]]:
-    return {
-        key: [str(v) for v in value] if isinstance(value, list) else str(value)
-        for key, value in (inputs or {}).items()
     }

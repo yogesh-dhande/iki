@@ -188,15 +188,15 @@ def test_a_projects_files_stay_quick(files: int) -> None:
     took["the next page"], after = _timed(client, base | {"cursor": first["next_cursor"]})
     assert len(after["items"]) == LIMIT
     pages: dict[str, dict[str, Any]] = {
-        "oldest first": base | {"sort": "oldest"},
+        "oldest first": base | {"sort": "created_at"},
         "by name": base | {"sort": "name"},
-        "by name, Z to A": base | {"sort": "name_desc"},
-        "latest acquired first": base | {"sort": "acquired"},
-        "earliest acquired first": base | {"sort": "acquired_oldest"},
+        "by name, Z to A": base | {"sort": "-name"},
+        "latest acquired first": base | {"sort": "-acquired_at"},
+        "earliest acquired first": base | {"sort": "acquired_at"},
         "Sanger traces": base | {"format": "application/x-abi"},
         "images": base | {"format": "image/*"},
         "acquired in a week": base
-        | {"acquired_from": "2020-01-15", "acquired_to": "2020-01-21", "sort": "acquired"},
+        | {"from": "2020-01-15", "to": "2020-01-21", "sort": "-acquired_at"},
         "a clone, by part of its name": base | {"q": f"clone-{files // 2 // 4 * 4}-"},
         "a lot's certificate": base | {"q": f"LOT-{files // 3 // 4 * 4 + 3}."},
         "two letters": base | {"q": "ab"},

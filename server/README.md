@@ -221,12 +221,12 @@ file ID both return 404.
   and `formats`. Use `project` (a project UUID) to search its Files tab,
   or omit it to search all files you can read. `q` matches part of the name
   in any case. `format` takes a list of installed format IDs such as `iki/core.csv`,
-  media types or families such as `image/*`. `acquired_from` and `acquired_to`
+  media types or families such as `image/*`. `from` and `to`
   are inclusive ISO dates.
   `sample` and `run` take IDs or HRIDs. When choosing a file for a field
   or action parameter, `accepts` takes the same format selectors and `max_size`
-  limits bytes. Sort by `newest` (default), `oldest`, `name`, `name_desc`,
-  `acquired` (latest first) or `acquired_oldest`. Unknown acquisition dates
+  limits bytes. Sort by `created_at`, `name` or `acquired_at`. Prefix the
+  field with `-` for descending order. The default is `-created_at`. Unknown acquisition dates
   sort last. Pass `next_cursor` as `cursor` with the same filters and sort.
   The total stops at 1,000. Each `formats` entry gives its format ID when declared,
   label, media type and count with all filters except `format` applied. Aliases count together.
@@ -489,6 +489,23 @@ to obtain and renew tokens in memory. In TypeScript you can also pass
 access. Keep secrets out of browser code. Use `unwrap` to raise an
 `ApiError` whose `retryAfter` gives the delay in seconds if Iki sent one.
 In Python the same field is `retry_after`.
+
+### Filters and record references
+
+Look up a project with `GET /projects?slug=kinase-atlas` and use its UUID
+in paths and the `project` filter. Teams also support `?slug=`. A request
+body can name a record by ID or HRID. If an HRID names several readable
+records and the project cannot distinguish them, `409 choose_project`
+lists the choices. Send the intended record's ID. For assignments, key
+`expected_revisions` by the exact record IDs you read.
+
+To order by descending priority and break ties by name, send
+`"sort": ["-priority", "name"]` in a search body or MCP search. For the
+CSV download use `?sort=-priority&sort=name`. Up to four fields take part.
+The file and cost filters `from` and `to` include both dates. For example,
+`GET /compute/costs?from=2026-03-14&to=2026-03-14` covers one UTC day.
+Send money as decimal strings such as `"12.50"`. Prices, costs and budgets
+use the same representation, including fractions of a cent.
 
 ### Entities
 

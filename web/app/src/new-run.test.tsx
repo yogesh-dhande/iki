@@ -706,11 +706,11 @@ describe("starting a run", () => {
       tier: "container",
       estimate: {
         template: "container-small",
-        price_per_hour: 1.8,
+        price_per_hour: "1.8",
         currency: "USD",
-        typical: 0.2,
+        typical: "0.2",
         runs_seen: 12,
-        timeout_cost: 0.3,
+        timeout_cost: "0.3",
       },
     };
     answer("GET /api/v1/actions", page([RELAX]));
@@ -732,11 +732,11 @@ describe("starting a run", () => {
           tier: "container",
           estimate: {
             template: "container-small",
-            price_per_hour: 1.8,
+            price_per_hour: "1.8",
             currency: "USD",
             typical: null,
             runs_seen: 0,
-            timeout_cost: 0.3,
+            timeout_cost: "0.3",
           },
         },
       ]),

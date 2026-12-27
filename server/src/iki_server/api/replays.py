@@ -108,7 +108,7 @@ def _sheet(r: Replay) -> dict[str, Any]:
     visible = {e.pk: e for e in access.visible(user).filter(pk__in=[pk for _, pk in r.resources])}
     resources = iter(r.resources)
     outcomes = []
-    for row in sheets._submitted_rows(payload):
+    for row in sheets._submitted_rows(user, r.arguments["project_id"], payload):
         if row.blank:
             outcomes.append(Outcome(row.key, "blank"))
         else:

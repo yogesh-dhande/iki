@@ -257,6 +257,7 @@ def autosave(
     )
     project = services.owner_of(locked)
     field = body_field()
+    notebook_references.resolve_body(user, project.pk, body)
     try:
         rows = shape(locked.type).field_value(field, body, access.refs_for(user, project))
         validate_body(rows)

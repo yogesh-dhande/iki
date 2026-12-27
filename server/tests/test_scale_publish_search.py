@@ -174,7 +174,7 @@ def test_scoped_page_with_four_estimated_links() -> None:
     copies = _copies(Entity.objects.get(pk=made.entity.pk))
     _insert_copies(copies, 1, 3)
     viewer = Api(world.browser("viewer"))
-    grid = {"type": TYPE, "project": str(world.project.pk), "sort": {"field": "hrid"}}
+    grid = {"type": TYPE, "project": str(world.project.pk), "sort": ["hrid"]}
     with CaptureQueriesContext(connection) as calls:
         response = viewer.post("/entities/search", grid)
     assert response.status_code == 200
@@ -417,7 +417,7 @@ def test_search_during_first_publication(partial: bool, subtests: pytest.Subtest
     copies = _copies(template)
     tables = {table for table, *_ in copies}
     viewer = Api(world.browser("viewer"))
-    grid = {"type": TYPE, "project": str(world.project.pk), "limit": 100, "sort": {"field": "hrid"}}
+    grid = {"type": TYPE, "project": str(world.project.pk), "limit": 100, "sort": ["hrid"]}
     requests = [grid, grid | {"q": "protein"}]
     committed = 1_000 if partial else 0
     if partial:

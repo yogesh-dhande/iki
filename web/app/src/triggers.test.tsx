@@ -675,14 +675,14 @@ describe("a trigger's run budget", () => {
   const BUDGET: Schemas["PreauthorisationOut"] = {
     id: "00000000-0000-7000-8000-0000000000d1",
     authorised_by: ALICE,
-    amount: 40,
+    amount: "40.00",
     currency: "USD",
     kinds: ["container"],
     expires_at: null,
     month: "2026-03-01",
-    spent: 12.5,
-    reserved: 3,
-    remaining: 24.5,
+    spent: "12.5",
+    reserved: "3",
+    remaining: "24.5",
   };
   const BUDGETED = { ...FREE, preauthorisation: BUDGET };
 
@@ -701,10 +701,10 @@ describe("a trigger's run budget", () => {
     answer(`PUT ${PATH}`, (call: { body: { kinds: Schemas["PreauthorisationIn"]["kinds"] } }) => {
       const saved = {
         ...BUDGET,
-        amount: 40,
-        spent: 0,
-        reserved: 0,
-        remaining: 40,
+        amount: "40",
+        spent: "0",
+        reserved: "0",
+        remaining: "40",
         kinds: call.body.kinds,
       };
       current = { ...FREE, preauthorisation: saved };
@@ -749,7 +749,7 @@ describe("a trigger's run budget", () => {
     let current: Schemas["RunCredentialOut"] = BUDGETED;
     withBudget(() => current);
     answer(`PUT ${PATH}`, () => {
-      const saved = { ...BUDGET, amount: 55.5, remaining: 40 };
+      const saved = { ...BUDGET, amount: "55.5", remaining: "40" };
       current = { ...FREE, preauthorisation: saved };
       return saved;
     });

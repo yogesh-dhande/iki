@@ -1,17 +1,89 @@
 """Resolve readable entities and files, with project-aware record titles."""
 
-from collections.abc import Iterable
-from typing import Any
+import re
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from typing import Annotated, Any
 from uuid import UUID
 
-from django.db.models import F, Q
+from django.db.models import Exists, F, OuterRef, Q
+from pydantic import Field
 
 from iki_server.accounts.models import User
 from iki_server.api.problems import Problem
 from iki_server.entities import access, lists, registry, services
-from iki_server.entities.models import Entity
+from iki_server.entities.models import HRID_PATTERN, Entity, ProjectLink
 from iki_server.entities.values import shape
 from iki_spec import titles
+
+RecordRef = (
+    UUID
+    | Annotated[
+        str,
+        Field(
+            pattern=HRID_PATTERN.replace("A-Z", "a-zA-Z"), max_length=64, description="Record HRID."
+        ),
+    ]
+)
+
+
+def is_hrid(ref: str) -> bool:
+    return bool(re.fullmatch(HRID_PATTERN, ref.upper()))
+
+
+def record_ids(
+    user: User,
+    refs: Iterable[RecordRef],
+    project_id: UUID | None = None,
+) -> dict[RecordRef, UUID]:
+    """Resolve a selection together. Services still check access to the exact IDs.
+
+    Prefer the target project's own record, then a record linked into it. Launches
+    can also take records from another project with explicit permission.
+    """
+    ids: dict[RecordRef, UUID] = {}
+    names: dict[str, str] = {}
+    for ref in refs:
+        if isinstance(ref, UUID):
+            ids[ref] = ref
+        else:
+            names[ref] = ref.upper()
+    if not names:
+        return ids
+    query = (
+        access.visible(user)
+        .filter(hrid__in=set(names.values()))
+        .only("pk", "hrid", "owner_project_id", "created_at")
+        .order_by("created_at", "pk")
+    )
+    if project_id is not None:
+        query = query.annotate(
+            in_project=Exists(
+                ProjectLink.objects.filter(entity_id=OuterRef("pk"), project_id=project_id)
+            )
+        )
+    by_name: dict[str, list[Entity]] = defaultdict(list)
+    for record in query:
+        by_name[record.hrid].append(record)
+    for ref, name in names.items():
+        records = by_name[name]
+        if project_id is not None:
+            records = [r for r in records if getattr(r, "in_project", False)] or records
+        ids[ref] = _one(user, ref, records, project_id).pk
+    return ids
+
+
+def inputs(
+    user: User,
+    project_id: UUID,
+    given: Mapping[str, RecordRef | list[RecordRef]],
+    each: Iterable[RecordRef] = (),
+) -> tuple[dict[str, list[UUID]], list[UUID]]:
+    """The named inputs and a batch's varying input, in submission order."""
+    groups = {k: v if isinstance(v, list) else [v] for k, v in given.items()}
+    batch = list(each)
+    ids = record_ids(user, [*batch, *(v for group in groups.values() for v in group)], project_id)
+    return {k: [ids[v] for v in group] for k, group in groups.items()}, [ids[v] for v in batch]
 
 
 def find(user: User, ref: str, project_id: UUID | None = None) -> Entity:
@@ -34,6 +106,10 @@ def find(user: User, ref: str, project_id: UUID | None = None) -> Entity:
     if project_id is not None:
         candidates = candidates.filter(links__project_id=project_id)
     records = list(candidates.select_related("owner_project").order_by("created_at", "pk")[:21])
+    return _one(user, ref, records, project_id)
+
+
+def _one(user: User, ref: str, records: list[Entity], project_id: UUID | None) -> Entity:
     if project_id is not None:
         own = [r for r in records if r.owner_project_id == project_id]
         records = own or records
@@ -42,7 +118,7 @@ def find(user: User, ref: str, project_id: UUID | None = None) -> Entity:
     if not records:
         _gone(user, ref)
         raise Problem(404, "No such entity, or you can’t read it.")
-    raise _choose_project(user, ref, records)
+    raise _choose_project(user, ref, records[:21])
 
 
 def _choose_project(user: User, ref: str, records: list[Entity]) -> Problem:

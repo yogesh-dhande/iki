@@ -283,9 +283,7 @@ function EntitiesPanel({
     ...(project ? { project: project.id } : {}),
     ...(where ? { where } : {}),
     ...(entities.q ? { q: entities.q } : {}),
-    ...(entities.sort
-      ? { sort: { field: entities.sort, descending: entities.descending ?? false } }
-      : {}),
+    ...(entities.sort ? { sort: [(entities.descending ? "-" : "") + entities.sort] } : {}),
   };
   const found = useQuery({
     queryKey: [...ENTITIES, "app", app.id, panel.id, body],
@@ -654,9 +652,7 @@ function PluginSearchPanel({
     ...(project ? { project: project.id } : {}),
     ...(where ? { where } : {}),
     ...(search.q ? { q: search.q } : {}),
-    ...(search.sort
-      ? { sort: { field: search.sort, descending: search.descending ?? false } }
-      : {}),
+    ...(search.sort ? { sort: [(search.descending ? "-" : "") + search.sort] } : {}),
   } as PlaceSearch;
   const data = usePlaceEntities(component, ready ? { search: body } : null);
   if (unworked !== undefined) return <p className="muted">Nothing to show yet: {unworked}</p>;

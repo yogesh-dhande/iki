@@ -18,7 +18,7 @@ export type FolderCrumb = Schemas["FolderCrumb"];
 export type FolderFound = Schemas["FolderFound"];
 export type FolderMembership = Schemas["FolderMembership"];
 export type OrganizationEvent = Schemas["OrganizationEventOut"];
-export type FolderSort = "name" | "updated" | "newest";
+export type FolderSort = "name" | "-updated_at" | "-created_at";
 export type DeleteMode = "empty" | "move_up" | "remove_tree";
 
 /** Kept under the records' key: a record created, renamed or archived changes what a
@@ -28,7 +28,7 @@ export const FOLDERS = [...ENTITIES, "folders"] as const;
 /** The most a change takes at once, as the API does. */
 export const MAX_FILED = 100;
 
-/** The Folders tab's address: ?folder=<id>&type=<type>&sort=updated. */
+/** The Folders tab's address: ?folder=<id>&type=<type>&sort=-updated_at. */
 export interface FolderSearch {
   folder?: string | undefined;
   type?: string | undefined;
@@ -43,7 +43,7 @@ export function validateFolderSearch(search: Record<string, unknown>): FolderSea
   const { folder, type, sort } = search;
   if (typeof folder === "string" && UUID.test(folder)) out.folder = folder;
   if (typeof type === "string" && TYPE.test(type)) out.type = type;
-  if (sort === "updated" || sort === "newest") out.sort = sort;
+  if (sort === "-updated_at" || sort === "-created_at") out.sort = sort;
   return out;
 }
 

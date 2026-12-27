@@ -21,7 +21,7 @@ from iki_server.entities import registry, search
 from iki_server.entities.models import RecordExport
 from iki_server.files import storage
 from iki_server.org.services import Refused
-from iki_server.searches.schema import Condition, SortIn
+from iki_server.searches.schema import Condition, Sort, order
 
 router = Router(tags=["entities"])
 
@@ -41,12 +41,7 @@ class ExportSearchIn(RequestBody):
     collection: str | None = Field(None, max_length=100)
     run: str | None = Field(None, max_length=100)
     where: Condition | None = None
-    sort: SortIn | None = None
-    then: list[SortIn] = Field(
-        default_factory=list,
-        max_length=3,
-        description="Further sorts, in order, for what `sort` ties, as the table sorts them.",
-    )
+    sort: Sort = Field(default_factory=list)
 
 
 class RecordExportIn(RequestBody):
@@ -181,9 +176,7 @@ def start_record_export(request: HttpRequest, payload: RecordExportIn) -> Status
             where=given.where.model_dump(by_alias=True, exclude_unset=True)
             if given.where
             else None,
-            sort=given.sort.field if given.sort else None,
-            descending=given.sort.descending if given.sort else False,
-            then=tuple((t.field, t.descending) for t in given.then),
+            **order(given.sort),
         )
         described = _described(wanted, searched_in)
     try:

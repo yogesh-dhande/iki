@@ -77,6 +77,13 @@ def measured(page: Page, path: str, contents: Locator, project_link: Locator) ->
     return asked
 
 
+def project_lookup(asked: Counter[str], slug: str) -> int:
+    """A cold page can resolve its web address once before reading the project by ID."""
+    reads = asked[f"GET /api/v1/projects?slug={slug}"]
+    assert reads <= 1, asked
+    return reads
+
+
 def run_catch_up(page: Page, asked: Counter[str], hrid: str) -> int:
     reads = page.wait_for_function(
         "() => window.__runPageReads.afterReady > 0 && window.__runPageReads"
@@ -229,7 +236,10 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
             sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
             for request, count in sorted(asked.items()):
                 sys.stdout.write(f"  {count} × {request}\n")
-            assert asked.total() <= budget + catch_up, (name, asked)
+            assert asked.total() <= budget + catch_up + project_lookup(asked, world.project.slug), (
+                name,
+                asked,
+            )
             run_page = f"GET /api/v1/runs/{run.hrid}/page"
             # Its notebook blocks' buttons share the discussion's read of its threads.
             threads = [r for r in asked if "/comment-threads" in r]
@@ -305,7 +315,10 @@ def test_requests_on_fresh_template_edition_loads(
             sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
             for request, count in sorted(asked.items()):
                 sys.stdout.write(f"  {count} × {request}\n")
-            assert asked.total() <= budget, (name, asked)
+            assert asked.total() <= budget + project_lookup(asked, world.project.slug), (
+                name,
+                asked,
+            )
             assert all(count == 1 for count in asked.values()), (name, asked)
             assert sum("/editions" in request for request in asked) == 1, asked
             assert not any("/revisions" in request for request in asked), asked
@@ -358,7 +371,10 @@ def test_requests_on_fresh_retired_template_loads(
             sys.stdout.write(f"\n{name}: {asked.total()} API requests\n")
             for request, count in sorted(asked.items()):
                 sys.stdout.write(f"  {count} × {request}\n")
-            assert asked.total() <= budget, (name, asked)
+            assert asked.total() <= budget + project_lookup(asked, world.project.slug), (
+                name,
+                asked,
+            )
             assert all(count == 1 for count in asked.values()), (name, asked)
             assert sum("/notebook-templates" in request for request in asked) == (
                 1 if name == "retired" else 2
@@ -444,7 +460,7 @@ def test_requests_on_a_fresh_collection_rules_load(
         rules = [r for r in asked if "/collection-rules" in r]
         assert rules == [f"GET /api/v1/projects/{world.project.pk}/collection-rules?limit=100"]
         assert not any("/collection-workers" in r for r in asked), asked
-        assert asked.total() <= 7, asked
+        assert asked.total() <= 7 + project_lookup(asked, world.project.slug), asked
 
         page = context.new_page()
         editions = page.get_by_role("region", name="Editions").get_by_text("Current")
@@ -456,7 +472,7 @@ def test_requests_on_a_fresh_collection_rules_load(
         sections = sorted(r.split("?")[0].rsplit("/", 1)[-1] for r in asked if str(made.pk) in r)
         assert sections == sorted(["files", "flags", "preview", "versions", str(made.pk)]), asked
         assert not any("/collection-workers" in r for r in asked), asked
-        assert asked.total() <= 12, asked
+        assert asked.total() <= 12 + project_lookup(asked, world.project.slug), asked
 
 
 def test_requests_on_fresh_review_list_loads(
@@ -534,7 +550,7 @@ def test_requests_on_fresh_review_stages_loads(
             assert sum("/review-compositions/" in r for r in asked) == (
                 2 if who == "admin" else 1
             ), asked
-            assert asked.total() <= budget, asked
+            assert asked.total() <= budget + project_lookup(asked, world.project.slug), asked
 
 
 def lab_record(world: World) -> Any:

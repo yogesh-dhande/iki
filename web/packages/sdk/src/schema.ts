@@ -1370,8 +1370,8 @@ export interface paths {
          * @description Entities you can read that match every filter given: a type (with its subtypes), a
          *     project, archived or not, text in their HRID, title or numbered notebook document
          *     (``q``), membership of a ``collection``, and ``where``, conditions on the type's fields.
-         *     Sorted by ``sort``, then by each of ``then`` (ADR 0232), then by ID. Requests
-         *     also sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.
+         *     Sort by up to four fields in order, prefixing descending fields with ``-``. ID breaks ties.
+         *     Requests also sort by ``asked_by`` and ``sent_to``: the projects on their two sides, by name.
          *
          *     A text search over budget returns ``search_too_broad`` (422). For ``narrow_by``
          *     of ``project``, supply a project. For ``term``, use a longer or more specific ``q``.
@@ -5938,6 +5938,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A project's page header
+         * @description The project, tab counts, and the caller's role. Project data is for members.
+         */
+        get: operations["project_page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/people": {
         parameters: {
             query?: never;
@@ -6296,26 +6316,6 @@ export interface paths {
          * @description Iki sends it a ``ping`` at once. The response holds the secret, shown only now.
          */
         post: operations["create_project_webhook"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{slug}/page": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A project's page header
-         * @description The project, tab counts, and the caller's role. Project data is for members.
-         */
-        get: operations["project_page"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11898,7 +11898,7 @@ export interface components {
              * Cost
              * @description At the deployment where the call ran; null without a recorded price.
              */
-            cost: number | null;
+            cost: string | null;
             /** Currency */
             currency: string | null;
             /** Duration Ms */
@@ -11993,13 +11993,13 @@ export interface components {
             /** Currency */
             currency: string;
             /** Per Call */
-            per_call: number | null;
+            per_call: string | null;
             /**
              * Usage
              * @description The price of each unit of usage it reports.
              */
             usage: {
-                [key: string]: number;
+                [key: string]: string;
             };
         };
         /** AppCheckIn */
@@ -12259,7 +12259,7 @@ export interface components {
         /** AssignIn */
         AssignIn: {
             /** Entities */
-            entities: string[];
+            entities: (string)[];
             /**
              * Expected Revisions
              * @description Required. Each selected entity's observed revision, by entity ID.
@@ -12858,7 +12858,7 @@ export interface components {
              * Amount
              * @description A month's.
              */
-            amount: number | string;
+            amount: string;
             /**
              * Enforce
              * @description Once it's spent, no more container or VM runs start that month.
@@ -12884,7 +12884,7 @@ export interface components {
              * Amount
              * @description A month's.
              */
-            amount: number;
+            amount: string;
             /**
              * Created At
              * Format: date-time
@@ -12916,7 +12916,7 @@ export interface components {
              * Spent
              * @description This month, so far.
              */
-            spent: number;
+            spent: string;
             /**
              * Stopped
              * @description It's enforced and spent: runs on costly tiers wait.
@@ -12937,7 +12937,7 @@ export interface components {
         /** BudgetPatch */
         BudgetPatch: {
             /** Amount */
-            amount?: number | string | null;
+            amount?: string | null;
             /** Enforce */
             enforce?: boolean | null;
             /** Warn At */
@@ -12959,7 +12959,7 @@ export interface components {
              * Amount
              * @description A month's.
              */
-            amount: number;
+            amount: string;
             /** Currency */
             currency: string;
             /**
@@ -12979,7 +12979,7 @@ export interface components {
              * Spent
              * @description This month, so far.
              */
-            spent: number;
+            spent: string;
             /**
              * Stopped
              * @description It's enforced and spent: runs on costly tiers wait.
@@ -14020,18 +14020,10 @@ export interface components {
             /** Version */
             version: number;
         };
-        /**
-         * CollectionSearch
-         * @description A search, as ``POST /entities/search`` takes it, without paging.
-         */
+        /** CollectionSearch */
         CollectionSearch: {
             /** Archived */
             archived?: boolean | null;
-            /**
-             * Descending
-             * @default false
-             */
-            descending: boolean;
             /**
              * Exact Type
              * @default false
@@ -14046,9 +14038,9 @@ export interface components {
             q?: string | null;
             /**
              * Sort
-             * @description The field it's in order of.
+             * @description Fields in order, with - for descending. Later fields break ties.
              */
-            sort?: string | null;
+            sort?: string[];
             /** Type */
             type?: string | null;
             where?: components["schemas"]["Condition"] | null;
@@ -14520,7 +14512,7 @@ export interface components {
             cursor?: string | null;
             /**
              * Entity
-             * @description An entity's tab: the record whose page it's on, by ID.
+             * @description An entity's tab: the record whose page it's on, by ID or HRID.
              */
             entity?: string | null;
             /**
@@ -14532,7 +14524,7 @@ export interface components {
             /**
              * Limit
              * @description Items per page.
-             * @default 100
+             * @default 50
              */
             limit: number;
             /**
@@ -15219,7 +15211,7 @@ export interface components {
         /** CostGroupOut */
         CostGroupOut: {
             /** Amount */
-            amount: number;
+            amount: string;
             /** Currency */
             currency: string | null;
             /**
@@ -15239,30 +15231,30 @@ export interface components {
             /** By */
             by: string;
             /**
+             * From
+             * Format: date
+             */
+            from: string;
+            /**
              * Groups
              * @description Most first.
              */
             groups: components["schemas"]["CostGroupOut"][];
             /**
-             * Since
+             * To
              * Format: date
              */
-            since: string;
+            to: string;
             /**
              * Totals
              * @description By currency.
              */
             totals: components["schemas"]["CostTotalOut"][];
-            /**
-             * Until
-             * Format: date
-             */
-            until: string;
         };
         /** CostTotalOut */
         CostTotalOut: {
             /** Amount */
-            amount: number;
+            amount: string;
             /**
              * Currency
              * @description Null for time on templates without a price.
@@ -16813,7 +16805,7 @@ export interface components {
              */
             currency: string;
             /** Price Per Hour */
-            price_per_hour: number;
+            price_per_hour: string;
             /**
              * Runs Seen
              * @description How many recent runs `typical` is from, up to 50.
@@ -16828,12 +16820,12 @@ export interface components {
              * Timeout Cost
              * @description What an attempt that runs to its timeout costs. Retries cost again.
              */
-            timeout_cost: number;
+            timeout_cost: string;
             /**
              * Typical
              * @description What its recent runs that succeeded cost, the median of them; null before any has.
              */
-            typical: number | null;
+            typical: string | null;
         };
         /** EventFilters */
         EventFilters: {
@@ -17141,12 +17133,11 @@ export interface components {
             q?: string | null;
             /** Run */
             run?: string | null;
-            sort?: components["schemas"]["SortIn"] | null;
             /**
-             * Then
-             * @description Further sorts, in order, for what `sort` ties, as the table sorts them.
+             * Sort
+             * @description Fields in order, with - for descending. Later fields break ties.
              */
-            then?: components["schemas"]["SortIn"][];
+            sort?: string[];
             /**
              * Type
              * @description This type and its subtypes.
@@ -17163,12 +17154,10 @@ export interface components {
         FacetParams: {
             /** Accepts */
             accepts?: string[];
-            /** Acquired From */
-            acquired_from?: string | null;
-            /** Acquired To */
-            acquired_to?: string | null;
             /** Format */
             format?: string[];
+            /** From */
+            from?: string | null;
             /** Max Size */
             max_size?: number | null;
             /** Project */
@@ -17183,6 +17172,8 @@ export interface components {
             run?: string | null;
             /** Sample */
             sample?: string | null;
+            /** To */
+            to?: string | null;
             /** Unused */
             unused?: boolean | null;
         };
@@ -17600,16 +17591,6 @@ export interface components {
              */
             accepts?: string[];
             /**
-             * Acquired From
-             * @description Acquired on this day or later.
-             */
-            acquired_from?: string | null;
-            /**
-             * Acquired To
-             * @description Acquired on this day or earlier.
-             */
-            acquired_to?: string | null;
-            /**
              * Cursor
              * @description From the previous page's next_cursor.
              */
@@ -17619,6 +17600,11 @@ export interface components {
              * @description Format IDs, media types such as application/x-abi, or image/* for any image.
              */
             format?: string[];
+            /**
+             * From
+             * @description Acquired on this day or later.
+             */
+            from?: string | null;
             /**
              * Limit
              * @description Items per page.
@@ -17653,11 +17639,16 @@ export interface components {
             sample?: string | null;
             /**
              * Sort
-             * @description newest or oldest added, name (A to Z) or name_desc, or by when acquired: acquired (latest first) or acquired_oldest, unknown last either way.
-             * @default newest
+             * @description created_at, name or acquired_at. Prefix - for descending. Unknown dates last.
+             * @default -created_at
              * @enum {string}
              */
-            sort: "newest" | "oldest" | "name" | "name_desc" | "acquired" | "acquired_oldest";
+            sort: "-created_at" | "created_at" | "name" | "-name" | "-acquired_at" | "acquired_at";
+            /**
+             * To
+             * @description Acquired on this day or earlier.
+             */
+            to?: string | null;
             /**
              * Unused
              * @description Only unused files when true, or omit them when false.
@@ -18130,11 +18121,11 @@ export interface components {
             limit: number;
             /**
              * Sort
-             * @description Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. newest: each group newest first. updated: folders by name, records last changed first.
+             * @description Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. -created_at: each group newest first. -updated_at: folders by name, records last changed first.
              * @default position
              * @enum {string}
              */
-            sort: "position" | "name" | "newest" | "updated";
+            sort: "position" | "name" | "-created_at" | "-updated_at";
             /**
              * Type
              * @description Only records of these types and their subtypes. Repeat for several.
@@ -18336,10 +18327,6 @@ export interface components {
         FormatFacetParams: {
             /** Accepts */
             accepts?: string[];
-            /** Acquired From */
-            acquired_from?: string | null;
-            /** Acquired To */
-            acquired_to?: string | null;
             /**
              * Cursor
              * @description From the previous page's next_cursor.
@@ -18347,6 +18334,8 @@ export interface components {
             cursor?: string | null;
             /** Format */
             format?: string[];
+            /** From */
+            from?: string | null;
             /**
              * Limit
              * @description Items per page.
@@ -18367,6 +18356,8 @@ export interface components {
             run?: string | null;
             /** Sample */
             sample?: string | null;
+            /** To */
+            to?: string | null;
             /** Unused */
             unused?: boolean | null;
         };
@@ -22266,10 +22257,7 @@ export interface components {
              * @enum {string}
              */
             kind: "mention";
-            /**
-             * Record Id
-             * Format: uuid
-             */
+            /** Record Id */
             record_id: string;
         };
         /** MessageOut */
@@ -23619,10 +23607,7 @@ export interface components {
             entry_revision?: number | null;
             /** Hrid */
             hrid: string;
-            /**
-             * Record Id
-             * Format: uuid
-             */
+            /** Record Id */
             record_id: string;
             /**
              * Record Revision
@@ -23795,10 +23780,7 @@ export interface components {
              * @description Set by Iki.
              */
             entry_revision?: number | null;
-            /**
-             * Record Id
-             * Format: uuid
-             */
+            /** Record Id */
             record_id: string;
             /**
              * Record Revision
@@ -24454,7 +24436,7 @@ export interface components {
             project: string;
             /**
              * Protocol
-             * @description An optional protocol catalogue ID. Each start selects its effective version.
+             * @description A protocol catalogue ID or HRID. Each start selects its effective version.
              */
             protocol?: string | null;
             sharing?: components["schemas"]["NotebookSharing"] | null;
@@ -25329,15 +25311,15 @@ export interface components {
              */
             by: "project" | "team" | "template" | "action" | "tier" | "api";
             /**
-             * Since
-             * @description The first day, in UTC. The first of this month unless given.
+             * From
+             * @description First UTC day. Defaults to the first of this month.
              */
-            since?: string | null;
+            from?: string | null;
             /**
-             * Until
-             * @description The day after the last, in UTC. The first of next month unless given.
+             * To
+             * @description Last UTC day, inclusive. Defaults to the last day of the starting month.
              */
-            until?: string | null;
+            to?: string | null;
         };
         /** OrgRolesIn */
         OrgRolesIn: {
@@ -27364,15 +27346,15 @@ export interface components {
         /** PeriodParams */
         PeriodParams: {
             /**
-             * Since
-             * @description The first day, in UTC. The first of this month unless given.
+             * From
+             * @description First UTC day. Defaults to the first of this month.
              */
-            since?: string | null;
+            from?: string | null;
             /**
-             * Until
-             * @description The day after the last, in UTC. The first of next month unless given.
+             * To
+             * @description Last UTC day, inclusive. Defaults to the last day of the starting month.
              */
-            until?: string | null;
+            to?: string | null;
         };
         /**
          * PersonOut
@@ -27554,7 +27536,11 @@ export interface components {
             project?: string | null;
             /** Q */
             q?: string | null;
-            sort?: components["schemas"]["SortIn"] | null;
+            /**
+             * Sort
+             * @description Fields in order, with - for descending. Later fields break ties.
+             */
+            sort?: string[];
             /**
              * Type
              * @description The component's type, or one that extends it.
@@ -27590,9 +27576,9 @@ export interface components {
             only: boolean;
             /**
              * Records
-             * @description The IDs of records in this project.
+             * @description Record IDs or HRIDs in this project.
              */
-            records: string[];
+            records: (string)[];
             /**
              * To Folder
              * @description The destination folder. Null removes a placement.
@@ -28114,7 +28100,7 @@ export interface components {
         /** PreauthorisationIn */
         PreauthorisationIn: {
             /** Amount */
-            amount: number | string;
+            amount: string;
             /**
              * Expires At
              * @description At most the credential’s own lifetime.
@@ -28134,7 +28120,7 @@ export interface components {
         /** PreauthorisationOut */
         PreauthorisationOut: {
             /** Amount */
-            amount: number;
+            amount: string;
             authorised_by: components["schemas"]["PersonRef"];
             /** Currency */
             currency: string;
@@ -28153,11 +28139,11 @@ export interface components {
              */
             month: string;
             /** Remaining */
-            remaining: number;
+            remaining: string;
             /** Reserved */
-            reserved: number;
+            reserved: string;
             /** Spent */
-            spent: number;
+            spent: string;
         };
         /** PreviewRowOut */
         PreviewRowOut: {
@@ -28670,25 +28656,25 @@ export interface components {
             /** By */
             by: string;
             /**
+             * From
+             * Format: date
+             */
+            from: string;
+            /**
              * Groups
              * @description Most first.
              */
             groups: components["schemas"]["CostGroupOut"][];
             /**
-             * Since
+             * To
              * Format: date
              */
-            since: string;
+            to: string;
             /**
              * Totals
              * @description By currency.
              */
             totals: components["schemas"]["CostTotalOut"][];
-            /**
-             * Until
-             * Format: date
-             */
-            until: string;
         };
         /** ProjectFilters */
         ProjectFilters: {
@@ -28717,11 +28703,11 @@ export interface components {
             slug?: string | null;
             /**
              * Sort
-             * @description created: oldest first. name: archived ones last, then by team and name, as people browse them.
-             * @default created
+             * @description created_at: oldest first. name: archived ones last, then by team and name, as people browse them.
+             * @default created_at
              * @enum {string}
              */
-            sort: "created" | "name";
+            sort: "created_at" | "name";
             /** Team */
             team?: string | null;
         };
@@ -28921,15 +28907,15 @@ export interface components {
              */
             by: "action" | "template";
             /**
-             * Since
-             * @description The first day, in UTC. The first of this month unless given.
+             * From
+             * @description First UTC day. Defaults to the first of this month.
              */
-            since?: string | null;
+            from?: string | null;
             /**
-             * Until
-             * @description The day after the last, in UTC. The first of next month unless given.
+             * To
+             * @description Last UTC day, inclusive. Defaults to the last day of the starting month.
              */
-            until?: string | null;
+            to?: string | null;
         };
         /** ProjectPatch */
         ProjectPatch: {
@@ -30055,10 +30041,7 @@ export interface components {
              */
             reason: string;
         };
-        /**
-         * QueryIn
-         * @description A search, as ``POST /entities/search`` takes it, without its project or paging.
-         */
+        /** QueryIn */
         QueryIn: {
             /** Archived */
             archived?: boolean | null;
@@ -30069,12 +30052,11 @@ export interface components {
             exact_type: boolean;
             /** Q */
             q?: string | null;
-            sort?: components["schemas"]["SortIn"] | null;
             /**
-             * Then
-             * @description Further sorts, in order, for what `sort` ties (ADR 0232).
+             * Sort
+             * @description Fields in order, with - for descending. Later fields break ties.
              */
-            then?: components["schemas"]["SortIn"][];
+            sort?: string[];
             /** Type */
             type?: string | null;
             where?: components["schemas"]["Condition"] | null;
@@ -30598,10 +30580,7 @@ export interface components {
              * @enum {string}
              */
             kind: "record";
-            /**
-             * Record Id
-             * Format: uuid
-             */
+            /** Record Id */
             record_id: string;
             /**
              * Record Revision
@@ -30796,10 +30775,10 @@ export interface components {
         /** RecordPageParams */
         RecordPageParams: {
             /**
-             * Project Slug
+             * Project
              * @description Whose record, when an entry's HRID names several.
              */
-            project_slug?: string | null;
+            project?: string | null;
         };
         /** RefOut */
         RefOut: {
@@ -30847,8 +30826,11 @@ export interface components {
              * @description Text in HRIDs and titles, if the place has none.
              */
             q?: string | null;
-            /** @description One of the fields it reads, or `hrid`. */
-            sort?: components["schemas"]["SortIn"] | null;
+            /**
+             * Sort
+             * @description Fields in order, with - for descending. Later fields break ties.
+             */
+            sort?: string[];
             /** @description Conditions on the fields it reads (and `hrid`), added to the place's with `all`. At most 20, nested at most 4 deep. */
             where?: components["schemas"]["Condition"] | null;
         };
@@ -32665,15 +32647,15 @@ export interface components {
             each: string;
             /**
              * Entities
-             * @description One run for each, in this order: at most 1000.
+             * @description One run per ID or HRID in this order, at most 1000.
              */
-            entities: string[];
+            entities: (string)[];
             /**
              * Inputs
              * @description Every run's other inputs, as for one run.
              */
             inputs?: {
-                [key: string]: string | string[];
+                [key: string]: string | (string)[];
             };
             /**
              * Labels
@@ -32739,10 +32721,10 @@ export interface components {
             add_to_project: boolean;
             /**
              * Inputs
-             * @description Entity IDs for each input: one, or a list for inputs that take many.
+             * @description Record IDs or HRIDs for each input, one, or a list for inputs that take many.
              */
             inputs?: {
-                [key: string]: string | string[];
+                [key: string]: string | (string)[];
             };
             /** Params */
             params?: {
@@ -32775,12 +32757,12 @@ export interface components {
              * Amount
              * @description What it has cost so far, at its templates' prices.
              */
-            amount: number;
+            amount: string;
             /**
              * Apis
              * @description What its calls to outside APIs cost, of `amount`; null for none.
              */
-            apis?: number | null;
+            apis?: string | null;
             /**
              * Currency
              * @description Null while nothing it ran on has a price.
@@ -32943,10 +32925,10 @@ export interface components {
             consent?: string[];
             /**
              * Inputs
-             * @description Entity IDs for each input: one, or a list for inputs that take many.
+             * @description Record IDs or HRIDs for each input, one, or a list for inputs that take many.
              */
             inputs?: {
-                [key: string]: string | string[];
+                [key: string]: string | (string)[];
             };
             /**
              * Labels
@@ -33761,11 +33743,6 @@ export interface components {
              */
             columns?: string[];
             /**
-             * Descending
-             * @default false
-             */
-            descending: boolean;
-            /**
              * Exact Type
              * @description Only the types themselves, not subtypes.
              * @default false
@@ -33788,14 +33765,9 @@ export interface components {
             run?: string | null;
             /**
              * Sort
-             * @description A field to sort by.
+             * @description Fields in order, with - for descending. Later fields break ties.
              */
-            sort?: string | null;
-            /**
-             * Then
-             * @description Further sorts, in order, for what `sort` ties: each a field, with `-` first for descending, as `-priority`.
-             */
-            then?: string[];
+            sort?: string[];
             /**
              * Type
              * @description Only these types and their subtypes: repeat it for several. With one, ``where`` and ``columns`` may name its fields; with several, only those every entity has.
@@ -33922,12 +33894,11 @@ export interface components {
              * @description What this run (its ID or HRID) wrote, or found already written: a spreadsheet import's records, say.
              */
             run?: string | null;
-            sort?: components["schemas"]["SortIn"] | null;
             /**
-             * Then
-             * @description Further sorts, in order, for what `sort` ties: a core's queue by its ranking, then priority, then when each is needed (ADR 0232). Blanks are last in each.
+             * Sort
+             * @description Fields in order, with - for descending. Later fields break ties.
              */
-            then?: components["schemas"]["SortIn"][];
+            sort?: string[];
             /**
              * Type
              * @description This type and its subtypes.
@@ -34705,7 +34676,7 @@ export interface components {
             };
             /**
              * Entity
-             * @description The record it is; none for a new one.
+             * @description By ID or HRID, the record it is; none for a new one.
              */
             entity?: string | null;
             /**
@@ -34756,8 +34727,7 @@ export interface components {
         SheetEditPlaceIn: {
             /**
              * Container
-             * Format: uuid
-             * @description The container it goes in.
+             * @description The container by ID or HRID.
              */
             container: string;
             /**
@@ -34882,7 +34852,7 @@ export interface components {
             amount?: components["schemas"]["AmountIn"] | null;
             /**
              * Entity
-             * @description The record it changes; none for a new one.
+             * @description By ID or HRID, the record it changes; none for a new one.
              */
             entity?: string | null;
             /** Key */
@@ -35578,10 +35548,11 @@ export interface components {
         };
         /** SlotSearchOut */
         SlotSearchOut: {
-            /** Descending */
-            descending: boolean;
-            /** Sort */
-            sort: string | null;
+            /**
+             * Sort
+             * @description Fields in order, with - for descending. Later fields break ties.
+             */
+            sort: string[];
             /**
              * Where
              * @description Its conditions, as the search API takes them. A value can be `{{ entity }}`, the entity whose page it is, or `{{ me }}`, the person viewing it.
@@ -35629,6 +35600,17 @@ export interface components {
              */
             workers_online: number;
         };
+        /** SlurmPriceOut */
+        SlurmPriceOut: {
+            /** Currency */
+            currency: string;
+            /** Per Cpu Hour */
+            per_cpu_hour: string | null;
+            /** Per Gpu Hour */
+            per_gpu_hour: string | null;
+            /** Per Memory Gib Hour */
+            per_memory_gib_hour: string | null;
+        };
         /** SlurmTemplateOut */
         SlurmTemplateOut: {
             /**
@@ -35671,13 +35653,8 @@ export interface components {
             name: string;
             /** Partition */
             partition: string;
-            /**
-             * Price
-             * @description What a job pays per hour for each CPU, GPU and GiB of memory it's given.
-             */
-            price: {
-                [key: string]: unknown;
-            } | null;
+            /** @description What a job pays per hour for each CPU, GPU and GiB of memory it's given. */
+            price: components["schemas"]["SlurmPriceOut"] | null;
             /** Qos */
             qos: string;
         };
@@ -35715,19 +35692,6 @@ export interface components {
              * @description Empty when the source doesn't say.
              */
             version: string;
-        };
-        /** SortIn */
-        SortIn: {
-            /**
-             * Descending
-             * @default false
-             */
-            descending: boolean;
-            /**
-             * Field
-             * @description A field to sort by: text, numbers, dates or yes/no; or a request's `asked_by` or `sent_to`, by the project's name (ADR 0232).
-             */
-            field: string;
         };
         /** SpanOut */
         SpanOut: {
@@ -38833,11 +38797,11 @@ export interface components {
             project?: string[];
             /**
              * Sort
-             * @description `due`: soonest due first, undated ones last; `updated`: latest changed first.
+             * @description `due`: soonest first, undated last. `-updated_at` for latest changed first.
              * @default due
              * @enum {string}
              */
-            sort: "due" | "updated";
+            sort: "due" | "-updated_at";
             /**
              * State
              * @description Only records whose state fields (ADR 0125) are in these states, each `field.state` such as `status.in_review`: in any of a field's, and of every field named. Types without those state fields have none.
@@ -39441,10 +39405,10 @@ export interface components {
             consent?: string[];
             /**
              * Inputs
-             * @description Entity IDs for each input: one, or a list for inputs that take many.
+             * @description Record IDs or HRIDs for each input, one, or a list for inputs that take many.
              */
             inputs?: {
-                [key: string]: string | string[];
+                [key: string]: string | (string)[];
             };
             /** Params */
             params?: {
@@ -39695,10 +39659,7 @@ export interface components {
         WorkingProblemKind: "needs_input" | "missing_record_value" | "bad_formula" | "calculation_fault";
         /** WorkingRecord */
         WorkingRecord: {
-            /**
-             * Record Id
-             * Format: uuid
-             */
+            /** Record Id */
             record_id: string;
         };
         /** WorkingRow */
@@ -42583,10 +42544,10 @@ export interface operations {
     org_costs: {
         parameters: {
             query?: {
-                /** @description The first day, in UTC. The first of this month unless given. */
-                since?: string | null;
-                /** @description The day after the last, in UTC. The first of next month unless given. */
-                until?: string | null;
+                /** @description First UTC day. Defaults to the first of this month. */
+                from?: string | null;
+                /** @description Last UTC day, inclusive. Defaults to the last day of the starting month. */
+                to?: string | null;
                 by?: "project" | "team" | "template" | "action" | "tier" | "api";
             };
             header?: never;
@@ -42650,10 +42611,10 @@ export interface operations {
     org_cost_records: {
         parameters: {
             query?: {
-                /** @description The first day, in UTC. The first of this month unless given. */
-                since?: string | null;
-                /** @description The day after the last, in UTC. The first of next month unless given. */
-                until?: string | null;
+                /** @description First UTC day. Defaults to the first of this month. */
+                from?: string | null;
+                /** @description Last UTC day, inclusive. Defaults to the last day of the starting month. */
+                to?: string | null;
             };
             header?: never;
             path?: never;
@@ -45968,11 +45929,8 @@ export interface operations {
                 run?: string | null;
                 /** @description Conditions on the type's fields, as JSON: what `POST /entities/search` takes as `where`. */
                 where?: string | null;
-                /** @description A field to sort by. */
-                sort?: string | null;
-                descending?: boolean;
-                /** @description Further sorts, in order, for what `sort` ties: each a field, with `-` first for descending, as `-priority`. */
-                then?: string[];
+                /** @description Fields in order, with - for descending. Later fields break ties. */
+                sort?: string[];
                 /** @description The columns, in order, by name: the type's fields, and `hrid`, `type`, `title`, `project`, `updated_at`, `revision` and `id` (and a request's `asked_by` and `sent_to`). Defaults to the grid columns. Every row ends with `updated_at`, `revision` and `id`. */
                 columns?: string[];
             };
@@ -48947,7 +48905,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Whose record, when an entry's HRID names several. */
-                project_slug?: string | null;
+                project?: string | null;
             };
             header?: never;
             path: {
@@ -52443,9 +52401,9 @@ export interface operations {
                 /** @description Format IDs, media types such as application/x-abi, or image/* for any image. */
                 format?: string[];
                 /** @description Acquired on this day or later. */
-                acquired_from?: string | null;
+                from?: string | null;
                 /** @description Acquired on this day or earlier. */
-                acquired_to?: string | null;
+                to?: string | null;
                 /** @description A sample, by ID or HRID: the files it holds, and those a run that read it read or made (ADR 0177). */
                 sample?: string | null;
                 /** @description A run, by ID or HRID: the files it read or made. */
@@ -52456,8 +52414,8 @@ export interface operations {
                 max_size?: number | null;
                 /** @description Only unused files when true, or omit them when false. */
                 unused?: boolean | null;
-                /** @description newest or oldest added, name (A to Z) or name_desc, or by when acquired: acquired (latest first) or acquired_oldest, unknown last either way. */
-                sort?: "newest" | "oldest" | "name" | "name_desc" | "acquired" | "acquired_oldest";
+                /** @description created_at, name or acquired_at. Prefix - for descending. Unknown dates last. */
+                sort?: "-created_at" | "created_at" | "name" | "-name" | "-acquired_at" | "acquired_at";
             };
             header?: never;
             path?: never;
@@ -52523,8 +52481,8 @@ export interface operations {
                 project?: string | null;
                 /** @description Part of its name, or of what it states (its instrument, serial number, operator, software, protocol or read groups), in any case. */
                 q?: string;
-                acquired_from?: string | null;
-                acquired_to?: string | null;
+                from?: string | null;
+                to?: string | null;
                 sample?: string | null;
                 run?: string | null;
                 accepts?: string[];
@@ -52600,8 +52558,8 @@ export interface operations {
                 project?: string | null;
                 /** @description Part of its name, or of what it states (its instrument, serial number, operator, software, protocol or read groups), in any case. */
                 q?: string;
-                acquired_from?: string | null;
-                acquired_to?: string | null;
+                from?: string | null;
+                to?: string | null;
                 sample?: string | null;
                 run?: string | null;
                 accepts?: string[];
@@ -55819,8 +55777,8 @@ export interface operations {
                 type?: string[];
                 /** @description Only records whose state fields (ADR 0125) are in these states, each `field.state` such as `status.in_review`: in any of a field's, and of every field named. Types without those state fields have none. */
                 state?: string[];
-                /** @description `due`: soonest due first, undated ones last; `updated`: latest changed first. */
-                sort?: "due" | "updated";
+                /** @description `due`: soonest first, undated last. `-updated_at` for latest changed first. */
+                sort?: "due" | "-updated_at";
             };
             header?: never;
             path?: never;
@@ -56021,8 +55979,8 @@ export interface operations {
                 type?: string[];
                 /** @description Only records whose state fields (ADR 0125) are in these states, each `field.state` such as `status.in_review`: in any of a field's, and of every field named. Types without those state fields have none. */
                 state?: string[];
-                /** @description `due`: soonest due first, undated ones last; `updated`: latest changed first. */
-                sort?: "due" | "updated";
+                /** @description `due`: soonest first, undated last. `-updated_at` for latest changed first. */
+                sort?: "due" | "-updated_at";
             };
             header?: never;
             path?: never;
@@ -62143,8 +62101,8 @@ export interface operations {
                 archived?: boolean | null;
                 /** @description true: only projects you have a role in. Org Admins see all names. */
                 member?: boolean | null;
-                /** @description created: oldest first. name: archived ones last, then by team and name, as people browse them. */
-                sort?: "created" | "name";
+                /** @description created_at: oldest first. name: archived ones last, then by team and name, as people browse them. */
+                sort?: "created_at" | "name";
             };
             header?: never;
             path?: never;
@@ -64061,10 +64019,10 @@ export interface operations {
     project_costs: {
         parameters: {
             query?: {
-                /** @description The first day, in UTC. The first of this month unless given. */
-                since?: string | null;
-                /** @description The day after the last, in UTC. The first of next month unless given. */
-                until?: string | null;
+                /** @description First UTC day. Defaults to the first of this month. */
+                from?: string | null;
+                /** @description Last UTC day, inclusive. Defaults to the last day of the starting month. */
+                to?: string | null;
                 by?: "action" | "template";
             };
             header?: never;
@@ -64541,8 +64499,8 @@ export interface operations {
                 type?: string[];
                 /** @description Match the named types without their subtypes. */
                 exact_type?: boolean;
-                /** @description Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. newest: each group newest first. updated: folders by name, records last changed first. */
-                sort?: "position" | "name" | "newest" | "updated";
+                /** @description Folders come first. position: folders by position then name, records by HRID. name: folders by name and records by HRID. -created_at: each group newest first. -updated_at: folders by name, records last changed first. */
+                sort?: "position" | "name" | "-created_at" | "-updated_at";
             };
             header?: never;
             path: {
@@ -66674,6 +66632,78 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    project_page: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectPageOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     nameable: {
         parameters: {
             query?: {
@@ -68220,78 +68250,6 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem409"];
-                };
-            };
-            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem422"];
-                };
-            };
-            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
-            429: {
-                headers: {
-                    RateLimit: components["headers"]["RateLimit"];
-                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
-                    "Retry-After": components["headers"]["Retry-After"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem429"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    project_page: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                slug: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectPageOut"];
-                };
-            };
-            /** @description Not signed in, or the token isn't one Iki gave. */
-            401: {
-                headers: {
-                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem401"];
-                };
-            };
-            /** @description Signed in, but not allowed to: `code` says why. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem403"];
-                };
-            };
-            /** @description There's no such thing, or you can't see it. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem404"];
                 };
             };
             /** @description Some fields or parameters are invalid: `errors` says which, and why. */

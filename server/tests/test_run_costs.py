@@ -102,7 +102,7 @@ def test_an_ephemeral_pods_whole_life_is_its_runs(priced: World) -> None:
     assert going["currency"] == "USD"
     assert going["final"] is False
     assert going["seconds"] == pytest.approx(7200, abs=60)
-    assert going["amount"] == pytest.approx(2 * PER_HOUR, abs=0.05)
+    assert float(going["amount"]) == pytest.approx(2 * PER_HOUR, abs=0.05)
     assert not CostRecord.objects.exists()
     # Its pod ends: then it's recorded, the run's.
     assert pod.post("/deregister").status_code == 204
@@ -121,7 +121,7 @@ def test_an_ephemeral_pods_whole_life_is_its_runs(priced: World) -> None:
     assert record.price_per_hour == Decimal("1.8")
     assert float(record.amount or 0) == pytest.approx(2 * PER_HOUR, abs=0.05)
     done = cost(priced, run["id"])
-    assert done["amount"] == pytest.approx(float(record.amount or 0))
+    assert float(done["amount"]) == pytest.approx(float(record.amount or 0))
     assert done["seconds"] == pytest.approx(float(record.seconds))
 
 
@@ -231,7 +231,7 @@ def test_an_action_says_what_a_run_typically_costs_and_at_most(priced: World) ->
     runner = api_as(priced, "runner")
     first = runner.get(f"/actions/{COLABFOLD}").json()["estimate"]
     assert first["template"] == "gpu-t4"
-    assert (first["price_per_hour"], first["currency"]) == (PER_HOUR, "USD")
+    assert (first["price_per_hour"], first["currency"]) == (str(PER_HOUR), "USD")
     # Nothing to go on yet but its timeout.
     assert (first["typical"], first["runs_seen"]) == (None, 0)
     for i, amount in enumerate(("0.10", "0.20", "0.90")):
@@ -268,8 +268,9 @@ def test_an_action_says_what_a_run_typically_costs_and_at_most(priced: World) ->
             amount=Decimal(amount),
         )
     found = runner.get(f"/actions/{COLABFOLD}").json()["estimate"]
-    assert (found["typical"], found["runs_seen"]) == (0.2, 3)
-    assert found["timeout_cost"] == first["timeout_cost"] > 0
+    assert (Decimal(found["typical"]), found["runs_seen"]) == (Decimal("0.2"), 3)
+    assert found["timeout_cost"] == first["timeout_cost"]
+    assert Decimal(found["timeout_cost"]) > 0
 
 
 # --- Who may still run -----------------------------------------------------------------------
@@ -319,7 +320,7 @@ def test_compute_admins_see_what_runs_cost_by_project(spent: World) -> None:
     body = got.json()
     (total,) = body["totals"]
     assert total["currency"] == "USD"
-    assert total["amount"] == pytest.approx(2.5 * PER_HOUR, abs=0.1)
+    assert float(total["amount"]) == pytest.approx(2.5 * PER_HOUR, abs=0.1)
     project, idle = body["groups"]
     assert (project["key"], project["label"], project["runs"]) == (
         str(spent.project.pk),
@@ -346,16 +347,20 @@ def test_a_project_shows_what_its_runs_cost_to_those_who_can_read_it(spent: Worl
     (group,) = body["groups"]
     assert (group["key"], group["runs"]) == (COLABFOLD, 1)
     # The organization's idle machines aren't any project's.
-    assert body["totals"][0]["amount"] == pytest.approx(2 * PER_HOUR, abs=0.1)
+    assert float(body["totals"][0]["amount"]) == pytest.approx(2 * PER_HOUR, abs=0.1)
     problem(api_as(spent, "outsider").get(f"/projects/{spent.project.pk}/costs"), 404, "not_found")
 
 
 def test_a_period_is_checked(spent: World) -> None:
     admin = api_as(spent, "compute_admin")
-    problem(admin.get("/compute/costs?since=2026-03-01&until=2026-03-01"), 422, "validation_failed")
-    problem(admin.get("/compute/costs?since=2025-01-01&until=2026-03-01"), 422, "validation_failed")
+    problem(admin.get("/compute/costs?from=2026-03-02&to=2026-03-01"), 422, "validation_failed")
+    problem(admin.get("/compute/costs?from=2025-01-01&to=2026-03-01"), 422, "validation_failed")
+    day = admin.get("/compute/costs?from=2026-03-01&to=2026-03-01").json()
+    assert day["from"] == day["to"] == "2026-03-01"
+    leap = admin.get("/compute/costs?from=2024-02-01").json()
+    assert leap["to"] == "2024-02-29"
     # Last year's costs aren't this month's.
-    old = admin.get("/compute/costs?since=2025-01-01&until=2025-02-01").json()
+    old = admin.get("/compute/costs?from=2025-01-01&to=2025-02-01").json()
     assert (old["totals"], old["groups"]) == ([], [])
 
 

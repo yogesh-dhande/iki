@@ -109,7 +109,7 @@ def test_search_promotes_the_exact_hrid_ahead_of_newer_title_matches(
             "project": str(world.project.pk),
             **scope,
             "q": hrid.lower(),
-            "sort": {"field": "updated_at", "descending": True},
+            "sort": ["-updated_at"],
         },
     ) == ["abl1", newer, older]
 
@@ -129,10 +129,10 @@ def test_id_mentions_have_the_same_pages_as_the_matching_titles(
     query: dict[str, Any] = {
         "type": "acme/protein.Protein",
         "project": str(world.project.pk),
-        "sort": {"field": "host" if field == "compound" else field, "descending": descending},
+        "sort": [("-" if descending else "") + ("host" if field == "compound" else field)],
     }
     if field == "compound":
-        query["then"] = [{"field": "name", "descending": not descending}]
+        query["sort"].append("name" if descending else "-name")
     whole = reader.post("/entities/search", query | {"q": "Review", "limit": 100}).json()
     expected = [row["id"] for row in whole["items"]]
     assert len(set(expected)) == len(expected) == 9 and whole["next_cursor"] is None
@@ -164,7 +164,7 @@ def test_an_id_search_can_continue_after_the_cursor_record_disappears(
     for n, residue in enumerate("ACDEFG"):
         project = private if n == (4 if descending else 1) else world.project
         made(editor, project, {"name": f"TAG-123 batch {n}", "sequence": f"MKVL{residue}"}, kind)
-    query = {"type": kind, "q": "TAG-123", "sort": {"field": "name", "descending": descending}}
+    query = {"type": kind, "q": "TAG-123", "sort": [("-" if descending else "") + ("name")]}
     ordered = [r["id"] for r in reader.post("/entities/search", query).json()["items"]]
     assert len(ordered) == 6
     first = reader.post("/entities/search", query | {"limit": 2}).json()
@@ -211,7 +211,7 @@ def test_text_hits_page_through_tied_hrids_and_changes_in_access(
 
     query: dict[str, Any] = {
         "q": text,
-        "sort": {"field": "hrid", "descending": descending},
+        "sort": [("-" if descending else "") + ("hrid")],
     }
     user = world.users["viewer"]
 
@@ -248,7 +248,7 @@ def test_text_hits_page_through_tied_hrids_and_changes_in_access(
 
 def test_an_id_search_rejects_a_cursor_with_a_null_record_id(world: World) -> None:
     cursor = signing.Signer(salt=search._HRID_SALT).sign_object(["hrid", False, "PRT-1", None])
-    body = {"q": "PRT-", "sort": {"field": "hrid"}, "cursor": cursor}
+    body = {"q": "PRT-", "sort": ["hrid"], "cursor": cursor}
     assert errors(world, body) == [{"pointer": "#/cursor", "detail": "Not a cursor from this API."}]
 
 
@@ -284,7 +284,7 @@ def test_conditions_combine(world: World, lab: dict[str, Any]) -> None:
 
 
 def test_quantities_compare_in_any_unit_of_their_kind(world: World, lab: dict[str, Any]) -> None:
-    body = {"type": "acme/protein.Protein", "sort": {"field": "temperature_optimum"}}
+    body = {"type": "acme/protein.Protein", "sort": ["temperature_optimum"]}
     # 300 K is 26.85 °C; 86 °F is 30 °C.
     over = {"field": "temperature_optimum", "op": "gte", "value": {"value": 300, "unit": "K"}}
     assert find(world, {**body, "where": over}) == ["src", "abl1"]
@@ -577,12 +577,12 @@ def test_only_entities_you_can_read(world: World, lab: dict[str, Any]) -> None:
             [{"pointer": "#/where", "detail": "has `all`, so it can't have anything else."}],
         ),
         (
-            {"type": "acme/protein.Protein", "sort": {"field": "uniprot_ids"}},
-            [{"pointer": "#/sort", "detail": "`uniprot_ids` can't be sorted by."}],
+            {"type": "acme/protein.Protein", "sort": ["uniprot_ids"]},
+            [{"pointer": "#/sort/0", "detail": "`uniprot_ids` can't be sorted by."}],
         ),
         (
-            {"type": "acme/protein.Protein", "sort": {"field": "colour"}},
-            [{"pointer": "#/sort", "detail": "There’s no field `colour` to sort by."}],
+            {"type": "acme/protein.Protein", "sort": ["colour"]},
+            [{"pointer": "#/sort/0", "detail": "There’s no field `colour` to sort by."}],
         ),
         (
             {"type": "acme/protein.Prion"},
@@ -710,7 +710,7 @@ def test_short_terms_can_fill_the_ordered_window_and_continue(
     assert page["next_cursor"] == cursor_after(ids[1])
     for response in (
         reader.get("/entities", **params, cursor=page["next_cursor"]),
-        reader.post("/entities/search", params | {"sort": {"field": "hrid", "descending": True}}),
+        reader.post("/entities/search", params | {"sort": ["-hrid"]}),
     ):
         assert problem(response, 422, "search_too_broad")["narrow_by"] == "term"
 
@@ -719,13 +719,13 @@ def test_short_terms_can_fill_the_ordered_window_and_continue(
 
 
 def test_sorted_by_a_field_with_unset_values_last(world: World, lab: dict[str, Any]) -> None:
-    body: dict[str, Any] = {"type": "acme/protein.Protein", "sort": {"field": "host"}}
+    body: dict[str, Any] = {"type": "acme/protein.Protein", "sort": ["host"]}
     # Ties (the two human proteins) keep the order they were made in, across pages.
     assert find(world, body) == ["lacz", "abl1", "src", "mystery"]
     # Descending reverses it, ties too, as an index reads backwards; unset values stay last.
-    body["sort"]["descending"] = True
+    body["sort"] = ["-host"]
     assert find(world, body) == ["src", "abl1", "lacz", "mystery"]
-    by_age = {"type": "acme/dna.Sequence", "sort": {"field": "created_at", "descending": True}}
+    by_age = {"type": "acme/dna.Sequence", "sort": ["-created_at"]}
     assert find(world, by_age) == [
         "mystery",
         "lacz",
@@ -743,7 +743,7 @@ def test_a_sort_too_long_for_a_page_is_refused_at_once(
     the search says so before it starts, not when its time is up (ADR 0103)."""
     monkeypatch.setattr(search, "UNINDEXED_SORT_MAX", 0)
     api = api_as(world, "viewer")
-    body = {"type": "acme/protein.Protein", "sort": {"field": "temperature_optimum"}}
+    body = {"type": "acme/protein.Protein", "sort": ["temperature_optimum"]}
     refused = problem(api.post("/entities/search", body), 422, "search_too_slow")
     assert refused["detail"].startswith("Sorting about ")
     assert refused["detail"].endswith(
@@ -751,15 +751,15 @@ def test_a_sort_too_long_for_a_page_is_refused_at_once(
         "the search with conditions on indexed fields, or sort by an indexed field."
     )
     # An indexed field's index orders it, however many there are.
-    indexed = {"type": "acme/protein.Protein", "sort": {"field": "molecular_weight"}}
+    indexed = {"type": "acme/protein.Protein", "sort": ["molecular_weight"]}
     assert api.post("/entities/search", indexed).status_code == 200
 
 
 def test_cursors_belong_to_their_search(world: World, lab: dict[str, Any]) -> None:
     api = api_as(world, "viewer")
-    body = {"type": "acme/protein.Protein", "sort": {"field": "host"}, "limit": 1}
+    body = {"type": "acme/protein.Protein", "sort": ["host"], "limit": 1}
     cursor = api.post("/entities/search", body).json()["next_cursor"]
-    other = {**body, "sort": {"field": "name"}, "cursor": cursor}
+    other = {**body, "sort": ["name"], "cursor": cursor}
     assert problem(api.post("/entities/search", other), 422, "validation_failed")["errors"] == [
         {"pointer": "#/cursor", "detail": "This cursor is from a search sorted another way."}
     ]
@@ -789,16 +789,16 @@ def test_hrids_sort_by_bytes_with_each_prefix_together(world: World, type_name: 
     _numbered(world, ["AA-200", "AA1-000", "AA-100", "AA0-500", "PRT-999999", "PRT-1000000"])
     scope: dict[str, Any] = {"type": type_name} if type_name else {}
     every = ["AA-100", "AA-200", "AA0-500", "AA1-000", "PRT-1000000", "PRT-999999"]
-    ids = find(world, scope | {"sort": {"field": "hrid"}, "q": None})
+    ids = find(world, scope | {"sort": ["hrid"], "q": None})
     assert [h for h in ids if h in every] == every
-    down = find(world, scope | {"sort": {"field": "hrid", "descending": True}})
+    down = find(world, scope | {"sort": ["-hrid"]})
     assert [h for h in down if h in every] == every[::-1]
     for q, expected in (("AA-", ["AA-100", "AA-200"]), ("aa1-", ["AA1-000"])):
         for descending in (False, True):
-            body = scope | {"q": q, "sort": {"field": "hrid", "descending": descending}}
+            body = scope | {"q": q, "sort": [("-" if descending else "") + ("hrid")]}
             assert find(world, body) == (expected[::-1] if descending else expected), body
     # By a field first, then by HRID: none has a name, so the HRIDs order them all.
-    body = scope | {"q": "AA", "sort": {"field": "name"}, "then": [{"field": "hrid"}]}
+    body = scope | {"q": "AA", "sort": ["name", "hrid"]}
     if type_name is not None:
         assert find(world, body) == every[:4]
 
@@ -817,7 +817,7 @@ def test_prefix_endpoints_and_literal_pattern_characters(world: World) -> None:
         request = search.Search(type=PROTEIN, q=q, sort="hrid")
         found = search.queryset(world.users["viewer"], request).order_by("hrid")
         assert list(found.values_list("hrid", flat=True)) == expected
-        body = {"type": PROTEIN, "q": q, "sort": {"field": "hrid"}}
+        body = {"type": PROTEIN, "q": q, "sort": ["hrid"]}
         page = api_as(world, "viewer").post("/entities/search", body).json()
         assert [item["hrid"] for item in page["items"]] == expected
 
@@ -830,10 +830,10 @@ def test_a_cursor_in_hrid_order_from_before_byte_order_starts_again(
     other orders go on as before."""
     api = api_as(world, "viewer")
     sorts: list[dict[str, Any]] = [
-        {"sort": {"field": "hrid"}},
-        {"sort": {"field": "hrid", "descending": True}},
-        {"sort": {"field": "name"}, "then": [{"field": "hrid"}]},
-        {"sort": {"field": "hrid"}, "q": "PRT-"},
+        {"sort": ["hrid"]},
+        {"sort": ["-hrid"]},
+        {"sort": ["name", "hrid"]},
+        {"sort": ["hrid"], "q": "PRT-"},
     ]
     for order in sorts:
         body = {"type": PROTEIN, "limit": 1, **order}
@@ -847,7 +847,7 @@ def test_a_cursor_in_hrid_order_from_before_byte_order_starts_again(
         assert refused["errors"] == [
             {"pointer": "#/cursor", "detail": "Not a cursor from this API."}
         ]
-    for order in ({"sort": {"field": "name"}}, {"sort": {"field": "created_at"}}, {}):
+    for order in ({"sort": ["name"]}, {"sort": ["created_at"]}, {}):
         body = {"type": PROTEIN, "limit": 1, **order}
         cursor = api.post("/entities/search", body).json()["next_cursor"]
         # Signed as before: it goes on.
@@ -1026,7 +1026,7 @@ def test_order_after_the_bounded_project_lookup(
         "where": {"field": "host", "op": "is_set", "value": True},
     }
     if sort:
-        query["sort"] = {"field": sort, "descending": descending}
+        query["sort"] = [("-" if descending else "") + sort]
     with CaptureQueriesContext(connection) as calls:
         names = find(world, query)
     expected = ["abl1", "src", "lacz"]
@@ -1048,7 +1048,7 @@ def test_scoped_word_above_the_link_limit_checks_only_the_project(
     )
     ProjectLink.objects.create(project=shared, entity_id=lab["src"]["id"])
     monkeypatch.setattr(search, "_LINK_LIMIT", 0)
-    query = {"type": PROTEIN, "project": str(shared.pk), "sort": {"field": "hrid"}}
+    query = {"type": PROTEIN, "project": str(shared.pk), "sort": ["hrid"]}
     with CaptureQueriesContext(connection) as calls:
         assert find(world, query | {"q": "abl1"}) == []
         assert find(world, query | {"q": "src"}) == ["src"]
@@ -1058,7 +1058,7 @@ def test_scoped_word_above_the_link_limit_checks_only_the_project(
 def test_plain_text_pages_and_counts_match_across_the_link_limit(
     world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    wanted = {"type": "acme/protein.Protein", "q": "PRT", "sort": {"field": "name"}}
+    wanted = {"type": "acme/protein.Protein", "q": "PRT", "sort": ["name"]}
     user = world.users["viewer"]
     for limit in (50_000, 0):
         monkeypatch.setattr(search, "_LINK_LIMIT", limit)
@@ -1361,7 +1361,7 @@ def test_bound_titles_and_record_fetch_share_a_snapshot(
     )
     key = lab["abl1"]["id"]
     link = ProjectLink.objects.create(project=shared, entity_id=key)
-    query = {"type": PROTEIN, "project": str(shared.pk), "q": "abl1", "sort": {"field": "hrid"}}
+    query = {"type": PROTEIN, "project": str(shared.pk), "q": "abl1", "sort": ["hrid"]}
     original = search._linked_titles
 
     def change(name: str, text: str, keys: tuple[Any, ...]) -> Any:

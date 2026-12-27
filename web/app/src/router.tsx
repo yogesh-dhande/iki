@@ -237,7 +237,7 @@ const notificationsRoute = createRoute({
 const workRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "work",
-  // ?open=true: work open to your lab roles; ?project=, ?type=, ?state=, ?sort=updated.
+  // ?open=true: work open to your lab roles; ?project=, ?type=, ?state=, ?sort=-updated_at.
   validateSearch: validateWorkSearch,
   component: Work,
 });
@@ -497,7 +497,7 @@ const projectTemplateCompareRoute = createRoute({
 const projectFoldersRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "folders",
-  // ?folder=<id>: the folder you're in, the top level without; ?type=, ?sort=updated|newest.
+  // ?folder=<id>: the folder you're in, the top level without; ?type=, ?sort=-updated_at|-created_at.
   validateSearch: validateFolderSearch,
   component: lazyRouteComponent(() => import("./pages/project-folders"), "ProjectFolders"),
 });
@@ -554,7 +554,7 @@ const projectRunsRoute = createRoute({
 const projectFilesRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "files",
-  // ?q=, ?format=, ?acquired_from=, ?acquired_to=, ?sample=, ?run=, ?sort= (ADR 0177).
+  // ?q=, ?format=, ?from=, ?to=, ?sample=, ?run=, ?sort= (ADR 0177).
   validateSearch: validateFileSearch,
   component: ProjectFiles,
 });

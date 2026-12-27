@@ -226,7 +226,11 @@ def test_a_launch_waits_for_an_org_admin_to_approve_the_api(world: World) -> Non
     listed = api_as(world, "org_admin").every("/outside-apis")
     (fold,) = [a for a in listed if a["api"] == API]
     assert fold["credential"]["set"] is True
-    assert fold["price"] == {"per_call": 0.02, "usage": {"gpu_seconds": 0.001}, "currency": "USD"}
+    assert fold["price"] == {
+        "per_call": "0.02",
+        "usage": {"gpu_seconds": "0.001"},
+        "currency": "USD",
+    }
     assert [a["project_name"] for a in fold["approvals"]] == [world.project.name]
     assert fold["approvals"][0]["current"] is True
     problem(api_as(world, "viewer").get("/outside-apis"), 403, "forbidden")

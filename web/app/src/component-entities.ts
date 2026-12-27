@@ -13,7 +13,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import { iki, problemOf } from "./api";
 import { type ComponentEntity, type PlaceRequest, type PluginComponent } from "./components";
-import { ENTITIES } from "./entities";
+import { ENTITIES, sortKeyText } from "./entities";
 import { fetchPageRead } from "./page-reads";
 
 /** The most a request asks for, as the server allows. */
@@ -64,7 +64,15 @@ export function usePlaceEntities(
           body: {
             home: false,
             ...(place ?? { home: true }),
-            ...(refinement ? { refine: refinement } : {}),
+            ...(refinement
+              ? {
+                  refine: {
+                    ...(refinement.where ? { where: refinement.where } : {}),
+                    ...(refinement.q ? { q: refinement.q } : {}),
+                    ...(refinement.sort ? { sort: [sortKeyText(refinement.sort)] } : {}),
+                  },
+                }
+              : {}),
             limit: size,
             ...(pageParam ? { cursor: pageParam } : {}),
           },

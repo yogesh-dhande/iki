@@ -67,12 +67,12 @@ export function OrgCosts() {
     : undefined;
 
   function go(month: string, groupBy: OrgCostsBy) {
-    const wanted = month === current.since.slice(0, 7) ? undefined : month;
+    const wanted = month === current.from.slice(0, 7) ? undefined : month;
     void navigate({ search: validateCostsSearch({ month: wanted, by: groupBy }) });
   }
-  const previous = shiftMonth(period.since, -1).since.slice(0, 7);
-  const next = shiftMonth(period.since, 1).since.slice(0, 7);
-  const latest = period.since === current.since;
+  const previous = shiftMonth(period.from, -1).from.slice(0, 7);
+  const next = shiftMonth(period.from, 1).from.slice(0, 7);
+  const latest = period.from === current.from;
   const label = BY.find((option) => option.value === by)?.label ?? "Project";
 
   return (
@@ -94,7 +94,7 @@ export function OrgCosts() {
           value={by}
           options={BY}
           onChange={(value) => {
-            go(period.since.slice(0, 7), value);
+            go(period.from.slice(0, 7), value);
           }}
         />
         <div className="toolbar-end month-stepper" role="group" aria-label="Month">
@@ -107,7 +107,7 @@ export function OrgCosts() {
           >
             ← {monthName(`${previous}-01`)}
           </button>
-          <strong aria-live="polite">{monthName(period.since)}</strong>
+          <strong aria-live="polite">{monthName(period.from)}</strong>
           <button
             type="button"
             className={buttonClass("quiet")}
@@ -124,7 +124,7 @@ export function OrgCosts() {
         report.data.groups.length ? (
           <CostTable summary={report.data} groupLabel={label} extra={extra} />
         ) : (
-          <p>No machine time was recorded in {monthName(period.since)}.</p>
+          <p>No machine time was recorded in {monthName(period.from)}.</p>
         )
       ) : (
         <Loading label="Adding up costs…" />

@@ -131,7 +131,7 @@ def test_kept_hrids_take_their_place_in_byte_order(
     assert after.startswith("PRT-") and int(after.removeprefix("PRT-")) > 900
 
     for descending in (False, True):
-        sort = {"field": "hrid", "descending": descending}
+        sort = [("-" if descending else "") + "hrid"]
         listed = _hrids(api, {"q": "PRT", "sort": sort})
         assert listed == sorted(listed, reverse=descending)
         assert {"PRT0-000005", "PRT-000900", "PRT-000777", after} <= set(listed)
@@ -140,7 +140,7 @@ def test_kept_hrids_take_their_place_in_byte_order(
         assert block == [h for h in listed if h.startswith("PRT-")]
         assert "PRT-000900" in block
         assert listed.index("PRT0-000005") == (0 if descending else len(listed) - 1)
-    assert _hrids(api, {"q": "prt0-", "sort": {"field": "hrid"}}) == ["PRT0-000005"]
+    assert _hrids(api, {"q": "prt0-", "sort": ["hrid"]}) == ["PRT0-000005"]
 
     # Moving Protein's prefix is refused, naming its first record in byte order.
     deployed = registry.plugins()

@@ -87,9 +87,9 @@ def test_strict_nested_objects_and_open_plugin_values(world: World) -> None:
     from iki_server.api.entities import EntityIn
 
     api = api_as(world, "editor")
-    payload = {"sort": {"field": "name", "descendig": True}}
+    payload = {"where": {"field": "name", "op": "eq", "valu": "A"}}
     body = problem(api.post("/entities/search", payload), 422, "validation_failed")
-    assert body["errors"][0]["pointer"] == "#/sort/descendig"
+    assert body["errors"][0]["pointer"] == "#/where/valu"
     values = {"plugin_field": {"key": "value"}}
     entity = EntityIn.model_validate(
         {"type": "acme/protein.Protein", "project": world.project.pk, "values": values}

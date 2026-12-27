@@ -119,7 +119,9 @@ function Estimate({ estimate, runs }: { estimate: NonNullable<Action["estimate"]
   return (
     <>
       A run typically costs about {money(estimate.typical, currency)}
-      {runs > 1 ? `, ${money(estimate.typical * runs, currency)} for all ${String(runs)}` : ""}{" "}
+      {runs > 1
+        ? `, ${money(Number(estimate.typical) * runs, currency)} for all ${String(runs)}`
+        : ""}{" "}
       <span className="muted">(the median of its last {estimate.runs_seen} that succeeded)</span>,
       and {most}.
     </>

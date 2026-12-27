@@ -218,7 +218,7 @@ def test_my_work_follows_the_records_state_field(world: World) -> None:
     # Soonest due first, undated last.
     assert hrids(mine) == [second["hrid"], first["hrid"], undated["hrid"]]
     assert (mine[0]["fields"], mine[0]["due"]) == (["analyst"], "2026-11-20")
-    assert hrids(work(world, "viewer", "?sort=updated")) == [
+    assert hrids(work(world, "viewer", "?sort=-updated_at")) == [
         undated["hrid"],
         second["hrid"],
         first["hrid"],
@@ -488,7 +488,11 @@ def test_a_stale_bulk_assignment_changes_no_records(world: World) -> None:
     selected = [bulk_editor.get(f"/entities/{record['id']}").json() for record in (first, second)]
     ids = [record["id"] for record in selected]
     revisions = {record["id"]: record["revision"] for record in selected}
-    requested = {"entities": ids, "field": "analyst", "person": pk(world, "runner")}
+    requested = {
+        "entities": [first["hrid"], ids[1]],
+        "field": "analyst",
+        "person": pk(world, "runner"),
+    }
     no_revision = bulk_editor.post("/entities/assign", requested)
     assert no_revision.status_code == 428, no_revision.content
     partial_revision = problem(
@@ -616,9 +620,7 @@ def test_searches_find_whom_records_name(world: World) -> None:
         "nobody's",
     ]
     # Not sorted by: an ID's order means nothing, and names aren't the record's.
-    answer = api_as(world, "viewer").post(
-        "/entities/search", {"type": SAMPLE, "sort": {"field": "analyst"}}
-    )
+    answer = api_as(world, "viewer").post("/entities/search", {"type": SAMPLE, "sort": ["analyst"]})
     problem(answer, 422, "validation_failed")
 
 
