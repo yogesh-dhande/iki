@@ -177,11 +177,19 @@ def test_checks_versions_against_the_deployed_baseline(
         if (data := json.loads(path.read_text()))
     }
     snapshot = tmp_path / "deployed-plugins.json"
-    baseline = {"revision": "a" * 64, "manifests": manifests}
+    baseline = {"format_version": 1, "revision": "a" * 64, "manifests": manifests}
     snapshot.write_text(json.dumps(baseline))
     candidate = tmp_path / "candidate"
     build = [*command, str(candidate), "--baseline", str(snapshot)]
     assert main(build) == 0, capsys.readouterr().err
+    for unknown in (
+        {**baseline, "format_version": 2},
+        {k: v for k, v in baseline.items() if k != "format_version"},
+    ):
+        snapshot.write_text(json.dumps(unknown))
+        assert main(build) == 1
+        assert "this release reads format 1" in capsys.readouterr().err
+    snapshot.write_text(json.dumps(baseline))
     built = tree_hash(candidate)
     protein = manifests["acme/protein"]["types"]["acme/protein.Protein"]
     protein["rules"] = {
@@ -1069,6 +1077,7 @@ def test_build_checks_provider_release_at_the_locked_commit(
     dna = json.loads((output / "iki_plugin_acme__dna/manifest.json").read_text())["plugin"]
     dna["roles"] = {"acme/dna.qa": {"plugin": "acme/dna", "name": "qa", "label": "QA"}}
     baseline = {
+        "format_version": 1,
         "revision": "a" * 64,
         "manifests": {"acme/dna": dna, "acme/protein": built["plugin"]},
     }

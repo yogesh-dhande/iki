@@ -1,0 +1,41 @@
+{
+  "command": ["python", "./scripts/ncbi.py"],
+  "creates": [
+    {
+      "cardinality": "many",
+      "type": "iki/dna.DNASequence"
+    },
+    {
+      "cardinality": "many",
+      "type": "iki/core.Organism"
+    }
+  ],
+  "description": "Fetches nucleotide records from NCBI by accession, in GenBank format, and registers each as a DNA sequence, with its name, description, accession, organism, topology and features. A sequence already in Iki is found: the same bases, topology and strandedness, a circular one from any origin and a double-stranded one from either strand. Each records which NCBI record and version it came from, and when it was fetched.",
+  "environment": "sequence-tools",
+  "file": "actions/fetch_sequences.yaml",
+  "label": "Fetch DNA sequences from NCBI",
+  "name": "fetch_sequences",
+  "network": ["eutils.ncbi.nlm.nih.gov"],
+  "params": {
+    "accessions": {
+      "description": "Separated by spaces, commas or new lines, such as NM_000546.6 L09137 NZ_CP009273.1. Without a version, NCBI's latest. Up to 500.",
+      "label": "Accessions",
+      "max_length": 10000,
+      "name": "accessions",
+      "required": true,
+      "type": "text"
+    }
+  },
+  "plugin": "iki/dna",
+  "requires_settings": ["ncbi_email"],
+  "retry_on": ["worker_lost", "interrupted"],
+  "secrets": [
+    {
+      "description": "An NCBI API key (from an NCBI account's settings) raises the rate limit from 3 to 10 requests a second. Without one, fetching is slower.",
+      "name": "NCBI_API_KEY",
+      "required": false
+    }
+  ],
+  "tier": "backend",
+  "timeout": 1800
+}

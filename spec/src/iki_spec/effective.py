@@ -52,8 +52,10 @@ from iki_spec.model import (
     Viewer,
     _amount,
     _draws,
+    _encoded,
     _export,
     _field,
+    _filled,
     _holds,
     _notification,
     _referred_by,
@@ -61,7 +63,6 @@ from iki_spec.model import (
     _service,
     _stock_catalogue,
     _storage,
-    _to_json,
     _viewer,
     row_identity,
     with_entered_units,
@@ -572,45 +573,17 @@ def resolve(types: Mapping[str, EntityType]) -> dict[str, Effective]:
 
 
 def effective_to_dict(e: Effective) -> dict[str, Any]:
-    """A JSON-ready dict, in which empty blocks are left out; :func:`effective_from_dict`
-    reads it back to an equal :class:`Effective`."""
-    out: dict[str, Any] = {"lineage": list(e.lineage)}
-    for name in (
-        "fields",
-        "identity_owner",
-        "identity",
-        "sample",
-        "display_title",
-        "viewers",
-        "exports",
-        "due",
-        "rules",
-        "notifications",
-        "service",
-        "amount",
-        "stock_catalogue",
-        "draws",
-        "storage",
-        "holds",
-        "roles",
-        "includes",
-        "referred_by",
-        "sources",
-    ):
-        value = getattr(e, name)
-        if (
-            value is None
-            or value is False
-            or (isinstance(value, tuple | dict) and not value)
-            or value in (Service(), Draws())
-        ):
-            continue
-        out[name] = _to_json(value)
+    """A JSON-ready dict, in which each block equal to its default is left out, as in every
+    dump of a declaration; :func:`effective_from_dict` reads it back to an equal
+    :class:`Effective`. The name is its key in the manifest."""
+    out = _encoded(e)
+    del out["name"]
     return out
 
 
 def effective_from_dict(name: str, data: Mapping[str, Any]) -> Effective:
     """An :class:`Effective` from the JSON :func:`effective_to_dict` gave."""
+    data = _filled(Effective, data)
     catalogue = data.get("stock_catalogue")
     return Effective(
         name=name,

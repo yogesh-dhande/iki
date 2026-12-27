@@ -36,7 +36,7 @@ class RateLimitCounter(models.Model):
 
 
 class IdempotencyReceipt(models.Model):
-    """The durable identities a POST made, committed with the work (ADR 0413)."""
+    """The durable identities a POST made, committed with the work (ADR 0414)."""
 
     lifetime = timedelta(hours=24)
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)

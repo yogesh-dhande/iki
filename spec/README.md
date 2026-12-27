@@ -10,7 +10,9 @@ workers use to read inputs and write results.
   Use [`manifest/v1`](src/iki_spec/schemas/manifest/v1.json) for plugin
   manifests and [`compute/v1`](src/iki_spec/schemas/compute/v1.json) for
   deployment compute. Both choose a schema by `kind`. Examples marked
-  `partial` are excerpts.
+  `partial` are excerpts. [`run-spec/v1`](src/iki_spec/schemas/run-spec/v1.json)
+  is what a run keeps of its action or workflow, as compiled: each attribute
+  at its default is left out, and reads as the default the schema gives.
 - **The validator** behind `iki plugin validate` (see [`cli/`](../cli/README.md)),
   which also checks what a schema can't: units, references across files and
   plugins, table and index rules, identities, settings, and what actions read,

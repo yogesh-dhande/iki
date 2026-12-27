@@ -211,9 +211,9 @@ def test_a_plugin_built_before_many_entities_reads_back(tmp_path: Path) -> None:
     built = plugin_to_dict(plugin)
     # What a build made before ADR 0117 wrote.
     (old,) = built["components"].values()
-    del old["entities"]
+    old.pop("entities", None)
     for slot in old["slots"]:
-        del slot["search"]
+        slot.pop("search", None)
     assert plugin_from_dict(built) == plugin
 
 
@@ -534,5 +534,5 @@ def test_a_plugin_built_before_offering_runs_reads_back(tmp_path: Path) -> None:
     assert plugin is not None
     built = plugin_to_dict(plugin)
     (old,) = built["components"].values()
-    del old["runs"]
+    old.pop("runs", None)
     assert plugin_from_dict(built) == plugin

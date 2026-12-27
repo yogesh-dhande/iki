@@ -1,0 +1,82 @@
+{
+  "checks": {
+    "evidence": {
+      "check": "size(inputs.alignment) > 0 || params.report != null",
+      "message": "Select an alignment or an externally reviewed report for this prep.",
+      "param": "report"
+    },
+    "override_verdict": {
+      "check": "params.override_reason != null && size(params.override_reason.trim()) > 0",
+      "message": "The alignment reports “{{ inputs.alignment[0].values.verdict }}”. Give a reason to record a match.",
+      "param": "override_reason",
+      "when": "params.outcome == \"match\" && size(inputs.alignment) > 0 && inputs.alignment[0].values.verdict in [\"differs\", \"incomplete\"]"
+    }
+  },
+  "command": ["python", "./scripts/verification.py"],
+  "creates": [
+    {
+      "derived_from": ["prep", "alignment"],
+      "type": "iki/plasmid.PlasmidVerification"
+    }
+  ],
+  "description": "Select an existing alignment of this physical prep's reads, an externally reviewed report for the prep, or both. Record the outcome stated by the evidence. The action checks an alignment's reference against the prep plasmid's registered DNA and records the plasmid project record and revision pinned when this action launched. The alignment's own run retains the provenance of the original comparison.",
+  "deterministic": true,
+  "environment": "plasmid-tools",
+  "file": "actions/record_plasmid_verification.yaml",
+  "inputs": {
+    "alignment": {
+      "description": "The alignment of the selected prep's reads against its registered plasmid sequence.",
+      "label": "Alignment",
+      "name": "alignment",
+      "optional": true,
+      "schema_version": ">=1",
+      "type": "iki/core.Alignment"
+    },
+    "prep": {
+      "include": ["plasmid"],
+      "label": "Physical prep",
+      "name": "prep",
+      "schema_version": ">=1",
+      "type": "iki/plasmid.PlasmidPrep"
+    }
+  },
+  "label": "Record plasmid verification",
+  "name": "record_plasmid_verification",
+  "params": {
+    "notes": {
+      "description": "Scope of the comparison and observations that explain the outcome.",
+      "label": "Notes",
+      "max_length": 10000,
+      "name": "notes",
+      "type": "text"
+    },
+    "outcome": {
+      "description": "The outcome supported by the selected evidence, including an inconclusive result.",
+      "label": "Outcome",
+      "name": "outcome",
+      "required": true,
+      "type": "enum",
+      "values": ["match", "discrepancy", "inconclusive"]
+    },
+    "override_reason": {
+      "description": "Required to record a match when the alignment reports differences or is incomplete.",
+      "label": "Reason for overriding the verdict",
+      "max_length": 1000,
+      "name": "override_reason",
+      "type": "string"
+    },
+    "report": {
+      "description": "An existing verification file identifying the selected prep and its reference. Check those identifiers before recording its outcome.",
+      "label": "Externally reviewed report",
+      "max_size": 52428800,
+      "media_types": ["application/pdf", "text/plain", "text/csv", "chemical/seq-na-fasta"],
+      "name": "report",
+      "type": "file"
+    }
+  },
+  "plugin": "iki/plasmid",
+  "retry_max": 2,
+  "retry_on": ["worker_lost", "interrupted"],
+  "tier": "backend",
+  "timeout": 60
+}

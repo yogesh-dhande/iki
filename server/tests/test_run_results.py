@@ -442,7 +442,7 @@ def test_a_failed_write_writes_nothing(world: World, s3: Any) -> None:
 
 def _also_creating_proteins(run: dict[str, Any]) -> None:
     stored = ActionRun.objects.get(pk=run["id"])
-    stored.spec["creates"].append(
+    stored.spec.setdefault("creates", []).append(
         {"type": "acme/protein.Protein", "cardinality": "many", "derived_from": []}
     )
     ActionRun.objects.filter(pk=stored.pk).update(spec=stored.spec)

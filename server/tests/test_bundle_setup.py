@@ -51,7 +51,7 @@ from iki_server.runs.models import (
 )
 from iki_server.searches.models import SavedSearch
 from iki_server.spreadsheets.models import SavedMapping, SpreadsheetImport
-from iki_spec.model import Keeps
+from iki_spec.model import Keeps, action_to_dict
 
 pytestmark = [pytest.mark.django_db, pytest.mark.wasm]
 
@@ -191,7 +191,7 @@ def weighed(world: World, protein: Entity, firing: TriggerFiring, number: int) -
         action=COMPUTE,
         plugin_version="1.0.0",
         plugin_sha="a" * 40,
-        spec={"name": "compute_properties"},
+        spec=action_to_dict(catalog.actions()["acme/protein.compute_properties"]),
         project=world.project,
         requested_by=world.users["admin"],
         via="trigger",

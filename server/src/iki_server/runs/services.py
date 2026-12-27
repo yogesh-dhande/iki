@@ -81,7 +81,7 @@ from iki_server.runs.models import (
     WorkflowRun,
     operator_change_reason,
 )
-from iki_spec.model import Action, Updates, Workflow, action_from_dict
+from iki_spec.model import Action, Updates, Workflow, action_from_dict, action_to_dict
 from iki_spec.values import value_problems
 
 __all__ = [
@@ -609,7 +609,7 @@ def _queue(
         action=action.qualified_name,
         plugin_version=registry.plugins()[action.plugin].version,
         plugin_sha=made.sha,
-        spec=copy_of.spec if copy_of else asdict(action),
+        spec=copy_of.spec if copy_of else action_to_dict(action),
         project=project,
         requested_by=user,
         via=audit.current_via(),

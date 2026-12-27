@@ -17,7 +17,6 @@ launch a step twice.
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from functools import partial
 from typing import Any
@@ -74,8 +73,8 @@ from iki_spec.model import (
     Updates,
     Workflow,
     is_lab_role,
-    plugin_to_dict,
     workflow_from_dict,
+    workflow_to_dict,
 )
 from iki_spec.values import literal
 
@@ -469,9 +468,7 @@ def _carried(
 
 def _as_json(of: Workflow) -> dict[str, Any]:
     """The workflow as JSON, as :func:`workflow_from_dict` reads it back."""
-    plugin = dataclasses.replace(registry.plugins()[of.plugin], workflows={of.name: of})
-    found: dict[str, Any] = plugin_to_dict(plugin)["workflows"][of.name]
-    return found
+    return workflow_to_dict(of)
 
 
 def spec_of(run: WorkflowRun) -> Workflow:

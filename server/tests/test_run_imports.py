@@ -347,7 +347,7 @@ def test_an_import_may_attach_the_file_it_was_given(world: World) -> None:
     # As an action that imports structures would be launched: on a structure file.
     file_id = stored(world, "1abc.pdb")
     stored_run = ActionRun.objects.get(pk=run["id"])
-    stored_run.spec["creates"].append(
+    stored_run.spec.setdefault("creates", []).append(
         {"type": "acme/protein.ProteinStructure", "cardinality": "many", "derived_from": []}
     )
     ActionRun.objects.filter(pk=stored_run.pk).update(

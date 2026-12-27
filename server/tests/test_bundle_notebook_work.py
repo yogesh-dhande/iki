@@ -45,7 +45,9 @@ from iki_server.entities.models import (
 )
 from iki_server.files.models import File
 from iki_server.org.models import Project, ProjectRole
+from iki_server.runs import catalog
 from iki_server.runs.models import HRID_SEQUENCE, ActionRun
+from iki_spec.model import action_to_dict
 
 pytestmark = pytest.mark.django_db
 __all__ = ["lab", "world"]
@@ -112,7 +114,7 @@ def washer_run(world: World, project: Project) -> ActionRun:
         action="acme/protein.compute_properties",
         plugin_version="1.0.0",
         plugin_sha="a" * 40,
-        spec={"name": "compute_properties"},
+        spec=action_to_dict(catalog.actions()["acme/protein.compute_properties"]),
         project=project,
         requested_by=world.users["editor"],
         via="web",

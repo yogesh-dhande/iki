@@ -26,7 +26,7 @@ from iki_server.entities import registry
 from iki_server.reviews.models import Flow, FlowState, Procedure
 from iki_spec.model import EntityType, ReviewProcedure, procedure_from_dict, procedure_to_dict
 
-__all__ = ["Changed", "Table", "install", "install_procedures", "keep", "tables"]
+__all__ = ["Changed", "Table", "install", "install_procedures", "keep", "same", "tables"]
 
 #: The constraints' names start with this; those no table needs are dropped.
 PREFIX = "iki_review__"
@@ -100,17 +100,32 @@ def keep(procedure: ReviewProcedure, data: dict[str, Any], found: str) -> Proced
     return row
 
 
+def same(installed: Procedure, data: dict[str, Any], found: str) -> bool:
+    """Whether ``data``, a :func:`definition` with digest ``found``, declares the installed
+    version: the definition it was installed with, or the same definition as this release
+    writes it. A release that writes a definition otherwise, such as one leaving out an
+    attribute it adds, changes no installed version, which keeps the definition and
+    digest it was installed with."""
+    if installed.digest == found:
+        return True
+    try:
+        kept = definition(from_definition(installed.definition))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+    return kept == data
+
+
 @transaction.atomic
 def install_procedures() -> list[str]:
     """Keeps each declared version, refusing one declared otherwise than it was installed.
     Returns the newly installed versions: all of them, or none."""
-    installed = {p.qualified: p.digest for p in Procedure.objects.select_for_update()}
+    installed = {p.qualified: p for p in Procedure.objects.select_for_update()}
     added: list[str] = []
     for qualified, procedure in sorted(declared().items()):
         data = definition(procedure)
         found = digest(data)
         if qualified in installed:
-            if installed[qualified] != found:
+            if not same(installed[qualified], data, found):
                 raise Changed(
                     f"{qualified} is installed, and {procedure.plugin} now declares it "
                     "otherwise. Records are pinned to it as it was: declare the change as "

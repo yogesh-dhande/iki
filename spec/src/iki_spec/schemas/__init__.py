@@ -64,6 +64,7 @@ NAMES = (
     "api-price",
     "run-input",
     "run-output",
+    "run-spec",
     "setup-input",
     "action-test",
     "record-test",

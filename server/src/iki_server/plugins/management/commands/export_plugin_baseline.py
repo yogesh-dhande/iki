@@ -19,6 +19,7 @@ class Command(BaseCommand):
         revision, plugins = saved
         return json.dumps(
             {
+                "format_version": baseline.FORMAT_VERSION,
                 "revision": revision,
                 "manifests": {name: plugin_to_dict(plugin) for name, plugin in plugins.items()},
             },

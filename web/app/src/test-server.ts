@@ -7,14 +7,37 @@ import type { Schemas } from "@ikisci/sdk";
 import { entityTabs } from "./components";
 import core from "../../../server/src/iki_plugin_iki__core/manifest.json";
 
+/** A format as the compiled manifest keeps it: each attribute at its default left out. */
+interface ManifestFormat {
+  id: string;
+  label: string;
+  media_types: string[];
+  extensions: string[];
+  signatures?: { hex: string; offset?: number }[];
+  reader?: string | null;
+  viewer?: string | null;
+  opens_in?: { software: string; noun?: string | null } | null;
+}
+
 /** The test deployment uses the same generated declarations that ship with the server. */
-export const CORE_FORMATS: Schemas["InstalledFormatOut"][] = Object.values(core.plugin.formats).map(
-  (format) => {
-    const [canonical] = format.media_types;
-    if (!canonical) throw new Error(`Missing canonical media type for ${format.id}.`);
-    return { ...format, canonical, parsers: [] };
-  },
-);
+export const CORE_FORMATS: Schemas["InstalledFormatOut"][] = Object.values(
+  core.plugin.formats as Record<string, ManifestFormat>,
+).map((format) => {
+  const [canonical] = format.media_types;
+  if (!canonical) throw new Error(`Missing canonical media type for ${format.id}.`);
+  return {
+    id: format.id,
+    label: format.label,
+    media_types: format.media_types,
+    extensions: format.extensions,
+    signatures: (format.signatures ?? []).map((s) => ({ offset: 0, ...s })),
+    reader: format.reader ?? null,
+    viewer: format.viewer ?? null,
+    opens_in: format.opens_in ? { noun: null, ...format.opens_in } : null,
+    canonical,
+    parsers: [],
+  };
+});
 
 /** The chart's defaults: 100 GiB uploads, a 100 MiB scan limit, larger files refused, so
  * uploads are limited to what's scanned. */

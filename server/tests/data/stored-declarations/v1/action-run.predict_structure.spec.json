@@ -1,0 +1,87 @@
+{
+  "apis": [
+    {
+      "api": {
+        "credential": {
+          "description": "An API key from FoldCloud's console, for the organization's account.",
+          "secret": "FOLDCLOUD_API_KEY"
+        },
+        "host": "{settings.fold_api_host}",
+        "jobs": {
+          "cancel": "/v1/predictions/{id}/cancel",
+          "done": ["succeeded"],
+          "failed": ["failed", "canceled"],
+          "message": "/error",
+          "poll": "/v1/predictions/{id}",
+          "status": "/status",
+          "usage": {
+            "gpu_seconds": "/usage/gpu_seconds"
+          },
+          "webhook": {
+            "secret": "FOLDCLOUD_WEBHOOK_SECRET",
+            "signature": "standard-webhooks"
+          }
+        },
+        "label": "FoldCloud",
+        "model": "/model",
+        "name": "foldcloud",
+        "parameters": ["/model", "/num_recycles"],
+        "plugin": "acme/hosted_models",
+        "purpose": "Predicts protein structures from their sequences with FoldCloud's hosted models.",
+        "usage": {
+          "gpu_seconds": "/usage/gpu_seconds"
+        },
+        "version": "header:x-model-version"
+      },
+      "inputs": {
+        "protein": ["sequence"]
+      },
+      "name": "foldcloud",
+      "params": ["model", "num_recycles"]
+    }
+  ],
+  "command": ["python", "./scripts/predict.py"],
+  "creates": [
+    {
+      "derived_from": ["protein"],
+      "type": "iki/protein.ProteinStructure"
+    }
+  ],
+  "description": "Sends the protein's sequence to FoldCloud and imports the structure it predicts. While FoldCloud works, the run waits without holding a worker; FoldCloud calls back when it's done. The structure says which of FoldCloud's models predicted it, with a chain for each the file has; the run keeps each call, with the model version FoldCloud reported.",
+  "environment": "model-tools",
+  "file": "actions/predict_structure.yaml",
+  "inputs": {
+    "protein": {
+      "label": "Protein",
+      "name": "protein",
+      "type": "iki/protein.Protein"
+    }
+  },
+  "label": "Predict a structure with FoldCloud",
+  "name": "predict_structure",
+  "params": {
+    "model": {
+      "default": "fold-2",
+      "description": "Which of FoldCloud's models predicts it.",
+      "has_default": true,
+      "label": "Model",
+      "name": "model",
+      "type": "enum",
+      "values": ["fold-2", "fold-2-multimer"]
+    },
+    "num_recycles": {
+      "default": 3,
+      "description": "How many times the model refines its prediction.",
+      "has_default": true,
+      "label": "Recycles",
+      "max": 20,
+      "min": 1,
+      "name": "num_recycles",
+      "type": "int"
+    }
+  },
+  "plugin": "acme/hosted_models",
+  "retry_on": ["worker_lost", "interrupted"],
+  "tier": "backend",
+  "timeout": 600
+}

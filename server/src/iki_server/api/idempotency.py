@@ -1,4 +1,4 @@
-"""Commit a create or launch and its receipt together (ADR 0413)."""
+"""Commit a create or launch and its receipt together (ADR 0414)."""
 
 from __future__ import annotations
 

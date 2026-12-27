@@ -4,7 +4,7 @@
   core's starter offers its approval; working tables have text columns, and result tables
   say their decimal mark; a note needs no method under Regulated QC)
 - Date: 2026-11-30
-- Amended by [0413](0413-a-retried-post-reads-the-resource-it-created.md) for POST retries.
+- Amended by [0414](0414-a-retried-post-reads-the-resource-it-created.md) for POST retries.
 - Refines: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
   [0132](0132-a-request-is-owned-by-the-project-that-asks-and-served-by-another.md),
   [0149](0149-a-result-leaves-its-service-only-by-release.md),
@@ -489,7 +489,7 @@ A step block in an entry is where its bench work starts. An Editor of the entry 
 the step and launches its analysis from the step's own menu, whether the step is required or
 optional. Each is the ordinary operation, a draw from a record's amount (ADR 0139) or an action
 run or batch (ADR 0042), sent with a `step` naming the entry and the step's block ID.
-The client sends its key in the `Idempotency-Key` header (ADR 0413). A draw goes into the entry, so the entry's
+The client sends its key in the `Idempotency-Key` header (ADR 0414). A draw goes into the entry, so the entry's
 receipt of it in `material_draws` names the step too, and the entry's signature covers it. A
 run from a step runs in the entry's project.
 

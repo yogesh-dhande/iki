@@ -1,0 +1,65 @@
+{
+  "batchable": 100,
+  "command": ["python", "./scripts/descriptors.py", "compounds"],
+  "description": "A compound's formula, molecular weight, exact mass, charge, Crippen logP, TPSA, hydrogen-bond donors and acceptors, rotatable bonds, rings, fraction Csp3, stereocentres, QED and Lipinski violations, as RDKit computes them from its SMILES, its standard InChI, and its Molfile: its structure laid out in 2D, which its Molfile and SDF exports are written from. A compound whose InChIKey isn't its structure's fails its run, saying so.",
+  "deterministic": true,
+  "environment": "chemistry-tools",
+  "file": "actions/compute_descriptors.yaml",
+  "inputs": {
+    "compound": {
+      "label": "Compound",
+      "name": "compound",
+      "schema_version": ">=2",
+      "type": "iki/small_molecule.Compound"
+    }
+  },
+  "keeps": {
+    "input": "compound",
+    "reads": ["smiles", "inchikey"]
+  },
+  "label": "Compute compound descriptors",
+  "name": "compute_descriptors",
+  "plugin": "iki/small_molecule",
+  "retry_max": 2,
+  "retry_on": ["worker_lost", "interrupted"],
+  "software": [
+    {
+      "name": "RDKit",
+      "url": "https://www.rdkit.org",
+      "version": "2026.09.3"
+    },
+    {
+      "name": "InChI",
+      "url": "https://www.inchi-trust.org",
+      "version": "1.07.3"
+    }
+  ],
+  "tier": "backend",
+  "timeout": 600,
+  "updates": [
+    {
+      "fields": [
+        "inchi",
+        "molecular_formula",
+        "molecular_weight",
+        "exact_mass",
+        "formal_charge",
+        "heavy_atoms",
+        "logp",
+        "tpsa",
+        "hbd",
+        "hba",
+        "rotatable_bonds",
+        "rings",
+        "aromatic_rings",
+        "fraction_csp3",
+        "stereocentres",
+        "undefined_stereocentres",
+        "qed",
+        "lipinski_violations",
+        "molfile"
+      ],
+      "input": "compound"
+    }
+  ]
+}
