@@ -46,6 +46,7 @@ _CONTROL = ("bundle.json", "bundle.json.sig")
 _NDJSON = re.compile(r"[a-z]+(?:-[a-z]+)*\.ndjson")
 _LISTED = re.compile(r"blobs/sha256/[0-9a-f]{64}|copies/[0-9a-f-]{36}-[1-9][0-9]*-[0-9]+\.pdf")
 _LINES = {
+    "types.ndjson": "typeDescription",
     "people.ndjson": "person",
     "agents.ndjson": "agent",
     "files.ndjson": "file",
@@ -170,6 +171,12 @@ class Bundle:
                     f"{history} has a revision of {pending['record']} where {member} has no "
                     "record of it."
                 )
+
+    def types(self) -> dict[str, dict[str, Any]]:
+        """What its values mean (ADR 0415): each type its records and registry entries are
+        of, as ``types.ndjson`` describes it, by its qualified name. A line per type, so
+        it's held whole; ``declarations.shown`` reads a record's values by one."""
+        return {line["type"]: line for line in self.lines("types.ndjson")}
 
     def contents(self) -> Iterator[dict[str, Any]]:
         """Each member after ``contents.ndjson``, as it lists them: path, SHA-256 and size."""

@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, cast
 from iki_server.plugins.harness import HarnessError, deploy
 from iki_server.plugins.operations import same_value
 from iki_spec.builtin import using_core
-from iki_spec.model import Field, included_reference, stored_in_list_table
+from iki_spec.model import Field, included_reference, quantity_units, stored_in_list_table
 
 if TYPE_CHECKING:
     from iki_server.entities.models import Entity
@@ -162,15 +162,11 @@ def _with_included(
 
 
 def _units(entity: Any) -> dict[str, str]:  # noqa: ANN401 - an Entity
-    """The unit each quantity is kept in, as a migration converting it says it was."""
+    """The unit each quantity is kept in, by its path, as a migration converting it says it
+    was and a signature's content names it."""
     from iki_server.entities.values import shape
 
-    units = {}
-    for name, field in shape(entity.type).fields().items():
-        measured = field.items if field.type == "list" and field.items is not None else field
-        if measured.unit:
-            units[name] = measured.unit
-    return units
+    return quantity_units(shape(entity.type).fields())
 
 
 def _read(entity: Any) -> dict[str, Any]:  # noqa: ANN401 - an Entity

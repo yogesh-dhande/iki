@@ -308,6 +308,8 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
     optional = {member.name for member in members.registered()}
     assert all(m["counts"][name] == 0 for name in optional)
     assert {k: n for k, n in m["counts"].items() if k not in optional} == {
+        # What their values mean (ADR 0415): the protein's type and the structure's.
+        "types": 2,
         "entities": 2,
         "entries": 1,
         "revisions": 4,

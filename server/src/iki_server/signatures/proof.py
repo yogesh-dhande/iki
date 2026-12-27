@@ -32,12 +32,13 @@ from decimal import Decimal
 from typing import Any
 
 from iki_server.bundles import keys
-from iki_spec.model import SIGNATURE_MEANINGS
+from iki_spec.model import SIGNATURE_MEANINGS, path_field
 
 #: The format of what a signature signs.
 DOCUMENT_FORMAT = "iki/signature/v1"
 #: The format of a record's content, whose SHA-256 the document names: v2 names each
-#: quantity's unit (ADR 0148); v3 says which of its values are its registry entry's.
+#: quantity's unit (ADR 0148); v3 says which of its values are its registry entry's, and
+#: names each unit by its path, a row's cells' too (ADR 0415).
 CONTENT_FORMAT = "iki/signed-content/v3"
 #: The format of what a deployment signs to vouch for what was done to a signed record's
 #: history since it was signed (ADR 0148).
@@ -166,7 +167,9 @@ def content(
     ID, a time in ISO 8601), removed fields' included, keyed by field name. Empty ones
     (null, an empty list) are left out, so a field a plugin adds later, empty at the
     signed revision, doesn't change what was signed. ``units``: the UCUM unit each
-    quantity among them is kept in, so 1.5 reads as the 1.5 g it was. ``files``: the
+    quantity among them is kept in, by its path (``model.field_paths``): ``mass`` for a
+    quantity, ``masses[]`` for a list of them, ``assignments[].concentration`` for a list
+    of rows' cell, so 1.5 reads as the 1.5 g it was. ``files``: the
     SHA-256 of each file the values name, by ID. ``entry``: for a record of a registry
     entry, the entry's ID and revision, whose values are among ``values``: those named in
     ``entry_fields``. The rest are the record's own, which a bundle's history of it must
@@ -181,7 +184,7 @@ def content(
         "entry": dict(entry) if entry is not None else None,
         "entry_fields": sorted(set(entry_fields) & kept.keys()),
         "values": kept,
-        "units": {k: u for k, u in units.items() if k in kept},
+        "units": {k: u for k, u in units.items() if path_field(k) in kept},
         "files": dict(files),
     }
 
@@ -211,8 +214,7 @@ def migrated(signed: Mapping[str, Any], changes: Sequence[Mapping[str, Any]]) ->
             old, new = change["from"], change["to"]
             if old in values:
                 values[new] = values.pop(old)
-            if old in units:
-                units[new] = units.pop(old)
+            units = {_renamed(path, old, new): unit for path, unit in units.items()}
             if old in entry_fields:
                 entry_fields = (entry_fields - {old}) | {new}
         elif kind == "ids":
@@ -221,18 +223,20 @@ def migrated(signed: Mapping[str, Any], changes: Sequence[Mapping[str, Any]]) ->
             name = change["field"]
             if name not in values:
                 continue
-            if units.get(name) != change["from_unit"]:
+            value = values[name]
+            # A list of quantities' unit is its items' (``name[]``).
+            path = f"{name}[]" if isinstance(value, list) else name
+            if units.get(path) != change["from_unit"]:
                 raise Unexplained(
-                    f"`{name}` was signed in {units.get(name) or 'no unit'}, but a migration "
+                    f"`{name}` was signed in {units.get(path) or 'no unit'}, but a migration "
                     f"converted it from {change['from_unit']}."
                 )
             scale, offset = float(change["scale"]), float(change["offset"])
-            value = values[name]
             if isinstance(value, list):
                 values[name] = [None if v is None else v * scale + offset for v in value]
             elif value is not None:  # an empty value converts to an empty one
                 values[name] = value * scale + offset
-            units[name] = change["to_unit"]
+            units[path] = change["to_unit"]
         elif kind == "retype" and out.get("type") == change["from"]:
             out["type"] = change["to"]
     out["values"] = values
@@ -240,6 +244,12 @@ def migrated(signed: Mapping[str, Any], changes: Sequence[Mapping[str, Any]]) ->
     if "entry_fields" in signed:
         out["entry_fields"] = sorted(entry_fields)
     return out
+
+
+def _renamed(path: str, old: str, new: str) -> str:
+    """A unit's path (``model.field_paths``) once the field it's in is renamed."""
+    field = path_field(path)
+    return new + path[len(field) :] if field == old else path
 
 
 def named_now(name: str, changes: Sequence[Mapping[str, Any]]) -> str:
