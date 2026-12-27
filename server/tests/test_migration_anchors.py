@@ -121,6 +121,7 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
     standby_health = ("iki_core", "0013_retire_replica_observations")
     statistics = ("iki_core", "0014_analyze_import")
     receipts = ("iki_core", "0015_idempotency_receipt")
+    unreadable_receipts = ("iki_core", "0016_unreadable_receipts")
     recorder = MigrationRecorder(connection)
     anchor = migration_api.anchors()[-1].key
     with connection.schema_editor() as editor:
@@ -142,6 +143,7 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
         editor.delete_model(RecoverySeedMarker)
         editor.remove_field(UsageJournal, UsageJournal._meta.get_field("storage_through"))
         editor.delete_model(UsageStorageOpening)
+    recorder.record_unapplied(*unreadable_receipts)
     recorder.record_unapplied(*receipts)
     recorder.record_unapplied(*statistics)
     recorder.record_unapplied(*standby_health)
@@ -171,6 +173,7 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
         standby_health,
         statistics,
         receipts,
+        unreadable_receipts,
         anchor,
     }.issubset(recorder.applied_migrations())
     assert DeploymentMode.objects.count() == 0
