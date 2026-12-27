@@ -62,6 +62,8 @@ in place. The OAuth token endpoint has its own request limit.
 Unauthenticated requests share 60 per client address. Postgres counts each
 allowance across web pods. Responses carry `RateLimit` and `RateLimit-Policy`
 (draft-ietf-httpapi-ratelimit-headers). A `429` adds `Retry-After`.
+One MCP request counts once against the bearer allowance. Internal API
+calls check access again under that charge (ADR 0416).
 Sign-in, SAML, SCIM and setup have their own counters.
 
 Fresh signed-in Chromium loads of a registry record, project Overview,

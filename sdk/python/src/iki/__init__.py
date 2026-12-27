@@ -18,15 +18,16 @@ Sign in once, then work with Iki from notebooks and scripts::
     run = iki.wait(run)
 
 ``iki.entities``, ``iki.types``, ``iki.projects``, ``iki.actions``, ``iki.runs``,
-``iki.files``, ``iki.spreadsheets`` and ``iki.signatures`` use your sign-in, or
-``IKI_URL`` and ``IKI_TOKEN`` if they're set. For more than one deployment, make an
-``iki.Client`` for each.
+``iki.files``, ``iki.spreadsheets`` and ``iki.signatures`` use your saved sign-in or
+the service credentials or fixed token in the environment. For multiple deployments,
+make an ``iki.Client`` for each.
 
 Everything you do is recorded in Iki as done by you, through the API, with this SDK.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 from collections.abc import Mapping, Sequence
@@ -54,6 +55,7 @@ from iki.errors import (
     SignInFailed,
     Stale,
     TimedOut,
+    Unreachable,
     is_precondition_required,
     is_stale,
 )
@@ -101,6 +103,7 @@ __all__ = [
     "SignInFailed",
     "Stale",
     "TimedOut",
+    "Unreachable",
     "actions",
     "client",
     "connect",
@@ -148,11 +151,15 @@ def login(
     running actions (``run``), in every project or the ones you pick.
     """
     store = auth.Store()
-    chosen = url or auth.remembered_url(store.directory)
+    chosen = url or os.environ.get("IKI_URL") or auth.remembered_url(store.directory)
     if not chosen:
-        raise IkiError("Which Iki? iki.login('https://iki.example.com')")
+        raise IkiError(
+            "Which Iki? Use iki login https://iki.example.com or pass a URL to iki.login()."
+        )
     target = auth.normalize_url(chosen)
-    with httpx2.Client(timeout=30.0) as http:
+    if any(os.environ.get(k) for k in ("IKI_TOKEN", "IKI_CLIENT_ID", "IKI_CLIENT_SECRET")):
+        raise IkiError("Unset IKI_TOKEN and client credentials to sign in as a person.")
+    with auth.contacting_issuer(), httpx2.Client(timeout=30.0) as http:
         credentials = auth.device_login(
             http, target, scopes=scopes, open_browser=open_browser, say=_say
         )
@@ -172,7 +179,7 @@ def logout(url: str | None = None) -> None:
     """Ends your sign-in: Iki stops accepting its tokens, and they're forgotten here."""
     global _default
     store = auth.Store()
-    chosen = url or auth.remembered_url(store.directory)
+    chosen = url or os.environ.get("IKI_URL") or auth.remembered_url(store.directory)
     if not chosen:
         return
     target = auth.normalize_url(chosen)

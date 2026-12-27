@@ -413,8 +413,8 @@ class Facility:
         return job  # type: ignore[no-any-return]
 
     def token(self) -> str:
-        token, _ = self.module.Session(self.config(), transport=self.routes)._token()
-        return str(token)
+        with self.module.Session(self.config(), transport=self.routes).client() as client:
+            return str(client._access_token())
 
     def api(self, method: str, path: str, **body: Any) -> httpx2.Response:
         with httpx2.Client(base_url="https://testserver", transport=self.routes) as http:

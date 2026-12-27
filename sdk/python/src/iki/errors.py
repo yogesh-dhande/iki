@@ -37,6 +37,7 @@ __all__ = [
     "SignInFailed",
     "Stale",
     "TimedOut",
+    "Unreachable",
     "is_precondition_required",
     "is_stale",
 ]
@@ -44,6 +45,10 @@ __all__ = [
 
 class IkiError(Exception):
     """Anything the SDK raises on purpose."""
+
+
+class Unreachable(IkiError):
+    """The connection failed. A change may have reached Iki even without an answer."""
 
 
 class NotSignedIn(IkiError):
@@ -98,6 +103,7 @@ class ApiError(IkiError):
         code: str = "",
         errors: tuple[FieldError, ...] = (),
         request_id: str = "",
+        retry_after: int | None = None,
         problem: Problem | ClientProblem | None = None,
     ) -> None:
         self.status = status
@@ -108,6 +114,8 @@ class ApiError(IkiError):
         self.errors = errors
         #: Quote it to your administrator: it finds this request in Iki's logs.
         self.request_id = request_id
+        #: Seconds Iki asked the caller to wait before trying again.
+        self.retry_after = retry_after
         #: The whole problem document, as the API sent it (ADR 0290): its ``code`` says
         #: which members it has, so a type checker narrows it by the code::
         #:
@@ -121,6 +129,8 @@ class ApiError(IkiError):
     def _message(self) -> str:
         lines = [f"{self.detail} ({self.status}{', ' + self.code if self.code else ''})"]
         lines += [f"  {error}" for error in self.errors]
+        if self.retry_after is not None:
+            lines.append(f"  Retry after {self.retry_after} seconds.")
         if self.request_id:
             lines.append(f"  Request ID: {self.request_id}")
         return "\n".join(lines)
@@ -189,7 +199,7 @@ class NotApproved(Conflict):
 
 
 class RateLimited(ApiError):
-    """Too many requests (429), even after waiting as the API asked."""
+    """Too many requests (429). Check ``retry_after`` for the delay."""
 
 
 class RunFailed(IkiError):
@@ -248,7 +258,12 @@ _BY_CODE: dict[str, type[ApiError]] = {
 }
 
 
-def from_response(status: int, body: Any) -> ApiError:  # noqa: ANN401 - JSON
+def from_response(
+    status: int,
+    body: Any,  # noqa: ANN401 - JSON
+    *,
+    retry_after: int | None = None,
+) -> ApiError:
     """The error for a response the API refused, from its problem document."""
     problem: dict[str, Any] = body if isinstance(body, dict) else {}
     detail = str(problem.get("detail") or problem.get("title") or f"Iki answered {status}.")
@@ -268,6 +283,7 @@ def from_response(status: int, body: Any) -> ApiError:  # noqa: ANN401 - JSON
         status,
         detail,
         code=str(problem.get("code") or ""),
+        retry_after=retry_after,
         errors=errors,
         request_id=str(problem.get("request_id") or ""),
         problem=cast("Problem", problem) if isinstance(problem.get("code"), str) else None,
