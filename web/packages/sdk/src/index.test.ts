@@ -372,3 +372,121 @@ describe("preconditions", () => {
     expect(isStale(new Error("412"))).toBe(false);
   });
 });
+
+describe("service accounts", () => {
+  const account = { issuer: BASE, clientId: "service", clientSecret: "secret" };
+  const grant = (token: string) => Response.json({ access_token: token, expires_in: 100 });
+
+  it("shares a grant from the environment and renews before expiry", async () => {
+    vi.stubEnv("IKI_CLIENT_ID", account.clientId);
+    vi.stubEnv("IKI_CLIENT_SECRET", account.clientSecret);
+    vi.stubEnv("IKI_ISSUER", BASE);
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const grants: Request[] = [];
+      const sent: Request[] = [];
+      const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+        const request = new Request(input);
+        if (request.url === `${BASE}/oauth/token/`) {
+          grants.push(request);
+          expect(request.headers.get("Authorization")).toBe("Basic c2VydmljZTpzZWNyZXQ=");
+          expect(request.redirect).toBe("error");
+          expect(request.credentials).toBe("omit");
+          expect(await request.text()).toBe("grant_type=client_credentials&scope=read+run");
+          return grant(String(grants.length));
+        }
+        sent.push(request);
+        return Response.json({});
+      });
+      const client = createIkiClient({ fetch, scopes: ["read", "run"] });
+      await Promise.all([client.GET("/api/v1/me"), client.GET("/api/v1/me")]);
+      now.mockReturnValue(91_000);
+      await client.GET("/api/v1/me");
+      expect(grants).toHaveLength(2);
+      expect(sent.map((request) => request.headers.get("Authorization"))).toEqual([
+        "Bearer 1",
+        "Bearer 1",
+        "Bearer 2",
+      ]);
+    } finally {
+      now.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("renews once after a 401 and resends the same submission", async () => {
+    const requests: Request[] = [];
+    const bodies: string[] = [];
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+      const request = new Request(input);
+      if (request.url.endsWith("/oauth/token/")) return grant(requests.length ? "second" : "first");
+      requests.push(request);
+      bodies.push(await request.text());
+      return Response.json({}, { status: 401 });
+    });
+    const client = createIkiClient({ ...account, fetch });
+    const body = { name: "Lab", description: "" };
+    const { response } = await client.POST("/api/v1/teams", { body });
+    expect(response.status).toBe(401);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(bodies).toEqual([JSON.stringify(body), JSON.stringify(body)]);
+    expect(requests.map((r) => r.headers.get("Authorization"))).toEqual([
+      "Bearer first",
+      "Bearer second",
+    ]);
+    const keys = requests.map((r) => r.headers.get("Idempotency-Key"));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("keeps credentials on the issuer and off storage redirects", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(grant("service"))
+      .mockResolvedValueOnce(Response.redirect("https://store.test/download"))
+      .mockResolvedValueOnce(new Response("contents"));
+    const client = createIkiClient({ ...account, fetch });
+    await expect(client.GET("/api/v1/me", { baseUrl: "https://other.test" })).rejects.toThrow(
+      "issuer",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    await client.GET("/api/v1/files/{file_id}/content", {
+      params: { path: { file_id: "file" } },
+      parseAs: "text",
+    });
+    const storage = fetch.mock.calls[2]?.[0] as Request;
+    expect(storage.headers.has("Authorization")).toBe(false);
+  });
+
+  it("refuses insecure, incomplete and browser credentials", () => {
+    expect(() => createIkiClient({ ...account, issuer: "http://other.test" })).toThrow("HTTPS");
+    expect(() => createIkiClient({ ...account, scopes: [] })).toThrow("scope");
+    expect(() => createIkiClient({ ...account, clientSecret: "" })).toThrow("secret");
+    vi.stubGlobal("location", new URL(BASE));
+    try {
+      expect(() => createIkiClient(account)).toThrow("server program");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps refused credentials private and can obtain a fresh grant", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ error: "secret" }, { status: 401 }))
+      .mockResolvedValueOnce(grant("new"))
+      .mockResolvedValueOnce(Response.json({ name: "Pipeline" }));
+    const client = createIkiClient({ ...account, fetch });
+    await expect(client.GET("/api/v1/me")).rejects.toThrow(
+      "Iki refused the client credentials (401). Check the credential and its scopes.",
+    );
+    expect(unwrap(await client.GET("/api/v1/me"))).toEqual({ name: "Pipeline" });
+  });
+});
+
+it("keeps the server's retry delay on ApiError", () => {
+  const response = Response.json(PROBLEM, { status: 409, headers: { "Retry-After": "37" } });
+  expect(() => unwrap({ response, error: PROBLEM })).toThrow(
+    expect.objectContaining({ retryAfter: 37, code: "refused" }),
+  );
+});

@@ -470,11 +470,25 @@ the hook with the method, path template and those three headers.
 - **Lists:** `?limit=` (1–100, default 50) and `?cursor=` from the previous
   page's `next_cursor`.
 - **Rate limits:** per caller, reported in the `RateLimit` and
-  `RateLimit-Policy` headers; over the limit answers 429 with `Retry-After`.
+  `RateLimit-Policy` headers. Over the limit Iki answers 429 with `Retry-After`.
+  One MCP request counts once, including the API calls its tool makes. An
+  internal refusal with a retry delay gives the seconds in the tool text
+  and in `_meta["org.ikisci/problem"].retry_after`.
 - **Authorization:** the same rules as the web pages. Changes made with a
   token are audited with `via=api` and the OAuth client's name. The web app
   calls the API with the browser's session, and its changes are audited with
   `via=web`.
+
+### Service accounts in scripts
+
+Set `IKI_ISSUER` to the deployment origin and supply `IKI_CLIENT_ID` and
+`IKI_CLIENT_SECRET` from a secret store. Python's `iki.Client()` and
+TypeScript's `createIkiClient()` in a server program use these credentials
+to obtain and renew tokens in memory. In TypeScript you can also pass
+`{ issuer, clientId, clientSecret, scopes: ["read"] }` to request read
+access. Keep secrets out of browser code. Use `unwrap` to raise an
+`ApiError` whose `retryAfter` gives the delay in seconds if Iki sent one.
+In Python the same field is `retry_after`.
 
 ### Entities
 

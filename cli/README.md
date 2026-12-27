@@ -18,6 +18,27 @@ The CLI uses the Python SDK for API calls. When a command creates or
 launches work, the SDK keeps the same `Idempotency-Key` through automatic
 retries. Running the command again starts a new submission.
 
+## Signing in
+
+```sh
+iki login https://iki.example.org
+iki whoami
+iki logout
+```
+
+Enter the code in your browser and choose what to allow. Use
+`--no-browser` to open the page yourself. The default scopes are
+`read`, `write` and `run`. Repeat `--scope` to choose a different set.
+The CLI and Python SDK keep your sign-in in the system keyring where
+available, otherwise in a file only you can read. Use `iki whoami --json`
+to read the account details in a script. `iki logout` revokes and forgets
+the saved sign-in.
+
+For a service account, set `IKI_ISSUER` to the deployment origin and
+supply `IKI_CLIENT_ID` and `IKI_CLIENT_SECRET` through the environment.
+The SDK renews access in memory. For a fixed token use `IKI_URL` and
+`IKI_TOKEN`. Clear these variables before signing in as a person.
+
 ## `iki starter`
 
 Use `iki starter list --project "$SERVICE"` to see the installed starters and the
@@ -76,7 +97,7 @@ iki starter clear-default acme/hplc.purity_review --reason "Replaced by SOP-QA-0
 
 To run the worked Tox21 experiment, follow the
 [assay tutorial](../docs/guides/first-dose-response-assay.md).
-The starter commands use the SDK's sign-in or `IKI_URL` and `IKI_TOKEN`.
+The starter commands use the same credentials as `iki whoami`.
 Use `--url` to select a deployment and `--json` to print the full response.
 
 ## `iki plugin validate`
@@ -172,8 +193,8 @@ promoting it there. Run as an Org Admin who can read every project, including ar
 iki plugin preflight build/plugins/iki_plugin_iki__dna/manifest.json --url https://iki.example.org --json
 ```
 
-Sign in through the Python SDK with
-`iki.login("https://iki.example.org", scopes=["read", "admin"])` or set `IKI_URL`
+Sign in with
+`iki login https://iki.example.org --scope read --scope admin` or set `IKI_URL`
 and `IKI_TOKEN` with an all-project token with the `read` and `admin` scopes. The CLI
 groups findings by type, with an affected count and up to five example
 HRIDs for each. SQL checks give exact counts. For checks that require

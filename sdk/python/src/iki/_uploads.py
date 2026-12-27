@@ -15,8 +15,8 @@ from typing import BinaryIO, Literal, cast
 
 import httpx2
 
-from iki.client import Client, _path, _retry_after
-from iki.errors import Forbidden, IkiError, TimedOut
+from iki.client import Client, _delay, _path, _retry_after
+from iki.errors import Forbidden, IkiError, TimedOut, Unreachable
 from iki.schema import FileOut, PartOut, RegistrationStatusOut, StartedOut, UploadStatusOut
 
 _CHUNK = 1024 * 1024
@@ -85,6 +85,7 @@ def upload(
                 errors=error.errors,
                 request_id=error.request_id,
                 problem=error.problem,
+                retry_after=error.retry_after,
             ) from None
 
         path = _path("/uploads/{id}", id=started["id"])
@@ -173,7 +174,7 @@ def _send_parts(
                 response = client._http.send(request)
             except httpx2.TransportError:
                 if attempt == 3:
-                    raise IkiError(
+                    raise Unreachable(
                         f"Could not reach the file store to send part {number}."
                     ) from None
                 client._sleep(2.0**attempt)
@@ -192,7 +193,7 @@ def _send_parts(
                         client.request("POST", path + "/parts", json={"numbers": [number]}),
                     )
                 url = fresh[0]["url"]
-            client._sleep(_retry_after(response, attempt))
+            client._sleep(_retry_after(_delay(response), attempt))
 
     with ThreadPoolExecutor(max_workers=4) as workers:
         list(workers.map(send, upload["parts"]))

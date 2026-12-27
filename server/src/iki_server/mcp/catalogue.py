@@ -24,6 +24,7 @@ from importlib import resources
 from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import CallToolResult, InputRequiredResult, TextContent, Tool
 
 from iki_server.mcp import api
@@ -213,7 +214,18 @@ class Server(MCPServer[Any]):
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
     ) -> CallToolResult | InputRequiredResult:
-        result = await super().call_tool(name, arguments, context)
+        try:
+            result = await super().call_tool(name, arguments, context)
+        except ToolError as error:
+            # MCP wraps the tool's exception with the name of the tool.
+            cause = error.__cause__
+            if not isinstance(cause, api.RetryLaterError):
+                raise
+            result = CallToolResult(
+                is_error=True,
+                content=[TextContent(type="text", text=str(error))],
+                _meta={"org.ikisci/problem": cause.problem},
+            )
         entry = entries().get(name)
         if entry is not None and isinstance(result, CallToolResult):
             return noted(result, entry)

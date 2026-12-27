@@ -22,6 +22,7 @@ import createClient, {
 
 import { posts } from "./posts.js";
 import type { components, paths } from "./schema.js";
+import { serviceAccount } from "./service.js";
 
 export type { components, paths };
 
@@ -96,10 +97,15 @@ export function isProblem(value: unknown, code?: ProblemCode): boolean {
 export class ApiError extends Error {
   readonly problem: Problem;
 
-  constructor(problem: Problem) {
+  /** Seconds Iki asked the caller to wait before trying again. */
+  readonly retryAfter: number | undefined;
+
+  constructor(problem: Problem, response?: Response) {
     super(problem.detail);
     this.name = "ApiError";
     this.problem = problem;
+    const delay = response?.headers.get("Retry-After");
+    this.retryAfter = delay && /^\d{1,15}$/.test(delay) ? Number(delay) : undefined;
   }
 
   get status(): number {
@@ -163,6 +169,12 @@ export function isPreconditionRequired(
 export interface ClientOptions {
   /** Where Iki is, such as `https://iki.example.com`. Empty means this page's origin. */
   baseUrl?: string;
+  /** Service credentials for a server program. The issuer is the Iki deployment. */
+  issuer?: string;
+  clientId?: string;
+  clientSecret?: string;
+  /** Ask for a subset of the credential's scopes. */
+  scopes?: readonly string[];
   /** An OAuth access token, for programs. */
   accessToken?: () => string | undefined | Promise<string | undefined>;
   /** The page's CSRF token, for Iki's own pages signed in with the session. */
@@ -216,11 +228,13 @@ const serializePath: PathSerializer = (pathname, params) => {
 };
 
 export function createIkiClient(options: ClientOptions = {}): IkiClient {
+  const service = serviceAccount(options);
+  const fetcher = service?.send ?? options.fetch;
   const client = createClient<paths>({
-    baseUrl: options.baseUrl ?? "",
+    baseUrl: service?.issuer ?? options.baseUrl ?? "",
     pathSerializer: serializePath,
-    credentials: options.accessToken ? "omit" : "same-origin",
-    ...(options.fetch ? { fetch: options.fetch } : {}),
+    credentials: service || options.accessToken ? "omit" : "same-origin",
+    ...(fetcher ? { fetch: fetcher } : {}),
   });
   const redirectedReads = new WeakSet<Request>();
   const sign: Middleware = {
@@ -284,7 +298,9 @@ export function createIkiClient(options: ClientOptions = {}): IkiClient {
         (!download && next.origin !== origin.origin)
       )
         throw new Error("Iki returned an unsafe redirect.");
-      return fetch(
+      // Storage reads use the raw transport so only Iki ever receives its token.
+      const follow = service?.transport ?? fetch;
+      return follow(
         new Request(next, {
           method: request.method,
           signal: request.signal,
@@ -318,7 +334,7 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
           detail: `The server answered HTTP ${String(result.response.status)}.`,
           code: "unexpected_response",
         };
-    throw new ApiError(problem);
+    throw new ApiError(problem, result.response);
   }
   return result.data as T;
 }
