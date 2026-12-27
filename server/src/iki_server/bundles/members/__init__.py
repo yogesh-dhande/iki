@@ -93,6 +93,7 @@ MODULES: tuple[str, ...] = (
 #: archive and among the plan's decisions.
 _RESERVED = frozenset(
     (
+        "types",
         "people",
         "agents",
         "files",

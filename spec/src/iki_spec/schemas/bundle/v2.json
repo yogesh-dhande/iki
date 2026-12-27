@@ -127,8 +127,12 @@
     "counts": {
       "description": "How many of each it holds. An optional member (ADR 0378) is counted by its name, as its lines.",
       "type": "object",
-      "required": ["entities", "revisions", "files", "outside"],
+      "required": ["types", "entities", "revisions", "files", "outside"],
       "properties": {
+        "types": {
+          "description": "The types its records and registry entries are of, a line each in `types.ndjson` (ADR 0415).",
+          "$ref": "#/$defs/count"
+        },
         "entities": {
           "$ref": "#/$defs/count"
         },
@@ -409,18 +413,13 @@
           "maxLength": 64
         },
         "extensions": {
-          "description": "Its extensions of the bundle's types, by the type each extends, with each quantity field's unit.",
+          "description": "Its extensions of the bundle's types, by the type each extends, with each quantity's unit by its path.",
           "type": "object",
           "additionalProperties": {
             "type": "object",
             "required": ["units"],
             "properties": {
-              "units": {
-                "type": "object",
-                "additionalProperties": {
-                  "type": "string"
-                }
-              }
+              "units": { "$ref": "#/$defs/units" }
             },
             "additionalProperties": false
           }
@@ -436,16 +435,183 @@
                 "type": "integer",
                 "minimum": 1
               },
-              "units": {
-                "description": "Each quantity field's unit, which its values (in history too) are in.",
-                "type": "object",
-                "additionalProperties": {
-                  "type": "string"
-                }
+              "units": { "$ref": "#/$defs/units" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "units": {
+      "description": "The UCUM unit each quantity is kept in, which its values (in history too) are in, by its path (ADR 0415): `mass` for a quantity, `masses[]` for a list of them, `assignments[].concentration` for a list of rows' cell. A signature's content names its units the same way.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/fieldPath" },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 100 }
+    },
+    "fieldPath": {
+      "description": "Where a field is (ADR 0415): its name; then `[]` for a list's items; then `.` and a cell's name for a list of rows' cell (ADR 0137).",
+      "type": "string",
+      "pattern": "^[^\\[\\].]+(\\[\\](\\.[^\\[\\].]+(\\[\\])?)*)?$",
+      "maxLength": 200
+    },
+    "typeDescription": {
+      "description": "A line of `types.ndjson` (ADR 0415): a type the bundle's records or registry entries are of, as the exporting deployment's compiled declarations describe it, so its values read from the bundle alone. Each table its records' history names (`table` in `entity-history.ndjson` and `entry-history.ndjson`) is listed with every field it has had, removed ones included, each by its path. Plugins' migrations rewrite kept history into the type's current names and units (ADR 0148), so these describe every revision's values. It describes; nothing in it is installed.",
+      "type": "object",
+      "required": ["type", "plugin", "label", "schema_version", "tables"],
+      "properties": {
+        "type": {
+          "description": "Its qualified name, as `entities.ndjson` names it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "plugin": {
+          "$ref": "https://ikisci.org/schemas/field/v1#/$defs/pluginName"
+        },
+        "label": { "type": "string", "maxLength": 200 },
+        "schema_version": { "type": "integer", "minimum": 1 },
+        "extends": {
+          "description": "The type it's a kind of, by qualified name.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "tables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["table", "fields"],
+            "properties": {
+              "table": {
+                "description": "The table, as its history lines name it: a type's qualified name; for an extension, its plugin and the type it extends, `acme/lims:iki/dna.DNASequence`; a registry entry's adds `#entry`.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "fields": {
+                "description": "Each field, then what it holds: a list's items (`name[]`), then a list of rows' cells (`name[].cell`).",
+                "type": "array",
+                "items": { "$ref": "#/$defs/fieldDescription" }
               }
             },
             "additionalProperties": false
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "fieldDescription": {
+      "description": "A field of a type, a list's items or a list of rows' cell, as a reader needs it. What's at its default is left out.",
+      "type": "object",
+      "required": ["path", "kind"],
+      "properties": {
+        "path": { "$ref": "#/$defs/fieldPath" },
+        "kind": {
+          "description": "Its declared type: `quantity`, `enum`, `state`, `ref` (a record, by its ID), `file` (by its ID in `files.ndjson`), `person` (by their ID in `people.ndjson`), `list`, `row`, `json` and the rest of the field schema's.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "label": {
+          "description": "How people read its name. A list's items are read by the list's.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "description": { "type": "string", "maxLength": 4000 },
+        "removed": {
+          "description": "Gone from the type, and kept in its history.",
+          "const": true
+        },
+        "unit": {
+          "description": "A quantity's UCUM unit, which its values are kept in.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "display_unit": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "entered_in": {
+          "description": "The units a quantity may be entered in (ADR 0316): each value keeps the one it was, in the field beside it.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+        },
+        "format": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "to": {
+          "description": "A reference's targets, by qualified type name.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+        },
+        "media_types": {
+          "description": "The media types a file may be.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+        },
+        "values": {
+          "description": "An enum's codes, as its values hold them, each with how people read it, in order.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "label"],
+            "properties": {
+              "code": { "type": "string", "maxLength": 200 },
+              "label": { "type": "string", "maxLength": 200 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "initial": {
+          "description": "A state field's: the state new records start in.",
+          "type": "string",
+          "maxLength": 63
+        },
+        "procedure": {
+          "description": "A reviewed type's review field (ADR 0301): its records move through their pinned review procedure's flow, whose definition `procedures.ndjson` carries.",
+          "const": true
+        },
+        "states": {
+          "description": "A state field's states (ADR 0125), each with what moves a record into it: someone with one of `set_by`, from any other state, giving its `signatures` (ADR 0126) and its `reason`; an edit returning a record in another state to it (`on_edit`); a correction (`returns`).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "label"],
+            "properties": {
+              "code": { "type": "string", "minLength": 1, "maxLength": 63 },
+              "label": { "type": "string", "maxLength": 200 },
+              "description": { "type": "string", "maxLength": 4000 },
+              "removed": { "const": true },
+              "moved_to": { "type": "string", "maxLength": 63 },
+              "set_by": {
+                "description": "The lab roles, qualified, whose holders may set it.",
+                "type": "array",
+                "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+              },
+              "signatures": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["meaning"],
+                  "properties": {
+                    "meaning": { "type": "string", "minLength": 1, "maxLength": 63 },
+                    "label": { "type": "string", "maxLength": 200 }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "reason": { "enum": ["required", "optional"] },
+              "locks": { "const": true },
+              "holds_amount": { "const": true },
+              "on_edit": { "type": "string", "maxLength": 63 },
+              "returns": { "type": "string", "maxLength": 63 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "schema": {
+          "description": "A `json` field's JSON Schema, which its values meet.",
+          "type": "object"
+        },
+        "computed": {
+          "description": "Set by Iki, not a person: `true` by an action's runs, or the CEL expression Iki works it out with at every save (ADR 0297).",
+          "anyOf": [{ "const": true }, { "type": "string", "minLength": 1 }]
         }
       },
       "additionalProperties": false
@@ -2920,7 +3086,7 @@
       "additionalProperties": false
     },
     "procedureVersion": {
-      "description": "A line of `procedures.ndjson` (ADR 0378): a review procedure version the bundle's records are pinned to, at any revision, or that its project's choices name. One composed in the app (ADR 0370) has its definition and composition; a plugin's is named only, for its plugin installs it.",
+      "description": "A line of `procedures.ndjson` (ADR 0378): a review procedure version the bundle's records are pinned to, at any revision, or that its project's choices name, with its definition. One composed in the app (ADR 0370) has its composition too, and an import installs it; a plugin's definition is there to be read (ADR 0415): only its plugin installs it.",
       "type": "object",
       "required": [
         "qualified",
@@ -2955,8 +3121,8 @@
           "anyOf": [{ "type": "string", "maxLength": 100 }, { "type": "null" }]
         },
         "definition": {
-          "description": "For one composed in the app: the version as it was installed. Null for a plugin's.",
-          "anyOf": [{ "type": "object" }, { "type": "null" }]
+          "description": "The version as it was installed, whose SHA-256 is `digest`: its slots, states and flows, with each flow's route.",
+          "type": "object"
         },
         "flows": {
           "type": "array",

@@ -2,10 +2,12 @@
 pinned to, at any of their revisions, and for a whole project those its choices name, each
 with the project's choices that name it.
 
-An app-composed version (ADR 0370) goes whole: its definition and digest, its flows, and its
-composition (what it reviews, what it was based on, who composed it, when and why), with the
-app-composed version it was based on, however far. A plugin's version goes by name and digest
-only: its plugin installs it, as it installs the types, so the plan checks it's here.
+Each version goes with its definition and digest, and its flows. An app-composed version
+(ADR 0370) goes whole: with its composition too (what it reviews, what it was based on, who
+composed it, when and why), and the app-composed version it was based on, however far. A
+plugin's definition is there to be read, so the bundle says how its records were reviewed
+without the plugin (ADR 0415). It's never installed from the bundle: its plugin installs it,
+as it installs the types, so the plan checks it's here.
 
 Where it's imported:
 
@@ -116,7 +118,7 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
             "label": row.label,
             "digest": row.digest,
             "release": None if app or installed is None else installed.version,
-            "definition": row.definition if app else None,
+            "definition": row.definition,
             "flows": flows.get(qualified, []),
             "composition": _composition(composition) if app and composition else None,
             "choices": [_choice(c) for c in named],
@@ -157,28 +159,29 @@ def _choice(c: Choice) -> dict[str, Any]:
 
 
 def _checked(line: dict[str, Any]) -> ReviewProcedure | None:
-    """The app-composed version the line defines, checked against its digest and name; None
-    for a plugin's, which the line only names. Refuses the bundle when they disagree: it's
-    signed, but what it says must be consistent too."""
+    """The version the line defines, checked against its digest and name: the app-composed
+    one, for the import to install; None for a plugin's, whose definition is only to be
+    read. Refuses the bundle when they disagree: it's signed, but what it says must be
+    consistent too."""
     qualified = line["qualified"]
     app = _app(qualified) and line["plugin"].startswith(compose.APP)
-    if not app:
-        if line["definition"] is not None or line["composition"] is not None:
-            raise reading.BundleError(
-                f"The bundle defines {qualified}, a plugin's review procedure: only one "
-                "composed in the app is carried, and a plugin installs its own."
-            )
-        return None
-    if line["definition"] is None or line["composition"] is None:
+    if not app and line["composition"] is not None:
         raise reading.BundleError(
-            f"The bundle names {qualified}, composed in the app, without its definition or "
-            "its composition."
+            f"The bundle composes {qualified}, a plugin's review procedure: only one "
+            "composed in the app is, and a plugin installs its own."
+        )
+    if app and line["composition"] is None:
+        raise reading.BundleError(
+            f"The bundle names {qualified}, composed in the app, without its composition."
         )
     if sync.digest(line["definition"]) != line["digest"]:
         raise reading.BundleError(
             f"The bundle's review procedure {qualified} isn't the one its digest names, so "
             "nothing in it can be trusted to review its records. Export it again where it's from."
         )
+    if not app:
+        # As its plugin installed it, by a release that may write it otherwise than this one.
+        return None
     try:
         procedure = sync.from_definition(line["definition"])
     except (KeyError, TypeError, ValueError, AttributeError) as error:

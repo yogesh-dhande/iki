@@ -4931,6 +4931,7 @@ its members in this order, and no part of it grows with the project:
 ```text
 bundle.json        # the format (bundle/v2), who, when, why, the plugins and schema versions, each NDJSON member's SHA-256
 bundle.json.sig    # the source deployment's Ed25519 signature of bundle.json
+types.ndjson       # each type its records and entries are of: every field by its path, its kind, label and unit (ADR 0415)
 people.ndjson      # each person a record names, and what their identity provider vouched for (ADR 0382)
 agents.ndjson      # agents that acted for them (ADR 0072)
 files.ndjson       # the files revisions name, and their SHA-256
@@ -4964,7 +4965,7 @@ comments.ndjson    # each comment thread on its records: its pin and anchor, eve
 amounts.ndjson     # each entity's amount and every movement of its ledger
 storage.ndjson     # each container's grid, each entity's place and custodian, every storage event
 reconciliations.ndjson # each count of its containers: what was recorded, scanned and decided, with every observation
-procedures.ndjson  # the review procedure versions its records are pinned to, app-composed ones whole, with the project's choices
+procedures.ndjson  # the review procedure versions its records are pinned to, each with its definition, app-composed ones whole, with the project's choices
 assignments.ndjson # who is to sign each review stage of its records, by whom they were named, by when, and where it stands
 folders.ndjson     # the project's folders, or those holding what goes, each with the entities placed in it
 edits.ndjson       # every saved edit and checkpoint of its notebook entries, in order
@@ -4984,6 +4985,36 @@ collections.ndjson # a whole project's instrument collection rules: each with it
 
 [`bundle/v2`](src/iki_spec/schemas/bundle/v2.json) is `bundle.json`'s
 schema, and its `$defs` are the NDJSON members' lines.
+
+A bundle says what its values mean
+([ADR 0415](../docs/adr/0415-a-bundle-describes-the-types-its-values-are-of.md)).
+`types.ndjson` has a line for each type its records and registry entries
+are of, from the exporting deployment's compiled declarations. It lists each
+table a record's history names, with every field the table has had, removed
+ones included. Each field is named by its path: `concentration`, then
+`masses[]` for a list's items and `assignments[].concentration` for a list
+of rows' cell. Each gives its kind and label, a quantity's UCUM unit, a
+reference's targets, a file's media types, an enum's codes with their
+labels, a state field's states with who sets each and what it needs and
+locks, and a `json` field's JSON Schema. `procedures.ndjson` carries each
+review procedure version's definition, a plugin's too, to be read: only its
+plugin installs it. So a value reads with its label and unit from the bundle
+alone:
+
+```text
+types.ndjson:          {"type":"acme/protein.Lot", "tables":[{"table":"acme/protein.Lot","fields":[…,
+                         {"path":"inputs[].volume","kind":"quantity","label":"Volume","unit":"mL"}, …]}]}
+entity-history.ndjson: {"record":"…", "tables":[{"table":"acme/protein.Lot",
+                         "values":{"inputs":[{"volume":0.25, …}], …}}]}
+reads:                 Inputs: Volume = 0.25 mL
+```
+
+A quantity's unit is named by the same path wherever a bundle names one:
+each plugin's `units` in `bundle.json`, a signature's content
+(`iki/signed-content/v3`), and the import's check that each unit is the same
+where it's imported. An import needs each type at the same schema version
+there. Where the target's is later, upgrade the deployment the bundle is from
+to the release the target runs, then export it again.
 
 A revision's `user` and an audit event's `actor` point to a person by ID.
 The revision's `user_name` and `user_email`, the event's `actor_name` and

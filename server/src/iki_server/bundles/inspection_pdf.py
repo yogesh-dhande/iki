@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import unicodedata
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -115,23 +116,37 @@ class Words:
             return "none"
         return self.states.get(field, {}).get(state) or _words(state)
 
-    def value(self, name: str, value: Any, labels: dict[str, str]) -> str:  # noqa: ANN401
+    def value(
+        self,
+        name: str,
+        value: Any,  # noqa: ANN401 - JSON
+        labels: dict[str, str],
+        units: Mapping[str, str] | None = None,
+    ) -> str:
         if name in self.pins:
             return self.pins[name]
         if name in self.states and isinstance(value, str):
             return self.state(name, value)
-        return _shown(self.fields.get(name), value, labels)
+        return _shown(self.fields.get(name), value, labels, units or {}, name)
 
 
-def _shown(f: Field | None, value: Any, labels: dict[str, str]) -> str:  # noqa: ANN401 - JSON
+def _shown(
+    f: Field | None,
+    value: Any,  # noqa: ANN401 - JSON
+    labels: dict[str, str],
+    units: Mapping[str, str] | None = None,
+    path: str = "",
+) -> str:
     """A value as its field has it read: an enum's by its label, a row's fields by theirs,
-    a row pinning a record as that record at its revision."""
+    each quantity among them with its unit as ``units`` names it by its path (a signed
+    content's), a row pinning a record as that record at its revision."""
+    units = units or {}
     if f is None:
         return _value(value, labels)
     if f.type == "enum" and isinstance(value, str):
         return titles.value_label(f, value)
     if f.type == "list" and f.items is not None and isinstance(value, list):
-        return "\n".join(_shown(f.items, item, labels) for item in value)
+        return "\n".join(_shown(f.items, item, labels, units, f"{path}[]") for item in value)
     if f.type == "row" and isinstance(value, dict):
         parts = []
         if all(value.get(key) is not None for key in PIN_ROW):
@@ -141,7 +156,10 @@ def _shown(f: Field | None, value: Any, labels: dict[str, str]) -> str:  # noqa:
             item = value.get(name)
             if (parts and name in PIN_ROW) or item is None or item == []:
                 continue
-            parts.append(f"{sub.label or _words(name)}: {_shown(sub, item, labels)}")
+            cell = f"{path}.{name}"
+            unit = f" ({units[cell]})" if cell in units else ""
+            label = sub.label or _words(name)
+            parts.append(f"{label}{unit}: {_shown(sub, item, labels, units, cell)}")
         parts.extend(
             f"{_words(name)}: {_value(value[name], labels)}"
             for name in sorted(set(value) - set(f.fields))
@@ -507,8 +525,10 @@ def _record(
     for name, value in sorted(values.items()):
         if value is None or value == [] or (notebook and name in {"body", "protocol_steps"}):
             continue
-        rendered = words.value(name, value, evidence.labels)
-        suffix = f" ({units[name]})" if name in units else ""
+        rendered = words.value(name, value, evidence.labels, units)
+        # A list of quantities' unit is its items' (``name[]``).
+        unit = units.get(name) or units.get(f"{name}[]")
+        suffix = f" ({unit})" if unit else ""
         pdf.paragraph(f"{words.field(name)}{suffix}: {rendered}")
     if notebook:
         outcomes = {item["block_id"]: item for item in (values.get("protocol_steps") or [])}

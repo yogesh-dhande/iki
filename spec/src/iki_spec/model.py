@@ -90,12 +90,15 @@ __all__ = [
     "action_from_dict",
     "action_to_dict",
     "entered_unit_field",
+    "field_paths",
     "names_people",
+    "path_field",
     "person_role",
     "plugin_from_dict",
     "plugin_to_dict",
     "procedure_from_dict",
     "procedure_to_dict",
+    "quantity_units",
     "reads_through",
     "satisfies_schema_version",
     "stored_in_list_table",
@@ -455,6 +458,32 @@ def names_people(f: Field) -> bool:
     return f.type == "person" or (
         f.type == "list" and f.items is not None and f.items.type == "person"
     )
+
+
+def field_paths(fields: Mapping[str, Field], within: str = "") -> Iterator[tuple[str, Field]]:
+    """Each of ``fields`` by its path, followed by what it holds: a list's items at
+    ``name[]``, and a list of rows' cells (ADR 0137) at ``name[].cell``, such as
+    ``assignments[].concentration``. A bundle, a signature's content and an import name
+    each measured value by this path."""
+    for name, f in fields.items():
+        path = f"{within}{name}"
+        yield path, f
+        if f.items is not None:
+            yield f"{path}[]", f.items
+            if f.items.type == "row":
+                yield from field_paths(f.items.fields, f"{path}[].")
+
+
+def path_field(path: str) -> str:
+    """The field a path (:func:`field_paths`) is in: ``assignments`` for
+    ``assignments[].concentration``."""
+    return path.split("[", 1)[0]
+
+
+def quantity_units(fields: Mapping[str, Field]) -> dict[str, str]:
+    """The UCUM unit each quantity among ``fields`` is kept in, by its path
+    (:func:`field_paths`): a quantity's, a list of them's items' and a row's cells'."""
+    return {path: f.unit for path, f in field_paths(fields) if f.type == "quantity" and f.unit}
 
 
 def person_role(f: Field) -> str | None:

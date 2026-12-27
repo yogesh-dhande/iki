@@ -67,7 +67,7 @@ from iki_server.runs.models import ActionRun
 from iki_server.storage.codes import RESERVED_VENDOR_MESSAGE
 from iki_server.tasks import task
 from iki_spec import titles
-from iki_spec.model import LIST_CODE, EntityType, Field
+from iki_spec.model import LIST_CODE, EntityType, Field, quantity_units
 
 logger = structlog.get_logger("iki.bundles")
 
@@ -601,11 +601,14 @@ class _Planner:
                     )
                 elif found.schema_version > wanted["schema_version"]:
                     # Its values would need this deployment's plugin migrations, which
-                    # importing doesn't run.
+                    # importing doesn't run: the source's own deploy runs them.
+                    installed = registry.plugins().get(found.plugin)
+                    release = f"{found.plugin} {installed.version}" if installed else found.plugin
                     self.problems.append(
                         f"{type_name} is at schema version {found.schema_version} here, and "
-                        f"{wanted['schema_version']} in the bundle: deploy the same {name} "
-                        "release where the bundle is from, then export it again."
+                        f"{wanted['schema_version']} in the bundle. Upgrade the deployment "
+                        f"the bundle is from to {release}, as here, which has schema version "
+                        f"{found.schema_version}, then export the bundle again."
                     )
                 if why := frozen(shape(type_name)):
                     self.problems.append(why)
@@ -629,12 +632,15 @@ class _Planner:
         return out
 
     def _units(self, type_name: str, wanted: dict[str, str], fields: dict[str, Field]) -> None:
-        for name, unit in wanted.items():
-            f = fields.get(name)
-            if f is not None and f.unit and f.unit != unit:
+        """Each quantity's unit, by its path (a row's cells' too), the same here as in the
+        bundle, as both sides' declarations name them."""
+        mine = quantity_units(fields)
+        for path in sorted(wanted.keys() | mine.keys()):
+            there, here = wanted.get(path), mine.get(path)
+            if there != here:
                 self.problems.append(
-                    f"{type_name}'s {name} is in {unit} in the bundle and {f.unit} here: "
-                    "the values would be read wrong."
+                    f"{type_name}'s {path} is in {there or 'no unit'} in the bundle and "
+                    f"{here or 'no unit'} here: the values would be read wrong."
                 )
 
     def _replace_rows(self) -> None:
