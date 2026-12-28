@@ -14,6 +14,7 @@ _LOCAL_OPT_OUT = (
 _SUITE_BY_REASON = {
     "a load test: run it with --scale (make check-scale)": "scale",
     "needs the Slurm cluster in a container: run it with --slurm (make check-slurm)": "slurm_e2e",
+    "validates PDF/A with veraPDF: run it with --verapdf (make check-pdfa)": "verapdf",
     "the live AWS test: run it with --aws-live": "aws_live",
     "the live AWS test never runs on CI: it bills a real account": "aws_live",
     "the live Google Cloud test: run it with --gcp-live": "gcp_live",
