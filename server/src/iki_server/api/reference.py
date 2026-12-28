@@ -100,6 +100,46 @@ def _location(name: str, responses: Document) -> None:
             }
 
 
+#: What `project` means where it doesn't pick a project's record of a registry entry.
+_PROJECT = {
+    **dict.fromkeys(
+        ("count_entities", "count_files", "file_formats", "list_my_review_assignments"), "only"
+    ),
+    **dict.fromkeys(
+        (
+            "list_file_actions",
+            "list_notebook_protocols",
+            "list_notebook_templates",
+            "output_review",
+        ),
+        "in",
+    ),
+    "preview_notebook_copy": "into",
+    **dict.fromkeys(
+        (
+            "get_notebook_protocol",
+            "get_notebook_protocol_version",
+            "get_notebook_template",
+            "get_notebook_template_revision",
+            "list_notebook_protocol_versions",
+        ),
+        "receiving",
+    ),
+    **dict.fromkeys(
+        (
+            "check_composition",
+            "clear_choice",
+            "get_choices",
+            "get_composition",
+            "get_type_flow",
+            "put_choice",
+            "put_composition",
+        ),
+        "setting",
+    ),
+}
+
+
 def parameter_key(path: str, operation: str, param: Document) -> str:
     """Share path references by resource, filters by meaning and headers by name."""
     where, name = param["in"], param["name"]
@@ -108,6 +148,8 @@ def parameter_key(path: str, operation: str, param: Document) -> str:
         return f"{resource}.{name}"
     if where == "query" and name in {"kind", "status", "type", "state", "revision", "line_id"}:
         return f"{operation}.{name}"
+    if where == "query" and name == "project" and operation in _PROJECT:
+        return f"query.project.{_PROJECT[operation]}"
     return f"{where}.{name}"
 
 
