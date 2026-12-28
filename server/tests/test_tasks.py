@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -18,6 +19,7 @@ import task_fixtures
 from django.db import DatabaseError, connection, transaction
 from django.tasks import TaskResultStatus, task_backends
 from django.tasks.exceptions import InvalidTask, TaskResultDoesNotExist
+from django.tasks.signals import task_started
 from django.utils import timezone
 from real_server import answer, app_role, run_tasks, server_env
 from structlog.testing import capture_logs
@@ -226,7 +228,7 @@ def test_running_attempts_keep_their_lease() -> None:
     assert record is not None
     TaskRecord.objects.filter(pk=record.pk).update(lease_expires_at=timezone.now())
     assert record.lease_token is not None
-    run.running[record.pk] = record.lease_token
+    run.running.add((record.pk, record.lease_token))
     run.renew_leases()
     renewed = TaskRecord.objects.get(pk=result.id).lease_expires_at
     assert renewed is not None
@@ -319,6 +321,133 @@ def test_a_runner_that_lost_its_lease_cant_record_an_outcome() -> None:
     record = TaskRecord.objects.get(pk=result.id)
     assert record.status == TaskResultStatus.RUNNING
     assert record.lease_token == current.lease_token
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("finish_old_first", [True, False])
+def test_each_attempt_releases_only_its_own_renewal(
+    finish_old_first: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = runner()
+    result = attempt_number.enqueue()
+    entered = [threading.Event(), threading.Event()]
+    finish = [threading.Event(), threading.Event()]
+
+    def started(sender: Any, *, task_result: Any) -> None:
+        index = task_result.attempts - 1
+        entered[index].set()
+        assert finish[index].wait(20)
+
+    def execute(record: TaskRecord) -> None:
+        try:
+            run.run(record)
+        finally:
+            connection.close()
+
+    monkeypatch.setattr(task_started, "send", started)
+    row = TaskRecord.objects.filter(pk=result.id)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            original = run.claim()
+            assert original is not None
+            old = pool.submit(execute, original)
+            assert entered[0].wait(5)
+            row.update(lease_expires_at=timezone.now() - timedelta(seconds=1))
+            assert run.recover_expired() == 1
+            due(result.id)
+            replacement = run.claim()
+            assert replacement is not None and replacement.lease_token != original.lease_token
+            current = pool.submit(execute, replacement)
+            assert entered[1].wait(5)
+            if finish_old_first:
+                finish[0].set()
+                old.result(timeout=5)
+            before = timezone.now() + timedelta(seconds=1)
+            row.update(lease_expires_at=before)
+            run.renew_leases()
+            renewed = row.get()
+            assert renewed.lease_token == replacement.lease_token
+            assert renewed.lease_expires_at is not None and renewed.lease_expires_at > before
+            finish[1].set()
+            current.result(timeout=5)
+            if not finish_old_first:
+                run.renew_leases()
+                assert row.get().lease_expires_at is None
+                finish[0].set()
+                old.result(timeout=5)
+        finally:
+            for event in finish:
+                event.set()
+    assert not run.running
+    result.refresh()
+    assert (result.status, result.return_value) == (TaskResultStatus.SUCCESSFUL, 2)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_renewals_continue_during_a_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = Runner(queues=["default"], concurrency=1)
+    sweeping = threading.Event()
+    renewed = threading.Event()
+    release = threading.Event()
+
+    def sweep() -> None:
+        sweeping.set()
+        release.wait(10)
+
+    def renew() -> None:
+        if sweeping.is_set():
+            renewed.set()
+
+    monkeypatch.setattr(runner_module, "HOUSEKEEPING_EVERY", 0.05)
+    monkeypatch.setattr(run, "housekeep", sweep)
+    monkeypatch.setattr(run, "renew_leases", renew)
+    with running(run):
+        try:
+            assert sweeping.wait(5)
+            assert renewed.wait(5)
+        finally:
+            release.set()
+
+
+@pytest.mark.parametrize("stopping", [False, True])
+def test_two_idle_threads_remember_a_wake_during_their_claim(
+    monkeypatch: pytest.MonkeyPatch, stopping: bool
+) -> None:
+    run = runner()
+    checked = threading.Barrier(3, timeout=5)
+    release = threading.Event()
+    rechecked = threading.Barrier(3, timeout=5)
+    local = threading.local()
+
+    def empty(*, long: bool) -> None:
+        if not hasattr(local, "looked"):
+            local.looked = True
+            checked.wait()
+            release.wait(10)
+        else:
+            rechecked.wait()
+
+    monkeypatch.setattr(runner_module, "POLL_EVERY", 60.0)
+    monkeypatch.setattr(run, "claim", empty)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(run._work, long=False) for _ in range(2)]
+        try:
+            checked.wait()
+            if stopping:
+                run.stop(grace=0)
+            else:
+                run.wake()
+            release.set()
+            if stopping:
+                for thread in pending:
+                    thread.result(timeout=5)
+            else:
+                rechecked.wait()
+        finally:
+            release.set()
+            run.stop(grace=0)
+        for thread in pending:
+            thread.result(timeout=5)
 
 
 # --- Long tasks leave room for short ones -------------------------------------
@@ -646,6 +775,14 @@ def test_worker_demand_is_private_and_a_database_failure_is_not_zero(
             assert _get(server.server_port, path) == (503, {"status": "unavailable"})
         finally:
             server.shutdown()
+
+
+@pytest.mark.parametrize("last_tick", ["last_renewal", "last_housekeeping"])
+def test_runner_liveness_requires_both_periodic_threads(last_tick: str) -> None:
+    run = runner()
+    assert run.alive()
+    setattr(run, last_tick, time.monotonic() - 5 * runner_module.HOUSEKEEPING_EVERY)
+    assert not run.alive()
 
 
 def test_health_answers_unavailable_when_the_runner_is_stuck() -> None:

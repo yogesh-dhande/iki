@@ -395,7 +395,7 @@ def test_runner_renewal_cannot_change_the_cutoff() -> None:
     )
     claimed = runner.claim()
     assert claimed is not None and claimed.pk == task.pk and claimed.lease_token
-    runner.running[task.pk] = claimed.lease_token
+    runner.running.add((task.pk, claimed.lease_token))
     read_only.set_mode(enabled=True, operator=OPERATOR, explanation=EXPLANATION)
     before = _published_rows()
     with _application():
