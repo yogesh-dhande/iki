@@ -28,6 +28,7 @@ from django.http import HttpRequest, HttpResponseBase
 
 from iki_server.audit.models import Agent, AuditEvent, Via
 from iki_server.org.models import Project, Team
+from iki_spec.bundles import reconcile
 
 logger = structlog.get_logger("iki.audit")
 
@@ -622,21 +623,30 @@ LISTENERS: list[Callable[[AuditEvent, models.Model | None], None]] = []
 
 
 def _emit(event: AuditEvent) -> None:
+    """The event's line: everything :func:`reconcile.document` takes, so a copy of the
+    stream can be reconciled with a bundle or the database by event ID, with the SHA-256
+    it digests to (``event_sha256``, ADR 0423)."""
     logger.info(
         event.action,
         audit_id=str(event.id),
+        occurred_at=event.occurred_at.isoformat(),
         actor_id=str(event.actor_id) if event.actor_id else None,
         actor=event.actor_label or None,
+        actor_name=event.actor_name or None,
         via=event.via,
         target_type=event.target_type or None,
         target_id=event.target_id or None,
         target=event.target_label or None,
         project_id=str(event.project_id) if event.project_id else None,
+        project_name=event.project_name or None,
         team_id=str(event.team_id) if event.team_id else None,
         data=event.data or None,
+        request_id=event.request_id or None,
         client_ip=event.client_ip,
         oauth_client=event.oauth_client or None,
+        agent_id=str(event.agent_id) if event.agent_id else None,
         agent=agent_data(event.agent),
+        event_sha256=reconcile.digest(reconcile.document(event.id, event)),
     )
 
 

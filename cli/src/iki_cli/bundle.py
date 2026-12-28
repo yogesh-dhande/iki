@@ -4,6 +4,9 @@ A bundle (ADR 0096) carries its records' electronic signatures (ADR 0126). This 
 as an importing deployment would, trusting nothing until its bytes and its signature
 check out, then checks each signature against the bundle's own history: no deployment,
 database or network is needed, so QA or an auditor can check one anywhere.
+
+`iki bundle reconcile` compares the audit events a bundle carries with a lab's own copy
+of its source's audit log stream, by event ID (ADR 0423), offline too.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from iki_cli import transfer
-from iki_spec.bundles import offline, reading
+from iki_spec.bundles import offline, reading, reconcile
 
 #: The most a bundle may come to, uncompressed, when it's checked here.
 LIMIT = 1024**4
@@ -71,6 +74,32 @@ def add_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
     )
     verify.add_argument("--json", action="store_true", help="Print the result as JSON.")
     verify.set_defaults(handler=run_verify)
+
+    reconcile = commands.add_parser(
+        "reconcile",
+        help="Reconcile your copy of the audit log stream with a bundle, offline.",
+        description=(
+            "Compare a copy of the source deployment's iki.audit log stream, as your SIEM or "
+            "log archive kept it (one JSON object a line), with the audit events the bundle "
+            "carries, by event ID (ADR 0423). Each event on both sides must have the same "
+            "SHA-256, and each event the copy logged before the bundle read the database, "
+            "within the bundle's scope, must be in the bundle. Exits 0 only if they "
+            "reconcile and the bundle is signed by a key given with --trust."
+        ),
+    )
+    reconcile.add_argument("bundle", type=Path, help="The bundle: a .tar.gz exported from Iki.")
+    reconcile.add_argument(
+        "copy", type=Path, help="Your copy of the log stream: a file of JSON lines."
+    )
+    reconcile.add_argument(
+        "--trust",
+        action="append",
+        default=[],
+        metavar="DEPLOYMENT=KEY",
+        help="Trust KEY (ed25519:...) as DEPLOYMENT's bundle key. Repeat for more.",
+    )
+    reconcile.add_argument("--json", action="store_true", help="Print the result as JSON.")
+    reconcile.set_defaults(handler=run_reconcile)
 
     export = commands.add_parser(
         "export",
@@ -299,6 +328,69 @@ def run_verify(
         return 1
     with contextlib.closing(verified):
         return _report(args, bundle, verified, out, trusting=bool(trusts), keys=bool(keys))
+
+
+def run_reconcile(
+    args: argparse.Namespace, out: TextIO | None = None, err: TextIO | None = None
+) -> int:
+    out = out if out is not None else sys.stdout
+    err = err if err is not None else sys.stderr
+    trusts = _pairs(args.trust, key_first=False)
+    if trusts is None:
+        print("iki: give --trust as DEPLOYMENT=ed25519:KEY.", file=err)
+        return 2
+    by_deployment: dict[str, tuple[str, ...]] = {}
+    for key, name in trusts.items():
+        by_deployment[name] = (*by_deployment.get(name, ()), key)
+    try:
+        bundle = reading.read(args.bundle, by_deployment, limit=LIMIT)
+        if "audit" not in bundle.manifest:
+            print(
+                f"iki: {args.bundle} doesn't say which audit events it carries: export it "
+                "again from Iki.",
+                file=err,
+            )
+            return 1
+        report, elsewhere = reconcile.with_bundle(bundle, reconcile.read_copy(args.copy))
+    except (reading.BundleError, OSError) as error:
+        print(f"iki: {args.bundle} doesn't check out: {error}", file=err)
+        return 1
+    trusted = bundle.trusted_as is not None
+    with contextlib.closing(report):
+        if args.json:
+            result = {
+                "bundle": {
+                    "id": bundle.manifest["id"],
+                    "sha256": bundle.sha256,
+                    "source": bundle.source,
+                    "trusted": trusted,
+                },
+                "scope": bundle.manifest["audit"],
+                "recorded_elsewhere": elsewhere,
+                **reconcile.as_json(report),
+            }
+            json.dump(result, out, indent=2, ensure_ascii=False)
+            out.write("\n")
+        else:
+            if trusted:
+                print(f"The bundle checks out, signed by {bundle.source}'s key.", file=out)
+            else:
+                print(
+                    f"The bundle's own bytes check out, but you don't trust {bundle.source}'s "
+                    f"key {bundle.manifest['source']['key']}: give it with --trust "
+                    f"{bundle.source}=KEY.",
+                    file=out,
+                )
+            scope = bundle.manifest["audit"]
+            print(
+                f"It carries the audit events of its {scope['scope']} committed by "
+                f"{scope['through']}"
+                + (f", and {elsewhere} another deployment recorded" if elsewhere else "")
+                + ".",
+                file=out,
+            )
+            reconcile.write(report, out, against="the bundle")
+        return 0 if trusted and report.reconciled else 1
 
 
 def _report(

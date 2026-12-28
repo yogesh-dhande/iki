@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
 from django.conf import settings
+from django.db import connection
 
 from iki_server.accounts.models import Kind, User
 from iki_server.api.problems import Problem
@@ -394,6 +395,10 @@ def _collect(
     from iki_server.entities import notebook_amendments
 
     whole = picked is None
+    # When the snapshot began: what committed before then is what it reads (ADR 0423).
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT transaction_timestamp()")
+        (through,) = cursor.fetchone()
     named: set[uuid.UUID] = set()
     if whole:
         for member in members.registered():
@@ -570,6 +575,7 @@ def _collect(
         **({"not_carried": coverage.not_carried(project)} if whole else {}),
         "plugins": _plugins(found),
         "signing_keys": signing_keys.bindings(keys_used),
+        **_audit_scope(whole, through, optional),
         "counts": {
             "entities": len(found.entities),
             "entries": len(found.entries),
@@ -586,6 +592,23 @@ def _collect(
         "members": listed,
     }
     return paths, blobs, manifest, references, scanned_blobs
+
+
+def _audit_scope(
+    whole: bool, through: dt.datetime, optional: list[tuple[members.Member, Any, int]]
+) -> dict[str, Any]:
+    """Which audit events the bundle carries, for a copy of the log stream to be reconciled
+    with (ADR 0423): none said if it has no ``audit.ndjson``."""
+    for member, _, count in optional:
+        if member.name == "audit":
+            return {
+                "audit": {
+                    "scope": "project" if whole else "selection",
+                    "through": through.isoformat(),
+                    "events": count,
+                }
+            }
+    return {}
 
 
 # --- What goes ----------------------------------------------------------------------------------

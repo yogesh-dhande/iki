@@ -5,7 +5,8 @@
   archive's layout by [0397](0397-a-bundles-parts-stay-bounded-however-large-its-project.md);
   every carried column decided by [0412](0412-a-bundle-carries-each-fact-of-what-it-moves-as-the-target-reads-it.md);
   a plugin's review procedure definitions carried to be read by
-  [0415](0415-a-bundle-describes-the-types-its-values-are-of.md))
+  [0415](0415-a-bundle-describes-the-types-its-values-are-of.md); the scope of the audit
+  events it carries by [0423](0423-a-copy-of-the-audit-log-reconciles-by-event-id.md))
 - Date: 2026-12-11
 - Refines: [0096](0096-bundles-carry-entities-between-deployments-with-their-history.md),
   [0115](0115-registries-keep-identities-projects-keep-records.md)
