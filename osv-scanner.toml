@@ -258,7 +258,7 @@ license.override = ["Apache-2.0"]
 # notify's cross-platform filesystem watcher carries the CC0 public-domain dedication.
 [[PackageOverrides]]
 name = "notify"
-version = "9.0.0"
+version = "9.0.1"
 ecosystem = "crates.io"
 license.ignore = true
 

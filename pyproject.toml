@@ -49,13 +49,13 @@ dev = [
   "psycopg[binary]>=3.3.10",
   "pytest-asyncio>=1.5.0",
   "pytest-django>=4.14.0",
-  "pyyaml>=6.0.4",
+  "pyyaml>=6.0.5",
   "pytest-cov>=7.1.0",
-  "ruff>=0.17.7",
+  "ruff>=0.17.8",
   "testcontainers[postgres]>=4.15.0",
-  "types-pyyaml>=6.0.12.20261206",
-  "playwright>=1.66.0",
-  "types-jsonschema>=4.25.1",
+  "types-pyyaml>=6.0.12.20261220",
+  "playwright>=1.66.1",
+  "types-jsonschema>=4.26.0.20261220",
   "types-boto3[s3]>=1.44.23",
   "pandas-stubs>=3.1.2.261202",
   # Its structure actions read mmCIF and PDB files with it, pinned likewise.
@@ -70,9 +70,9 @@ dev = [
   "scipy==1.18.1",
   "pytest-xdist>=3.9.0",
   # Inspect text, pages and embedded images from inspection exports in tests.
-  "pypdf>=7.3.1,<8",
+  "pypdf>=7.4.2,<8",
 ]
-release-manifest = ["packaging>=26.4", "python-hcl2==8.2.0"]
+release-manifest = ["packaging>=26.4", "python-hcl2==8.3.0"]
 
 [tool.ruff]
 line-length = 100
