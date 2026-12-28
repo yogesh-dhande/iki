@@ -337,7 +337,7 @@ describe("a rule's page", () => {
           acquisition: "old",
           entity_id: null,
           run_id: null,
-          record: null,
+          entity: null,
           run: null,
         },
         {
@@ -349,7 +349,7 @@ describe("a rule's page", () => {
           acquisition: "2026-11-02",
           entity_id: "00000000-0000-7000-8000-0000000000e1",
           run_id: null,
-          record: {
+          entity: {
             id: "00000000-0000-7000-8000-0000000000e1",
             hrid: "PLT-000012",
             type: "iki/core.Plate",
@@ -393,7 +393,7 @@ describe("a rule's page", () => {
           link: {
             entity_id: PLATE,
             run_id: null,
-            record: { id: PLATE, hrid: "PLT-000013", type: "iki/core.Plate" },
+            entity: { id: PLATE, hrid: "PLT-000013", type: "iki/core.Plate" },
             run: null,
             created_at: NOW,
           },

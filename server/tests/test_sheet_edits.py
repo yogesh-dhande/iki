@@ -346,7 +346,7 @@ def test_saving_writes_every_change_as_a_revision_with_its_reason(world: World) 
         )
     created = Revision.objects.get(entity=new, number=1)
     assert created.reason == "Purity by SEC, batch 12"
-    event = AuditEvent.objects.get(action="records.sheet_saved")
+    event = AuditEvent.objects.get(action="entities.sheet_saved")
     assert event.actor == world.users["editor"]
     assert event.data["reason"] == "Purity by SEC, batch 12"
     assert [e["hrid"] for e in event.data["edited"]] == [kd1.hrid, kd2.hrid]
@@ -384,7 +384,7 @@ def test_one_rows_problem_saves_nothing(world: World) -> None:
     assert Revision.objects.count() == before
     assert Entity.objects.count() == entities
     assert values_of(kd1)["purity"] is None
-    assert not AuditEvent.objects.filter(action="records.sheet_saved").exists()
+    assert not AuditEvent.objects.filter(action="entities.sheet_saved").exists()
 
 
 def test_a_record_changed_since_it_was_read_saves_nothing(world: World) -> None:
@@ -452,7 +452,7 @@ def test_an_agents_save_names_the_person_and_the_agent(world: World) -> None:
     assert revision.user == world.users["editor"]
     assert revision.agent is not None
     assert (revision.agent.client_id, revision.agent.model) == (client.client_id, "claude-opus-5-5")
-    event = AuditEvent.objects.get(action="records.sheet_saved")
+    event = AuditEvent.objects.get(action="entities.sheet_saved")
     assert event.agent == revision.agent
 
 
@@ -565,7 +565,7 @@ def test_a_well_taken_after_the_check_saves_nothing_and_says_where(world: World)
     # Nothing was made, and nothing else moved.
     assert not Entity.objects.filter(type=TUBE).exclude(pk__in=[first.pk, other.pk]).exists()
     assert Place.objects.filter(container=box).count() == 2
-    assert not AuditEvent.objects.filter(action="records.sheet_saved").exists()
+    assert not AuditEvent.objects.filter(action="entities.sheet_saved").exists()
     # Checked again, it goes in the next free well, to review.
     [again] = checked(
         world,

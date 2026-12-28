@@ -23,7 +23,7 @@ from iki_server.entities import pipeline, selectors, states
 from iki_server.entities import services as entities
 from iki_server.entities.models import Entity
 from iki_server.notifications import services, watches
-from iki_server.notifications.models import Notification, NotificationRecord, NotificationSetting
+from iki_server.notifications.models import Notification, NotificationEntity, NotificationSetting
 from iki_server.org import services as org
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.setup.models import Installation
@@ -299,7 +299,7 @@ def test_an_agents_change_tells_the_person_it_acted_for(lab: World) -> None:
     assert body["agent"] == {"client_id": "claude-code", "name": "Claude Code"}
     assert body["actor"]["name"] == "Admin"
     assert (body["kind_label"], body["count"]) == ("Ready for review", 1)
-    assert body["records"] == [{"id": made["id"], "hrid": made["hrid"], "type": SAMPLE}]
+    assert body["entities"] == [{"id": made["id"], "hrid": made["hrid"], "type": SAMPLE}]
 
 
 def test_nobody_who_cant_read_it_is_told_and_the_inbox_forgets_what_they_cant(lab: World) -> None:
@@ -434,9 +434,9 @@ def test_many_records_at_once_are_told_together_in_one_email(lab: World) -> None
     (note,) = told(lab, "admin")
     assert (note.count, note.title, note.entity_id) == (3, "3 Samples: Ready for review", None)
     assert note.path == f"/projects/{lab.project.slug}/entities?type={SAMPLE}"
-    assert NotificationRecord.objects.filter(notification=note).count() == 3
+    assert NotificationEntity.objects.filter(notification=note).count() == 3
     items = api_as(lab, "admin").get("/notifications").json()["items"]
-    assert sorted(r["hrid"] for r in items[0]["records"]) == sorted(made)
+    assert sorted(r["hrid"] for r in items[0]["entities"]) == sorted(made)
     send_emails()
     to_admin = [m for m in mail.outbox if m.to == ["admin@example.com"]]
     assert len(to_admin) == 1

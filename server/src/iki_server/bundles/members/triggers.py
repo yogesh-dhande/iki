@@ -295,7 +295,7 @@ def _plan_firings(context: members.Planning) -> dict[str, Any]:
                 section["firings" if fate == _ADD else "here"] += 1
                 continue
             ends = present.ends(line)
-            gone = [*ends.records, *ends.files, *ends.runs]
+            gone = [*ends.entities, *ends.files, *ends.runs]
             elsewhere = line["elsewhere"]
             where = next((elsewhere[g] for g in gone if elsewhere.get(g, {}).get("name")), None)
             other = (
@@ -383,7 +383,7 @@ class _Present:
         """What a firing of the last batch sorted waits for: what it names that's neither in
         the bundle nor here."""
         return members.Ends(
-            records=tuple(
+            entities=tuple(
                 i
                 for i in (firing["entity"], firing["source"])
                 if i is not None and i not in self._records
@@ -398,7 +398,7 @@ class _Present:
 
     def _absent(self, firing: dict[str, Any]) -> bool:
         ends = self.ends(firing)
-        return bool(ends.records or ends.files or ends.runs)
+        return bool(ends.entities or ends.files or ends.runs)
 
 
 def _ids(lines: Iterable[dict[str, Any]]) -> set[str]:

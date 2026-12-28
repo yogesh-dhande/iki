@@ -29,7 +29,7 @@ FolderName = Annotated[
     ),
 ]
 FolderSort = Literal["position", "name", "-created_at", "-updated_at"]
-FolderItemKind = Literal["folder", "record"]
+FolderItemKind = Literal["folder", "entity"]
 FolderPosition = Annotated[int, Field(ge=0, le=2_147_483_647)]
 
 
@@ -52,8 +52,8 @@ class FolderFound(FolderOut):
     path: list[FolderCrumb] = Field(description="Its path from the project root, itself last.")
 
 
-class FolderRecord(Schema):
-    kind: Literal["record"]
+class FolderEntity(Schema):
+    kind: Literal["entity"]
     id: UUID
     hrid: str
     title: str
@@ -63,7 +63,7 @@ class FolderRecord(Schema):
     updated_at: dt.datetime
 
 
-class FolderContents(Page[FolderItem | FolderRecord]):
+class FolderContents(Page[FolderItem | FolderEntity]):
     breadcrumb: list[FolderCrumb] = Field(description="This folder's path from the project root.")
 
 
@@ -95,7 +95,7 @@ class FolderSearchParams(PageParams):
     q: str = Field("", max_length=200, description="Only folders whose name contains this.")
 
 
-class FolderRecordParams(PageParams):
+class FolderEntityParams(PageParams):
     project: UUID | None = Field(None, description="Disambiguate a record's ID as on its page.")
 
 
@@ -132,7 +132,7 @@ class FolderMoveOut(Schema):
 
 
 class PlacementChangeIn(RequestBody):
-    records: list[resolve.RecordRef] = Field(
+    entities: list[resolve.RecordRef] = Field(
         min_length=1,
         max_length=folders.MAX_BATCH,
         description="Record IDs or HRIDs in this project.",
@@ -155,13 +155,13 @@ class PlacementChangeIn(RequestBody):
             raise ValueError(
                 "Filing a record in one folder only takes a destination, not a source."
             )
-        if len(set(self.records)) != len(self.records):
+        if len(set(self.entities)) != len(self.entities):
             raise ValueError("Each record may appear once.")
         return self
 
 
 class PlacementChangeOut(Schema):
-    records: list[UUID] = Field(description="The IDs of records whose placements changed.")
+    entities: list[UUID] = Field(description="The IDs of records whose placements changed.")
 
 
 #: Folders sort by their names as words; records by HRID, in its byte order (ADR 0103). Each
@@ -200,7 +200,7 @@ def list_folder_contents(
         )
         records = records.filter(type__in=names)
     queries: list[QuerySet[Any]] = []
-    if params.kind != "record":
+    if params.kind != "entity":
         queries.append(
             children.annotate(
                 item_kind=Value(0),
@@ -251,7 +251,7 @@ def list_folder_contents(
             }
             items.append(
                 {
-                    "kind": "record",
+                    "kind": "entity",
                     "id": record.pk,
                     "type": record.type,
                     "hrid": record.hrid,
@@ -338,16 +338,16 @@ def change_folder_placements(
     """
     user = caller(request)
     found = project(user, project_id, Action.PROJECT_EDIT)
-    ids = resolve.record_ids(user, payload.records, project_id)
+    ids = resolve.record_ids(user, payload.entities, project_id)
     changed = folders.change_placements(
         user,
         found,
-        [ids[r] for r in payload.records],
+        [ids[r] for r in payload.entities],
         payload.from_folder,
         payload.to_folder,
         only=payload.only,
     )
-    return {"records": changed}
+    return {"entities": changed}
 
 
 @router.delete(
@@ -376,8 +376,8 @@ def delete_folder(
     response=Page[FolderMembership],
     summary="List the record's folder breadcrumbs",
 )
-def list_record_folders(
-    request: HttpRequest, ref: str, params: Query[FolderRecordParams]
+def list_entity_folders(
+    request: HttpRequest, ref: str, params: Query[FolderEntityParams]
 ) -> dict[str, Any]:
     """One path for each placement in the caller's readable projects. The project query
     parameter resolves a record with an ambiguous HRID, and all its readable paths are returned.

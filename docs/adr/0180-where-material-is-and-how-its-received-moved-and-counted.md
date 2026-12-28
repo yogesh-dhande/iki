@@ -401,7 +401,7 @@ then put away with its scan.
 
 For Move and check-in, one scan can identify a tube across the whole selection.
 Send `POST /api/v1/storage/scan/resolve` with `scope: "confirmation"`, the scanned
-`code` and up to 500 selected record UUIDs or HRIDs in `records`. Omit `record`
+`code` and up to 500 selected record UUIDs or HRIDs in `entities`. Omit `entity`
 for this form. The resolver checks all selected source boxes. When a selected
 tube has no source box, it checks the readable inventory. A unique result
 identifies the selected tube by UUID. Readable collisions return candidates.

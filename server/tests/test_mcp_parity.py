@@ -122,7 +122,6 @@ async def test_list_tools_accept_the_query_parameters_of_their_rest_operation() 
     }
     # The project catalogue is the one an agent uses for calculations.
     mirrors = {"project_calculations": "list_calculations", "list_types": "list_entity_types"}
-    names = {("list_folder_contents", "type"): "types", ("list_notebook_entries", "q"): "query"}
     for url, methods in api.get_openapi_schema()["paths"].items():
         get = methods.get("get")
         if not get or get["operationId"] == "list_calculations":
@@ -134,4 +133,4 @@ async def test_list_tools_accept_the_query_parameters_of_their_rest_operation() 
         for param in get.get("parameters", []):
             if param["in"] == "query":
                 key = param["name"]
-                assert names.get((tool, key), key) in listed[tool], (tool, url, key)
+                assert key in listed[tool], (tool, url, key)

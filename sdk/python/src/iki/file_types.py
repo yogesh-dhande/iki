@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any, Literal, TypedDict
 
-from iki.schema import FileDetailOut, PageHoldingRecordOut, PageSampleOut, PageUsingRunOut
+from iki.schema import FileDetailOut, PageHoldingEntityOut, PageSampleOut, PageUsingRunOut
 
 type FileSort = Literal["-created_at", "created_at", "name", "-name", "-acquired_at", "acquired_at"]
 
@@ -28,5 +28,5 @@ class FileWithUses(FileDetailOut):
     """File metadata with independently paged samples, record revisions and runs."""
 
     samples: PageSampleOut
-    records: PageHoldingRecordOut
+    entities: PageHoldingEntityOut
     runs: PageUsingRunOut

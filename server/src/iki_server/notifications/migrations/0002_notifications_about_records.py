@@ -17,7 +17,7 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.CreateModel(
-            name="NotificationRecord",
+            name="NotificationEntity",
             fields=[
                 (
                     "id",
@@ -27,7 +27,7 @@ class Migration(migrations.Migration):
                 ),
             ],
             options={
-                "db_table": "iki_notification_record",
+                "db_table": "iki_notification_entity",
             },
         ),
         migrations.CreateModel(
@@ -128,7 +128,7 @@ class Migration(migrations.Migration):
             ),
         ),
         migrations.AddField(
-            model_name="notificationrecord",
+            model_name="notificationentity",
             name="entity",
             field=models.ForeignKey(
                 on_delete=django.db.models.deletion.CASCADE,
@@ -137,11 +137,11 @@ class Migration(migrations.Migration):
             ),
         ),
         migrations.AddField(
-            model_name="notificationrecord",
+            model_name="notificationentity",
             name="notification",
             field=models.ForeignKey(
                 on_delete=django.db.models.deletion.CASCADE,
-                related_name="records",
+                related_name="entities",
                 to="iki_notifications.notification",
             ),
         ),
@@ -188,9 +188,9 @@ class Migration(migrations.Migration):
             name="user",
         ),
         migrations.AddConstraint(
-            model_name="notificationrecord",
+            model_name="notificationentity",
             constraint=models.UniqueConstraint(
-                fields=("notification", "entity"), name="iki_notification_record_once"
+                fields=("notification", "entity"), name="iki_notification_entity_once"
             ),
         ),
         migrations.AddConstraint(

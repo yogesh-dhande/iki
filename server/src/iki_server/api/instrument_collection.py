@@ -56,7 +56,7 @@ class CollectionWorkerRef(Schema):
     name: str
 
 
-class LinkedRecordOut(Schema):
+class LinkedEntityOut(Schema):
     """A record a collected file is (or would be) linked to."""
 
     id: UUID
@@ -170,13 +170,13 @@ class CollectionRuleToApproveOut(CollectionRuleOut):
 class CollectionLinkOut(Schema):
     run_id: UUID | None
     entity_id: UUID | None
-    record: LinkedRecordOut | None = None
+    entity: LinkedEntityOut | None = None
     run: LinkedRunOut | None = None
     created_at: datetime
 
     @staticmethod
-    def resolve_record(link: CollectionLink) -> Entity | None:
-        return getattr(link, "linked_record", None)
+    def resolve_entity(link: CollectionLink) -> Entity | None:
+        return getattr(link, "linked_entity", None)
 
     @staticmethod
     def resolve_run(link: CollectionLink) -> dict[str, Any] | None:
@@ -263,7 +263,7 @@ def _with_links(items: list[Collection]) -> list[Collection]:
     links = [item.link for item in items if getattr(item, "link", None) is not None]
     records, runs = _linked(links)
     for link in links:
-        link.linked_record = records.get(link.entity_id) if link.entity_id else None  # type: ignore[attr-defined]
+        link.linked_entity = records.get(link.entity_id) if link.entity_id else None  # type: ignore[attr-defined]
         link.linked_run = runs.get(link.run_id) if link.run_id else None  # type: ignore[attr-defined]
     return items
 
@@ -538,12 +538,12 @@ class CollectionPreviewEntryOut(Schema):
     acquisition: str
     entity_id: UUID | None
     run_id: UUID | None
-    record: LinkedRecordOut | None = Field(None, description="The record it would link to.")
+    entity: LinkedEntityOut | None = Field(None, description="The record it would link to.")
     run: LinkedRunOut | None = Field(None, description="The run it would link to.")
 
     @staticmethod
-    def resolve_record(entry: CollectionPreviewEntry) -> Entity | None:
-        return getattr(entry, "linked_record", None)
+    def resolve_entity(entry: CollectionPreviewEntry) -> Entity | None:
+        return getattr(entry, "linked_entity", None)
 
     @staticmethod
     def resolve_run(entry: CollectionPreviewEntry) -> dict[str, Any] | None:
@@ -611,7 +611,7 @@ def list_collection_preview(
     listed = page(rows, params)
     records, runs = _linked(listed["items"])
     for entry in listed["items"]:
-        entry.linked_record = records.get(entry.entity_id) if entry.entity_id else None
+        entry.linked_entity = records.get(entry.entity_id) if entry.entity_id else None
         entry.linked_run = runs.get(entry.run_id) if entry.run_id else None
     return {
         **listed,

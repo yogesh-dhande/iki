@@ -282,7 +282,7 @@ def _calculate_row(
             if value is None:
                 raise CalculationError(
                     f"The referenced record has no value for {field}.",
-                    WorkingProblemKind.MISSING_RECORD_VALUE,
+                    WorkingProblemKind.MISSING_ENTITY_VALUE,
                 )
             if type(value) not in (int, float, Decimal):
                 raise CalculationError(f"The referenced record’s {field} value is not a number.")

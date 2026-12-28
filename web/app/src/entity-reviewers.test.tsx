@@ -403,7 +403,7 @@ describe("submitting it for review", () => {
       id: "00000000-0000-7000-8000-00000000e7b1",
       status: "started",
       message: "",
-      record: RECORD_ID,
+      entity: RECORD_ID,
       hrid: "PUR-000007",
       field: "review",
       field_label: "Review",

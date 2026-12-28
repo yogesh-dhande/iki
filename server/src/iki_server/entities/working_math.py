@@ -21,7 +21,7 @@ class WorkingProblemKind(StrEnum):
     """Stable preview problem kinds for the notebook editor."""
 
     NEEDS_INPUT = "needs_input"
-    MISSING_RECORD_VALUE = "missing_record_value"
+    MISSING_ENTITY_VALUE = "missing_entity_value"
     BAD_FORMULA = "bad_formula"
     CALCULATION_FAULT = "calculation_fault"
 

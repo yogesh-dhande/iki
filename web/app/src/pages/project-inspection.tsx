@@ -167,7 +167,7 @@ function PackForm({ project }: { project: Project }) {
       {
         kind: "pack",
         linked: one && linked,
-        records: picked.map((r) => ({ record: r.id })),
+        entities: picked.map((r) => ({ entity: r.id })),
         reason: reason.trim(),
       },
       {
@@ -197,7 +197,7 @@ function PackForm({ project }: { project: Project }) {
           textOf={recordText}
           render={recordOption}
           emptyText={noneMatch}
-          error={form.errors["records"]}
+          error={form.errors["entities"]}
           help="Type its ID or name, such as a lot, an entry or a result, then add it. Each goes in at its current revision."
         />
         <div className="actions">
@@ -429,7 +429,7 @@ function Summary({ made }: { made: Inspection }) {
   );
 }
 
-function RecordLink({ record }: { record: Schemas["InspectionRecordOut"] }) {
+function RecordLink({ record }: { record: Schemas["InspectionEntityOut"] }) {
   return (
     <>
       <Link
@@ -473,7 +473,7 @@ function Completeness({ result }: { result: Schemas["InspectionResult"] }) {
       )}
       <p className="muted">
         It holds {plural(result.copies, "readable copy", "readable copies")} of{" "}
-        {plural(result.records, "record", "records")}.
+        {plural(result.entities, "record", "records")}.
       </p>
     </section>
   );

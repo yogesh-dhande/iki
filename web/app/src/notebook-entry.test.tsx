@@ -345,9 +345,9 @@ describe("a notebook entry's page", () => {
       });
       answer(`GET /api/v1/files/${file}/runs`, page([]));
       answer(
-        `GET /api/v1/notebook-entries/${ENTRY_ID}/file-blocks/${B1}/records`,
+        `GET /api/v1/notebook-entries/${ENTRY_ID}/file-blocks/${B1}/entities`,
         page([
-          { record_id: B2, hrid: "PRT-000001", type: "acme/protein.Protein", record_revision: 2 },
+          { entity_id: B2, hrid: "PRT-000001", type: "acme/protein.Protein", entity_revision: 2 },
         ]),
       );
       answer(
@@ -374,7 +374,7 @@ describe("a notebook entry's page", () => {
   );
 
   it("shows the exact template edition used even when it is no longer in the library", async () => {
-    const pin = { record_id: TEMPLATE_ID, record_revision: 4 };
+    const pin = { entity_id: TEMPLATE_ID, entity_revision: 4 };
     onEntry({
       values: { title: "HEK293 transfection, pIKI-12", body: BODY, started_from_template: [pin] },
     });
@@ -408,7 +408,7 @@ describe("a notebook entry's page", () => {
   });
 
   it("says when, by whom and why its template's latest edition was retired", async () => {
-    const pin = { record_id: TEMPLATE_ID, record_revision: 2 };
+    const pin = { entity_id: TEMPLATE_ID, entity_revision: 2 };
     onEntry({
       values: {
         title: "PKA-P3-B Kemptide kinetics, ADP-Glo plate 1",
@@ -456,7 +456,7 @@ describe("a notebook entry's page", () => {
       values: {
         title: "HEK293 transfection, pIKI-12",
         body: BODY,
-        started_from_template: [{ record_id: TEMPLATE, record_revision: 2 }],
+        started_from_template: [{ entity_id: TEMPLATE, entity_revision: 2 }],
       },
       refs: {
         [TEMPLATE]: {
@@ -797,7 +797,7 @@ describe("a notebook entry's page", () => {
           id: "00000000-0000-7000-8000-00000000eba1",
           manifestation:
             "Signed by Rosalind Franklin on 2026-11-30 at 12:00:00 UTC. Meaning: Authorship.",
-          record: ENTRY_ID,
+          entity: ENTRY_ID,
           hrid: "NBK-000001",
           revision: 3,
           entry_revision: null,
@@ -841,7 +841,7 @@ describe("a notebook entry's page", () => {
             {
               name: "notebook_children",
               label: "Child entries",
-              records: [{ hrid: "NBK-000002", revision: 4, type: "iki/core.NotebookEntry" }],
+              entities: [{ hrid: "NBK-000002", revision: 4, type: "iki/core.NotebookEntry" }],
               unseen: 0,
             },
           ],
@@ -978,7 +978,7 @@ describe("a notebook entry's page", () => {
     const body: ServerBlock[] = [
       { block_id: "e1", kind: "step", instruction: "Count with trypan blue", required: true },
     ];
-    const version = { record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 };
+    const version = { entity_id: "00000000-0000-7000-8000-0000000000c1", entity_revision: 4 };
     onEntry({
       values: { title: "HEK293 transfection, pIKI-12", body, protocol_version: [version] },
     });
@@ -989,7 +989,7 @@ describe("a notebook entry's page", () => {
       id: ENTRY_ID,
       revision: 3,
       protocol: {
-        id: version.record_id,
+        id: version.entity_id,
         hrid: "NBP-000001",
         version: "2",
         revision: 4,
@@ -1502,7 +1502,7 @@ function searching(call: Sent) {
           },
         ]
       : [],
-    searched_records: Boolean(q),
+    searched_entities: Boolean(q),
     recent: [BUFFER],
     projects_readable: 1,
   };
@@ -1714,7 +1714,7 @@ describe("records in an entry", () => {
       const said = body?.some((b) => b.kind === "prose" && b.prose.some((s) => s.mention));
       expect(call.query.get("draft")).toBe("true");
       return page(
-        said ? [{ block_id: B2, kind: "mention", record_id: LYSATE_ID, target: LYSATE_NOW }] : [],
+        said ? [{ block_id: B2, kind: "mention", entity_id: LYSATE_ID, target: LYSATE_NOW }] : [],
       );
     });
     const { user } = await renderApp("/entities/NBK-000001/");
@@ -1944,8 +1944,8 @@ describe("records in an entry", () => {
     expect(block).toHaveTextContent("HEK293 lysate");
     await waitFor(() => {
       const body = (calls("PUT", DRAFT).at(-1)?.body as { body: ServerBlock[] } | undefined)?.body;
-      expect(body?.filter((b) => b.kind === "record")).toEqual([
-        { kind: "record", record_id: LYSATE_ID },
+      expect(body?.filter((b) => b.kind === "entity")).toEqual([
+        { kind: "entity", entity_id: LYSATE_ID },
       ]);
     });
   });
@@ -1968,19 +1968,19 @@ describe("records in an entry", () => {
               { text: "@", mention: HIDDEN_ID },
             ],
           },
-          { block_id: BLOCK, kind: "record", record_id: LYSATE_ID, record_revision: 2 },
+          { block_id: BLOCK, kind: "entity", entity_id: LYSATE_ID, entity_revision: 2 },
         ],
       }),
     );
     answer(
       `GET ${REFERENCES}`,
       page([
-        { block_id: TEXT, kind: "mention", record_id: LYSATE_ID, target: LYSATE_NOW },
-        { block_id: TEXT, kind: "mention", record_id: HIDDEN_ID, target: null },
+        { block_id: TEXT, kind: "mention", entity_id: LYSATE_ID, target: LYSATE_NOW },
+        { block_id: TEXT, kind: "mention", entity_id: HIDDEN_ID, target: null },
         {
           block_id: BLOCK,
-          kind: "record",
-          record_id: LYSATE_ID,
+          kind: "entity",
+          entity_id: LYSATE_ID,
           target: { ...LYSATE_NOW, revision: 2, pinned: true, newer_version_available: true },
         },
       ]),

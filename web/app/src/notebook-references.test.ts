@@ -49,7 +49,7 @@ function answer(q: string, results: SearchResult[], recent: SearchResult[] = [])
           },
         ]
       : [],
-    searched_records: true,
+    searched_entities: true,
     recent,
     projects_readable: 2,
   };
@@ -160,14 +160,14 @@ describe("an entry's references", () => {
     newer_version_available: true,
   };
   const found: Reference[] = [
-    { block_id: BLOCK, kind: "record", record_id: SAMPLE, target: pinned },
+    { block_id: BLOCK, kind: "entity", entity_id: SAMPLE, target: pinned },
     {
       block_id: TEXT,
       kind: "mention",
-      record_id: SAMPLE,
+      entity_id: SAMPLE,
       target: { ...pinned, revision: 3, pinned: false, newer_version_available: false },
     },
-    { block_id: TEXT, kind: "mention", record_id: HIDDEN, target: null },
+    { block_id: TEXT, kind: "mention", entity_id: HIDDEN, target: null },
   ];
 
   it("keeps a record block's pin, and reads a mention as its target is now", () => {
@@ -210,7 +210,7 @@ describe("an entry's references", () => {
   it("reads references only for a document that has them", () => {
     expect(hasReferences([{ kind: "prose", prose: [{ text: "Plain" }] }])).toBe(false);
     expect(hasReferences([{ kind: "prose", prose: [{ text: "@", mention: SAMPLE }] }])).toBe(true);
-    expect(hasReferences([{ kind: "record" }])).toBe(true);
+    expect(hasReferences([{ kind: "entity" }])).toBe(true);
   });
 
   it("links a target to its page: a record, a run or a file", () => {

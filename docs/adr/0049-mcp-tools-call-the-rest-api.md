@@ -53,7 +53,7 @@ everything else, has no lifespan hook.
 - **Tools say what they do.**
   - Read-only: `whoami`, `list_projects`, `list_entity_types`,
     `describe_entity_type`, `search_entities`, `get_entity` (with
-    provenance), `get_entity_history`, `get_lineage`, `list_actions`,
+    provenance), `list_entity_revisions`, `list_upstream`, `list_actions`,
     `describe_action`, `list_runs`, `get_run` and `get_run_log`.
   - Adding: `create_entity`.
   - Changing, marked destructive so clients ask first: `update_entity` and

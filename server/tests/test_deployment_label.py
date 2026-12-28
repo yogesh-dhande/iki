@@ -129,7 +129,7 @@ def test_an_import_keeps_and_shows_the_whole_label(
     assert happened_at(api, prep) == {long_label}
 
     # The readable copy has every character of it, however its lines break.
-    exporter, url = start(world, [{"record": str(prep.pk)}], "copy")
+    exporter, url = start(world, [{"entity": str(prep.pk)}], "copy")
     copy, _ = download(exporter, url)
     text = "".join(page.extract_text() for page in PdfReader(io.BytesIO(copy)).pages)
     assert "".join(f"At {long_label} (imported)".split()) in "".join(text.split())

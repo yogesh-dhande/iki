@@ -90,7 +90,7 @@ def test_the_trail_csv_holds_what_happened_before_it_came_here(
     opened = there[0]
     assert (opened["Who"], opened["Email"]) == ("Maria Chen", "maria.chen@lab-a.example")
     assert opened["Project"] == world.project.name
-    assert '"anchor": "record"' in opened["After"]
+    assert '"anchor": "entity"' in opened["After"]
     assert {r["Source deployment"] for r in rows[:revisions]} == {SOURCE}
     assert {r["Bundle import"] for r in rows} == {""}
     viewer = Api(world.browser("viewer"))

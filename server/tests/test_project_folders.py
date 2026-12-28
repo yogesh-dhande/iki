@@ -58,9 +58,9 @@ def place(
         response(
             api.post(
                 prefix(project) + "/folder-placements",
-                {"records": records, "from_folder": source, "to_folder": destination},
+                {"entities": records, "from_folder": source, "to_folder": destination},
             )
-        )["records"]
+        )["entities"]
     )
 
 
@@ -95,7 +95,7 @@ def test_folders_keep_their_name_order_beside_records_in_hrid_order(
     # Sorted by when they changed, the records come newest first.
     if sort == "-updated_at":
         hrid_order.reverse()
-    assert contents(viewer, project, kind="record", sort=sort) == hrid_order
+    assert contents(viewer, project, kind="entity", sort=sort) == hrid_order
     assert contents(viewer, project, sort=sort) == [*folders_alone, *hrid_order]
     paged, cursor = [], None
     while True:
@@ -134,7 +134,7 @@ def test_contents_sort_page_and_filter_without_creating_entity_rows(world: World
     assert contents(viewer, project, kind="folder", sort="name") == [a, b]
     assert contents(viewer, project, kind="folder", sort="-created_at") == [a, b]
     assert contents(viewer, project, type="iki/core.Sequence") == [b, a, sequence["id"]]
-    assert contents(viewer, project, kind="record", type="iki/core.Sequence", exact_type=True) == []
+    assert contents(viewer, project, kind="entity", type="iki/core.Sequence", exact_type=True) == []
     assert contents(viewer, project, type="iki/core.SomeRemovedType") == [b, a]
     cursor: str | None = None
     paged = []
@@ -183,7 +183,7 @@ def test_records_say_when_they_changed_and_sort_last_changed_first(world: World)
         cursor = found["next_cursor"]
     assert paged == [folder, newer["id"], older["id"]] and cursor is None
     row = response(
-        editor.get(prefix(project) + "/folder-contents", kind="record", sort="-updated_at")
+        editor.get(prefix(project) + "/folder-contents", kind="entity", sort="-updated_at")
     )["items"][1]
     assert (row["id"], row["locked"], row["updated_at"]) == (
         older["id"],
@@ -204,8 +204,8 @@ def test_filing_in_one_folder_only_moves_each_record_from_wherever_it_was(world:
     place(editor, project, [done], None, final)
     route = prefix(project) + "/folder-placements"
     name = response(editor.get(f"/entities/{twice}"))["hrid"]
-    body = {"records": [name, there, unfiled, done], "from_folder": None, "to_folder": final}
-    assert response(editor.post(route, {**body, "only": True}))["records"] == [
+    body = {"entities": [name, there, unfiled, done], "from_folder": None, "to_folder": final}
+    assert response(editor.post(route, {**body, "only": True}))["entities"] == [
         twice,
         there,
         unfiled,
@@ -222,11 +222,11 @@ def test_filing_in_one_folder_only_moves_each_record_from_wherever_it_was(world:
     first, second = sorted([elisa, western])
     names = {elisa: "ELISA", western: "Western"}
     assert trail[twice] == [
-        ("folder.record_moved", [names[first]], ["Final"]),
-        ("folder.record_moved", [names[second]], ["Final"]),
+        ("folder.entity_moved", [names[first]], ["Final"]),
+        ("folder.entity_moved", [names[second]], ["Final"]),
     ]
-    assert trail[there][-1] == ("folder.record_removed", ["ELISA"], [])
-    assert trail[unfiled] == [("folder.record_added", [], ["Final"])]
+    assert trail[there][-1] == ("folder.entity_removed", ["ELISA"], [])
+    assert trail[unfiled] == [("folder.entity_added", [], ["Final"])]
     problem(
         editor.post(route, {**body, "from_folder": elisa, "only": True}), 422, "validation_failed"
     )
@@ -276,7 +276,7 @@ def test_a_record_made_in_a_folder_is_filed_there_at_its_first_revision(world: W
     assert contents(editor, project, round_two) == [filed["id"]]
     assert membership_paths(editor, filed["id"]) == {round_two: ["Cloning", "Round 2 minipreps"]}
     assert entry["id"] not in contents(editor, project, round_two)
-    assert AuditEvent.objects.filter(action="folder.record_added", target_id=filed["id"]).exists()
+    assert AuditEvent.objects.filter(action="folder.entity_added", target_id=filed["id"]).exists()
 
     # A folder of another project: refused, and nothing is made.
     other = Project.objects.create(team=world.team, name="Other")
@@ -345,7 +345,7 @@ def test_placements_follow_project_membership_and_readability(world: World) -> N
 
     denied = editor.post(
         prefix(other) + "/folder-placements",
-        {"records": [visible["id"], target["id"]], "from_folder": other_folder, "to_folder": None},
+        {"entities": [visible["id"], target["id"]], "from_folder": other_folder, "to_folder": None},
     )
     problem(denied, 404, "not_found")
     assert contents(editor, other, other_folder) == [visible["id"], private_view["id"]]
@@ -359,7 +359,7 @@ def test_placements_follow_project_membership_and_readability(world: World) -> N
         folder_id=other_folder, membership__entity_id=visible["id"]
     ).exists()
     assert AuditEvent.objects.filter(
-        target_id=visible["id"], project=other, action="folder.record_removed"
+        target_id=visible["id"], project=other, action="folder.entity_removed"
     ).exists()
 
 
@@ -391,7 +391,7 @@ def test_folder_tree_rejects_cycles_and_cross_project_edges(world: World) -> Non
     problem(
         editor.post(
             prefix(project) + "/folder-placements",
-            {"records": [note["id"]], "from_folder": None, "to_folder": away},
+            {"entities": [note["id"]], "from_folder": None, "to_folder": away},
         ),
         404,
         "not_found",
@@ -468,7 +468,7 @@ def test_delete_moves_up_or_drops_references_and_never_deletes_records(world: Wo
     ) == sorted([a, b, c])
     assert (
         AuditEvent.objects.filter(
-            action="folder.record_removed", target_id=other, project=project
+            action="folder.entity_removed", target_id=other, project=project
         ).count()
         == 2
     )
@@ -535,11 +535,11 @@ def test_moving_signed_and_locked_records_keeps_history_files_and_signatures(wor
     events = editor.every(f"/entities/{note}/organization-events")
     assert [e["action"] for e in events] == [
         "folder.path_changed",
-        "folder.record_removed",
-        "folder.record_moved",
-        "folder.record_added",
-        "folder.record_added",
-        "folder.record_added",
+        "folder.entity_removed",
+        "folder.entity_moved",
+        "folder.entity_added",
+        "folder.entity_added",
+        "folder.entity_added",
     ]
     assert all(e["actor_id"] == str(world.users["editor"].pk) and e["occurred_at"] for e in events)
     assert events[0]["before"] == [{"id": b, "name": "New"}]
@@ -574,7 +574,9 @@ def test_missing_source_refuses_the_entire_move_and_noop_input_is_invalid(world:
     place(editor, project, [one], None, a)
     path = prefix(project) + "/folder-placements"
     problem(
-        editor.post(path, {"records": [one, two], "from_folder": a, "to_folder": b}), 409, "refused"
+        editor.post(path, {"entities": [one, two], "from_folder": a, "to_folder": b}),
+        409,
+        "refused",
     )
     assert contents(editor, project, a) == [one]
     assert contents(editor, project, b) == []
@@ -585,7 +587,7 @@ def test_missing_source_refuses_the_entire_move_and_noop_input_is_invalid(world:
         ([str(uuid4())], None, b),
     ):
         request = editor.post(
-            path, {"records": records, "from_folder": source, "to_folder": destination}
+            path, {"entities": records, "from_folder": source, "to_folder": destination}
         )
         if records[0] == one:
             problem(request, 422, "validation_failed")

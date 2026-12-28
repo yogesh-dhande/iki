@@ -305,14 +305,14 @@ function Records({ entry }: { entry: Entry }) {
       <h2 className="section-title" id="entry-records-title">
         Records you can read
       </h2>
-      {entry.records.length === 0 ? (
+      {entry.entities.length === 0 ? (
         <p className="muted">
           None of your projects has a record of it. As a registrar, you see the entry, not projects’
           records.
         </p>
       ) : (
         <ul className="rows">
-          {entry.records.map((r) => (
+          {entry.entities.map((r) => (
             <li className="row" key={r.id}>
               <div className="row-main">
                 <Link
@@ -347,7 +347,7 @@ function AddToProject({ entry }: { entry: Entry }) {
   const target = choices.find((p) => p.id === picked) ?? choices[0];
   const add = useApiMutation(async () =>
     unwrap(
-      await iki.POST("/api/v1/entries/{ref}/records", {
+      await iki.POST("/api/v1/entries/{ref}/entities", {
         params: { path: { ref: entry.id } },
         body: { project: target?.id ?? "", values: {}, reason: reason.trim() },
       }),
@@ -965,7 +965,7 @@ function EntryHistory({ entry, type }: { entry: Entry; type: EntityType | undefi
             entry={entry.id}
             revision={r}
             type={type}
-            projects={entry.records.map((record) => record.project)}
+            projects={entry.entities.map((record) => record.project)}
           />
         ))}
       </ul>

@@ -253,7 +253,7 @@ def test_receipt_history_preserves_the_input_and_matching_path_without_relabelli
         ("  SUPPLIER\t", "label", "vendor"),
         (specimen["hrid"].lower(), "label", "hrid"),
         (specimen["hrid"], "iki_id", "iki_id"),
-        (f" /entities/{specimen['id']}/ ", "label", "record_link"),
+        (f" /entities/{specimen['id']}/ ", "label", "entity_link"),
         (canonical, "label", "record_code"),
     ]
     for code, mode, expected in scans:

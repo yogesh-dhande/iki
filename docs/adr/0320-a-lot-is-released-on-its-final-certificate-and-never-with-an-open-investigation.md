@@ -87,7 +87,7 @@ One that no longer holds flags the record. The flag is a `GuardLapse` saying whi
 its message, and which records' changes found it. It's shown on the record page beside
 its holds, in `EntityOut.lapses` and through MCP's `get_entity`. It's audited
 (`entity.guard_lapsed`), and the people holding a lab role that sets the state are told
-(`records.guard_lapsed`). It clears when the guard holds again, or when the record leaves
+(`entities.guard_lapsed`). It clears when the guard holds again, or when the record leaves
 the state (`entity.guard_holds`). The lot stays released: a flag tells QA, and QA decides
 what to do with the lot.
 
@@ -207,7 +207,7 @@ requires of a lot, and a lab that doesn't test lots for release never sees those
   `description`), `referrers` and its members' fields, `standing`, an extension's
   `guards`, `EntityOut.lapses` (`LapseOut`), `GuardOut.standing` and `added_by`, the
   audit actions `entity.guard_lapsed` and `entity.guard_holds`, the notification kind
-  `records.guard_lapsed`, and the validator's codes `referred-by-name-taken`,
+  `entities.guard_lapsed`, and the validator's codes `referred-by-name-taken`,
   `referred-by-not-a-reference`, `referred-by-revision`, `referrers-undeclared`,
   `standing-without-referrers`, `standing-reads-change`, `extension-guard-field`,
   `extension-guard-state` and `extension-guard-name-taken`.

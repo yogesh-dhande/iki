@@ -84,7 +84,7 @@ def made_by(world: World, title: str, record: Entity) -> Any:
         entity_id=making.pk, block_id=uuid4(), key=uuid4(), completed_at=None
     )
     NotebookCaptureRow.objects.create(
-        capture=capture, row_id=uuid4(), edit=1, record_id=record.pk, revision=1
+        capture=capture, row_id=uuid4(), edit=1, entity_id=record.pk, revision=1
     )
     return making
 

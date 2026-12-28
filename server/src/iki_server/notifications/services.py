@@ -27,7 +27,7 @@ from iki_server.notifications.kinds import Audience, Kind
 from iki_server.notifications.models import (
     Delivery,
     Notification,
-    NotificationRecord,
+    NotificationEntity,
     NotificationSetting,
 )
 from iki_server.org import permissions
@@ -204,8 +204,8 @@ def told(
             agent=agent,
         )
         if about or naming:
-            NotificationRecord.objects.bulk_create(
-                NotificationRecord(notification=notification, entity=e)
+            NotificationEntity.objects.bulk_create(
+                NotificationEntity(notification=notification, entity=e)
                 for e in {e.pk: e for e in [*about, *naming]}.values()
             )
         if delivery == Delivery.EMAIL and email_enabled():
@@ -247,7 +247,7 @@ def _join(
     if open_one is None:
         return None
     have = set(
-        NotificationRecord.objects.filter(notification=open_one).values_list("entity", flat=True)
+        NotificationEntity.objects.filter(notification=open_one).values_list("entity", flat=True)
     )
     new = [e for e in {e.pk: e for e in about}.values() if e.pk not in have]
     named = [
@@ -257,8 +257,8 @@ def _join(
     ]
     if not new and not named:
         return Told(open_one, UNCHANGED)  # told of these already
-    NotificationRecord.objects.bulk_create(
-        NotificationRecord(notification=open_one, entity=e) for e in [*new, *named]
+    NotificationEntity.objects.bulk_create(
+        NotificationEntity(notification=open_one, entity=e) for e in [*new, *named]
     )
     if new:
         open_one.count = (open_one.count if have else 0) + len(new)
@@ -326,7 +326,7 @@ def records_of(
         return {}
     readable = access.visible(user).filter(pk=OuterRef("entity"))
     rows = (
-        NotificationRecord.objects.filter(notification__in=ids)
+        NotificationEntity.objects.filter(notification__in=ids)
         .filter(Exists(readable))
         .order_by("notification", "id")
         .values_list("notification", "entity")

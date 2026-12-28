@@ -27,7 +27,7 @@ async def test_a_tool_without_a_row_or_a_row_without_a_tool_is_refused(
     server = tools.build()
     rows = dict(catalogue.entries())
     del rows["whoami"]
-    rows["get_me"] = Entry("get_me", "records")
+    rows["get_me"] = Entry("get_me", "entities")
     monkeypatch.setattr(catalogue, "entries", lambda: rows)
     with pytest.raises(RuntimeError) as refused:
         await server.check()
@@ -40,25 +40,25 @@ async def test_a_tool_without_a_row_or_a_row_without_a_tool_is_refused(
 async def test_the_default_areas_keep_the_catalogue_small() -> None:
     every = await tools.build().every_tool()
     default = [t for t in every if catalogue.entries()[t.name].area in catalogue.defaults()]
-    assert catalogue.defaults() == {"records", "runs"}
+    assert catalogue.defaults() == {"entities", "runs"}
     # VS Code, for one, refuses more than 128 tools in a request.
     assert len(default) <= 60 < len(every)
     assert "list_tool_areas" in {t.name for t in default}
 
 
 def test_an_address_lists_the_default_areas_and_those_it_names() -> None:
-    assert catalogue.parse([]) == {"records", "runs"}
+    assert catalogue.parse([]) == {"entities", "runs"}
     assert catalogue.parse(["notebooks, review", "runs"]) == {
-        "records",
+        "entities",
         "runs",
         "notebooks",
         "review",
     }
     assert catalogue.parse(["all"]) == set(catalogue.areas())
-    with pytest.raises(ValueError, match=r"no tool area notebook, sample\. Its areas are records"):
+    with pytest.raises(ValueError, match=r"no tool area notebook, sample\. Its areas are entities"):
         catalogue.parse(["notebook,sample"])
-    assert catalogue.query({"records", "runs"}) == ""
-    assert catalogue.query({"review", "records", "notebooks"}) == "?areas=notebooks,review"
+    assert catalogue.query({"entities", "runs"}) == ""
+    assert catalogue.query({"review", "entities", "notebooks"}) == "?areas=notebooks,review"
     assert catalogue.query(catalogue.areas()) == "?areas=all"
 
 
@@ -123,11 +123,11 @@ async def test_each_tool_goes_only_after_its_deprecation_lasted_an_lts_line() ->
 
 
 async def test_a_deprecated_tool_carries_its_notice() -> None:
-    entry = Entry("old_search", "records", Deprecation("1.2", "search_entities", "3.0"))
+    entry = Entry("old_search", "entities", Deprecation("1.2", "search_entities", "3.0"))
     [listing] = [t for t in await tools.build().every_tool() if t.name == "search_entities"]
     marked = catalogue.mark(listing.model_copy(update={"name": "old_search"}), entry)
     assert marked.meta == {
-        "org.ikisci/area": "records",
+        "org.ikisci/area": "entities",
         "org.ikisci/deprecation": {
             "deprecated_in": "1.2",
             "use": "search_entities",
@@ -140,7 +140,7 @@ async def test_a_deprecated_tool_carries_its_notice() -> None:
         "of the first LTS line that includes its deprecation.\n\nEntities the person can read"
     )
     assert catalogue.mark(listing, catalogue.entries()["search_entities"]).meta == {
-        "org.ikisci/area": "records"
+        "org.ikisci/area": "entities"
     }
 
 

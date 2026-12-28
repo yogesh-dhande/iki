@@ -135,7 +135,7 @@ def test_a_notebook_signs_in_and_works_with_entities(
         )
     assert refused.value.status == 412
     assert iki.entities.get(made["hrid"])["values"]["name"] == "ABL1 kinase"
-    (latest, *_) = iki.entities.history(made["hrid"])
+    (latest, *_) = iki.entities.revisions(made["hrid"])
     assert latest["reason"] == "Full name"
 
     # It's recorded as the person's, done through the API with the SDK.
@@ -343,20 +343,20 @@ def test_a_notebook_finds_the_same_files_as_the_files_list_and_reads_their_uses(
     assert stating["facts"]["serial"] is None and stating["read_groups"] == []
 
     first = client.files.get(str(trace.pk), limit=1)
-    assert first["used_by"] == {"records": 2, "runs": 2}
+    assert first["used_by"] == {"entities": 2, "runs": 2}
     # The sample both runs read with it, through the newer.
     assert first["samples"] == browser.get(f"/files/{trace.pk}/samples", limit=1).json()
     (belongs,) = first["samples"]["items"]
     through = belongs["via_run"]
     assert through is not None
     assert (belongs["hrid"], through["hrid"]) == (specimen.hrid, runs[1]["hrid"])
-    next_records, next_runs = first["records"]["next_cursor"], first["runs"]["next_cursor"]
+    next_records, next_runs = first["entities"]["next_cursor"], first["runs"]["next_cursor"]
     assert next_records and next_runs
     second = client.files.get(
-        str(trace.pk), records_cursor=next_records, runs_cursor=next_runs, limit=1
+        str(trace.pk), entities_cursor=next_records, runs_cursor=next_runs, limit=1
     )
-    assert second["records"]["next_cursor"] is None and second["runs"]["next_cursor"] is None
-    records = first["records"]["items"] + second["records"]["items"]
+    assert second["entities"]["next_cursor"] is None and second["runs"]["next_cursor"] is None
+    records = first["entities"]["items"] + second["entities"]["items"]
     assert [(r["hrid"], r["spans"]) for r in records] == [
         (holders[0].hrid, [{"first": 1, "last": 1, "fields": ["structure"]}]),
         (holders[1].hrid, [{"first": 1, "last": None, "fields": ["structure"]}]),

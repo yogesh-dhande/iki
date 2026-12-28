@@ -1654,7 +1654,7 @@ def verify(signature: Signature, trusted: dict[str, str] | None = None) -> list[
         checks.append(_signed_on_check(signature, document["evidence"]))
     if entity is not None:
         if entity.type not in registry.types():
-            checks.append(proof.Check("record", False, type_not_installed(entity.type)))
+            checks.append(proof.Check("entity", False, type_not_installed(entity.type)))
             return checks
         checks.append(_record_check(signature, entity))
         if "reviewed" in document:
@@ -1766,7 +1766,7 @@ def _record_check(signature: Signature, entity: Entity) -> proof.Check:
     except (ValueError, TypeError, KeyError):
         return _changed(signature, entity, [])
     if now is not None and proof.canonical(then) == proof.canonical(now):
-        return proof.Check("record", True, _holds(signature, entity, changes))
+        return proof.Check("entity", True, _holds(signature, entity, changes))
     return _changed(signature, entity, proof.differences(then, now or {}))
 
 
@@ -1815,7 +1815,7 @@ def _imported_check(signature: Signature, entity: Entity) -> proof.Check:
                 said[:-1] + "; its entry’s values signed are bound by the signature alone, "
                 "since this registry keeps its own history of the entry."
             )
-        return proof.Check("record", True, said)
+        return proof.Check("entity", True, said)
     return _changed(signature, entity, proof.differences({"values": values, "units": units}, now))
 
 
@@ -1863,7 +1863,7 @@ def _changed(
     signature: Signature, entity: Entity, changed: list[str], why: str = ""
 ) -> proof.Check:
     return proof.Check(
-        "record",
+        "entity",
         False,
         f"{entity.hrid}’s revision {signature.revision} no longer holds what was signed"
         + (f": {why}" if why else "")

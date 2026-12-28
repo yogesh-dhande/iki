@@ -64,7 +64,7 @@ export type ProblemOf<C extends ProblemCode> = Problem extends infer P
   : never;
 
 /** A record a reassignment named that changed since it was read. */
-export type StaleRecord = Schemas["StaleRecord"];
+export type StaleEntity = Schemas["StaleEntity"];
 
 /** A lab list's option a reorder named that changed, came or went since it was read: a
  * revision is null where it wasn't, or isn't, in the list. */

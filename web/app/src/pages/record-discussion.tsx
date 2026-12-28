@@ -129,7 +129,7 @@ export function RecordDiscussion({
   const pins = [
     ...new Set(
       all
-        .filter((t) => t.anchor !== "record" && t.revision !== entity.revision)
+        .filter((t) => t.anchor !== "entity" && t.revision !== entity.revision)
         .map((t) => t.revision),
     ),
   ];
@@ -283,7 +283,7 @@ export function RecordDiscussion({
             type="button"
             className="button"
             onClick={() => {
-              setStarting({ at: { anchor: "record" } });
+              setStarting({ at: { anchor: "entity" } });
             }}
           >
             {all.length ? "Start a new thread" : "Start a discussion"}
@@ -396,7 +396,7 @@ function NewThread({
   const choices = notebook ? anchorChoices(pin.body) : [];
   const [chosen, setChosen] = useState(() => {
     const key = anchorKey(at);
-    return choices.some((c) => c.key === key) ? key : "record";
+    return choices.some((c) => c.key === key) ? key : "entity";
   });
   const choice = choices.find((c) => c.key === chosen);
   const target: Anchor = choice
@@ -405,7 +405,7 @@ function NewThread({
         ...(choice.block_id ? { block_id: choice.block_id } : {}),
         ...(choice.row_id ? { row_id: choice.row_id } : {}),
       }
-    : { anchor: "record" };
+    : { anchor: "entity" };
   const opened = useApiMutation(({ written }: { written: Written; named: readonly Picked[] }) =>
     openThread(ref, pin.revision, target, written),
   );
@@ -472,7 +472,7 @@ function NewThread({
               onClick={() => {
                 const body = bodyOf(entity.values);
                 setPin({ revision: entity.revision, body });
-                if (!anchorChoices(body).some((c) => c.key === chosen)) setChosen("record");
+                if (!anchorChoices(body).some((c) => c.key === chosen)) setChosen("entity");
               }}
             >
               Comment on revision {entity.revision} instead
@@ -499,7 +499,7 @@ function PinNote({
   currentBody: readonly ServerBlock[];
 }) {
   const movedOn = thread.current_revision !== thread.revision;
-  const anchored = thread.anchor !== "record" && thread.block_id;
+  const anchored = thread.anchor !== "entity" && thread.block_id;
   let where: string | null = null;
   if (anchored && movedOn) {
     if (!thread.current_position) {
@@ -579,7 +579,7 @@ function ThreadCard({
   const live = { ...thread, revision: thread.version };
   const revisioned = useRevisioned(live, { error: state.error, refresh: threadsKey });
   const label = anchorLabel(thread, pinnedBody);
-  const inEntry = thread.anchor !== "record" && thread.block_id && thread.current_position;
+  const inEntry = thread.anchor !== "entity" && thread.block_id && thread.current_position;
   const stateProblem = revisioned.changed
     ? changedProblem(
         isResolved

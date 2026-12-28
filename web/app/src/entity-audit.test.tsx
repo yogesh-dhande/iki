@@ -56,7 +56,7 @@ const PLS_ID = "00000000-0000-7000-8000-00000000e0a1";
 const APPROVAL: Schemas["SignatureOut"] = {
   id: "00000000-0000-7000-8000-0000000051a1",
   manifestation: "Approved by Ada Lovelace on 2026-11-19 at 16:00:00 UTC. Meaning: Approval.",
-  record: PLS_ID,
+  entity: PLS_ID,
   hrid: "PLS-000001",
   revision: 1,
   entry_revision: null,
@@ -908,7 +908,7 @@ describe("a record's overview", () => {
         earlier: false,
         later: false,
         capped: false,
-      } as unknown as Schemas["RecordLineageOut"],
+      } as unknown as Schemas["EntityLineageOut"],
       { type: ENTRY, owner_project: null },
       [entryType],
     );

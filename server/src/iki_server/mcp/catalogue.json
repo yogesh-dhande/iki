@@ -1,8 +1,8 @@
 {
-  "$comment": "Iki's MCP tools by area, and each deprecated or removed tool's dates (ADR 0398). Every tool has a row in the area a client lists it in. A deprecated tool's row says the release that deprecated it and what to use instead, and a removed tool's row also says the release it went in. From the first LTS line on, a row is never removed.",
+  "$comment": "Iki's MCP tools by area, and each deprecated or removed tool's dates (ADR 0398). Every tool has a row with its area and every REST operation it can call (ADR 0427). A deprecated tool's row says the release that deprecated it and what to use instead, and a removed tool's row also says the release it went in. From the first LTS line on, a row is never removed.",
   "areas": [
     {
-      "name": "records",
+      "name": "entities",
       "title": "Records and files",
       "default": true,
       "description": "Find, read, make and change a project's records, with their history, lineage and impact, and its files and record exports: what most work starts with."
@@ -75,173 +75,677 @@
     }
   ],
   "tools": {
-    "whoami": { "area": "records" },
-    "list_work_items": { "area": "records" },
-    "list_projects": { "area": "records" },
-    "list_lab_lists": { "area": "records" },
-    "list_lab_list_options": { "area": "records" },
-    "find_files": { "area": "records" },
-    "get_file": { "area": "records" },
-    "get_file_download_link": { "area": "records" },
-    "list_entity_types": { "area": "records" },
-    "describe_entity_type": { "area": "records" },
-    "describe_entity_type_flow": { "area": "records" },
-    "search_entities": { "area": "records" },
-    "lookup_entities": { "area": "records" },
-    "export_entities": { "area": "records" },
-    "get_entity_export": { "area": "records" },
-    "get_entity_export_download_link": { "area": "records" },
-    "get_entity": { "area": "records" },
-    "get_registry_entry": { "area": "records" },
-    "get_entity_history": { "area": "records" },
-    "get_entity_revision": { "area": "records" },
-    "get_lineage": { "area": "records" },
-    "get_impact": { "area": "records" },
-    "create_entity": { "area": "records" },
-    "update_entity": { "area": "records" },
-    "set_entity_archived": { "area": "records" },
-    "set_entity_state": { "area": "records" },
-    "check_record_sheet": { "area": "records" },
-    "save_record_sheet": { "area": "records" },
-    "parse_helm": { "area": "records" },
-    "list_tool_areas": { "area": "records" },
-    "list_file_actions": { "area": "runs" },
-    "list_actions": { "area": "runs" },
-    "describe_action": { "area": "runs" },
-    "list_calculations": { "area": "runs" },
-    "list_runs": { "area": "runs" },
-    "get_run": { "area": "runs" },
-    "get_run_log": { "area": "runs" },
-    "check_action_run": { "area": "runs" },
-    "run_action": { "area": "runs" },
-    "run_batch": { "area": "runs" },
-    "get_batch": { "area": "runs" },
-    "cancel_run": { "area": "runs" },
-    "reproduce_run": { "area": "runs" },
-    "list_workflows": { "area": "runs" },
-    "describe_workflow": { "area": "runs" },
-    "run_workflow": { "area": "runs" },
-    "list_workflow_runs": { "area": "runs" },
-    "get_workflow_run": { "area": "runs" },
-    "cancel_workflow_run": { "area": "runs" },
-    "rerun_workflow_run": { "area": "runs" },
-    "list_notebook_entries": { "area": "notebooks" },
-    "get_notebook_draft": { "area": "notebooks" },
-    "get_notebook_amendments": { "area": "notebooks" },
-    "start_notebook_amendment": { "area": "notebooks" },
-    "save_notebook_draft": { "area": "notebooks" },
-    "get_notebook_references": { "area": "notebooks" },
-    "list_notebook_mentions": { "area": "notebooks" },
-    "list_notebook_used_by": { "area": "notebooks" },
-    "preview_notebook_working_tables": { "area": "notebooks" },
-    "attach_notebook_file": { "area": "notebooks" },
-    "list_notebook_file_records": { "area": "notebooks" },
-    "list_notebook_file_versions": { "area": "notebooks" },
-    "list_notebook_file_sources": { "area": "notebooks" },
-    "get_notebook_result_columns": { "area": "notebooks" },
-    "check_notebook_result_table": { "area": "notebooks" },
-    "get_notebook_result_table": { "area": "notebooks" },
-    "submit_notebook_result_table": { "area": "notebooks" },
-    "get_notebook_result_source": { "area": "notebooks" },
-    "checkpoint_notebook": { "area": "notebooks" },
-    "list_notebook_edits": { "area": "notebooks" },
-    "get_notebook_edit": { "area": "notebooks" },
-    "list_notebook_children": { "area": "notebooks" },
-    "preview_notebook_copy": { "area": "notebooks" },
-    "start_notebook_from": { "area": "notebooks" },
-    "list_notebook_template_starters": { "area": "protocols" },
-    "list_notebook_protocols": { "area": "protocols" },
-    "create_notebook_protocol": { "area": "protocols" },
-    "get_notebook_protocol": { "area": "protocols" },
-    "edit_notebook_protocol": { "area": "protocols" },
-    "list_notebook_protocol_versions": { "area": "protocols" },
-    "create_notebook_protocol_version": { "area": "protocols" },
-    "get_notebook_protocol_version": { "area": "protocols" },
-    "edit_notebook_protocol_version": { "area": "protocols" },
-    "set_notebook_protocol_publication": { "area": "protocols" },
-    "start_notebook_from_protocol": { "area": "protocols" },
-    "get_notebook_protocol_run": { "area": "protocols" },
-    "record_notebook_protocol_step": { "area": "protocols" },
-    "finish_notebook_protocol_steps": { "area": "protocols" },
-    "list_notebook_templates": { "area": "protocols" },
-    "create_notebook_template": { "area": "protocols" },
-    "get_notebook_template": { "area": "protocols" },
-    "edit_notebook_template": { "area": "protocols" },
-    "create_notebook_template_edition": { "area": "protocols" },
-    "list_notebook_template_editions": { "area": "protocols" },
-    "list_notebook_template_revisions": { "area": "protocols" },
-    "get_notebook_template_revision": { "area": "protocols" },
-    "start_notebook_from_template": { "area": "protocols" },
-    "get_review_assignments": { "area": "review" },
-    "list_eligible_reviewers": { "area": "review" },
-    "assign_reviewer": { "area": "review" },
-    "list_my_review_assignments": { "area": "review" },
-    "list_managed_review_assignments": { "area": "review" },
-    "export_inspection": { "area": "review" },
-    "list_inspection_exports": { "area": "review" },
-    "get_inspection_export": { "area": "review" },
-    "get_inspection_export_download_link": { "area": "review" },
-    "get_signatures": { "area": "review" },
-    "verify_signature": { "area": "review" },
-    "hold_entity": { "area": "review" },
-    "lift_entity_hold": { "area": "review" },
-    "list_comment_threads": { "area": "comments" },
-    "get_comment_thread": { "area": "comments" },
-    "list_comment_messages": { "area": "comments" },
-    "list_comment_message_history": { "area": "comments" },
-    "search_comments": { "area": "comments" },
-    "list_comment_audit": { "area": "comments" },
-    "open_comment_thread": { "area": "comments" },
-    "reply_to_comment_thread": { "area": "comments" },
-    "reply_to_comment_notification": { "area": "comments" },
-    "edit_comment_message": { "area": "comments" },
-    "delete_comment_message": { "area": "comments" },
-    "set_comment_thread_state": { "area": "comments" },
-    "list_folder_contents": { "area": "folders" },
-    "create_folder": { "area": "folders" },
-    "rename_folder": { "area": "folders" },
-    "move_folders": { "area": "folders" },
-    "change_folder_placements": { "area": "folders" },
-    "delete_folder": { "area": "folders" },
-    "list_record_folders": { "area": "folders" },
-    "list_record_organization_events": { "area": "folders" },
-    "get_amount_movements": { "area": "inventory" },
-    "draw_amount": { "area": "inventory" },
-    "transfer_amount": { "area": "inventory" },
-    "adjust_amount": { "area": "inventory" },
-    "create_aliquots": { "area": "inventory" },
-    "list_services": { "area": "requests" },
-    "submit_request": { "area": "requests" },
-    "get_request": { "area": "requests" },
-    "list_collection_rules": { "area": "instruments" },
-    "get_collection_rule": { "area": "instruments" },
-    "create_collection_rule": { "area": "instruments" },
-    "update_collection_rule": { "area": "instruments" },
-    "list_collection_rule_versions": { "area": "instruments" },
-    "list_collected_files": { "area": "instruments" },
-    "list_collection_flags": { "area": "instruments" },
-    "get_file_collection": { "area": "instruments" },
-    "link_collected_file": { "area": "instruments" },
-    "control_collection_rule": { "area": "instruments" },
-    "list_collection_preview": { "area": "instruments" },
-    "list_collection_acquisitions": { "area": "instruments" },
-    "describe_apps": { "area": "apps" },
-    "check_app": { "area": "apps" },
-    "create_app": { "area": "apps" },
-    "create_view": { "area": "apps" },
-    "preview_app": { "area": "apps" },
-    "set_project_dashboard": { "area": "apps" },
-    "get_backup_health": { "area": "admin" },
-    "get_usage": { "area": "admin" },
-    "list_teams": { "area": "admin" },
-    "get_team": { "area": "admin" },
-    "list_team_members": { "area": "admin" },
-    "preview_team_roster_change": { "area": "admin" },
-    "add_team_member": { "area": "admin" },
-    "remove_team_member": { "area": "admin" },
-    "set_team_member_role": { "area": "admin" },
-    "list_lab_roles": { "area": "admin" },
-    "get_worker_fleet": { "area": "admin" },
-    "set_worker_fleet_limit": { "area": "admin" }
+    "whoami": {
+      "area": "entities",
+      "operations": ["me"]
+    },
+    "list_work_items": {
+      "area": "entities",
+      "operations": ["list_open_work_items", "list_work_items"]
+    },
+    "list_projects": {
+      "area": "entities",
+      "operations": ["list_projects"]
+    },
+    "list_lab_lists": {
+      "area": "entities",
+      "operations": ["list_lists"]
+    },
+    "list_lab_list_options": {
+      "area": "entities",
+      "operations": ["list_options"]
+    },
+    "find_files": {
+      "area": "entities",
+      "operations": ["count_files", "file_formats", "list_files"]
+    },
+    "get_file": {
+      "area": "entities",
+      "operations": ["file_runs", "file_samples", "get_file", "list_file_entities"]
+    },
+    "get_file_content_url": {
+      "area": "entities",
+      "operations": ["file_content_url"]
+    },
+    "list_entity_types": {
+      "area": "entities",
+      "operations": ["list_types"]
+    },
+    "describe_entity_type": {
+      "area": "entities",
+      "operations": ["get_type"]
+    },
+    "describe_entity_type_flow": {
+      "area": "entities",
+      "operations": ["get_type_flow"]
+    },
+    "search_entities": {
+      "area": "entities",
+      "operations": ["search_entities"]
+    },
+    "lookup_entities": {
+      "area": "entities",
+      "operations": ["lookup_entities"]
+    },
+    "export_entities": {
+      "area": "entities",
+      "operations": ["start_entity_export"]
+    },
+    "get_entity_export": {
+      "area": "entities",
+      "operations": ["get_entity_export"]
+    },
+    "get_entity_export_content_url": {
+      "area": "entities",
+      "operations": ["entity_export_content_url"]
+    },
+    "get_entity": {
+      "area": "entities",
+      "operations": ["get_entity", "get_provenance", "list_makings", "list_origins"]
+    },
+    "get_registry_entry": {
+      "area": "entities",
+      "operations": ["get_entry"]
+    },
+    "list_entity_revisions": {
+      "area": "entities",
+      "operations": ["list_entity_revisions"]
+    },
+    "get_entity_revision": {
+      "area": "entities",
+      "operations": ["get_entity_revision"]
+    },
+    "list_upstream": {
+      "area": "entities",
+      "operations": ["list_upstream"]
+    },
+    "list_downstream": {
+      "area": "entities",
+      "operations": ["list_downstream"]
+    },
+    "create_entity": {
+      "area": "entities",
+      "operations": ["create_entity"]
+    },
+    "update_entity": {
+      "area": "entities",
+      "operations": ["patch_entity"]
+    },
+    "set_entity_archived": {
+      "area": "entities",
+      "operations": ["patch_entity"]
+    },
+    "set_entity_state": {
+      "area": "entities",
+      "operations": ["set_entity_state"]
+    },
+    "check_entity_sheet": {
+      "area": "entities",
+      "operations": ["check_entity_sheet"]
+    },
+    "save_entity_sheet": {
+      "area": "entities",
+      "operations": ["save_entity_sheet"]
+    },
+    "parse_helm": {
+      "area": "entities",
+      "operations": ["read_helm"]
+    },
+    "list_tool_areas": {
+      "area": "entities",
+      "operations": []
+    },
+    "list_file_actions": {
+      "area": "runs",
+      "operations": ["list_file_actions"]
+    },
+    "list_actions": {
+      "area": "runs",
+      "operations": ["list_actions"]
+    },
+    "describe_action": {
+      "area": "runs",
+      "operations": ["get_action"]
+    },
+    "list_calculations": {
+      "area": "runs",
+      "operations": ["project_calculations"]
+    },
+    "list_runs": {
+      "area": "runs",
+      "operations": ["list_runs"]
+    },
+    "get_run": {
+      "area": "runs",
+      "operations": ["get_run", "list_api_calls", "list_artifacts", "list_attempts"]
+    },
+    "get_run_log": {
+      "area": "runs",
+      "operations": ["attempt_log"]
+    },
+    "check_action_run": {
+      "area": "runs",
+      "operations": ["check_run"]
+    },
+    "run_action": {
+      "area": "runs",
+      "operations": ["launch_run"]
+    },
+    "run_batch": {
+      "area": "runs",
+      "operations": ["launch_runs"]
+    },
+    "get_batch": {
+      "area": "runs",
+      "operations": ["get_batch", "list_runs"]
+    },
+    "cancel_run": {
+      "area": "runs",
+      "operations": ["cancel_run"]
+    },
+    "reproduce_run": {
+      "area": "runs",
+      "operations": ["reproduce_run"]
+    },
+    "list_workflows": {
+      "area": "runs",
+      "operations": ["list_workflows"]
+    },
+    "describe_workflow": {
+      "area": "runs",
+      "operations": ["get_workflow"]
+    },
+    "run_workflow": {
+      "area": "runs",
+      "operations": ["start_workflow"]
+    },
+    "list_workflow_runs": {
+      "area": "runs",
+      "operations": ["list_workflow_runs"]
+    },
+    "get_workflow_run": {
+      "area": "runs",
+      "operations": ["get_workflow_run"]
+    },
+    "cancel_workflow_run": {
+      "area": "runs",
+      "operations": ["cancel_workflow_run"]
+    },
+    "rerun_workflow_run": {
+      "area": "runs",
+      "operations": ["rerun_workflow_run"]
+    },
+    "list_notebook_entries": {
+      "area": "notebooks",
+      "operations": ["list_notebook_entries"]
+    },
+    "get_notebook_draft": {
+      "area": "notebooks",
+      "operations": ["get_notebook_draft"]
+    },
+    "get_notebook_amendments": {
+      "area": "notebooks",
+      "operations": ["get_notebook_amendments"]
+    },
+    "start_notebook_amendment": {
+      "area": "notebooks",
+      "operations": ["start_notebook_amendment"]
+    },
+    "save_notebook_draft": {
+      "area": "notebooks",
+      "operations": ["save_notebook_draft"]
+    },
+    "get_notebook_references": {
+      "area": "notebooks",
+      "operations": ["notebook_references_out"]
+    },
+    "list_notebook_mentions": {
+      "area": "notebooks",
+      "operations": ["list_notebook_mentions"]
+    },
+    "list_notebook_used_by": {
+      "area": "notebooks",
+      "operations": ["list_notebook_used_by"]
+    },
+    "preview_notebook_working_tables": {
+      "area": "notebooks",
+      "operations": ["preview_notebook_working_tables"]
+    },
+    "attach_notebook_file": {
+      "area": "notebooks",
+      "operations": ["attach_notebook_file"]
+    },
+    "list_notebook_file_entities": {
+      "area": "notebooks",
+      "operations": ["list_notebook_file_entities"]
+    },
+    "list_notebook_file_versions": {
+      "area": "notebooks",
+      "operations": ["list_notebook_file_versions"]
+    },
+    "list_notebook_file_sources": {
+      "area": "notebooks",
+      "operations": ["list_notebook_file_sources"]
+    },
+    "get_notebook_result_columns": {
+      "area": "notebooks",
+      "operations": ["get_notebook_result_columns"]
+    },
+    "check_notebook_result_table": {
+      "area": "notebooks",
+      "operations": ["check_notebook_result_table"]
+    },
+    "get_notebook_result_table": {
+      "area": "notebooks",
+      "operations": ["get_notebook_result_table"]
+    },
+    "submit_notebook_result_table": {
+      "area": "notebooks",
+      "operations": ["submit_notebook_result_table"]
+    },
+    "get_notebook_result_source": {
+      "area": "notebooks",
+      "operations": ["get_notebook_result_source"]
+    },
+    "checkpoint_notebook": {
+      "area": "notebooks",
+      "operations": ["checkpoint_notebook"]
+    },
+    "list_notebook_edits": {
+      "area": "notebooks",
+      "operations": ["list_notebook_edits"]
+    },
+    "get_notebook_edit": {
+      "area": "notebooks",
+      "operations": ["get_notebook_edit"]
+    },
+    "list_notebook_children": {
+      "area": "notebooks",
+      "operations": ["list_notebook_children"]
+    },
+    "preview_notebook_copy": {
+      "area": "notebooks",
+      "operations": ["preview_notebook_copy"]
+    },
+    "start_notebook_from": {
+      "area": "notebooks",
+      "operations": ["start_notebook_from"]
+    },
+    "list_notebook_template_starters": {
+      "area": "protocols",
+      "operations": ["list_notebook_template_starters"]
+    },
+    "list_notebook_protocols": {
+      "area": "protocols",
+      "operations": ["list_notebook_protocols"]
+    },
+    "create_notebook_protocol": {
+      "area": "protocols",
+      "operations": ["create_notebook_protocol"]
+    },
+    "get_notebook_protocol": {
+      "area": "protocols",
+      "operations": ["get_notebook_protocol"]
+    },
+    "edit_notebook_protocol": {
+      "area": "protocols",
+      "operations": ["edit_notebook_protocol"]
+    },
+    "list_notebook_protocol_versions": {
+      "area": "protocols",
+      "operations": ["list_notebook_protocol_versions"]
+    },
+    "create_notebook_protocol_version": {
+      "area": "protocols",
+      "operations": ["create_notebook_protocol_version"]
+    },
+    "get_notebook_protocol_version": {
+      "area": "protocols",
+      "operations": ["get_notebook_protocol_version"]
+    },
+    "edit_notebook_protocol_version": {
+      "area": "protocols",
+      "operations": ["edit_notebook_protocol_version"]
+    },
+    "set_notebook_protocol_publication": {
+      "area": "protocols",
+      "operations": ["set_notebook_protocol_publication"]
+    },
+    "start_notebook_from_protocol": {
+      "area": "protocols",
+      "operations": ["start_notebook_from_protocol"]
+    },
+    "get_notebook_protocol_run": {
+      "area": "protocols",
+      "operations": ["get_notebook_protocol_run"]
+    },
+    "record_notebook_protocol_step": {
+      "area": "protocols",
+      "operations": ["record_notebook_protocol_step"]
+    },
+    "finish_notebook_protocol_steps": {
+      "area": "protocols",
+      "operations": ["finish_notebook_protocol_steps"]
+    },
+    "list_notebook_templates": {
+      "area": "protocols",
+      "operations": ["list_notebook_templates"]
+    },
+    "create_notebook_template": {
+      "area": "protocols",
+      "operations": ["create_notebook_template"]
+    },
+    "get_notebook_template": {
+      "area": "protocols",
+      "operations": ["get_notebook_template"]
+    },
+    "edit_notebook_template": {
+      "area": "protocols",
+      "operations": ["edit_notebook_template"]
+    },
+    "create_notebook_template_edition": {
+      "area": "protocols",
+      "operations": ["create_notebook_template_edition"]
+    },
+    "list_notebook_template_editions": {
+      "area": "protocols",
+      "operations": ["list_notebook_template_editions"]
+    },
+    "list_notebook_template_revisions": {
+      "area": "protocols",
+      "operations": ["list_notebook_template_revisions"]
+    },
+    "get_notebook_template_revision": {
+      "area": "protocols",
+      "operations": ["get_notebook_template_revision"]
+    },
+    "start_notebook_from_template": {
+      "area": "protocols",
+      "operations": ["start_notebook_from_template"]
+    },
+    "get_review_assignments": {
+      "area": "review",
+      "operations": ["get_review_assignments"]
+    },
+    "list_eligible_reviewers": {
+      "area": "review",
+      "operations": ["list_eligible_reviewers"]
+    },
+    "assign_reviewer": {
+      "area": "review",
+      "operations": ["put_review_assignment"]
+    },
+    "list_my_review_assignments": {
+      "area": "review",
+      "operations": ["list_my_review_assignments"]
+    },
+    "list_managed_review_assignments": {
+      "area": "review",
+      "operations": ["list_managed_review_assignments"]
+    },
+    "export_inspection": {
+      "area": "review",
+      "operations": ["start_inspection"]
+    },
+    "list_inspection_exports": {
+      "area": "review",
+      "operations": ["list_inspections"]
+    },
+    "get_inspection_export": {
+      "area": "review",
+      "operations": ["get_inspection"]
+    },
+    "get_inspection_export_content_url": {
+      "area": "review",
+      "operations": ["inspection_export_content_url"]
+    },
+    "get_signatures": {
+      "area": "review",
+      "operations": ["list_signatures"]
+    },
+    "verify_signature": {
+      "area": "review",
+      "operations": ["verify_signature"]
+    },
+    "hold_entity": {
+      "area": "review",
+      "operations": ["hold_entity"]
+    },
+    "lift_entity_hold": {
+      "area": "review",
+      "operations": ["lift_entity_hold"]
+    },
+    "list_comment_threads": {
+      "area": "comments",
+      "operations": ["list_comment_threads"]
+    },
+    "get_comment_thread": {
+      "area": "comments",
+      "operations": ["get_comment_thread"]
+    },
+    "list_comment_messages": {
+      "area": "comments",
+      "operations": ["list_comment_messages"]
+    },
+    "list_comment_message_history": {
+      "area": "comments",
+      "operations": ["list_comment_message_history"]
+    },
+    "search_comments": {
+      "area": "comments",
+      "operations": ["search_comments"]
+    },
+    "list_comment_audit": {
+      "area": "comments",
+      "operations": ["list_comment_audit"]
+    },
+    "open_comment_thread": {
+      "area": "comments",
+      "operations": ["open_comment_thread"]
+    },
+    "reply_to_comment_thread": {
+      "area": "comments",
+      "operations": ["reply_to_comment_thread"]
+    },
+    "reply_to_comment_notification": {
+      "area": "comments",
+      "operations": ["reply_from_comment_notification"]
+    },
+    "edit_comment_message": {
+      "area": "comments",
+      "operations": ["edit_comment_message"]
+    },
+    "delete_comment_message": {
+      "area": "comments",
+      "operations": ["delete_comment_message"]
+    },
+    "set_comment_thread_state": {
+      "area": "comments",
+      "operations": ["set_comment_thread_state"]
+    },
+    "list_folder_contents": {
+      "area": "folders",
+      "operations": ["list_folder_contents"]
+    },
+    "create_folder": {
+      "area": "folders",
+      "operations": ["create_folder"]
+    },
+    "rename_folder": {
+      "area": "folders",
+      "operations": ["rename_folder"]
+    },
+    "move_folders": {
+      "area": "folders",
+      "operations": ["move_folders"]
+    },
+    "change_folder_placements": {
+      "area": "folders",
+      "operations": ["change_folder_placements"]
+    },
+    "delete_folder": {
+      "area": "folders",
+      "operations": ["delete_folder"]
+    },
+    "list_entity_folders": {
+      "area": "folders",
+      "operations": ["list_entity_folders"]
+    },
+    "list_entity_organization_events": {
+      "area": "folders",
+      "operations": ["list_entity_organization_events"]
+    },
+    "get_amount_movements": {
+      "area": "inventory",
+      "operations": ["list_movements"]
+    },
+    "draw_amount": {
+      "area": "inventory",
+      "operations": ["draw"]
+    },
+    "transfer_amount": {
+      "area": "inventory",
+      "operations": ["transfer"]
+    },
+    "adjust_amount": {
+      "area": "inventory",
+      "operations": ["adjust"]
+    },
+    "create_aliquots": {
+      "area": "inventory",
+      "operations": ["create_aliquots"]
+    },
+    "list_services": {
+      "area": "requests",
+      "operations": ["list_services"]
+    },
+    "submit_request": {
+      "area": "requests",
+      "operations": ["submit_request"]
+    },
+    "get_request": {
+      "area": "requests",
+      "operations": ["get_request"]
+    },
+    "list_collection_rules": {
+      "area": "instruments",
+      "operations": ["list_collection_rules"]
+    },
+    "get_collection_rule": {
+      "area": "instruments",
+      "operations": ["get_collection_rule"]
+    },
+    "create_collection_rule": {
+      "area": "instruments",
+      "operations": ["create_collection_rule"]
+    },
+    "update_collection_rule": {
+      "area": "instruments",
+      "operations": ["update_collection_rule"]
+    },
+    "list_collection_rule_versions": {
+      "area": "instruments",
+      "operations": ["list_collection_rule_versions"]
+    },
+    "list_collected_files": {
+      "area": "instruments",
+      "operations": ["list_collected_files"]
+    },
+    "list_collection_flags": {
+      "area": "instruments",
+      "operations": ["list_collection_flags"]
+    },
+    "get_file_collection": {
+      "area": "instruments",
+      "operations": ["get_file_collection"]
+    },
+    "link_collected_file": {
+      "area": "instruments",
+      "operations": ["link_collected_file"]
+    },
+    "control_collection_rule": {
+      "area": "instruments",
+      "operations": ["control_collection_rule"]
+    },
+    "list_collection_preview": {
+      "area": "instruments",
+      "operations": ["list_collection_preview"]
+    },
+    "list_collection_acquisitions": {
+      "area": "instruments",
+      "operations": ["list_collection_acquisitions"]
+    },
+    "describe_apps": {
+      "area": "apps",
+      "operations": ["app_guide"]
+    },
+    "check_app": {
+      "area": "apps",
+      "operations": ["check_app"]
+    },
+    "create_app": {
+      "area": "apps",
+      "operations": ["create_entity"]
+    },
+    "create_view": {
+      "area": "apps",
+      "operations": ["create_entity", "get_entity"]
+    },
+    "preview_app": {
+      "area": "apps",
+      "operations": ["create_app_draft"]
+    },
+    "set_project_dashboard": {
+      "area": "apps",
+      "operations": ["delete_dashboard", "put_dashboard"]
+    },
+    "get_backup_health": {
+      "area": "admin",
+      "operations": ["backup_health_status"]
+    },
+    "get_usage": {
+      "area": "admin",
+      "operations": ["usage_page"]
+    },
+    "list_teams": {
+      "area": "admin",
+      "operations": ["list_teams"]
+    },
+    "get_team": {
+      "area": "admin",
+      "operations": ["get_team"]
+    },
+    "list_team_members": {
+      "area": "admin",
+      "operations": ["list_team_members"]
+    },
+    "preview_team_roster_change": {
+      "area": "admin",
+      "operations": ["preview_member_change"]
+    },
+    "add_team_member": {
+      "area": "admin",
+      "operations": ["add_member"]
+    },
+    "remove_team_member": {
+      "area": "admin",
+      "operations": ["remove_team_member"]
+    },
+    "set_team_member_role": {
+      "area": "admin",
+      "operations": ["set_member_role"]
+    },
+    "list_lab_roles": {
+      "area": "admin",
+      "operations": ["list_lab_roles"]
+    },
+    "get_worker_fleet": {
+      "area": "admin",
+      "operations": ["worker_fleet"]
+    },
+    "set_worker_fleet_limit": {
+      "area": "admin",
+      "operations": ["set_worker_fleet"]
+    }
   }
 }

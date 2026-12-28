@@ -137,10 +137,10 @@ async def test_find_files_matches_the_files_list_and_counts(world: World) -> Non
     assert detail["file"] == await browser(f"/files/{file_id}")
     assert detail["samples"] == await browser(f"/files/{file_id}/samples", limit=1)
     assert [s["hrid"] for s in detail["samples"]["items"]] == [sample_hrid]
-    assert detail["file"]["used_by"] == {"records": 2, "runs": 1}
-    records = (await browser(f"/files/{file_id}/records"))["items"]
-    assert detail["records"]["items"] == records[:1]
-    assert detail["records"]["items"][0]["spans"] == [
+    assert detail["file"]["used_by"] == {"entities": 2, "runs": 1}
+    records = (await browser(f"/files/{file_id}/entities"))["items"]
+    assert detail["entities"]["items"] == records[:1]
+    assert detail["entities"]["items"][0]["spans"] == [
         {"first": 1, "last": None, "fields": ["structure"]}
     ]
     assert detail["runs"] == await browser(f"/files/{file_id}/runs")
@@ -151,10 +151,10 @@ async def test_find_files_matches_the_files_list_and_counts(world: World) -> Non
             "get_file",
             file_id=file_id,
             limit=1,
-            records_cursor=detail["records"]["next_cursor"],
+            entities_cursor=detail["entities"]["next_cursor"],
         )
     )
-    assert next_records["records"] == {"items": records[1:], "next_cursor": None}
+    assert next_records["entities"] == {"items": records[1:], "next_cursor": None}
     assert next_records["runs"] == detail["runs"]
 
     unused = data(await tool(token, "find_files", unused=True))
@@ -197,7 +197,7 @@ async def test_file_tools_respect_project_membership_and_the_grant(
         assert found["formats"] == [
             {"id": "iki/core.csv", "label": "CSV", "media_type": "text/csv", "count": 1}
         ]
-        for name in ("get_file", "get_file_download_link"):
+        for name in ("get_file", "get_file_content_url"):
             missing = error(await call(name, file_id=str(uuid4())))
             assert "(404, not_found)" in missing
             for file in (outside_grant, outside_membership):
@@ -237,7 +237,7 @@ async def test_a_file_link_reads_the_registered_version_until_expiry_and_names_i
         "run": None,
     }
     before = datetime.now(UTC).replace(microsecond=0)
-    link = data(await tool(token, "get_file_download_link", file_id=file_id))
+    link = data(await tool(token, "get_file_content_url", file_id=file_id))
     expires = datetime.fromisoformat(link["expires_at"])
     assert before + timedelta(minutes=5) <= expires <= datetime.now(UTC) + timedelta(minutes=5)
     assert link["sha256"] == hashlib.sha256(CSV).hexdigest()
@@ -274,7 +274,7 @@ async def test_held_files_never_issue_an_mcp_download_link(
     outsider = await token_for(world, "outsider", scope="read")
     file_id = str(file.pk)
     with patch.object(storage, "download_url") as sign:
-        pending = error(await tool(reader, "get_file_download_link", file_id=file_id))
+        pending = error(await tool(reader, "get_file_content_url", file_id=file_id))
         assert "(409, file_scanning)" in pending
         await sync_to_async(scan_state.record_result)(
             blob,
@@ -283,11 +283,11 @@ async def test_held_files_never_issue_an_mcp_download_link(
             signature_version="1",
             reason="Eicar-Test-Signature",
         )
-        held = error(await tool(reader, "get_file_download_link", file_id=file_id))
+        held = error(await tool(reader, "get_file_content_url", file_id=file_id))
         assert "(409, file_quarantined)" in held
-        missing = error(await tool(outsider, "get_file_download_link", file_id=str(uuid4())))
+        missing = error(await tool(outsider, "get_file_content_url", file_id=str(uuid4())))
         assert "(404, not_found)" in missing
-        assert error(await tool(outsider, "get_file_download_link", file_id=file_id)) == missing
+        assert error(await tool(outsider, "get_file_content_url", file_id=file_id)) == missing
         sign.assert_not_called()
     assert not await AuditEvent.objects.filter(
         action="file.download_link_issued", target_id=file_id

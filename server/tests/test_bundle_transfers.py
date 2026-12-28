@@ -249,7 +249,7 @@ def test_a_run_keeps_where_it_ran_first_through_two_moves(
         comments.open_thread(
             Revision.objects.get(entity=made, number=1),
             admin,
-            anchor=CommentAnchor.RECORD,
+            anchor=CommentAnchor.ENTITY,
             block_id=None,
             row_id=None,
             body="Is this the construct with the T106M mutation?",

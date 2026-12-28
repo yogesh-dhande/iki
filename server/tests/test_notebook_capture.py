@@ -102,7 +102,7 @@ def test_table_checks_cells_and_resumes_only_failed_rows(world: World) -> None:
     key = str(uuid4())
     partial = response(submit(api, target, draft, key))
     assert not partial["complete"]
-    first = partial["rows"][0]["record"]
+    first = partial["rows"][0]["entity"]
     result = Entity.objects.get(pk=first["id"])
     values = services.current_values(services.specific(result))
     assert values["concentration"] == pytest.approx(1.25)
@@ -132,7 +132,7 @@ def test_table_checks_cells_and_resumes_only_failed_rows(world: World) -> None:
     done = response(submit(api, target, draft, key))
     assert done["complete"]
     assert [r["status"] for r in done["rows"]] == ["submitted", "submitted"]
-    assert done["rows"][0]["record"] == first
+    assert done["rows"][0]["entity"] == first
     # A lost response to an already completed request can be replayed after a checkpoint.
     checkpoint(api, url, draft)
     assert response(submit(api, target, draft, key))["rows"] == done["rows"]
@@ -162,7 +162,7 @@ def test_signing_requires_capture_and_binds_original_revisions(world: World) -> 
     with pytest.raises(Refused, match="Submit every result table"):
         begin(world, "editor", entry["id"], "signed", field="review")
     captured = response(submit(api, f"{url}/result-tables/{block_id}", draft, str(uuid4())))
-    result = captured["rows"][0]["record"]
+    result = captured["rows"][0]["entity"]
     assert result["revision"] == 1
     ref = f"/entities/{result['id']}"
     response(
@@ -180,7 +180,7 @@ def test_signing_requires_capture_and_binds_original_revisions(world: World) -> 
     )
     problem(save(api, url, draft, []), 409, "refused")
     choices = offered(world, "editor", entry["id"])
-    shown = choices["signed"]["evidence"][0]["records"]
+    shown = choices["signed"]["evidence"][0]["entities"]
     assert [(r["id"], r["revision"]) for r in shown] == [(result["id"], 1)]
     signature = signed(world, "editor", entry["id"], "signed", field="review").signature
     assert signature is not None
@@ -216,7 +216,7 @@ def test_table_checks_duplicate_fields_rows_and_registry_identities(world: World
     stored = response(save(api, url, draft, [{"kind": "table", "table": plasmids}]))
     block = stored["body"][0]["block_id"]
     result = response(submit(api, f"{url}/result-tables/{block}", stored, str(uuid4())))
-    assert result["rows"][0]["record"]["entry_revision"] == 1
+    assert result["rows"][0]["entity"]["entry_revision"] == 1
     assert Entity.objects.filter(type=PLASMID, owner_project=world.project).count() == 1
 
 
@@ -238,7 +238,7 @@ def test_result_permissions_follow_the_entry_and_result_types(world: World) -> N
     denied = viewer.post(url + "/result-tables/check", {"table": draft["body"][0]["table"]})
     assert denied.status_code == 403
     captured = response(submit(api, path, draft, key))
-    result = Entity.objects.get(pk=captured["rows"][0]["record"]["id"])
+    result = Entity.objects.get(pk=captured["rows"][0]["entity"]["id"])
     other = Project.objects.create(team=world.team, name="Other assay team")
     ProjectMembership.objects.create(
         project=other,
@@ -277,7 +277,7 @@ def test_simultaneous_submissions_of_the_same_table_make_one_result(world: World
                 reason="",
             )
             assert result["complete"]
-            return str(result["rows"][0]["record"]["id"])
+            return str(result["rows"][0]["entity"]["id"])
         finally:
             connection.close()
 
@@ -377,7 +377,7 @@ def test_a_tables_numbers_read_as_its_decimal_mark_says(world: World) -> None:
     block_id = draft["body"][0]["block_id"]
     done = response(submit(api, f"{url}/result-tables/{block_id}", draft, str(uuid4())))
     assert done["complete"]
-    made = [Entity.objects.get(pk=r["record"]["id"]) for r in done["rows"]]
+    made = [Entity.objects.get(pk=r["entity"]["id"]) for r in done["rows"]]
     values = [services.current_values(services.specific(r)) for r in made]
     # In μg/mL, kept in mg/mL.
     assert [v["concentration"] for v in values] == [pytest.approx(0.000811), pytest.approx(1.234)]

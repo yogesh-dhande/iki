@@ -48,7 +48,7 @@ from pydantic import BaseModel, ValidationError, field_serializer
 from iki_server.accounts.models import User
 from iki_server.amounts import eligibility
 from iki_server.amounts.models import DrawPurpose
-from iki_server.api import common, csvs, preconditions
+from iki_server.api import common, csvs, notebook_document, preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import (
@@ -1057,7 +1057,7 @@ class SignatureCan(Schema):
     )
 
 
-class EvidenceRecordOut(Schema):
+class EvidenceEntityOut(Schema):
     """A record a signature is given on (ADR 0333), at the revision it covers."""
 
     id: UUID
@@ -1084,7 +1084,7 @@ class EvidenceOut(Schema):
     name: str
     label: str
     description: str | None = None
-    records: list[EvidenceRecordOut] = Field(description="Those you can open, oldest first.")
+    entities: list[EvidenceEntityOut] = Field(description="Those you can open, oldest first.")
     unseen: int = Field(description="How many more it found, in projects you can't open.")
 
 
@@ -2168,6 +2168,8 @@ def _type_out(entity_type: EntityType) -> dict[str, Any]:
                 out["registry"] = "identity" if name in identity else f.registry
             fields.append(out)
     name = entity_type.qualified_name
+    values_schema = schema.for_type(name)
+    notebook_document.describe(name, fields, values_schema)
     return {
         "name": name,
         "plugin": entity_type.plugin,
@@ -2187,7 +2189,7 @@ def _type_out(entity_type: EntityType) -> dict[str, Any]:
         "annotations": entity_type.annotations,
         "identity": list(owner.identity) if owner is not None else [],
         "fields": fields,
-        "values_schema": schema.for_type(name),
+        "values_schema": values_schema,
         "viewers": [
             _viewer_out(form, v) for v in registry.effective(entity_type.qualified_name).viewers
         ],
@@ -2627,7 +2629,9 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
         transitions = offered.get(entity.pk, {})
         mine = ids_in(fields, values[entity.pk])
         shown = {
-            name: to_json(fields[name], value, readable_refs=refs)
+            name: notebook_document.value(
+                entity.type, name, to_json(fields[name], value, readable_refs=refs)
+            )
             for name, value in values[entity.pk].items()
         }
         out.append(
@@ -3061,7 +3065,7 @@ def _evidence_of(
                 "name": f.evidence.name,
                 "label": f.evidence.label,
                 "description": f.evidence.description,
-                "records": [record_out(r, f.revisions.get(r.pk)) for r in f.records],
+                "entities": [record_out(r, f.revisions.get(r.pk)) for r in f.records],
                 "unseen": f.unseen,
             }
             for f in each
@@ -3279,7 +3283,7 @@ def _pinned(user: User, type_name: str, values: dict[str, Any]) -> list[dict[str
         f = fields.get(name)
         if f is None or not f.is_rows or not isinstance(rows, list):
             continue
-        for row in rows:
+        for row in notebook_document.value(type_name, name, rows, public=False):
             pin = _pin(row)
             if pin is not None:
                 wanted[pin] = None
@@ -3646,7 +3650,10 @@ def _table_rows(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     for entity in entities:
         fields = shape(entity.type).fields()
         mine = ids_in(fields, values[entity.pk])
-        shown = {n: to_json(fields[n], v, readable_refs=refs) for n, v in values[entity.pk].items()}
+        shown = {
+            n: notebook_document.value(entity.type, n, to_json(fields[n], v, readable_refs=refs))
+            for n, v in values[entity.pk].items()
+        }
         kind = types.get(entity.type)
         out.append(
             {
@@ -3958,7 +3965,7 @@ def create_entity(request: HttpRequest, payload: EntityIn, response: HttpRespons
                 me,
                 payload.type,
                 target,
-                payload.values,
+                notebook_document.stored_values(payload.type, payload.values),
                 reason=payload.reason,
                 hold_reason=payload.hold_reason or "",
                 amount=payload.amount.model_dump(mode="json") if payload.amount else None,
@@ -4089,7 +4096,7 @@ def patch_entity(
                 services.update(
                     me,
                     locked,
-                    payload.values,
+                    notebook_document.stored_values(locked.type, payload.values),
                     expected_revision=_current(locked),
                     allow_correction=True,
                     reason=payload.reason,
@@ -4371,7 +4378,7 @@ class TrailFilter(Schema):
     summary="An entity's revisions",
     by_alias=True,
 )
-def list_revisions(
+def list_entity_revisions(
     request: HttpRequest,
     ref: str,
     params: Query[PageParams],
@@ -4532,7 +4539,7 @@ def _holds_opened(
     summary="An entity as it was at a revision",
     by_alias=True,
 )
-def get_revision(
+def get_entity_revision(
     request: HttpRequest,
     ref: str,
     number: int,
@@ -4574,7 +4581,10 @@ def get_revision(
         for kind, ids in ids_in(fields, {name: after}).items():
             wanted[kind] |= ids
     refs, files = resolve.lookup(me, wanted, projects={entity.owner_project_id})
-    shown = {n: to_json(fields[n], v, readable_refs=refs) for n, v in values.items()}
+    shown = {
+        n: notebook_document.value(entity.type, n, to_json(fields[n], v, readable_refs=refs))
+        for n, v in values.items()
+    }
     return {
         **_revision(
             revision,
@@ -4590,8 +4600,12 @@ def get_revision(
         "values": shown,
         "changes": {
             name: {
-                "before": to_json(fields[name], before, readable_refs=refs),
-                "after": to_json(fields[name], after, readable_refs=refs),
+                "before": notebook_document.value(
+                    entity.type, name, to_json(fields[name], before, readable_refs=refs)
+                ),
+                "after": notebook_document.value(
+                    entity.type, name, to_json(fields[name], after, readable_refs=refs)
+                ),
             }
             for name, (before, after) in changes.items()
         },

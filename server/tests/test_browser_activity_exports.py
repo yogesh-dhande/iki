@@ -32,7 +32,7 @@ from test_browser import (  # noqa: F401 - fixtures
 from iki_server.audit.models import AuditEvent
 from iki_server.core.postgresql import clock
 from iki_server.entities import record_exports
-from iki_server.entities.models import RecordExport
+from iki_server.entities.models import EntityExport
 from iki_server.org import holds
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.built_web_app]
@@ -61,16 +61,16 @@ def activity(world: World) -> None:
     )
 
 
-def made(world: World, **values: Any) -> RecordExport:
+def made(world: World, **values: Any) -> EntityExport:
     now = clock.now()
-    return RecordExport.objects.create(
+    return EntityExport.objects.create(
         **{
             "requested_by": world.users["auditor"],
             "via": "web",
             "format": record_exports.ACTIVITY,
             "selection": "Organization audit log",
             "search": {"action": "project.created", "tz": "America/Los_Angeles"},
-            "records": [],
+            "entities": [],
             "name": "Organization audit log.csv",
             "created_at": now - timedelta(minutes=2),
             "background": True,
@@ -197,7 +197,7 @@ def test_a_file_that_fails_says_why_and_can_be_asked_for_again_by_keyboard(
     file = made(world, state="writing", done=0, size=None, expires_at=None, finished_at=None)
     page: Page = open_as("auditor", f"/admin/audit/exports/{file.pk}/")
     state(page, "Preparing your CSV")
-    RecordExport.objects.filter(pk=file.pk).update(
+    EntityExport.objects.filter(pk=file.pk).update(
         state="failed", error="The CSV exceeds 78 GiB. Choose a shorter date range."
     )
     failed = state(page, "Your CSV couldn’t be made")
@@ -227,7 +227,7 @@ def test_a_page_that_cant_reach_iki_says_so_until_it_can(open_as: Any, world: Wo
     expect(trouble).to_be_visible(timeout=15_000)
     page.unroute("**/*?state")
     expect(trouble).to_be_hidden(timeout=15_000)
-    RecordExport.objects.filter(pk=file.pk).update(state="ready")
+    EntityExport.objects.filter(pk=file.pk).update(state="ready")
     state(page, "Your CSV is ready")
     expect(trouble).to_have_count(0)
 
@@ -308,7 +308,7 @@ def test_a_refusal_is_a_page_that_takes_the_focus(
     shot(page, f"filters-{color_scheme}-desktop")
 
     file = made(world, state="ready")
-    RecordExport.objects.filter(pk=file.pk).update(references=[world.project.pk])
+    EntityExport.objects.filter(pk=file.pk).update(references=[world.project.pk])
     page.goto(f"/admin/audit/exports/{file.pk}/download/")
     state(page, "You can’t download this CSV")
     answered_with_an_error(page)

@@ -562,7 +562,7 @@ function DryRunCard({ rule, projectId }: { rule: CollectionRule; projectId: stri
                         <td>{entry.complete ? "Yes" : "Not yet"}</td>
                         <td>{entry.acquisition ? <code>{entry.acquisition}</code> : "Its own"}</td>
                         <td>
-                          <LinkedTo record={entry.record} run={entry.run} none="No match" />
+                          <LinkedTo record={entry.entity} run={entry.run} none="No match" />
                         </td>
                       </tr>
                     ))}
@@ -605,7 +605,7 @@ function LinkedTo({
   return <>{none}</>;
 }
 
-type CollectedLinkRecord = NonNullable<NonNullable<CollectedFile["link"]>["record"]>;
+type CollectedLinkRecord = NonNullable<NonNullable<CollectedFile["link"]>["entity"]>;
 type CollectedLinkRun = NonNullable<NonNullable<CollectedFile["link"]>["run"]>;
 
 function MoreButton({
@@ -757,7 +757,7 @@ function CollectedCard({
                     </td>
                     <td>
                       {item.link ? (
-                        <LinkedTo record={item.link.record} run={item.link.run} none="—" />
+                        <LinkedTo record={item.link.entity} run={item.link.run} none="—" />
                       ) : (
                         <Button
                           variant="quiet"

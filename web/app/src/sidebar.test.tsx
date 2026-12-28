@@ -385,7 +385,7 @@ describe("search everything", () => {
     answer("GET /api/v1/search", {
       q: "",
       groups: [],
-      searched_records: false,
+      searched_entities: false,
       recent: [],
       projects_readable: 0,
     });

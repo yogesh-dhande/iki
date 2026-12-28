@@ -1951,7 +1951,7 @@ def test_a_well_taken_meanwhile_is_refused_on_its_tube_and_read_again(
         "POST",
         "/storage/moves",
         {
-            "moves": [{"record": str(theirs["id"]), "to": str(incoming["id"]), "position": "A1"}],
+            "moves": [{"entity": str(theirs["id"]), "to": str(incoming["id"]), "position": "A1"}],
             "reason": "Put away",
             "confirmations": {str(theirs["id"]): iki_label(theirs)},
         },

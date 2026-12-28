@@ -328,7 +328,7 @@ def test_exports_cannot_change_the_cutoff(kind: str) -> None:
                 f"{project}/inspection-exports",
                 {
                     "kind": "pack",
-                    "records": [{"record": str(record.pk), "revision": 1}],
+                    "entities": [{"entity": str(record.pk), "revision": 1}],
                     "reason": "Maintenance inspection",
                     "linked": False,
                 },

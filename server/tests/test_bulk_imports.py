@@ -175,7 +175,7 @@ def test_a_run_imports_its_creates_from_a_file(world: World) -> None:
     )
     # The sequence is its registry entry's (ADR 0115), in the entry's own first revision.
     assert sorted(revision.changed_fields) == ["name"]
-    entry = Revision.objects.get(entity__records=made[0])
+    entry = Revision.objects.get(entity__entities=made[0])
     assert entry.changed_fields == ["sequence"]
     # Its entry's values name the run, as a create's do.
     provenance = api_as(world, "editor").get(f"/entities/{made[0].pk}/provenance").json()

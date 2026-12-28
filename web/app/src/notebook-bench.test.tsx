@@ -201,7 +201,7 @@ describe("bench work from an entry's step", () => {
       work("draw", {
         draw: {
           movement: "00000000-0000-7000-8000-00000000d001",
-          record: LYSATE_ID,
+          entity: LYSATE_ID,
           amount: "10",
           unit: "uL",
           unit_symbol: "μL",

@@ -177,7 +177,7 @@ def _may_capture(user: User, entry: Entity, type_name: str) -> Project:
 
 def _links(capture: NotebookCapture | None) -> dict[UUID, NotebookCaptureRow]:
     return (
-        {row.row_id: row for row in capture.rows.select_related("record")}
+        {row.row_id: row for row in capture.rows.select_related("entity")}
         if capture is not None
         else {}
     )
@@ -303,7 +303,7 @@ def _out(
 ) -> dict[str, Any]:
     readable = set(
         access.visible(user)
-        .filter(pk__in=[link.record_id for link in links.values()])
+        .filter(pk__in=[link.entity_id for link in links.values()])
         .values_list("pk", flat=True)
     )
     rows = []
@@ -321,15 +321,15 @@ def _out(
                 else "ready"
                 if checked
                 else "pending",
-                "record": (
+                "entity": (
                     {
-                        "id": link.record_id,
-                        "hrid": link.record.hrid,
+                        "id": link.entity_id,
+                        "hrid": link.entity.hrid,
                         "revision": link.revision,
                         "entry_revision": link.entry_revision,
                         "source_edit": link.edit,
                     }
-                    if link is not None and link.record_id in readable
+                    if link is not None and link.entity_id in readable
                     else None
                 ),
                 "problems": found,
@@ -409,7 +409,7 @@ def _write_row(
         capture=capture,
         row_id=row_id,
         edit=edit,
-        record=record,
+        entity=record,
         revision=saved.revision.number,
         entry_revision=entry_revision,
     )
@@ -506,7 +506,7 @@ def review_blockers(
     readable = access.visible(user).values("pk")
     for pk in (
         NotebookCaptureRow.objects.filter(capture__entity_id__in=entries)
-        .exclude(record_id__in=readable)
+        .exclude(entity_id__in=readable)
         .values_list("capture__entity_id", flat=True)
         .distinct()
     ):
@@ -517,7 +517,7 @@ def review_blockers(
 def source(user: User, record: Entity) -> dict[str, Any]:
     found = (
         NotebookCaptureRow.objects.select_related("capture__entity")
-        .filter(record=record, capture__entity__owner_project_id__in=access.readable_projects(user))
+        .filter(entity=record, capture__entity__owner_project_id__in=access.readable_projects(user))
         .first()
     )
     if found is None or not access.can_read(user, found.capture.entity):

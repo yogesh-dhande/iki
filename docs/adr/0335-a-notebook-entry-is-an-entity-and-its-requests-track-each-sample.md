@@ -454,7 +454,7 @@ and only when what it would send has changed. The preview calculates every cell 
 and answers with `problems` for the rest. Each problem carries a pointer into
 the request, a detail for the author and a stable kind. A row waits when
 it needs an input (`needs_input`). If the selected record's numeric field
-is empty, the calculation has a `missing_record_value` problem. A formula
+is empty, the calculation has a `missing_entity_value` problem. A formula
 that can't be read or resolved produces `bad_formula`. Arithmetic and unit
 errors produce `calculation_fault`. The editor reads only the kind, never the
 detail's words. A cell that needs input shows a dash and a neutral note naming the

@@ -22,7 +22,7 @@ export type WorkingColumn = Schemas["WorkingColumn"];
 export type WorkingRow = Schemas["WorkingRow"];
 export type WorkingCell = WorkingRow["cells"][string];
 export type UnitKind = Schemas["WorkingUnitKindOut"];
-export type WorkingRecordPin = Schemas["NotebookRecordPin"];
+export type WorkingRecordPin = Schemas["NotebookEntityPin"];
 
 /** As many columns, rows and named values as Iki keeps in one table or block. */
 export const MAX_COLUMNS = limits.columns;
@@ -124,7 +124,7 @@ export function numberProblem(text: string): string {
   return `“${t}” isn’t a number.`;
 }
 
-export function isRecord(cell: WorkingCell | undefined): cell is { record_id: string } {
+export function isRecord(cell: WorkingCell | undefined): cell is { entity_id: string } {
   return typeof cell === "object" && cell !== null;
 }
 
@@ -148,7 +148,7 @@ export function cellText(cell: WorkingCell | undefined, recordName?: (id: string
   if (cell == null) return "";
   if (typeof cell === "number") return String(cell);
   if (typeof cell === "string") return cell;
-  return recordName ? recordName(cell.record_id) : "";
+  return recordName ? recordName(cell.entity_id) : "";
 }
 
 // --- Columns ---------------------------------------------------------------------------------

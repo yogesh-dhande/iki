@@ -230,7 +230,7 @@ def test_a_ledger_naming_another_projects_box_waits_for_it_whole(
     made_import = upload(api, world.project, path)
     assert made_import["plan"]["applicable"], made_import["plan"]["problems"]
     (waits,) = made_import["plan"]["waiting"]["first"]
-    assert (waits["member"], waits["label"], waits["records"]) == (
+    assert (waits["member"], waits["label"], waits["entities"]) == (
         "storage",
         f"Where {named['stock']} is kept, and how it moved",
         [named["box"]],

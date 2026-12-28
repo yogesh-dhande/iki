@@ -181,7 +181,7 @@ export function LabelDialog({
     unwrap(
       await iki.POST("/api/v1/storage/labels", {
         body: {
-          records: ids,
+          entities: ids,
           size: sizeKey,
           format,
           symbology,
@@ -384,7 +384,7 @@ function usePreviewLabels(ids: string[], options: Options) {
         await iki.POST("/api/v1/storage/labels", {
           fetch: fetchPageRead,
           body: {
-            records: first,
+            entities: first,
             size: options.size,
             format: "print",
             symbology: options.symbology,

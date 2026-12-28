@@ -1134,7 +1134,7 @@ def test_a_request_tells_its_service_as_it_arrives(lab: Lab) -> None:
     assert "revision" not in event.data
     # Told as anyone is of what a type declares: they can read it, in their inbox.
     inbox = lab.api("core_qa").get("/notifications").json()["items"]
-    assert [(n["kind"], n["records"][0]["hrid"]) for n in inbox] == [
+    assert [(n["kind"], n["entities"][0]["hrid"]) for n in inbox] == [
         (f"{ASK}.received", made["hrid"])
     ]
 
@@ -1190,7 +1190,7 @@ def test_each_result_released_is_told_though_the_first_notice_is_unread(
     inbox = lab.api("editor").get("/notifications").json()["items"]
     [note] = [n for n in inbox if n["kind"] == f"{ASK}.results_released"]
     assert note["count"] == 1  # about one request
-    assert [r["hrid"] for r in note["records"]] == [made["hrid"], one["hrid"], two["hrid"]]
+    assert [r["hrid"] for r in note["entities"]] == [made["hrid"], one["hrid"], two["hrid"]]
     assert (str(editor.pk), "notification") in published
     sent_events = AuditEvent.objects.filter(
         action="notification.sent", data__kind=f"{ASK}.results_released"

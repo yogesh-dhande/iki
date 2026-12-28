@@ -113,7 +113,7 @@ export interface Choice {
 /** The records to choose between, when the API answered that an HRID names several. */
 export function choicesIn(error: unknown): Choice[] | null {
   return error instanceof ApiError && error.problem.code === "choose_project"
-    ? ((error.problem as { records?: Choice[] }).records ?? [])
+    ? ((error.problem as { entities?: Choice[] }).entities ?? [])
     : null;
 }
 

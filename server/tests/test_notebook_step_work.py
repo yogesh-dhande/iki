@@ -139,7 +139,7 @@ def test_a_draw_for_a_step_is_recorded_once_whatever_its_retries(world: World) -
     listed = response(api(world, "viewer").get(f"/notebook-entries/{entry['id']}/step-work"))
     assert [(w["kind"], w["step"]) for w in listed["items"]] == [("draw", thaw), ("draw", thaw)]
     shown = listed["items"][0]
-    assert shown["draw"]["record"] == lysate["id"] and shown["draw"]["amount"] == "10"
+    assert shown["draw"]["entity"] == lysate["id"] and shown["draw"]["amount"] == "10"
     assert shown["draw"]["unit_symbol"] == "μL" and shown["user"]["name"] == "Editor"
     assert listed["refs"][lysate["id"]]["hrid"] == lysate["hrid"]
 

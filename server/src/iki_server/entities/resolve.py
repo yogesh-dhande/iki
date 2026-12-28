@@ -139,7 +139,7 @@ def _choose_project(user: User, ref: str, records: list[Entity]) -> Problem:
         f"{records[0].hrid} is in several projects you can read: say which, with ?project=, "
         "or name the record by its ID.",
         code="choose_project",
-        extensions={"records": choices},
+        extensions={"entities": choices},
     )
 
 

@@ -105,7 +105,7 @@ def test_each_kind_is_found_across_the_projects_its_caller_reads(
     body = searched(Api(world.browser("editor")), q="lysozyme")
 
     assert [g["kind"] for g in body["groups"]] == list(everything.KINDS)
-    assert body["searched_records"] is True
+    assert body["searched_entities"] is True
     assert body["projects_readable"] == 3  # Kinase Atlas, Old Screens and Enzymes
     records = group(body, "entities")
     # Newest first, each with its project and where it opens.
@@ -225,7 +225,7 @@ def test_an_org_admin_sees_projects_but_not_records_they_dont_read(world: World)
 def test_short_text_searches_only_the_small_lists(world: World) -> None:
     lysozyme_everywhere(world)
     body = searched(Api(world.browser("editor")), q="ly")
-    assert body["searched_records"] is False
+    assert body["searched_entities"] is False
     for kind in ("entities", "requests", "runs"):
         assert group(body, kind) == {
             "kind": kind,
@@ -407,7 +407,7 @@ def test_with_no_text_recent_is_what_you_changed_or_ran(world: World, second: Pr
     api = Api(world.browser("editor"))
     body = searched(api, q="")
     assert body["groups"] == []
-    assert body["searched_records"] is False
+    assert body["searched_entities"] is False
     assert [(r["kind"], r["hrid"]) for r in body["recent"]] == [
         ("entity", newer.hrid),
         ("run", run.hrid),
@@ -469,7 +469,7 @@ def test_comments_are_found_on_records_their_caller_reads(world: World, foreign:
         f"/entities/{record.hrid}/?project={world.project.slug}&comment_thread={thread['id']}"
     )
     comment = result["comment"]
-    assert comment["thread"] == thread["id"] and comment["anchor"] == "record"
+    assert comment["thread"] == thread["id"] and comment["anchor"] == "entity"
     assert comment["body"] == "Lysozyme melts at 72 °C <b>here</b>"
     assert comment["author"] == "Editor"
     # Another organization's discussion is neither found nor counted, and two characters

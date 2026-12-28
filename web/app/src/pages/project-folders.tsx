@@ -31,7 +31,7 @@ import {
   subfoldersQuery,
   type FolderCrumb,
   type FolderItem,
-  type FolderRecord,
+  type FolderEntity,
   type FolderSearch,
 } from "../folders";
 import { usePageTitle } from "../layout";
@@ -71,7 +71,7 @@ const DRAGGED = "application/x-iki-folder-items";
 
 /** What's picked, or dragged: records and folders of the folder you're in. */
 interface Picked {
-  records: FolderRecord[];
+  records: FolderEntity[];
   folders: FolderItem[];
 }
 
@@ -83,7 +83,7 @@ type Open =
   | { kind: "move"; picked: Picked }
   | { kind: "add"; picked: Picked };
 
-const key = (item: FolderItem | FolderRecord) => `${item.kind}:${item.id}`;
+const key = (item: FolderItem | FolderEntity) => `${item.kind}:${item.id}`;
 
 /** Folders being deleted: nothing reads what's in them, so the refresh once they're gone
  * doesn't ask for them. */
@@ -118,7 +118,7 @@ export function ProjectFolders() {
     setPicks({ folder: search.folder, keys });
   };
   const pickedItems: Picked = {
-    records: items.filter((i): i is FolderRecord => i.kind === "record" && picked.has(key(i))),
+    records: items.filter((i): i is FolderEntity => i.kind === "entity" && picked.has(key(i))),
     folders: items.filter((i): i is FolderItem => i.kind === "folder" && picked.has(key(i))),
   };
   const [open, setOpen] = useState<Open | null>(null);
@@ -277,7 +277,7 @@ export function ProjectFolders() {
                 onDrop={drop}
                 onAction={(item, action) => {
                   const one: Picked =
-                    item.kind === "record"
+                    item.kind === "entity"
                       ? { records: [item], folders: [] }
                       : { records: [], folders: [item] };
                   if (action === "move") setOpen({ kind: "move", picked: one });
@@ -764,27 +764,27 @@ function ContentsTable({
   onAction,
 }: {
   project: Project;
-  items: (FolderItem | FolderRecord)[];
+  items: (FolderItem | FolderEntity)[];
   editable: boolean;
   inFolder: boolean;
   picked: Set<string>;
   busy: boolean;
   onPick: (keys: Set<string>) => void;
   onDrop: (what: Picked, to: Destination, add: boolean) => void;
-  onAction: (item: FolderItem | FolderRecord, action: RowAction) => void;
+  onAction: (item: FolderItem | FolderEntity, action: RowAction) => void;
 }) {
   const types = useQuery(typesQuery).data ?? [];
   const folderSearch = useFolderSearch();
   const all = items.length > 0 && items.every((i) => picked.has(key(i)));
   const some = !all && items.some((i) => picked.has(key(i)));
   const [dragging, setDragging] = useState<Set<string>>(new Set());
-  const toggle = (item: FolderItem | FolderRecord) => {
+  const toggle = (item: FolderItem | FolderEntity) => {
     const next = new Set(picked);
     if (next.has(key(item))) next.delete(key(item));
     else next.add(key(item));
     onPick(next);
   };
-  const dragStart = (event: DragEvent, item: FolderItem | FolderRecord) => {
+  const dragStart = (event: DragEvent, item: FolderItem | FolderEntity) => {
     // Dragging a picked row takes everything picked with it.
     const moving = picked.has(key(item)) ? items.filter((i) => picked.has(key(i))) : [item];
     if (moving.length > MAX_FILED) {
@@ -793,7 +793,7 @@ function ContentsTable({
       return;
     }
     const what: Picked = {
-      records: moving.filter((i): i is FolderRecord => i.kind === "record"),
+      records: moving.filter((i): i is FolderEntity => i.kind === "entity"),
       folders: moving.filter((i): i is FolderItem => i.kind === "folder"),
     };
     event.dataTransfer.effectAllowed = "copyMove";
@@ -898,7 +898,7 @@ function ContentsTable({
                   )}
                 </td>
                 <td>
-                  {item.kind === "record" ? (
+                  {item.kind === "entity" ? (
                     <span className="tags">
                       {item.locked ? <Badge>Locked</Badge> : null}
                       {item.archived ? <Badge muted>Archived</Badge> : null}
@@ -906,7 +906,7 @@ function ContentsTable({
                   ) : null}
                 </td>
                 <td className="folders-changed">
-                  {item.kind === "record" ? <RelativeTime value={item.updated_at} /> : null}
+                  {item.kind === "entity" ? <RelativeTime value={item.updated_at} /> : null}
                 </td>
                 {editable ? (
                   <td className="folders-row-actions">
@@ -1061,9 +1061,9 @@ function RowMenu({
   inFolder,
   onAction,
 }: {
-  item: FolderItem | FolderRecord;
+  item: FolderItem | FolderEntity;
   inFolder: boolean;
-  onAction: (item: FolderItem | FolderRecord, action: RowAction) => void;
+  onAction: (item: FolderItem | FolderEntity, action: RowAction) => void;
 }) {
   const name = item.kind === "folder" ? item.name : item.hrid;
   return (
@@ -1082,7 +1082,7 @@ function RowMenu({
           <MenuItem id="move" className="menu-item">
             Move to…
           </MenuItem>
-          {item.kind === "record" && inFolder ? (
+          {item.kind === "entity" && inFolder ? (
             <MenuItem id="add" className="menu-item">
               Add to folder…
             </MenuItem>
@@ -1092,7 +1092,7 @@ function RowMenu({
               Rename…
             </MenuItem>
           ) : null}
-          {item.kind === "record" && inFolder ? (
+          {item.kind === "entity" && inFolder ? (
             <MenuItem id="remove" className="menu-item">
               Remove from this folder
             </MenuItem>

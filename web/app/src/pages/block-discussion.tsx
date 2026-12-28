@@ -23,7 +23,7 @@ export function BlockDiscussion({ blockId }: { blockId: string | null | undefine
 }
 
 function BlockDiscussionButton({ entryId, blockId }: { entryId: string; blockId: string }) {
-  const entity = useRecordPage().record;
+  const entity = useRecordPage().entity;
   const threads = useQuery(threadsQuery(apiRef(entity))).data ?? [];
   if (entity.id !== entryId) return null;
   const block = blockOf(entity.values, blockId);

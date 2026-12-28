@@ -478,7 +478,7 @@ def list_events(request: HttpRequest, ref: str, params: Query[PageParams]) -> di
 
 
 class MoveItemIn(RequestBody):
-    record: str = Field(max_length=64, description="By ID or HRID.")
+    entity: str = Field(max_length=64, description="By ID or HRID.")
     to: str | None = Field(
         max_length=200,
         description="Destination container ID, label or entity link; null: out of storage.",
@@ -523,7 +523,7 @@ class MovesIn(RequestBody):
 
 
 class PlannedOut(Schema):
-    record: StepOut
+    entity: StepOut
     to: StepOut | None
     from_place: EndOut | None = Field(description="Where it is now: null if nowhere.")
     kind: Literal["placed", "moved", "removed"]
@@ -547,7 +547,7 @@ def _records(me: User, refs: Sequence[str]) -> list[Entity]:
 
 
 def _wanted(me: User, items: Sequence[MoveItemIn | CheckInItemIn]) -> list[storage.Wanted]:
-    records = _records(me, [i.record for i in items])
+    records = _records(me, [i.entity for i in items])
     boxes = scan_identity.ScanIndex(me, (item.to for item in items if item.to is not None))
     wanted = []
     for i, (item, record) in enumerate(zip(items, records, strict=True)):
@@ -595,7 +595,7 @@ def _planned_out(me: User, planned: Sequence[storage.Planned]) -> list[dict[str,
         was = p.was.container_id if p.was is not None else None
         out.append(
             {
-                "record": {**refs[p.record.pk], "id": p.record.pk, "position": None},
+                "entity": {**refs[p.record.pk], "id": p.record.pk, "position": None},
                 "to": {**refs[p.to.pk], "id": p.to.pk, "position": p.position}
                 if p.to is not None and p.to.pk in refs
                 else None,
@@ -658,7 +658,7 @@ def _moved(me: User, events: Sequence[Event]) -> dict[str, Any]:
         to = _end(e.to_container_id, e.to_row, e.to_column, refs, kept)
         items.append(
             {
-                "record": {**refs[e.entity_id], "id": e.entity_id, "position": None},
+                "entity": {**refs[e.entity_id], "id": e.entity_id, "position": None},
                 "to": {**to["ref"], "id": to["container"], "position": to["position"]}
                 if to is not None and to["ref"] is not None
                 else None,
@@ -680,13 +680,13 @@ def _previewed(me: User, planned: Sequence[storage.Planned]) -> dict[str, Any]:
 
 
 class CheckOutIn(RequestBody):
-    records: list[str] = Field(min_length=1, max_length=storage.MAX_MOVES)
+    entities: list[str] = Field(min_length=1, max_length=storage.MAX_MOVES)
     to: UUID | None = Field(None, description="Who has them: you, if null.")
     reason: str = Field("", max_length=2000)
 
 
 class CheckInItemIn(RequestBody):
-    record: str = Field(max_length=64)
+    entity: str = Field(max_length=64)
     to: str | None = Field(
         None,
         max_length=200,
@@ -704,13 +704,13 @@ class CheckInIn(RequestBody):
 
 
 class HandOverIn(RequestBody):
-    record: str = Field(max_length=64)
+    entity: str = Field(max_length=64)
     to: UUID
     reason: str = Field("", max_length=2000)
 
 
 class CustodyOut(Schema):
-    records: list[StepOut]
+    entities: list[StepOut]
     operation: UUID
 
 
@@ -727,7 +727,7 @@ def _custody_out(me: User, records: Sequence[Entity], events: Sequence[Event]) -
     refs = _refs(me, [r.pk for r in records])
     kept = storage.shapes({e.to_container_id for e in events})
     return {
-        "records": [
+        "entities": [
             {
                 **refs[r.pk],
                 "id": r.pk,
@@ -744,7 +744,7 @@ def check_out(request: HttpRequest, payload: CheckOutIn) -> dict[str, Any]:
     """Each keeps its position, which nothing else can take, until it's checked in. ``to``
     must be able to read them. Needs Editor in their containers' projects."""
     me = caller(request)
-    records = _records(me, payload.records)
+    records = _records(me, payload.entities)
     try:
         events = storage.check_out(me, records, to=_person(me, payload.to), reason=payload.reason)
     except Invalid as error:
@@ -775,7 +775,7 @@ def hand_over(request: HttpRequest, payload: HandOverIn) -> dict[str, Any]:
     """Passes a record that's checked out to someone else: whoever has it, or an Editor of
     its container's project, hands it over."""
     me = caller(request)
-    (record,) = _records(me, [payload.record])
+    (record,) = _records(me, [payload.entity])
     try:
         event = storage.hand_over(me, record, to=_person(me, payload.to), reason=payload.reason)
     except Invalid as error:
@@ -2098,7 +2098,7 @@ def label_sizes(request: HttpRequest) -> dict[str, Any]:
 
 
 class LabelsIn(RequestBody):
-    records: list[str] = Field(min_length=1, max_length=labelling.MAX_LABELS)
+    entities: list[str] = Field(min_length=1, max_length=labelling.MAX_LABELS)
     size: str = Field(max_length=32, description="One of `GET /storage/labels`' sizes.")
     format: Literal["print", "zpl"] = Field(
         description="`print`: for the browser to print; `zpl`: ZPL II for a Zebra printer."
@@ -2142,11 +2142,11 @@ def prepare_labels(request: HttpRequest, payload: LabelsIn) -> dict[str, Any]:
         raise _invalid(storage.Wrong({"size": [f"isn't one of {', '.join(labelling.SIZES)}."]}))
     if payload.dpi not in labelling.DPIS:
         raise _invalid(storage.Wrong({"dpi": ["is 203 or 300."]}))
-    records = _records(me, payload.records)
+    records = _records(me, payload.entities)
     for index, r in enumerate(records):
         if storage.spec(r.type) is None:
             raise _invalid(
-                storage.Wrong({f"records/{index}": [f"{r.hrid} isn't kept anywhere to label."]})
+                storage.Wrong({f"entities/{index}": [f"{r.hrid} isn't kept anywhere to label."]})
             )
     try:
         made = labelling.labels_of(

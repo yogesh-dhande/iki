@@ -136,7 +136,7 @@ def _rework(type_name: str) -> None:
         "plugin.computed_worked_out",
         data={
             "type": type_name,
-            "records": done.records,
+            "entities": done.records,
             "changed": done.changed,
             "locked": done.locked,
         },
@@ -170,7 +170,7 @@ def _check(type_name: str) -> Checked:
         "plugin.rules_checked",
         data={
             "type": type_name,
-            "records": done.records,
+            "entities": done.records,
             "broken": done.broken,
             "held": done.held,
             "cleared": done.cleared,

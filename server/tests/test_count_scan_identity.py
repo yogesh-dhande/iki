@@ -208,7 +208,7 @@ def test_a_checked_out_reservation_does_not_break_a_shared_label_tie(count: Coun
     version = api.get(path).json()["revision"]
     closed = api.post(f"{path}/cancel", {"reason": "Start after check-out"}, headers=seen(version))
     assert closed.status_code == 200
-    held = api.post("/storage/check-out", {"records": [count.first["id"]], "reason": "In use"})
+    held = api.post("/storage/check-out", {"entities": [count.first["id"]], "reason": "In use"})
     assert held.status_code == 200, held.content
     started = api.post(f"/storage/containers/{count.box['id']}/reconciliations")
     assert started.status_code == 201, started.content

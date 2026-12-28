@@ -64,14 +64,14 @@ export function amendable(id: string, chain: AmendmentChain | null | undefined):
  * addendum is started, and never changed (ADR 0361). */
 export function amendsValue(
   values: Record<string, unknown>,
-): { record_id: string; record_revision: number; reason: string } | undefined {
+): { entity_id: string; entity_revision: number; reason: string } | undefined {
   const rows = values["amendment"];
   if (!Array.isArray(rows) || !rows.length) return undefined;
   const row = rows[0] as Record<string, unknown>;
-  return typeof row["record_revision"] === "number" && typeof row["reason"] === "string"
+  return typeof row["entity_revision"] === "number" && typeof row["reason"] === "string"
     ? {
-        record_id: typeof row["record_id"] === "string" ? row["record_id"] : "",
-        record_revision: row["record_revision"],
+        entity_id: typeof row["entity_id"] === "string" ? row["entity_id"] : "",
+        entity_revision: row["entity_revision"],
         reason: row["reason"],
       }
     : undefined;

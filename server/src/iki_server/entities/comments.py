@@ -196,7 +196,7 @@ def open_thread(
     body: str,
 ) -> CommentThread:
     thread = CommentThread(pin=pin, author=user, anchor=anchor, block_id=block_id, row_id=row_id)
-    if anchor != CommentAnchor.RECORD and not positions(pin.entity, pin.number, [thread]):
+    if anchor != CommentAnchor.ENTITY and not positions(pin.entity, pin.number, [thread]):
         raise Invalid({"anchor": ["This anchor does not exist on the selected revision."]})
     thread.save(force_insert=True)
     _post(thread, user, body, "comment.opened")

@@ -1596,7 +1596,7 @@ def test_a_projects_tabs_stay_put_while_its_records_load(open_as: Any, world: Wo
     geometry = "(tab) => [tab.offsetLeft, tab.offsetTop, tab.offsetWidth]"
     position = entities.evaluate(geometry)
     notebook_position = notebook.evaluate(geometry)
-    catalog = re.compile(r"/api/v1/projects/[^/]+/records-page$")
+    catalog = re.compile(r"/api/v1/projects/[^/]+/entities-page$")
     held: list[Route] = []
     page.route(catalog, lambda route: held.append(route))
     with page.expect_request(catalog):
@@ -2549,7 +2549,7 @@ def test_a_reader_exports_the_proteins_picked_as_one_fasta_file(
     dialog.get_by_role("status").get_by_text("2 records", exact=False).wait_for()
     assert_clean(page)
     taken = AuditEvent.objects.get(action="entities.exported")
-    assert [r["hrid"] for r in taken.data["records"]] == newest_first
+    assert [r["hrid"] for r in taken.data["entities"]] == newest_first
     assert taken.data["writer"]["builtin"] == "protein-fasta"
     dialog.get_by_role("button", name="Done").click()
     page.get_by_role("button", name="Export selected").wait_for()
@@ -2678,7 +2678,7 @@ def test_importing_a_bundle_and_reading_its_plan(
         thread = comments.open_thread(
             Revision.objects.get(entity=made, number=1),
             admin,
-            anchor=CommentAnchor.RECORD,
+            anchor=CommentAnchor.ENTITY,
             block_id=None,
             row_id=None,
             body="Which expression lot is this ABL1 prep from?",
@@ -3275,7 +3275,7 @@ def test_dna_feature_library_workflow_in_the_sequence_viewer(
     def with_library_result(route: Route) -> None:
         response = route.fetch()
         answer = response.json()
-        entity = answer["record"]
+        entity = answer["entity"]
         if answer["type"] is not None:
             declare_library(answer["type"])
         entity["values"].update(
@@ -4394,7 +4394,7 @@ def test_a_witness_opens_a_pinned_revision_as_iki_shows_it(
     def pinned(route: Route) -> None:
         response = route.fetch()
         body = response.json()
-        body["record"]["values"]["evidence"] = [pin]
+        body["entity"]["values"]["evidence"] = [pin]
         route.fulfill(response=response, json=body)
 
     page = open_as("viewer", "/", color_scheme)

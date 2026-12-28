@@ -318,7 +318,7 @@ function MainNavigation({ me, pathname }: { me: Me; pathname: string }) {
   const recordType = useQuery({
     ...recordPageQuery(record?.params.ref ?? "", record?.search.project),
     enabled: false,
-  }).data?.record.type;
+  }).data?.entity.type;
   const recordTypeLink =
     record && recordType ? types.find((t) => t.type === recordType) : undefined;
   const current =

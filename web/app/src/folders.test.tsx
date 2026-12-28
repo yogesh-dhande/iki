@@ -31,9 +31,9 @@ function folder(id: string, name: string, parent: string | null, subfolders = fa
   };
 }
 
-function record(overrides: Partial<Schemas["FolderRecord"]> = {}): Schemas["FolderRecord"] {
+function record(overrides: Partial<Schemas["FolderEntity"]> = {}): Schemas["FolderEntity"] {
   return {
-    kind: "record",
+    kind: "entity",
     id: ENTRY_ID,
     hrid: "NBE-000004",
     title: "Gibson assembly of pUC19-GFP",
@@ -96,7 +96,7 @@ function onFolders(can: Partial<Schemas["ProjectCan"]> = {}) {
   });
   answer(`GET ${BASE}/folders`, ({ query }: Sent) => foldersNamedLike(query));
   answer(`POST ${BASE}/folder-placements`, ({ body }: Sent) => ({
-    records: (body as { records: string[] }).records,
+    records: (body as { entities: string[] }).entities,
   }));
   answer(`POST ${BASE}/folder-moves`, { folders: [] });
   answer(`POST ${BASE}/folders`, ({ body }: Sent) => ({
@@ -191,7 +191,7 @@ describe("a project's folders", () => {
     await user.click(within(picker).getByRole("button", { name: "Move" }));
     await screen.findByText(/Moved NBE-000004 to Round 2 minipreps\./);
     expect(calls("POST", `${BASE}/folder-placements`).map((c) => c.body)).toEqual([
-      { records: [ENTRY_ID], from_folder: null, to_folder: ROUND_2, only: false },
+      { entities: [ENTRY_ID], from_folder: null, to_folder: ROUND_2, only: false },
     ]);
   });
 
@@ -207,7 +207,7 @@ describe("a project's folders", () => {
     await user.click(within(picker).getByRole("button", { name: "Add to folder" }));
     await screen.findByText(/Added PRT-000001 to Cloning\. It’s still where it was too\./);
     expect(calls("POST", `${BASE}/folder-placements`).map((c) => c.body)).toEqual([
-      { records: [PROTEIN_ID], from_folder: null, to_folder: CLONING, only: false },
+      { entities: [PROTEIN_ID], from_folder: null, to_folder: CLONING, only: false },
     ]);
   });
 
@@ -242,7 +242,7 @@ describe("a project's folders", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Remove from this folder" }));
     await screen.findByText("Removed PRT-000001 from this folder. No records were deleted.");
     expect(calls("POST", `${BASE}/folder-placements`).map((c) => c.body)).toEqual([
-      { records: [PROTEIN_ID], from_folder: ROUND_2, to_folder: null, only: false },
+      { entities: [PROTEIN_ID], from_folder: ROUND_2, to_folder: null, only: false },
     ]);
   });
 
@@ -360,7 +360,7 @@ function onFiledRecord() {
       { ...folder(ROUND_2, "Round 2 minipreps", CLONING), path: PATHS[ROUND_2] },
     ]),
   );
-  answer(`POST ${BASE}/folder-placements`, { records: [PROTEIN_ID] });
+  answer(`POST ${BASE}/folder-placements`, { entities: [PROTEIN_ID] });
 }
 
 describe("a record's folders", () => {
@@ -375,7 +375,7 @@ describe("a record's folders", () => {
     await user.click(within(list).getByRole("button", { name: "Remove from Plasmid maps" }));
     await screen.findByText("Removed PRT-000001 from Plasmid maps. It’s still in Kinase Atlas.");
     expect(calls("POST", `${BASE}/folder-placements`).map((c) => c.body)).toEqual([
-      { records: [PROTEIN_ID], from_folder: MAPS, to_folder: null, only: false },
+      { entities: [PROTEIN_ID], from_folder: MAPS, to_folder: null, only: false },
     ]);
   });
 
@@ -396,7 +396,7 @@ describe("a record's folders", () => {
     await user.click(within(picker).getByRole("button", { name: "Move" }));
     await screen.findByText("Moved PRT-000001 to Cloning.");
     expect(calls("POST", `${BASE}/folder-placements`).map((c) => c.body)).toEqual([
-      { records: [PROTEIN_ID], from_folder: null, to_folder: CLONING, only: true },
+      { entities: [PROTEIN_ID], from_folder: null, to_folder: CLONING, only: true },
     ]);
   });
 
@@ -410,7 +410,7 @@ describe("a record's folders", () => {
         {
           id: "00000000-0000-7000-8000-0000000ee001",
           occurred_at: "2026-11-30T10:00:00Z",
-          action: "folder.record_moved",
+          action: "folder.entity_moved",
           project: { id: KINASE.id, name: KINASE.name, slug: KINASE.slug },
           actor_id: null,
           actor_name: "Ada Lovelace",
@@ -434,7 +434,7 @@ describe("a record's folders", () => {
     answer("GET /api/v1/entities/PRT-000001/contributors", page([]));
     const moved = {
       occurred_at: "2026-11-30T10:00:00Z",
-      action: "folder.record_moved" as const,
+      action: "folder.entity_moved" as const,
       actor_id: null,
       actor_name: "Ada Lovelace",
       actor_email: "ada@example.com",
@@ -483,10 +483,10 @@ describe("a record's folders", () => {
       via: "web",
     };
     const maps = PATHS[MAPS] ?? [];
-    expect(eventText({ ...base, action: "folder.record_added", before: [], after: maps })).toBe(
+    expect(eventText({ ...base, action: "folder.entity_added", before: [], after: maps })).toBe(
       "Added to Plasmid maps",
     );
-    expect(eventText({ ...base, action: "folder.record_removed", before: maps, after: [] })).toBe(
+    expect(eventText({ ...base, action: "folder.entity_removed", before: maps, after: [] })).toBe(
       "Removed from Plasmid maps",
     );
     expect(
@@ -529,7 +529,7 @@ describe("records picked in a list", () => {
       `GET ${BASE}/folders`,
       page([{ ...folder(MAPS, "Plasmid maps", null), path: PATHS[MAPS] }]),
     );
-    answer(`POST ${BASE}/folder-placements`, { records: [PROTEIN_ID] });
+    answer(`POST ${BASE}/folder-placements`, { entities: [PROTEIN_ID] });
     const { user } = await renderApp("/projects/kinase-atlas/entities/?type=iki/protein.Protein");
     await screen.findByRole("table", { name: "1 protein" });
     await user.click(await screen.findByRole("checkbox", { name: "Select PRT-000001" }));
@@ -540,7 +540,7 @@ describe("records picked in a list", () => {
     await user.click(within(picker).getByRole("button", { name: "Move" }));
     await waitFor(() => {
       expect(calls("POST", `${BASE}/folder-placements`).map((c) => c.body)).toEqual([
-        { records: [PROTEIN_ID], from_folder: null, to_folder: MAPS, only: true },
+        { entities: [PROTEIN_ID], from_folder: null, to_folder: MAPS, only: true },
       ]);
     });
     await screen.findByText("Moved PRT-000001 to Plasmid maps.");

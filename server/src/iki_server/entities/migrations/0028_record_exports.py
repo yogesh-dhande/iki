@@ -16,7 +16,7 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.CreateModel(
-            name="RecordExport",
+            name="EntityExport",
             fields=[
                 (
                     "id",
@@ -31,7 +31,7 @@ class Migration(migrations.Migration):
                 ("format", models.CharField(max_length=200)),
                 ("selection", models.TextField()),
                 ("search", models.JSONField(blank=True, null=True)),
-                ("records", models.JSONField()),
+                ("entities", models.JSONField()),
                 (
                     "fields",
                     django.contrib.postgres.fields.ArrayField(
@@ -105,16 +105,16 @@ class Migration(migrations.Migration):
                 ),
             ],
             options={
-                "db_table": "iki_record_export",
+                "db_table": "iki_entity_export",
                 "db_table_comment": "Many records asked for as one file, such as FASTA or SDF.",
                 "indexes": [
                     models.Index(
-                        fields=["requested_by", "-created_at"], name="iki_record_export_by"
+                        fields=["requested_by", "-created_at"], name="iki_entity_export_by"
                     ),
                     models.Index(
                         condition=models.Q(("state", "ready")),
                         fields=["expires_at"],
-                        name="iki_record_export_expiring",
+                        name="iki_entity_export_expiring",
                     ),
                 ],
                 "constraints": [
@@ -122,7 +122,7 @@ class Migration(migrations.Migration):
                         condition=models.Q(
                             ("state__in", ["queued", "writing", "ready", "failed", "expired"])
                         ),
-                        name="iki_record_export_state",
+                        name="iki_entity_export_state",
                     ),
                     models.CheckConstraint(
                         condition=models.Q(
@@ -130,7 +130,7 @@ class Migration(migrations.Migration):
                             ("sha256__regex", "^[0-9a-f]{64}$"),
                             _connector="OR",
                         ),
-                        name="iki_record_export_ready_sha256",
+                        name="iki_entity_export_ready_sha256",
                     ),
                 ],
             },

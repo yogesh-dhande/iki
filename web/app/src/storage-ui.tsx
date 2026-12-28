@@ -684,7 +684,7 @@ function Confirmations({
     onConfirm(next);
     let stale = false;
     const { code, mode } = proofParts(proof);
-    resolveScan({ scope: "confirmation", code, mode, records }).then(
+    resolveScan({ scope: "confirmation", code, mode, entities: records }).then(
       (found) => {
         if (stale) return;
         if (found.status === "ambiguous") {
@@ -730,7 +730,7 @@ function Confirmations({
     // One question for the whole selection: which of them, if any, this is.
     let found: ScanResolved;
     try {
-      found = await resolveScan({ scope: "confirmation", code, mode, records });
+      found = await resolveScan({ scope: "confirmation", code, mode, entities: records });
     } catch (error) {
       setChecking(false);
       const refusal = scanRefusal(problemOf(error));
@@ -862,7 +862,7 @@ async function fromPosition(
 }
 
 async function previewMoves(body: {
-  moves: { record: string; to: string | null; to_choice?: string; position: string | null }[];
+  moves: { entity: string; to: string | null; to_choice?: string; position: string | null }[];
   reason: string;
   confirmations: Record<string, Proof>;
   preview: boolean;
@@ -891,15 +891,15 @@ function startOf(x: Planned["moves"][number]): string {
  * each, without its full stop.
  */
 export function moveChanges(shown: Planned, now: Planned): StaleItem[] {
-  const before = new Map(shown.moves.map((x) => [x.record.id, x]));
+  const before = new Map(shown.moves.map((x) => [x.entity.id, x]));
   return now.moves.flatMap((x) => {
-    const was = before.get(x.record.id);
+    const was = before.get(x.entity.id);
     const said: string[] = [];
     if (!was || startOf(was) !== startOf(x)) said.push(`now in ${startOf(x)}`);
     if (x.problems.length) said.push(`can’t move: ${x.problems.join(" ")}`);
     else if (!was || endOf(was) !== endOf(x))
       said.push(was ? `goes to ${endOf(x)}, not ${endOf(was)}` : `goes to ${endOf(x)}`);
-    return said.length ? [{ key: x.record.id, about: x.record.hrid, body: said.join("; ") }] : [];
+    return said.length ? [{ key: x.entity.id, about: x.entity.hrid, body: said.join("; ") }] : [];
   });
 }
 
@@ -938,7 +938,7 @@ export function MoveDialog({
   const [positions, setPositions] = useState<(string | null)[]>([]);
   const items = (at: readonly (string | null)[], choice: ScanCandidate | null) =>
     records.map((r, i) => ({
-      record: r.id,
+      entity: r.id,
       to: where === "out" ? null : to.trim(),
       // The code as typed or scanned, and the one chosen for it: the server checks the pair.
       ...(where !== "out" && choice ? { to_choice: choice.id } : {}),
@@ -1154,8 +1154,8 @@ export function MoveDialog({
                 </thead>
                 <tbody>
                   {planned.moves.map((x) => (
-                    <tr key={x.record.id} className={x.problems.length ? "row-problem" : undefined}>
-                      <th scope="row">{x.record.hrid}</th>
+                    <tr key={x.entity.id} className={x.problems.length ? "row-problem" : undefined}>
+                      <th scope="row">{x.entity.hrid}</th>
                       <td>{startOf(x)}</td>
                       <td>{endOf(x)}</td>
                       <td>{x.problems.length ? x.problems.join(" ") : "None"}</td>
@@ -1279,14 +1279,14 @@ export function CustodyDialog({
       case "check-out":
         return unwrap(
           await iki.POST("/api/v1/storage/check-out", {
-            body: { records: records.map((x) => x.id), reason: r },
+            body: { entities: records.map((x) => x.id), reason: r },
           }),
         );
       case "check-in":
         return unwrap(
           await iki.POST("/api/v1/storage/check-in", {
             body: {
-              check_ins: records.map((x) => ({ record: x.id, to: null, position: null })),
+              check_ins: records.map((x) => ({ entity: x.id, to: null, position: null })),
               reason: r,
               confirmations: confirmed,
             },
@@ -1295,7 +1295,7 @@ export function CustodyDialog({
       case "hand-over":
         return unwrap(
           await iki.POST("/api/v1/storage/hand-over", {
-            body: { record: records[0]?.id ?? "", to: person?.id ?? "", reason: r },
+            body: { entity: records[0]?.id ?? "", to: person?.id ?? "", reason: r },
           }),
         );
     }

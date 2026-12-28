@@ -379,7 +379,7 @@ def test_a_whole_id_names_its_record_first_on_the_first_page_only(entries_world:
     ]
     project = str(world.project.pk)
     lists: dict[str, Callable[[dict[str, str]], Any]] = {
-        "records": lambda cursor: api.get(
+        "entities": lambda cursor: api.get(
             "/entities", q=hrid.lower(), project=project, limit=2, **cursor
         ),
         "search": lambda cursor: api.post(

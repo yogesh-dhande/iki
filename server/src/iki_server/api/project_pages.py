@@ -144,7 +144,7 @@ def project_overview(
     }
 
 
-class ProjectRecordsOut(Schema):
+class ProjectEntitiesOut(Schema):
     types: list[entities.EntityTypeOut]
     views: list[components.ComponentOut]
     saved_searches: list[searches.SavedSearchOut]
@@ -152,12 +152,12 @@ class ProjectRecordsOut(Schema):
 
 
 @router.get(
-    "/projects/{project_id}/records-page",
-    response=ProjectRecordsOut,
+    "/projects/{project_id}/entities-page",
+    response=ProjectEntitiesOut,
     summary="The filters and views on a project's Entities tab",
     by_alias=True,
 )
-def project_records(
+def project_entities(
     request: HttpRequest, project_id: UUID, response: HttpResponse
 ) -> dict[str, Any]:
     me = caller(request)

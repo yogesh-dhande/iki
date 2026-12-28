@@ -15,7 +15,7 @@ import { iki } from "./api";
 
 export type Inspection = Schemas["InspectionDetailOut"];
 export type InspectionListed = Schemas["InspectionOut"];
-export type InspectionRecord = Schemas["InspectionRecordOut"];
+export type InspectionRecord = Schemas["InspectionEntityOut"];
 
 export const INSPECTIONS = ["inspection-exports"] as const;
 

@@ -151,7 +151,7 @@ class AdjustIn(RequestBody):
     reason: str = Field(min_length=1, max_length=2000, description="Why: a recount, a spill.")
 
 
-class SplitIn(RequestBody):
+class AliquotsIn(RequestBody):
     count: int = Field(ge=1, le=services.MAX_ALIQUOTS, description="How many aliquots.")
     each: QuantityIn = Field(description="How much each holds.")
     values: list[dict[str, Any]] | dict[str, Any] | None = Field(
@@ -445,7 +445,7 @@ def adjust(
 @router.post(
     "/entities/{ref}/aliquots", response={201: AliquotsOut}, summary="Split it into aliquots"
 )
-def split(request: HttpRequest, ref: str, payload: SplitIn) -> Status[dict[str, Any]]:
+def create_aliquots(request: HttpRequest, ref: str, payload: AliquotsIn) -> Status[dict[str, Any]]:
     """Makes ``count`` new records in its project, each holding ``each`` of its amount and
     split from it (an edge of the graph), and takes exactly that much from it: nothing is
     made or lost. All of them, or none."""

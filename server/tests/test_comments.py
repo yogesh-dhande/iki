@@ -241,7 +241,7 @@ def test_search_audit_trail_and_export_share_the_target_visibility(world: World)
     path, thread = open_thread(editor, entry, body="Sentinel phrase")
     root = f"/entities/{entry['id']}"
     match = editor.every("/comment-messages/search", q="sentinel")
-    assert [(row["thread"], row["record"], row["revision"]) for row in match] == [
+    assert [(row["thread"], row["entity"], row["revision"]) for row in match] == [
         (thread["id"], entry["id"], 1)
     ]
     assert outsider.every("/comment-messages/search", q="sentinel") == []

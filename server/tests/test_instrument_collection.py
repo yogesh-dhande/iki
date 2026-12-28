@@ -271,7 +271,7 @@ def test_resume_read_link_and_flag_without_replacing_bytes(world: World, s3: Any
     assert linked.json()["entity_id"] == str(entity.pk)
     assert len(admin.every(f"{public}/files", unmatched="true")) == 1
     [now_linked] = [row for row in admin.every(f"{public}/files") if row["id"] == first["id"]]
-    assert now_linked["link"]["record"] == {
+    assert now_linked["link"]["entity"] == {
         "id": str(entity.pk),
         "hrid": "ELN-000012",
         "type": "iki/core.NotebookEntry",
@@ -379,7 +379,7 @@ def test_preview_content_link_group_and_backfill(world: World, s3: Any) -> None:
     [preview] = preview_page["items"]
     assert (preview_page["before"], preview_page["on_or_after"]) == (1, 0)
     assert preview["entity_id"] == str(plate.pk)
-    assert preview["record"] == {
+    assert preview["entity"] == {
         "id": str(plate.pk),
         "hrid": "ELN-000083",
         "type": "iki/core.NotebookEntry",

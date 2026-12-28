@@ -5,6 +5,7 @@
 - Amends: [0027](0027-rest-api-conventions-and-service-accounts.md)
 - Amended by [0410](0410-api-operations-keep-their-names-and-accept-only-declared-inputs.md) for query names and the project filter.
 - Amended by [0420](0420-record-references-and-the-api-glossary.md) for references, ordering, dates and money.
+- Amended by [0427](0427-names-across-clients.md) for names across clients.
 
 ## Context
 
@@ -115,6 +116,47 @@ dropdown of a list's options, follows the cursors with one shared helper.
 **A test keeps it so.** Every GET in the OpenAPI document whose answer is a
 JSON array fails the build, and every collection GET must take `limit` and
 `cursor` and answer `items` and `next_cursor`.
+
+### Names across clients
+
+A record in the lab is an `entity` in identifiers, or `entities` for several.
+Use the same noun in paths, fields, operation IDs, MCP tools and arguments,
+SDK names and CLI options such as `iki bundle export --entity`. People see
+“record” in the app and in explanations. A cost ledger's `records` are
+accounting rows. A fetched source's `record` identifies an entry in an
+external database. Both name things distinct from Iki entities. In
+`record_notebook_protocol_step`, record is a verb.
+
+The TypeScript client takes the REST method and path directly. The table
+gives the operation ID for each and the corresponding names in MCP and
+Python where those clients offer the operation. An archive sets `archived`
+to true and a restore sets it to false. Curation changes a registry entry.
+
+| REST and TypeScript                                           | Operation ID                       | MCP tool                            | Python                                 |
+| ------------------------------------------------------------- | ---------------------------------- | ----------------------------------- | -------------------------------------- |
+| `GET /entities/{ref}/revisions`                               | `list_entity_revisions`            | `list_entity_revisions`             | `entities.revisions`                   |
+| `GET /entities/{ref}/revisions/{number}`                      | `get_entity_revision`              | `get_entity_revision`               | `entities.revision`                    |
+| `GET /entries/{ref}/revisions`                                | `list_entry_revisions`             | —                                   | `entries.revisions`                    |
+| `GET /entities/{ref}/upstream`                                | `list_upstream`                    | `list_upstream`                     | `entities.upstream`                    |
+| `GET /entities/{ref}/downstream`                              | `list_downstream`                  | `list_downstream`                   | `entities.downstream`                  |
+| `POST /entities/{ref}/aliquots`                               | `create_aliquots`                  | `create_aliquots`                   | `entities.aliquot`                     |
+| `GET /files/{file_id}/content-url`                            | `file_content_url`                 | `get_file_content_url`              | —                                      |
+| `GET /entity-exports/{export_id}/content-url`                 | `entity_export_content_url`        | `get_entity_export_content_url`     | —                                      |
+| `GET /inspection-exports/{export_id}/content-url`             | `inspection_export_content_url`    | `get_inspection_export_content_url` | `inspections.content_url`              |
+| `GET /me/review-assignments`                                  | `list_my_review_assignments`       | `list_my_review_assignments`        | `review_assignments.my`                |
+| `GET /review-assignments`                                     | `list_managed_review_assignments`  | `list_managed_review_assignments`   | `review_assignments.managed`           |
+| `PATCH /entities/{ref}`                                       | `patch_entity`                     | `set_entity_archived`               | `entities.archive`, `entities.restore` |
+| `PATCH /entries/{ref}`                                        | `patch_entry`                      | —                                   | `entries.curate`                       |
+| `POST /entries/{ref}/entities`                                | `add_entry_entity`                 | —                                   | `entries.add_entity`                   |
+| `GET /files/{file_id}/entities`                               | `list_file_entities`               | `get_file`                          | `files.get`                            |
+| `GET /notebook-templates/{ref}/revisions`                     | `list_notebook_template_revisions` | `list_notebook_template_revisions`  | `notebooks.template_revisions`         |
+| `GET /notebook-templates/{ref}/revisions/{number}`            | `get_notebook_template_revision`   | `get_notebook_template_revision`    | `notebooks.template_revision`          |
+| `GET /notebook-entries/{ref}/file-blocks/{block_id}/entities` | `list_notebook_file_entities`      | `list_notebook_file_entities`       | —                                      |
+| `GET /notebook-references/{entity_id}/mentioned-in`           | `list_notebook_mentions`           | `list_notebook_mentions`            | `notebooks.mentioned_in`               |
+| `GET /entities/{ref}/folders`                                 | `list_entity_folders`              | `list_entity_folders`               | —                                      |
+| `GET /entities/{ref}/organization-events`                     | `list_entity_organization_events`  | `list_entity_organization_events`   | —                                      |
+| `POST /projects/{project_id}/sheet-edits/check`               | `check_entity_sheet`               | `check_entity_sheet`                | `spreadsheets.check_edits`             |
+| `POST /projects/{project_id}/sheet-edits`                     | `save_entity_sheet`                | `save_entity_sheet`                 | `spreadsheets.save_edits`              |
 
 ## Consequences
 

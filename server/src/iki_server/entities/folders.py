@@ -24,15 +24,15 @@ MAX_BATCH = 100
 
 DeleteMode = Literal["empty", "move_up", "remove_tree"]
 OrganizationAction = Literal[
-    "folder.record_added",
-    "folder.record_removed",
-    "folder.record_moved",
+    "folder.entity_added",
+    "folder.entity_removed",
+    "folder.entity_moved",
     "folder.path_changed",
 ]
 ORGANIZATION_ACTIONS: tuple[OrganizationAction, ...] = (
-    "folder.record_added",
-    "folder.record_removed",
-    "folder.record_moved",
+    "folder.entity_added",
+    "folder.entity_removed",
+    "folder.entity_moved",
     "folder.path_changed",
 )
 
@@ -323,13 +323,13 @@ def _file_only_in(
             continue
         changed.append(m.entity_id)
         if not others:
-            _placement_event(user, m, "folder.record_added", [], places[destination.pk])
+            _placement_event(user, m, "folder.entity_added", [], places[destination.pk])
         for folder_id in others:
             # Moved from each folder it leaves; already there, it only leaves the others.
             action: OrganizationAction = (
-                "folder.record_removed" if destination.pk in held[m.pk] else "folder.record_moved"
+                "folder.entity_removed" if destination.pk in held[m.pk] else "folder.entity_moved"
             )
-            after = [] if action == "folder.record_removed" else places[destination.pk]
+            after = [] if action == "folder.entity_removed" else places[destination.pk]
             _placement_event(user, m, action, places[folder_id], after)
     return changed
 
@@ -387,11 +387,11 @@ def _placement_events(
     places = paths(folder.pk for folder in (source, destination) if folder is not None)
     action: OrganizationAction
     if source is None:
-        action = "folder.record_added"
+        action = "folder.entity_added"
     elif destination is None:
-        action = "folder.record_removed"
+        action = "folder.entity_removed"
     else:
-        action = "folder.record_moved"
+        action = "folder.entity_moved"
     data = {
         "before": places[source.pk] if source else [],
         "after": places[destination.pk] if destination else [],

@@ -130,7 +130,7 @@ attribution, choices).
 
 The REST API has `GET`/`PATCH /me/notification-settings` (replacing
 `/me/notification-email`), `GET`/`PUT /entities/{ref}/watch`, each
-notification's `kind_label`, `count`, `records` and `agent`, and each type's
+notification's `kind_label`, `count`, `entities` and `agent`, and each type's
 `notifications`, as its page previews them. The Python SDK has
 `iki.notifications`. The MCP server doesn't: as with approvals, how a
 person is told is theirs to choose, not their agent's.
@@ -141,7 +141,7 @@ person is told is theirs to choose, not their agent's.
   nobody is told what they can't read, emails don't carry data, and floods
   are folded.
 - An inbox can hold one notification about many records; clients read its
-  `records`, not only its `path`.
+  `entities`, not only its `path`.
 - The email preference table is replaced by notification settings, with
   three choices instead of two.
 - Not done: digests (daily summaries), notifications on a schedule (an

@@ -832,7 +832,7 @@ export function EditEntity() {
   // saved or locked it meanwhile, and the form says so before anything is sent.
   const entity = useSuspenseQuery({
     ...recordPageQuery(ref, project),
-    select: ({ record }) => record,
+    select: ({ entity }) => entity,
     refetchOnWindowFocus: "always",
   }).data;
   const types = useSuspenseQuery(typesQuery).data;

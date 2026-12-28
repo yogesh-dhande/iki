@@ -46,7 +46,7 @@ class Migration(migrations.Migration):
                         db_index=False,
                         on_delete=django.db.models.deletion.CASCADE,
                         related_name="+",
-                        to="iki_entities.recordexport",
+                        to="iki_entities.entityexport",
                     ),
                 ),
             ],

@@ -82,7 +82,7 @@ def test_a_reviewer_can_trace_a_maxquant_import_to_its_original_files(
             {
                 "title": "LC-MS and search report evidence",
                 "body": [
-                    {"kind": "record", "record_id": effect["entity"]},
+                    {"kind": "entity", "entity_id": effect["entity"]},
                     {"kind": "file", "file": mzml_id, "caption": mzml.name},
                     {"kind": "file", "file": raw_id, "caption": raw.name},
                     {"kind": "file", "file": report_id, "caption": report.name},
@@ -92,7 +92,7 @@ def test_a_reviewer_can_trace_a_maxquant_import_to_its_original_files(
         path = f"/notebook-entries/{entry['id']}"
         draft = sso.api_call(author, "GET", path + "/draft").json()
         pinned = checkpoint_notebook(author, path, draft, kind="sign")
-        result_revision = pinned["body"][0]["record_revision"]
+        result_revision = pinned["body"][0]["entity_revision"]
         assert result_revision is not None
 
     with step("Carol traces the result through the acquisitions to all three original files"):

@@ -26,12 +26,12 @@ def test_an_experiment_witness_reads_the_pinned_notebook_evidence(lab: Lab) -> N
         entry = started.json()
         assert entry["hrid"].startswith("NBK-")
         assert entry["template_start"] == {
-            "record_id": template["id"],
-            "record_revision": template["approved_revision"],
+            "entity_id": template["id"],
+            "entity_revision": template["approved_revision"],
         }
         url = f"/notebook-entries/{entry['id']}"
         draft = sso.api_call(author, "GET", url + "/draft").json()
-        body = [*draft["body"], {"kind": "record", "record_id": reading["id"]}]
+        body = [*draft["body"], {"kind": "entity", "entity_id": reading["id"]}]
         saved = sso.api_call(
             author,
             "PUT",
@@ -41,7 +41,7 @@ def test_an_experiment_witness_reads_the_pinned_notebook_evidence(lab: Lab) -> N
         )
         assert saved.status_code == 200, saved.text
         pinned = checkpoint_notebook(author, url, saved.json(), kind="sign")
-        assert pinned["body"][-1]["record_revision"] == 1
+        assert pinned["body"][-1]["entity_revision"] == 1
 
     with step("Bob signs the checkpoint and can open the referenced revision"):
         reviewed = sso.record(reviewer, entry["id"])
@@ -89,7 +89,7 @@ def test_a_named_reviewer_returns_and_approves_corrected_notebook_evidence(lab: 
                 "protocol_revision": "1",
                 "body": [
                     {"kind": "prose", "prose": [{"text": original}]},
-                    {"kind": "record", "record_id": observation["id"]},
+                    {"kind": "entity", "entity_id": observation["id"]},
                 ],
             },
         )
@@ -97,7 +97,7 @@ def test_a_named_reviewer_returns_and_approves_corrected_notebook_evidence(lab: 
         record_url = f"/entities/{entry['id']}"
         draft = sso.api_call(author, "GET", url + "/draft").json()
         first = checkpoint_notebook(author, url, draft, kind="submit")
-        assert first["body"][1]["record_revision"] == observation["revision"]
+        assert first["body"][1]["entity_revision"] == observation["revision"]
         assert sso.signing(author, entry, "submitted", "alice", field="review")["set"]
 
         submitted = sso.record(author, entry["id"])
@@ -121,7 +121,7 @@ def test_a_named_reviewer_returns_and_approves_corrected_notebook_evidence(lab: 
         )
         assert returned["set"], returned
         draft = sso.api_call(author, "GET", url + "/draft").json()
-        assert draft["body"][1]["record_revision"] == observation["revision"]
+        assert draft["body"][1]["entity_revision"] == observation["revision"]
         body = [{**draft["body"][0], "prose": [{"text": corrected}]}, draft["body"][1]]
         saved = sso.api_call(
             author,
@@ -132,7 +132,7 @@ def test_a_named_reviewer_returns_and_approves_corrected_notebook_evidence(lab: 
         )
         assert saved.status_code == 200, saved.text
         second = checkpoint_notebook(author, url, saved.json(), kind="submit", reason=correction)
-        assert second["body"][1]["record_revision"] == observation["revision"]
+        assert second["body"][1]["entity_revision"] == observation["revision"]
         assert sso.signing(author, entry, "submitted", "alice", field="review")["set"]
 
     with step("Bob signs his review and can read both signed evidence revisions"):
@@ -156,8 +156,8 @@ def test_a_named_reviewer_returns_and_approves_corrected_notebook_evidence(lab: 
             ).json()
             prose, reference = signed_revision["values"]["body"]
             assert prose["prose"][0]["text"] == text
-            assert reference["record_id"] == observation["id"]
-            assert reference["record_revision"] == observation["revision"]
+            assert reference["entity_id"] == observation["id"]
+            assert reference["entity_revision"] == observation["revision"]
 
     with step("Carol cannot lift a hold set by Lot QA, and Bob can"):
         qa_role = "iki/lots.qa"

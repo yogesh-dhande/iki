@@ -160,7 +160,7 @@ def send_email(notification_id: str) -> str:
                     "notification": str(notification.pk),
                     "kind": kind.key,
                     "label": kind.label,
-                    "records": notification.count,
+                    "entities": notification.count,
                     **({"hrid": notification.entity.hrid} if notification.entity else {}),
                 },
             )

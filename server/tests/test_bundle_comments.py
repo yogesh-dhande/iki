@@ -130,7 +130,7 @@ def test_an_inspection_pack_reads_imported_comments(
         f"/projects/{world.project.pk}/inspection-exports",
         {
             "kind": "pack",
-            "records": [{"record": str(prep.pk)}],
+            "entities": [{"entity": str(prep.pk)}],
             "reason": "Supplier audit of plasmid preps",
             "linked": False,
         },
@@ -162,7 +162,7 @@ def test_a_message_changed_on_both_sides_stays_as_it_is_here(world: World, tmp_p
         thread = comments.open_thread(
             pin,
             world.users["viewer"],
-            anchor=CommentAnchor.RECORD,
+            anchor=CommentAnchor.ENTITY,
             block_id=None,
             row_id=None,
             body=QUESTION,

@@ -359,9 +359,9 @@ function SignedOn({ change }: { change: SignCan }) {
         <div key={each.name}>
           <dt>{each.label}</dt>
           <dd>
-            {each.records.length ? (
+            {each.entities.length ? (
               <ul>
-                {each.records.map((r) => (
+                {each.entities.map((r) => (
                   <li key={r.id}>
                     <Link to="/entities/$ref/" params={{ ref: r.hrid }} target="_blank">
                       {r.title.includes(r.hrid) ? r.title : `${r.hrid} · ${r.title}`}{" "}
@@ -508,8 +508,8 @@ function Given({
         {signature.evidence.map((each) => (
           <span key={each.name} className="row-meta">
             On its {each.label.toLowerCase()}:{" "}
-            {each.records.length
-              ? each.records.map((r, i) => (
+            {each.entities.length
+              ? each.entities.map((r, i) => (
                   <span key={r.hrid}>
                     {i ? ", " : ""}
                     {/* The revision it was signed on, as it was then (ADR 0189). */}
@@ -886,7 +886,7 @@ function SigningResult({ entity, signing }: { entity: Entity; signing: string })
     if (done?.status === "signed") refreshFor(client, "signing signed");
   }, [done?.status, client]);
   if (found.error) return <ProblemAlert problem={problemOf(found.error)} />;
-  if (done?.record !== entity.id) return null;
+  if (done?.entity !== entity.id) return null;
   const dismiss = (
     <Button
       variant="quiet"

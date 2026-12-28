@@ -68,7 +68,7 @@ def blocks(record: str, *, result: float = 0) -> list[dict[str, Any]]:
                     {
                         "id": str(uuid4()),
                         "cells": {
-                            "sample": {"record_id": record},
+                            "sample": {"entity_id": record},
                             "volume": 100,
                             "actual": 105,
                             "total": result,
@@ -161,7 +161,7 @@ def test_working_values_must_match_and_sign_the_pinned_snapshot(world: World) ->
     frozen = checkpoint(api, url, edited, "sign")
     row = frozen["body"][1]["working_table"]["rows"][0]
     assert row["cells"]["total"] == 3.6
-    assert row["pins"]["sample"]["record_revision"] == 2
+    assert row["pins"]["sample"]["entity_revision"] == 2
     assert row["differences"]["actual"] == 5
     assert checkpoint(api, url, frozen, "sign") == frozen
     response(
@@ -170,7 +170,13 @@ def test_working_values_must_match_and_sign_the_pinned_snapshot(world: World) ->
     signature = signed(world, "editor", entry["id"], "signed", field="review").signature
     assert signature is not None
     signed_row = json.loads(signature.content)["values"]["body"][1]["working_table"]["rows"][0]
-    assert signed_row == row
+    assert signed_row == {
+        **row,
+        "cells": {**row["cells"], "sample": {"record_id": sample["id"]}},
+        "pins": {
+            "sample": {"record_id": sample["id"], "record_revision": 2, "entry_revision": None}
+        },
+    }
     assert all(check.ok for check in signing.verify(signature))
 
 
@@ -236,8 +242,8 @@ def test_starters_create_reusable_library_records(world: World, flow: str) -> No
         assert published["approved_revision"] == published["revision"]
         entry = response(api.post(start, payload), 201)
         assert entry["template_start"] == {
-            "record_id": template_id,
-            "record_revision": published["approved_revision"],
+            "entity_id": template_id,
+            "entity_revision": published["approved_revision"],
         }
         copied = response(api.get(draft_path(entry) + "/draft"))["body"]
         assert [block["kind"] for block in copied] == [block["kind"] for block in template["body"]]
@@ -330,7 +336,7 @@ def test_signing_checkpoints_racing_a_record_change_pin_the_values_they_calculat
     body = entities.current_values(NotebookEntry.objects.get(pk=entry["id"]))["body"]
     row = body[1]["working_table"]["rows"][0]
     pin = row["pins"]["sample"]
-    pinned = entities.values_at(Entity.objects.get(pk=sample["id"]), pin["record_revision"])
+    pinned = entities.values_at(Entity.objects.get(pk=sample["id"]), pin["entity_revision"])
     concentration = pinned["concentration"]
     amount = concentration["value"] if isinstance(concentration, dict) else concentration
     # Concentration × volume × reactions: 2 or 3 mg/mL × 100 μL × 12, in mg.
@@ -355,7 +361,7 @@ def test_working_preview_calculates_every_row_it_can_and_says_where_it_cant(
     document = blocks(sample["id"])
     table = document[1]["working_table"]
     unfilled = str(uuid4())
-    table["rows"].append({"id": unfilled, "cells": {"sample": {"record_id": sample["id"]}}})
+    table["rows"].append({"id": unfilled, "cells": {"sample": {"entity_id": sample["id"]}}})
     answered = response(api.post(url, {"blocks": document}))
     rows = answered["blocks"][1]["working_table"]["rows"]
     assert rows[0]["cells"]["total"] == 2.4
@@ -400,7 +406,7 @@ def test_preview_distinguishes_an_empty_record_field_from_an_empty_row(world: Wo
     path = f"#/blocks/1/working_table/rows/{missing['id']}"
     assert problems[f"{path}/total"] == {
         "pointer": f"{path}/total",
-        "kind": "missing_record_value",
+        "kind": "missing_entity_value",
         "detail": "The referenced record has no value for concentration.",
     }
     assert problems[f"#/blocks/1/working_table/rows/{empty}/total"] == {
@@ -567,7 +573,7 @@ def test_a_text_column_holds_labels_formulas_cant_use(world: World) -> None:
         concentration=2,
     )
     recorded = json.loads(json.dumps(document))
-    recorded[1]["working_table"]["rows"][0]["cells"]["fraction"] = {"record_id": sample["id"]}
+    recorded[1]["working_table"]["rows"][0]["cells"]["fraction"] = {"entity_id": sample["id"]}
     recorded[1]["working_table"]["columns"].append(
         {"name": "stock", "label": "Stock", "unit": "mg/mL", "formula": "fraction.concentration"}
     )

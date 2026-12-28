@@ -65,7 +65,7 @@ export function useRecordPage() {
 export function useEntity() {
   const page = useRecordPage();
   const types = useSuspenseQuery(typesQuery).data;
-  return { entity: page.record, type: page.type ?? undefined, types, page };
+  return { entity: page.entity, type: page.type ?? undefined, types, page };
 }
 
 /** A record it's directly linked to, as its rail lists it and its Lineage tab counts it. */
@@ -82,7 +82,7 @@ export interface Neighbour {
  * reference fields between the two link them.
  */
 export function neighboursOf(
-  graph: Schemas["RecordLineageOut"],
+  graph: Schemas["EntityLineageOut"],
   entity: Pick<Entity, "type" | "owner_project">,
   types: EntityType[],
 ): Neighbour[] {
@@ -116,7 +116,7 @@ export function neighboursOf(
 
 /**
  * The field a reference is made through, as the record's type labels it: "Started from
- * template" for `started_from_template.record_id`, a reference in a list's rows being the
+ * template" for `started_from_template.entity_id`, a reference in a list's rows being the
  * list's. A field its type no longer has reads in words, never as its path.
  */
 export function viaLabel(types: readonly EntityType[], type: string, path: string): string {
@@ -132,8 +132,8 @@ export function trailCsvUrl(entity: Entity): string {
   return `/api/v1/entities/${encodeURIComponent(entity.id)}/revisions.csv`;
 }
 
-export function EntityTabs({ page }: { page: Schemas["RecordPageOut"] }) {
-  const { record: entity, linked_count: related, audit_count: trail, apps, components } = page;
+export function EntityTabs({ page }: { page: Schemas["EntityPageOut"] }) {
+  const { entity: entity, linked_count: related, audit_count: trail, apps, components } = page;
   const type = page.type ?? undefined;
   const tab = { "aria-current": "page" } as const;
   const { params, search } = useRecordAddress();
@@ -330,8 +330,8 @@ function StatusPills({
 
 /** Watch, Run action and Edit, then the ⋯ menu: export, its audit trail, and archive or
  * restore for Editors in its owner project. */
-function RecordActions({ page }: { page: Schemas["RecordPageOut"] }) {
-  const { record: entity, filing: folders, watch: watching } = page;
+function RecordActions({ page }: { page: Schemas["EntityPageOut"] }) {
+  const { entity: entity, filing: folders, watch: watching } = page;
   const type = page.type ?? undefined;
   const [archiving, setArchiving] = useState(false);
   const [exporting, setExporting] = useState(false);

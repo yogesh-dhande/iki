@@ -8,7 +8,7 @@
  * the selection and checks them before reassigning.
  */
 
-import type { StaleRecord } from "@ikisci/sdk";
+import type { StaleEntity } from "@ikisci/sdk";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
@@ -28,7 +28,7 @@ import { assignMany, type Assigned } from "../people";
 import { Button, ConfirmDialog, ProblemAlert, SelectField, TextField, useMessages } from "../ui";
 
 type Op = "set" | "add" | "remove";
-type Stale = StaleRecord[];
+type Stale = StaleEntity[];
 
 /** What reassigning changes on each record that can change, to say which need a reason (ADR
  * 0392): naming one more person in a list only adds to it. */
@@ -114,7 +114,7 @@ export function ReassignDialog({
   const askReason = useReasonFocus(reasonBox, refused);
   const stale =
     problem?.code === "stale"
-      ? (problem.stale ?? []).filter((s): s is StaleRecord => "hrid" in s)
+      ? (problem.stale ?? []).filter((s): s is StaleEntity => "hrid" in s)
       : null;
   // What changed takes focus, to be read before reassigning again: once the note has
   // rendered, which in a busy browser can be after the next frame.

@@ -196,7 +196,7 @@ describe("a signed entry's page", () => {
         values: {
           title: NAMES[IN_REVIEW]?.[1],
           body: BODY,
-          amendment: [{ record_id: SECOND_FIX, record_revision: 5, reason: REASON }],
+          amendment: [{ entity_id: SECOND_FIX, entity_revision: 5, reason: REASON }],
         },
         amendment_chain: chain({
           amends: v(SECOND_FIX, 5),

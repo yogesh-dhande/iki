@@ -53,7 +53,7 @@ export function projectRecordsQuery(projectId: string) {
     queryKey: [...PROJECT_RECORDS, projectId],
     queryFn: async ({ signal }) =>
       unwrap(
-        await iki.GET("/api/v1/projects/{project_id}/records-page", {
+        await iki.GET("/api/v1/projects/{project_id}/entities-page", {
           params: { path: { project_id: projectId } },
           signal,
         }),

@@ -94,7 +94,7 @@ class Migration(migrations.Migration):
                 db_comment="For a project's record of a registry entry: the entry (ADR 0115).",
                 null=True,
                 on_delete=django.db.models.deletion.PROTECT,
-                related_name="records",
+                related_name="entities",
                 to="iki_entities.entity",
             ),
         ),

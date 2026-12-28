@@ -58,7 +58,7 @@ function fileBlockRecordsQuery(
     enabled: Boolean(context?.entry && block),
     queryFn: async ({ signal }: { signal: AbortSignal }) =>
       unwrap(
-        await iki.GET("/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/records", {
+        await iki.GET("/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/entities", {
           signal,
           params: {
             path: { ref: context?.entry ?? "", block_id: block ?? "" },
@@ -220,12 +220,12 @@ export function FileBlockCard({
         {made.length ? (
           <ul className="value-list" aria-label="Imported records">
             {made.map((item) => (
-              <li key={item.record_id}>
+              <li key={item.entity_id}>
                 <Link
                   to="/entities/$ref/revisions/$number/"
-                  params={{ ref: item.record_id, number: String(item.record_revision) }}
+                  params={{ ref: item.entity_id, number: String(item.entity_revision) }}
                 >
-                  {item.hrid} · revision {item.record_revision}
+                  {item.hrid} · revision {item.entity_revision}
                 </Link>
               </li>
             ))}

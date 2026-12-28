@@ -463,7 +463,7 @@ def exercise() -> None:
     # Changing custody affects availability immediately. Checking an item out keeps its slot.
     checked = api_as(world).post(
         "/storage/check-out",
-        {"records": [str(second.pk)], "to": str(editor.pk), "reason": "Synthetic use"},
+        {"entities": [str(second.pk)], "to": str(editor.pk), "reason": "Synthetic use"},
     )
     assert checked.status_code == 200, checked.content
     summary(1100, 100, 100, 0)

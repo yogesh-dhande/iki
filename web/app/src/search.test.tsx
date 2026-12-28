@@ -104,7 +104,7 @@ const SAVED = result({
 });
 
 function found(q: string, groups: SearchGroup[], extra: Partial<SearchAnswer> = {}): SearchAnswer {
-  return { q, groups, searched_records: true, recent: [], projects_readable: 2, ...extra };
+  return { q, groups, searched_entities: true, recent: [], projects_readable: 2, ...extra };
 }
 
 const LYS = found("lys", [
@@ -117,7 +117,7 @@ const LYS = found("lys", [
 ]);
 
 const RECENT = found("", [], {
-  searched_records: false,
+  searched_entities: false,
   recent: [
     result({ kind: "run", hrid: "RUN-000031", title: "Compute properties", detail: "Succeeded" }),
   ],
@@ -132,7 +132,7 @@ function answerSearch() {
     }
     if (q === "ly") {
       return found("ly", [group("projects", []), group("saved_views", [SAVED])], {
-        searched_records: false,
+        searched_entities: false,
       });
     }
     if (q === "nothing")

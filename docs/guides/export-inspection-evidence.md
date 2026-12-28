@@ -68,7 +68,7 @@ requests a linked pack for one lot.
 ```json
 {
   "kind": "pack",
-  "records": [{ "record": "LOT-000042" }],
+  "entities": [{ "entity": "LOT-000042" }],
   "linked": true,
   "reason": "Evidence requested by Quality Assurance"
 }
@@ -83,7 +83,7 @@ selection, inaccessible records are counted as withheld.
 
 The POST returns HTTP 202 and the export ID. Poll
 `/api/v1/inspection-exports/{id}` through `queued` and `writing`. When
-`ready`, show `result.records`, `result.copies`, `result.withheld`, and
+`ready`, show `result.entities`, `result.copies`, `result.withheld`, and
 `result.omissions` beside the file name. Treat a nonzero withheld count or
 an omission as an incomplete copy. `selected` names the records you picked, and a
 ready export's `contents` names each record revision it holds that you can still
@@ -94,11 +94,11 @@ get the expiring URL and checksum from `/content-url` and fetch it without
 their Iki token. Check the download against its SHA-256. A GET to the
 project's inspection exports endpoint lists your jobs, newest first.
 
-In Python, use `client.inspections.start(project_id, "pack", records, reason=...)`,
-`client.inspections.get(export_id)`, and `client.inspections.download_link(export_id)`.
+In Python, use `client.inspections.start(project_id, "pack", entities, reason=...)`,
+`client.inspections.get(export_id)`, and `client.inspections.content_url(export_id)`.
 Use `client.inspections.list(project_id)` to find earlier requests.
 The matching MCP tools are `export_inspection`, `get_inspection_export`, and
-`get_inspection_export_download_link`, and `list_inspection_exports`, in the
+`get_inspection_export_content_url`, and `list_inspection_exports`, in the
 `review` area: connect the client to `/mcp?areas=review`
 ([tool areas](../../server/README.md#tool-areas)). A copy needs the token's read scope.
 A pack also requires its admin scope. A ready download stays available for

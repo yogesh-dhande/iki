@@ -2017,7 +2017,7 @@ describe("an import", () => {
                 member: "requests",
                 label: "ARQ-000004, sent to Bioanalytical Core",
                 project: { id: "c", slug: "bioanalytical-core", name: "Bioanalytical Core" },
-                records: [],
+                entities: [],
                 state: "waiting",
                 why: "",
               },
@@ -2059,7 +2059,7 @@ describe("an import", () => {
                 member: "storage",
                 label: "Where PK7-D7-M01-PL is kept, and how it moved",
                 project: null,
-                records: ["BOX-000012"],
+                entities: ["BOX-000012"],
                 state: "waiting",
                 why: "PK7-D7-M01-PL has moved here since, and Iki won’t merge two storage ledgers.",
               },
@@ -2067,7 +2067,7 @@ describe("an import", () => {
                 member: "storage",
                 label: "Where PK7-D7-M02-PL is kept, and how it moved",
                 project: null,
-                records: ["BOX-000012"],
+                entities: ["BOX-000012"],
                 state: "completed",
                 why: "",
                 ended_at: "2026-12-11T10:15:00Z",
@@ -2230,7 +2230,7 @@ describe("notifications", () => {
           path: "/projects/kinase-atlas/entities?type=acme/lims.Sample",
           agent: { client_id: "c-81f3", name: "Claude Code" },
           count: 3,
-          records: [
+          entities: [
             {
               id: "00000000-0000-7000-8000-00000000s001",
               hrid: "SAM-000001",

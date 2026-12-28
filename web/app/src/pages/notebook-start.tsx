@@ -597,8 +597,8 @@ export function TemplateStartDialog({
   const approved = chosen?.approved_revision ?? null;
   const preview = useQuery({
     ...templateEditionQuery(project.id, {
-      record_id: chosen?.id ?? "",
-      record_revision: approved ?? 0,
+      entity_id: chosen?.id ?? "",
+      entity_revision: approved ?? 0,
     }),
     enabled: Boolean(chosen) && approved !== null,
   });

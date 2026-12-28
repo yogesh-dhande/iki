@@ -486,15 +486,15 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
   const project = entity.owner_project;
   const parent = typeof entity.values["part_of"] === "string" ? entity.values["part_of"] : null;
   const origin = (
-    entity.values["started_from"] as { record_id: string; record_revision: number }[] | undefined
+    entity.values["started_from"] as { entity_id: string; entity_revision: number }[] | undefined
   )?.[0];
   const refs = entity.refs as Record<string, { hrid: string; title: string } | undefined>;
   const parentRef = parent ? refs[parent] : undefined;
-  const originRef = origin ? refs[origin.record_id] : undefined;
+  const originRef = origin ? refs[origin.entity_id] : undefined;
   const template = (
     entity.values["started_from_template"] as Schemas["NotebookOriginPin"][] | undefined
   )?.[0];
-  const templateRef = template ? refs[template.record_id] : undefined;
+  const templateRef = template ? refs[template.entity_id] : undefined;
   return (
     <section className="card nb-place" aria-labelledby={`${id}-title`}>
       <h2 className="section-title" id={`${id}-title`}>
@@ -529,12 +529,12 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
               <Link
                 to="/entities/$ref/revisions/$number/"
                 params={{
-                  ref: originRef?.hrid ?? origin.record_id,
-                  number: String(origin.record_revision),
+                  ref: originRef?.hrid ?? origin.entity_id,
+                  number: String(origin.entity_revision),
                 }}
               >
                 {originRef ? `${originRef.hrid} · ${originRef.title}` : "An entry"}, revision{" "}
-                {origin.record_revision}
+                {origin.entity_revision}
               </Link>
             </dd>
           </>
@@ -546,7 +546,7 @@ function InTheNotebook({ entity, types }: { entity: Entity; types: EntityType[] 
               {project ? (
                 <TemplateOrigin edition={template} project={project} named={templateRef} />
               ) : (
-                <>Notebook template, revision {template.record_revision}</>
+                <>Notebook template, revision {template.entity_revision}</>
               )}
             </dd>
           </>
@@ -574,14 +574,14 @@ function TemplateOrigin({
 }) {
   const exact = useQuery(templateEditionQuery(project.id, edition)).data;
   const title = exact?.title ?? named?.title ?? "Notebook template";
-  const label = `${exact ? `edition ${String(exact.edition)}, ` : ""}revision ${String(edition.record_revision)}`;
+  const label = `${exact ? `edition ${String(exact.edition)}, ` : ""}revision ${String(edition.entity_revision)}`;
   const current = exact?.current;
   return (
     <>
       {named ? (
         <Link
           to="/entities/$ref/revisions/$number/"
-          params={{ ref: named.hrid, number: String(edition.record_revision) }}
+          params={{ ref: named.hrid, number: String(edition.entity_revision) }}
         >
           {named.hrid} · {title}, {label}
         </Link>
@@ -618,14 +618,14 @@ function signedChildren(
   signatures: {
     status: string;
     signed_at: string;
-    evidence: { name: string; records: { hrid: string; revision: number }[] }[];
+    evidence: { name: string; entities: { hrid: string; revision: number }[] }[];
   }[],
 ) {
   const over = signatures
     .filter((s) => s.status === "carried" && s.evidence.some((e) => e.name === "notebook_children"))
     .sort((a, b) => b.signed_at.localeCompare(a.signed_at))[0];
   if (!over) return null;
-  const records = over.evidence.find((e) => e.name === "notebook_children")?.records ?? [];
+  const records = over.evidence.find((e) => e.name === "notebook_children")?.entities ?? [];
   return { at: over.signed_at, revisions: new Map(records.map((r) => [r.hrid, r.revision])) };
 }
 

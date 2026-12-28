@@ -56,7 +56,7 @@ def test_a_table_reached_through_another_is_classified_too() -> None:
 
 def test_activity_pages_belong_to_the_local_export() -> None:
     label = "iki_audit.ActivityBatch"
-    assert coverage.tracked()[label] == ["export -> iki_entities.RecordExport"]
+    assert coverage.tracked()[label] == ["export -> iki_entities.EntityExport"]
     assert coverage.classified()[label] == "deployment"
 
 

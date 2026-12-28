@@ -33,7 +33,7 @@ class Migration(migrations.Migration):
                     "anchor",
                     models.CharField(
                         choices=[
-                            ("record", "Record"),
+                            ("entity", "Record"),
                             ("section", "Notebook block"),
                             ("observation", "Notebook table observation"),
                         ],
@@ -159,7 +159,7 @@ class Migration(migrations.Migration):
             constraint=models.CheckConstraint(
                 condition=models.Q(
                     models.Q(
-                        ("anchor", "record"), ("block_id__isnull", True), ("row_id__isnull", True)
+                        ("anchor", "entity"), ("block_id__isnull", True), ("row_id__isnull", True)
                     ),
                     models.Q(
                         ("anchor", "section"), ("block_id__isnull", False), ("row_id__isnull", True)

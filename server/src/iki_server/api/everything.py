@@ -26,7 +26,7 @@ Each group says how many it found, up to :data:`TOTAL_CAP`, and links to its ful
 A count that runs out of time is left out, not estimated.
 
 Text in records and runs is found by their trigram indexes, which need three characters:
-shorter text isn't searched there (``searched_records`` says so). An HRID's start
+shorter text isn't searched there (``searched_entities`` says so). An HRID's start
 (``PRT-0001``) is found by the HRIDs' own index. Calls are rate limited per caller, as
 every API call is.
 """
@@ -200,7 +200,7 @@ class SearchGroupOut(Schema):
 class SearchEverythingOut(Schema):
     q: str
     groups: list[SearchGroupOut] = Field(description="Each kind searched, in order, even if empty.")
-    searched_records: bool = Field(
+    searched_entities: bool = Field(
         description="Whether records, requests, runs and files were searched: text needs "
         "three characters, or the start of an HRID."
     )
@@ -271,7 +271,7 @@ def search_everything(
             }
             for g in groups
         ],
-        "searched_records": bool(q) and records,
+        "searched_entities": bool(q) and records,
         "recent": [] if q else _recent(me),
         "projects_readable": access.readable_projects(me).count(),
     }

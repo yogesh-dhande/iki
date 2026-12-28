@@ -32,8 +32,8 @@ import { formatDescription } from "./entity-export";
 import { ToolIcon } from "./entity-filters";
 
 type Format = Schemas["FileFormatOut"];
-type Made = Schemas["RecordExportOut"];
-type ManyFormat = Schemas["RecordExportIn"]["format"];
+type Made = Schemas["EntityExportOut"];
+type ManyFormat = Schemas["EntityExportIn"]["format"];
 
 /** As many as one file holds; the server says so too. */
 export const MAX_RECORDS = 10_000;
@@ -184,7 +184,7 @@ function ExportRecordsDialog({
   const [downloaded, setDownloaded] = useState(false);
   const start = useApiMutation(async (format: ManyFormat): Promise<Made> => {
     const searched = gridSearch(filter);
-    const body: Schemas["RecordExportIn"] = picked
+    const body: Schemas["EntityExportIn"] = picked
       ? { format, entities: [...picked] }
       : { format, search: searched };
     if (format === "sdf") body.fields = fields;

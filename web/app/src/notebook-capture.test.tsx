@@ -157,7 +157,7 @@ function checking(call: Sent) {
       return {
         id: row.id,
         status: bad ? "invalid" : "ready",
-        record: null,
+        entity: null,
         problems: bad
           ? [{ column: 1, field: "molecular_weight", detail: "Enter a number, such as 42." }]
           : [],
@@ -177,7 +177,7 @@ describe("a result table in an entry", () => {
       submission_id: null,
       complete: false,
       edit: 4,
-      rows: [{ id: R1, status: "pending", record: null, problems: [] }],
+      rows: [{ id: R1, status: "pending", entity: null, problems: [] }],
     });
     answer(`POST /api/v1/notebook-entries/${ENTRY_ID}/result-tables/check`, checking);
     let second = "";
@@ -194,7 +194,7 @@ describe("a result table in an entry", () => {
               ? {
                   ...r,
                   status: "submitted",
-                  record: {
+                  entity: {
                     id: `00000000-0000-7000-8000-00000000e10${String(i)}`,
                     hrid: i === 0 ? "PRT-000010" : (second = "PRT-000011"),
                     revision: 1,
@@ -295,7 +295,7 @@ describe("a result table in an entry", () => {
       submission_id: null,
       complete: false,
       edit: 4,
-      rows: [{ id: R1, status: "pending", record: null, problems: [] }],
+      rows: [{ id: R1, status: "pending", entity: null, problems: [] }],
     });
     // As Iki reads 1,234 until the table says: both ways, so it asks.
     answer(`POST /api/v1/notebook-entries/${ENTRY_ID}/result-tables/check`, (call: Sent) => {
@@ -309,7 +309,7 @@ describe("a result table in an entry", () => {
           return {
             id: row.id,
             status: twoWays ? "invalid" : "ready",
-            record: null,
+            entity: null,
             problems: twoWays
               ? [
                   {
@@ -416,7 +416,7 @@ describe("a result table in an entry", () => {
       submission_id: null,
       complete: false,
       edit: 4,
-      rows: [{ id: R1, status: "pending", record: null, problems: [] }],
+      rows: [{ id: R1, status: "pending", entity: null, problems: [] }],
     });
     const { user } = await renderApp("/entities/NBK-000001/");
     const table = await screen.findByRole("group", { name: "Result table · Protein" });
@@ -521,7 +521,7 @@ function runs(changes: [string, ReturnType<typeof run>][]): void {
 describe("a protocol run in an entry", () => {
   it("records a step done in one press, a skip with why, and the rest done together", async () => {
     onEntry([step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")], {
-      protocol_version: [{ record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 }],
+      protocol_version: [{ entity_id: "00000000-0000-7000-8000-0000000000c1", entity_revision: 4 }],
     });
     runs([
       [`PUT ${RUN}/steps/${P1}`, run(["done", "pending"])],
@@ -565,7 +565,7 @@ describe("a protocol run in an entry", () => {
 
   it("sends the next outcome over the revision the last one made, once the entry is read again", async () => {
     onEntry([step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")], {
-      protocol_version: [{ record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 }],
+      protocol_version: [{ entity_id: "00000000-0000-7000-8000-0000000000c1", entity_revision: 4 }],
     });
     runs([
       [`PUT ${RUN}/steps/${P1}`, { ...run(["done", "pending"]), revision: 4 }],
@@ -602,7 +602,7 @@ describe("a protocol run in an entry", () => {
 
   it("records a deviation with what was done instead, and marks the rest done", async () => {
     onEntry([step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")], {
-      protocol_version: [{ record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 }],
+      protocol_version: [{ entity_id: "00000000-0000-7000-8000-0000000000c1", entity_revision: 4 }],
     });
     const why = { performed: "Thawed at 37 °C", reason: "Ice bath unavailable" };
     const deviated = run(["done_with_deviation", "pending"], why);
@@ -653,7 +653,7 @@ describe("a protocol run in an entry", () => {
       [step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")],
       {
         protocol_version: [
-          { record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 },
+          { entity_id: "00000000-0000-7000-8000-0000000000c1", entity_revision: 4 },
         ],
       },
       {
@@ -691,7 +691,7 @@ describe("a protocol run in an entry", () => {
 
 describe("a protocol run's reasons (ADR 0392)", () => {
   const PINNED = {
-    protocol_version: [{ record_id: "00000000-0000-7000-8000-0000000000c1", record_revision: 4 }],
+    protocol_version: [{ entity_id: "00000000-0000-7000-8000-0000000000c1", entity_revision: 4 }],
   };
   const STEPS = [step(E1, "Thaw one vial of HEK293 on ice"), step(E2, "Count with trypan blue")];
 

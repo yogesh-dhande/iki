@@ -57,7 +57,7 @@ def test_bundle_of_the_original_keeps_both_signed_versions(
     lines = {line["id"]: line for line in bundle.records("entities.ndjson")}
     assert set(lines) == set(ids.values())
     assert lines[ids["source"]]["amendment_chain"]["current"]["id"] == ids["amended"]
-    assert {result.record for result in offline.verify(bundle) if result.valid} == set(ids.values())
+    assert {result.entity for result in offline.verify(bundle) if result.valid} == set(ids.values())
     with pytest.raises(reading.BundleError, match="needs its source notebook"):
         amendments.validate([lines[ids["amended"]]])
 
@@ -85,9 +85,9 @@ def test_inspection_pack_freezes_amendment_status_before_release(
         {"id": source["id"], "revision": released},
         body="Which lot was the standard curve run with?",
     )
-    api, href = start(world, [{"record": source["id"]}])
+    api, href = start(world, [{"entity": source["id"]}])
     signed(world, "editor", fixed["id"], "signed", field="review")
-    pdf_api, pdf_href = start(world, [{"record": source["id"]}], "copy")
+    pdf_api, pdf_href = start(world, [{"entity": source["id"]}], "copy")
     # Complete the pack before the copy so the test exercises both output formats.
     assert run_tasks() == 2
 
@@ -140,7 +140,7 @@ def test_inspection_pack_omits_an_amendment_after_access_is_lost(
     started = response(
         api.post(
             f"/projects/{receiving.pk}/inspection-exports",
-            {"kind": "pack", "records": [{"record": source["id"]}], "reason": "Internal QA"},
+            {"kind": "pack", "entities": [{"entity": source["id"]}], "reason": "Internal QA"},
         ),
         202,
     )

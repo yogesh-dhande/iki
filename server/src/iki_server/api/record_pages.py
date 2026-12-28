@@ -36,14 +36,14 @@ from iki_server.org import permissions
 from iki_server.org.permissions import Action
 from iki_spec.model import CORE_ENTITY
 
-router = Router(tags=["record pages"])
+router = Router(tags=["entity pages"])
 
 # The same number of apps the record's tab strip has room for.
 _APP_TABS = 20
 _LINEAGE_PER_DIRECTION = 8
 
 
-class RecordPageParams(Schema):
+class EntityPageParams(Schema):
     project: UUID | None = Field(
         None, description="Whose record, when an entry's HRID names several."
     )
@@ -60,21 +60,21 @@ class LineageReferenceOut(Schema):
     field: str
 
 
-class RecordLineageOut(Schema):
+class EntityLineageOut(Schema):
     root: UUID
     entities: list[graph.GraphNodeOut]
     edges: list[LineageReferenceOut]
 
 
-class RecordFilingOut(Schema):
+class EntityFilingOut(Schema):
     placements: list[folders.FolderMembership]
     projects: list[ProjectRef] = Field(
         description="Readable projects where the caller can file this record, owner first."
     )
 
 
-class RecordPageOut(Schema):
-    record: entities.EntityOut
+class EntityPageOut(Schema):
+    entity: entities.EntityOut
     type: entities.EntityTypeOut | None
     watch: notifications.WatchOut | None
     apps: list[apps.EntityAppOut]
@@ -83,11 +83,11 @@ class RecordPageOut(Schema):
         description="Readable links within one step, including those beyond the rail preview."
     )
     audit_count: int = Field(description="Revisions of this record and its registry entry.")
-    lineage_preview: RecordLineageOut | None = Field(
+    lineage_preview: EntityLineageOut | None = Field(
         description="The Overview's one-step rail preview. Null if the graph timed out."
     )
     signatures: signatures.SignaturesOut
-    filing: RecordFilingOut
+    filing: EntityFilingOut
     review_flow: entities.TypeFlowOut | None = Field(
         description="A reviewed record's type flow, drawn for the review flow it's pinned to in "
         "its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. "
@@ -99,7 +99,7 @@ class RecordPageOut(Schema):
     )
 
 
-def _record(me: User, ref: str, params: RecordPageParams) -> Entity:
+def _record(me: User, ref: str, params: EntityPageParams) -> Entity:
     if (
         params.project is not None
         and not permissions.visible_projects(me).filter(pk=params.project).exists()
@@ -191,12 +191,12 @@ def _lineage(me: User, entity: Entity) -> tuple[int | None, dict[str, Any] | Non
 
 @router.get(
     "/entities/{ref}/page",
-    response=RecordPageOut,
+    response=EntityPageOut,
     summary="The record and what its page header shows",
     by_alias=True,
 )
-def record_page(
-    request: HttpRequest, ref: str, params: Query[RecordPageParams], response: HttpResponse
+def entity_page(
+    request: HttpRequest, ref: str, params: Query[EntityPageParams], response: HttpResponse
 ) -> dict[str, Any]:
     """The current record with its permissions, type, watch state, and tab labels and
     counts. Audit history, full lineage and the contents of other tabs are separate reads."""
@@ -206,7 +206,7 @@ def record_page(
 
 
 def _record_page(
-    me: User, ref: str, params: RecordPageParams, response: HttpResponse
+    me: User, ref: str, params: EntityPageParams, response: HttpResponse
 ) -> dict[str, Any]:
     entity = _record(me, ref, params)
     # The record's reference lookups start with a known set of record keys.
@@ -222,7 +222,7 @@ def _record_page(
     projects = [p for p in record["projects"] if p.archived_at is None]
     permissions.remember_roles(me, projects)
     return {
-        "record": record,
+        "entity": record,
         "type": entities._type_out(found_type) if found_type is not None else None,
         "watch": notifications._watch_out(watches.of(me, entity))
         if record["owner_project"] is not None
@@ -249,13 +249,13 @@ def _record_page(
     }
 
 
-class RecordOverviewOut(Schema):
+class EntityOverviewOut(Schema):
     provenance: dict[str, entities.RevisionOut]
     projects: Page[entities.EntityProjectOut]
     origins: Page[entities.OriginOut]
     makings: Page[entities.MakingOut]
     bundles: Page[entities.BundleOriginOut]
-    entry_records: list[registries.EntryRecordOut]
+    entry_entities: list[registries.EntryEntityOut]
     mentioned_in: Page[notebooks.NotebookMentionOut] = Field(
         description="The first notebook entries you can read whose latest revision mentions "
         "it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`."
@@ -273,11 +273,11 @@ class RecordOverviewOut(Schema):
 
 @router.get(
     "/entities/{ref}/overview",
-    response=RecordOverviewOut,
+    response=EntityOverviewOut,
     summary="The sources and project details shown on a record's Overview tab",
     by_alias=True,
 )
-def record_overview(request: HttpRequest, ref: str, response: HttpResponse) -> dict[str, Any]:
+def entity_overview(request: HttpRequest, ref: str, response: HttpResponse) -> dict[str, Any]:
     """The first page of each of the Overview's source lists, with their cursors.
     The full collections can be read separately."""
     me = caller(request)
@@ -290,7 +290,7 @@ def record_overview(request: HttpRequest, ref: str, response: HttpResponse) -> d
         "origins": entities.record_origins(me, entity, first),
         "makings": entities.record_makings(me, entity, first),
         "bundles": entities.record_bundle_origins(me, entity, first),
-        "entry_records": registries.entry_records(me, entity.entry_id) if entity.entry_id else [],
+        "entry_entities": registries.entry_entities(me, entity.entry_id) if entity.entry_id else [],
         "mentioned_in": notebooks.mentioned_in(me, entity.pk, PageParams(cursor=None, limit=20)),
         "sent_in": request_lines.sent_in(me, entity, PageParams(cursor=None, limit=20)),
         "used_by": notebooks.used_by(me, entity, PageParams(cursor=None, limit=20))

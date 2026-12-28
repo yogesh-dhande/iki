@@ -45,9 +45,9 @@ def _follow(entities: Collection[uuid.UUID]) -> set[uuid.UUID]:
     """The records the entries' rows made, which are their projects' own."""
     rows = NotebookCaptureRow.objects.filter(
         capture__entity_id__in=list(entities),
-        record__owner_project=F("capture__entity__owner_project"),
+        entity__owner_project=F("capture__entity__owner_project"),
     )
-    return set(rows.values_list("record_id", flat=True))
+    return set(rows.values_list("entity_id", flat=True))
 
 
 def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
@@ -60,7 +60,7 @@ def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:
             rows.setdefault(row.capture_id, []).append(row)
         for capture in captures:
             made = rows.get(capture.pk, [])
-            context.references.update(row.record_id for row in made)
+            context.references.update(row.entity_id for row in made)
             yield {
                 "id": str(capture.pk),
                 "entity": str(capture.entity_id),
@@ -75,7 +75,7 @@ def _row(row: NotebookCaptureRow) -> dict[str, Any]:
     return {
         "row_id": str(row.row_id),
         "edit": row.edit,
-        "record": str(row.record_id),
+        "record": str(row.entity_id),
         "revision": row.revision,
         "entry_revision": row.entry_revision,
     }
@@ -104,7 +104,7 @@ def _here(lines: list[dict[str, Any]]) -> tuple[dict[str, NotebookCapture], dict
         revision,
         entry_revision,
     ) in NotebookCaptureRow.objects.filter(capture_id__in=list(captures)).values_list(
-        "capture_id", "row_id", "edit", "record_id", "revision", "entry_revision"
+        "capture_id", "row_id", "edit", "entity_id", "revision", "entry_revision"
     ):
         rows[str(capture)].add((str(row_id), edit, str(record), revision, entry_revision))
     return captures, rows
@@ -229,7 +229,7 @@ def _apply(context: members.Applying) -> dict[str, int]:
                     capture_id=line["id"],
                     row_id=row["row_id"],
                     edit=row["edit"],
-                    record_id=row["record"],
+                    entity_id=row["record"],
                     revision=row["revision"],
                     entry_revision=row["entry_revision"],
                 )

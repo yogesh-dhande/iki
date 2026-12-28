@@ -108,7 +108,7 @@ def test_a_retain_tube_requires_its_own_scan_to_move() -> None:
     assert types[TUBE]["storage"]["confirm"] == ["draw"]
     label = api.post(
         "/storage/labels",
-        {"records": [first["id"]], "size": "cryo", "format": "print", "preview": True},
+        {"entities": [first["id"]], "size": "cryo", "format": "print", "preview": True},
     )
     assert label.status_code == 200, label.content
     printed_code = label.json()["labels"][0]["code"]
@@ -150,17 +150,17 @@ def test_confirming_a_selection_rechecks_every_source_box(check_in: bool) -> Non
         confirmations={target["id"]: link_proof(target)},
     )
     if check_in:
-        checked_out = api.post("/storage/check-out", {"records": ids})
+        checked_out = api.post("/storage/check-out", {"entities": ids})
         assert checked_out.status_code == 200, checked_out.content
         endpoint, listed = "/storage/check-in", "check_ins"
-        items = [{"record": record_id} for record_id in ids]
+        items = [{"entity": entity_id} for entity_id in ids]
     else:
         endpoint, listed = "/storage/moves", "moves"
         items = [
-            {"record": target["id"], "to": tubes.source["id"], "position": "B1"},
-            {"record": other["id"], "to": tubes.destination["id"], "position": "B1"},
+            {"entity": target["id"], "to": tubes.source["id"], "position": "B1"},
+            {"entity": other["id"], "to": tubes.destination["id"], "position": "B1"},
         ]
-    selection = {"scope": "confirmation", "records": ids}
+    selection = {"scope": "confirmation", "entities": ids}
     initial = preview(api, **selection, code=VENDOR)
     assert initial["status"] == "one" and [c["id"] for c in initial["candidates"]] == [target["id"]]
     moved(api, (peer, tubes.destination, "A2"))
@@ -168,7 +168,7 @@ def test_confirming_a_selection_rechecks_every_source_box(check_in: bool) -> Non
     assert changed["status"] == "ambiguous"
     assert {c["id"] for c in changed["candidates"]} == {target["id"], peer["id"]}
 
-    paths = [f"/entities/{record_id}/location" for record_id in ids]
+    paths = [f"/entities/{entity_id}/location" for entity_id in ids]
     locations = [api.get(path).json() for path in paths]
     before = writes()
     command = {listed: items, "reason": "Return the selected tubes"}
@@ -235,10 +235,10 @@ def test_a_single_move_checks_the_other_occupants(
         AuditEvent.objects.get(action="storage.moved", data__operation=operation).data["confirmed"]
         == VENDOR
     )
-    out = api.post("/storage/check-out", {"records": [first["id"]]})
+    out = api.post("/storage/check-out", {"entities": [first["id"]]})
     assert out.status_code == 200, out.content
     back = api.post(
-        "/storage/check-in", {"check_ins": [{"record": first["id"]}], "confirmations": proof}
+        "/storage/check-in", {"check_ins": [{"entity": first["id"]}], "confirmations": proof}
     )
     assert back.status_code == 200, back.content
     returned = history(api, first)[0]
@@ -328,16 +328,16 @@ def test_check_in_requires_a_proof_before_custody_or_position_changes(
     api, first, second = tubes.api, tubes.first, tubes.second
     moved(api, (first, tubes.source, "A1"), (second, tubes.source, "A2"))
     require_move_proof(redeclare)
-    out = api.post("/storage/check-out", {"records": [first["id"], second["id"]]})
+    out = api.post("/storage/check-out", {"entities": [first["id"], second["id"]]})
     assert out.status_code == 200, out.content
     custodian = str(tubes.world.users["admin"].pk)
-    handed = api.post("/storage/hand-over", {"record": first["id"], "to": custodian})
+    handed = api.post("/storage/hand-over", {"entity": first["id"], "to": custodian})
     assert handed.status_code == 200, handed.content
-    item = {"record": first["id"]}
+    item = {"entity": first["id"]}
     if relocate:
         item.update({"to": tubes.destination["id"], "position": "B1"})
     before = writes()
-    items = [{"record": second["id"]}, item]
+    items = [{"entity": second["id"]}, item]
     sibling = {second["id"]: link_proof(second)}
     for proof in ({}, {first["id"]: VENDOR}, {first["id"]: link_proof(second)}):
         refused = api.post(
@@ -402,7 +402,7 @@ def test_typing_an_unavailable_or_absent_iki_id_gets_the_same_refusal(tubes: Tub
     missing = "TUB-999999"
     assert not Entity.objects.filter(hrid=missing).exists()
 
-    body = {"scope": "confirmation", "record": selected["id"], "mode": "iki_id"}
+    body = {"scope": "confirmation", "entity": selected["id"], "mode": "iki_id"}
     path = "/storage/scan/resolve"
     problems = []
     for typed in (private["hrid"], missing):

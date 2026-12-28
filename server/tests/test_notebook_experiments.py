@@ -123,9 +123,9 @@ def exercise() -> None:
         body=[
             section("Observations"),
             prose("Synthetic observations"),
-            {"kind": "mention", "record_id": str(lot.pk)},
+            {"kind": "mention", "entity_id": str(lot.pk)},
             {"kind": "file", "file": str(attachment.pk), "caption": "Readings"},
-            {"kind": "record", "record_id": str(result.pk)},
+            {"kind": "entity", "entity_id": str(result.pk)},
         ],
     )
     target = Entity.objects.get(pk=experiment["id"])

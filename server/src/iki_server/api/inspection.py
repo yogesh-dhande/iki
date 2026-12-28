@@ -26,13 +26,13 @@ router = Router(tags=["inspection"])
 
 
 class InspectionPickIn(RequestBody):
-    record: str = Field(min_length=1, max_length=100, description="A record UUID or HRID.")
+    entity: str = Field(min_length=1, max_length=100, description="A record UUID or HRID.")
     revision: int | None = Field(None, ge=1, description="A saved revision. Defaults to current.")
 
 
 class InspectionIn(RequestBody):
     kind: Literal["copy", "pack"]
-    records: list[InspectionPickIn] = Field(min_length=1, max_length=inspection.MAX_RECORDS)
+    entities: list[InspectionPickIn] = Field(min_length=1, max_length=inspection.MAX_RECORDS)
     linked: bool = Field(
         False, description="Include linked evidence. Requires a pack and one record."
     )
@@ -40,13 +40,13 @@ class InspectionIn(RequestBody):
 
 
 class InspectionResult(Schema):
-    records: int
+    entities: int
     copies: int
     withheld: int = Field(description="Withheld records or selections, without identifiers.")
     omissions: dict[str, int] = Field(description="Other limitations, by reason.")
 
 
-class InspectionRecordOut(Schema):
+class InspectionEntityOut(Schema):
     id: UUID
     hrid: str
     title: str = Field(description="Its title now. The copy shows the frozen revision.")
@@ -76,7 +76,7 @@ class InspectionOut(Schema):
     sha256: str
     error: str
     result: InspectionResult | None
-    selected: list[InspectionRecordOut] = Field(
+    selected: list[InspectionEntityOut] = Field(
         description="The records the request picked that you can still read, at the revisions "
         "it froze."
     )
@@ -119,7 +119,7 @@ class InspectionOut(Schema):
 
 
 class InspectionDetailOut(InspectionOut):
-    contents: list[InspectionRecordOut] = Field(
+    contents: list[InspectionEntityOut] = Field(
         description="Each record revision a ready export holds that you can still read."
     )
     unreadable: int = Field(
@@ -144,7 +144,7 @@ def _described(
     for made in exports:
         plan = made.inspection_plan()
         lists = [plan.get("selected", [])] + ([plan.get("copies", [])] if contents else [])
-        wanted.update(UUID(pin["record"]) for pins in lists for pin in pins)
+        wanted.update(UUID(pin["entity"]) for pins in lists for pin in pins)
     found = {e.pk: e for e in access.visible(user).filter(pk__in=wanted)} if wanted else {}
     titles = titles_of(list(found.values()))
 
@@ -159,7 +159,7 @@ def _described(
                 "entry_revision": pin.get("entry_revision"),
             }
             for pin in pins
-            if (entity := found.get(UUID(pin["record"]))) is not None
+            if (entity := found.get(UUID(pin["entity"]))) is not None
         ]
 
     for made in exports:
@@ -208,7 +208,7 @@ def start_inspection(
             kind=payload.kind,
             linked=payload.linked,
             reason=payload.reason,
-            records=[inspection.Pick(item.record, item.revision) for item in payload.records],
+            entities=[inspection.Pick(item.entity, item.revision) for item in payload.entities],
         )
     except Refused as error:
         raise _invalid(error) from None
@@ -248,7 +248,7 @@ def download_inspection(request: HttpRequest, export_id: UUID) -> HttpResponse:
 
 
 @router.get("/inspection-exports/{export_id}/content-url", response=ContentUrlOut)
-def inspection_content_url(
+def inspection_export_content_url(
     request: HttpRequest, export_id: UUID, response: HttpResponse
 ) -> ContentUrlOut:
     """Get a short-lived signed link to use without sending an Iki token."""

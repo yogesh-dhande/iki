@@ -361,7 +361,7 @@ def _tombstone_batch(scheduled: PluginPurge) -> int:
         Entity.objects.filter(pk__in=ids).update(purged_at=now)
         NotebookSearchDocument.objects.filter(entity_id__in=ids).delete()
         # Captured values read from the purged results and entries (ADR 0363).
-        NotebookSearchValue.objects.filter(Q(record_id__in=ids) | Q(entry_id__in=ids)).delete()
+        NotebookSearchValue.objects.filter(Q(entity_id__in=ids) | Q(entry_id__in=ids)).delete()
         # The standing guards of the records they referred to (ADR 0320): their sets no
         # longer hold them.
         standing.changed(ids)

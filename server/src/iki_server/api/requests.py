@@ -114,7 +114,7 @@ class ResultReleaseOut(Schema):
     released_revision: int = Field(description="The revision that released the result.")
 
 
-class SentRecordOut(Schema):
+class SentEntityOut(Schema):
     """A record link for a request's shipment. Open the record for its fields and actions."""
 
     id: UUID
@@ -133,7 +133,7 @@ class RequestOut(Schema):
     service: ProjectRef | None = Field(description="The project serving it; null before it's sent.")
     submitted_at: datetime | None
     submitted_by: UserOut | None
-    sent: list[SentRecordOut] = Field(
+    sent: list[SentEntityOut] = Field(
         description="Links to what it sent the service with it, that you can read: the records its "
         "`sends` fields named, now or when they were sent."
     )

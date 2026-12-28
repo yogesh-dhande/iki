@@ -77,7 +77,7 @@ def test_a_whole_projects_folders_arrive_with_their_records(world: World, tmp_pa
     # What was done to them is in the project's audit events, which go with it.
     events = [e for e in bundle.lines("audit.ndjson") if e["action"].startswith("folder.")]
     assert [e["action"] for e in events].count("folder.created") == 4
-    assert [e["action"] for e in events].count("folder.record_added") == 2
+    assert [e["action"] for e in events].count("folder.entity_added") == 2
 
     api = Api(world.browser("admin"))
     made = upload(api, world.project, path)

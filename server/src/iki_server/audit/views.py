@@ -18,7 +18,7 @@ from iki_server.audit import activity, details, exports, log
 from iki_server.audit.filters import FilterForm, as_uuid, described, filtered, visible_to
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import record_exports
-from iki_server.entities.models import RecordExport, RecordExportState
+from iki_server.entities.models import EntityExport, EntityExportState
 from iki_server.files import storage
 from iki_server.org import permissions
 from iki_server.org.permissions import Action
@@ -51,7 +51,7 @@ def _zone(request: HttpRequest, query: QueryDict) -> tzinfo:
 def _page(
     request: HttpRequest,
     query: QueryDict,
-    made: RecordExport | None = None,
+    made: EntityExport | None = None,
     *,
     problem: str = "",
     status: int = 200,
@@ -116,7 +116,7 @@ def _page(
         )
 
 
-def _state(made: RecordExport | None, problem: str = "") -> dict[str, object]:
+def _state(made: EntityExport | None, problem: str = "") -> dict[str, object]:
     """What ``audit/_export.html`` shows of an export."""
     query = exports.filters_of(made) if made is not None else QueryDict()
     return {
@@ -151,10 +151,10 @@ def export(request: HttpRequest) -> HttpResponse:
     return redirect("audit:export_status", pk=made.pk)
 
 
-def _mine(request: HttpRequest, pk: uuid.UUID) -> RecordExport:
+def _mine(request: HttpRequest, pk: uuid.UUID) -> EntityExport:
     by = _auditor(request)
     return get_object_or_404(
-        RecordExport.objects.defer("references"),
+        EntityExport.objects.defer("references"),
         pk=pk,
         requested_by=by,
         format=record_exports.ACTIVITY,
@@ -185,5 +185,5 @@ def export_download(request: HttpRequest, pk: uuid.UUID) -> HttpResponse:
     except Refused:
         # A file that isn't there says so in its state. One that is holds discussion of a
         # record its requester can no longer read.
-        problem = "discussion" if made.state == RecordExportState.READY else ""
+        problem = "discussion" if made.state == EntityExportState.READY else ""
         return _page(request, exports.filters_of(made), made, problem=problem, status=409)

@@ -164,7 +164,7 @@ export const REFRESHES = {
 
   // Registries and lab lists
   "PATCH /api/v1/entries/{ref}": () => [ENTITIES, REGISTRIES],
-  "POST /api/v1/entries/{ref}/records": () => [ENTITIES, REGISTRIES],
+  "POST /api/v1/entries/{ref}/entities": () => [ENTITIES, REGISTRIES],
   "POST /api/v1/entries/{ref}/supersede": () => [ENTITIES, REGISTRIES],
   "POST /api/v1/lists/{name}/options": () => [LAB_LISTS],
   "PATCH /api/v1/lists/{name}/options/{code}": () => [LAB_LISTS],

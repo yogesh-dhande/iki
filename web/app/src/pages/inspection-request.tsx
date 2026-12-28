@@ -89,7 +89,7 @@ export function InspectionDialog({
       {
         kind,
         linked: kind === "pack",
-        records: [{ record: entity.id, revision: Number(chosen) }],
+        entities: [{ entity: entity.id, revision: Number(chosen) }],
         reason: reason.trim(),
       },
       {

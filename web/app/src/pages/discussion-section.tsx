@@ -81,7 +81,7 @@ export function DiscussionSection({
             onClick={() => {
               askDiscussion(
                 entity.id,
-                all.length ? { kind: "open" } : { kind: "start", at: { anchor: "record" } },
+                all.length ? { kind: "open" } : { kind: "start", at: { anchor: "entity" } },
               );
             }}
           >

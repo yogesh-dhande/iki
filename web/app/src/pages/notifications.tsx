@@ -169,12 +169,12 @@ function NotificationRow({ notification }: { notification: Notification }) {
 
   const meta = [notification.project?.name, byline(notification)].filter(Boolean);
   // A mention: answered here, in its thread, without opening the record (ADR 0362).
-  const replyable = notification.comment_thread ? notification.records[0]?.id : undefined;
+  const replyable = notification.comment_thread ? notification.entities[0]?.id : undefined;
   const [replying, setReplying] = useState(false);
   const [notTold, setNotTold] = useState<string[]>([]);
   const replyButton = useRef<HTMLButtonElement>(null);
   // Several records told of together: the ones you can read now, each to open.
-  const records = notification.count > 1 ? notification.records : [];
+  const records = notification.count > 1 ? notification.entities : [];
 
   return (
     <li className={unread ? "row notification notification-unread" : "row notification"}>

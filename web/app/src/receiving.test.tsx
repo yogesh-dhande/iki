@@ -115,7 +115,7 @@ async function openReceipt(open: Receipt, types?: Schemas["EntityTypeOut"][]) {
       operation: null,
       plan: "a".repeat(64),
       moves: places.map((p) => ({
-        record: { hrid: p.line, id: open.lines.find((l) => l.id === p.line)?.entity },
+        entity: { hrid: p.line, id: open.lines.find((l) => l.id === p.line)?.entity },
         to: { id: BOX_ID, position: p.position ?? free.shift() },
         problems: [],
       })),
@@ -1061,7 +1061,7 @@ it("shows changed put-away positions and waits for another review before complet
   });
   const current = {
     plan: "b".repeat(64),
-    moves: [{ record: { hrid: "TUB-000001" }, to: { position: "A3" }, problems: [] }],
+    moves: [{ entity: { hrid: "TUB-000001" }, to: { position: "A3" }, problems: [] }],
   };
   answer(
     `POST ${api}/complete`,

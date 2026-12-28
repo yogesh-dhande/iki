@@ -638,19 +638,19 @@ def test_inspection_exports_use_the_frozen_revision_and_download_link(
     started = client.inspections.start(
         PROJECT,
         "pack",
-        [{"record": "SMP-000001", "revision": 2}],
+        [{"entity": "SMP-000001", "revision": 2}],
         reason="Inspection",
         linked=True,
     )
     assert started["id"] == "inspection-1" and started["state"] == "queued"
     assert fake.body("POST", collection) == {
         "kind": "pack",
-        "records": [{"record": "SMP-000001", "revision": 2}],
+        "entities": [{"entity": "SMP-000001", "revision": 2}],
         "reason": "Inspection",
         "linked": True,
     }
     assert client.inspections.get("inspection-1")["state"] == "ready"
-    assert client.inspections.download_link("inspection-1")["sha256"] == signed["sha256"]
+    assert client.inspections.content_url("inspection-1")["sha256"] == signed["sha256"]
 
 
 def test_notifications_are_listed_and_chosen(fake: FakeIki, client: Client) -> None:
@@ -1664,7 +1664,7 @@ def test_review_assignments_use_the_versions_and_due_date_from_the_client(
         "version": 1,
         "reason": "Covering leave",
     }
-    assert list(assignments.inbox()) == [changed]
+    assert list(assignments.my()) == [changed]
     fake.on("GET", "/api/v1/review-assignments", page([changed]))
     assert list(assignments.managed(status=["needs_reassignment"])) == [changed]
     assert fake.requests[-1].url.params.get_list("status") == ["needs_reassignment"]

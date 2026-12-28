@@ -142,7 +142,7 @@ made it, with how. The list shows the counts.
   reader can read it; a registration in place, with its location and version; or
   an import from another deployment.
 
-`GET /files/{id}`, `GET /files/{id}/samples`, `GET /files/{id}/records` and
+`GET /files/{id}`, `GET /files/{id}/samples`, `GET /files/{id}/entities` and
 `GET /files/{id}/runs` answer it.
 
 **The file picker is the same view, in a dialog.** Wherever someone chooses an

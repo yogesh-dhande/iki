@@ -277,7 +277,7 @@ describe("a project's record of a registry entry", () => {
       refs: {},
       files: {},
       superseded: null,
-      records: [
+      entities: [
         { id: PROTEIN_ID, project: { id: KINASE.id, name: KINASE.name, slug: KINASE.slug } },
         { id: "r2", project: { id: OTHER.id, name: OTHER.name, slug: OTHER.slug } },
       ],
@@ -349,7 +349,7 @@ describe("a project's record of a registry entry", () => {
             "PRT-000001 is in several projects you can read: say which.",
             undefined,
             {
-              records: [
+              entities: [
                 { entity: "r2", project: { id: OTHER.id, name: OTHER.name, slug: OTHER.slug } },
                 {
                   entity: PROTEIN_ID,
@@ -860,7 +860,9 @@ function entryOut(overrides: Partial<Schemas["EntryOut"]> = {}): Schemas["EntryO
     refs: {},
     files: {},
     superseded: null,
-    records: [{ id: PROTEIN_ID, project: { id: KINASE.id, name: KINASE.name, slug: KINASE.slug } }],
+    entities: [
+      { id: PROTEIN_ID, project: { id: KINASE.id, name: KINASE.name, slug: KINASE.slug } },
+    ],
     holders: null,
     add_to: [],
 
@@ -1029,7 +1031,7 @@ describe("an entry's page", () => {
   it("adds it to another of the reader's projects in its registry", async () => {
     onEntry(entryOut({ add_to: [{ id: OTHER.id, name: OTHER.name, slug: OTHER.slug }] }));
     answer(
-      `POST /api/v1/entries/${ENTRY_ID}/records`,
+      `POST /api/v1/entries/${ENTRY_ID}/entities`,
       respond(201, { ...record({ owner_project: OTHER }), reused: false, registered: false }),
     );
     answer("GET /api/v1/entities/PRT-000001", record({ owner_project: OTHER }));

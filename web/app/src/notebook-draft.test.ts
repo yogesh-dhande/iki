@@ -381,12 +381,12 @@ describe("record pins, which are Iki's", () => {
   const SAMPLE = "00000000-0000-7000-8000-00000000a001";
   const pinned: ServerBlock = {
     block_id: "r1",
-    kind: "record",
-    record_id: SAMPLE,
-    record_revision: 2,
+    kind: "entity",
+    entity_id: SAMPLE,
+    entity_revision: 2,
     entry_revision: null,
   };
-  const unpinned: ServerBlock = { block_id: "r1", kind: "record", record_id: SAMPLE };
+  const unpinned: ServerBlock = { block_id: "r1", kind: "entity", entity_id: SAMPLE };
 
   it("never sends a pin, and drops the ones an ordinary save cleared, saving once", async () => {
     // As after a return for correction: the entry's revision still pins the block.
@@ -397,7 +397,7 @@ describe("record pins, which are Iki's", () => {
     answer(`PUT ${DRAFT}`, saves({ needs_signing_checkpoint: true }));
     const controller = new DraftController(ID, ME);
     await started(controller);
-    expect(controller.getSnapshot().blocks[1]).toMatchObject({ record_revision: 2 });
+    expect(controller.getSnapshot().blocks[1]).toMatchObject({ entity_revision: 2 });
     typed(controller, "Read at 30 min. ATP 100 µM.");
     await vi.waitFor(() => {
       expect(controller.getSnapshot().dirty).toBe(false);
@@ -409,7 +409,7 @@ describe("record pins, which are Iki's", () => {
     const sent = calls("PUT", DRAFT).map((c) => (c.body as { body: ServerBlock[] }).body[1]);
     expect(sent).toEqual([unpinned, unpinned]);
     const shown = controller.getSnapshot().blocks[1];
-    expect(shown?.kind === "record" && shown.record_revision).toBeFalsy();
+    expect(shown?.kind === "entity" && shown.entity_revision).toBeFalsy();
     expect(controller.getSnapshot().error).toBeNull();
   });
 
@@ -422,7 +422,7 @@ describe("record pins, which are Iki's", () => {
         base: [pinned],
         blocks: [
           { key: "b1", block_id: "b1", kind: "prose", prose: [{ text: "Unsaved" }], method: false },
-          { key: "r1", block_id: "r1", kind: "record", record_id: SAMPLE, record_revision: 2 },
+          { key: "r1", block_id: "r1", kind: "entity", entity_id: SAMPLE, entity_revision: 2 },
         ],
         at: Date.now(),
       }),
@@ -432,7 +432,7 @@ describe("record pins, which are Iki's", () => {
     const controller = new DraftController(ID, ME);
     await started(controller);
     const shown = controller.getSnapshot().blocks[1];
-    expect(shown?.kind === "record" && shown.record_revision).toBeFalsy();
+    expect(shown?.kind === "entity" && shown.entity_revision).toBeFalsy();
     await vi.waitFor(() => {
       expect(controller.getSnapshot().dirty).toBe(false);
     });
@@ -517,13 +517,13 @@ describe("working tables at a signature", () => {
         { name: "sample", label: "Sample" },
         { name: "mg", label: "Mass", unit: "mg", formula: "sample.concentration * 2" },
       ],
-      rows: [{ id: ROW, cells: { sample: { record_id: SAMPLE }, mg: 3 } }],
+      rows: [{ id: ROW, cells: { sample: { entity_id: SAMPLE }, mg: 3 } }],
     },
   };
 
   it("shows the record revisions it recalculated from, without counting them as a change", async () => {
     answer(`GET ${DRAFT}`, draft({ pending: true, body: [table] }));
-    const pins = { sample: { record_id: SAMPLE, record_revision: 4, entry_revision: null } };
+    const pins = { sample: { entity_id: SAMPLE, entity_revision: 4, entry_revision: null } };
     answer(`POST ${CHECKPOINTS}`, () =>
       draft({
         revision: 4,
@@ -532,7 +532,7 @@ describe("working tables at a signature", () => {
             ...table,
             working_table: {
               ...table.working_table,
-              rows: [{ id: ROW, cells: { sample: { record_id: SAMPLE }, mg: 3 }, pins }],
+              rows: [{ id: ROW, cells: { sample: { entity_id: SAMPLE }, mg: 3 }, pins }],
             },
           },
         ],

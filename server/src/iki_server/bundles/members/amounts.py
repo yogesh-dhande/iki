@@ -160,7 +160,7 @@ def _plan(context: members.Planning) -> dict[str, Any]:
                     what = f"{label}'s {kind} on {m['created_at'][:10]}"
                     shown = waiting.add(f"{what}: {_LINKS[link]}", None, [names.of(m[link])])
                     links[f"{m['id']}:{link}"] = members.waiting(
-                        shown, members.Ends(records=(m[link],)), label=what
+                        shown, members.Ends(entities=(m[link],)), label=what
                     )
             section["ledgers"] += 1
             section["movements"] += len(added)

@@ -9,11 +9,11 @@ from iki_server.org.permissions import ACTION_SCOPES, Action
 
 # These assemble Iki's web pages. The web client still uses their generated types.
 INTERNAL = {
-    "record_overview",
-    "record_page",
+    "entity_overview",
+    "entity_page",
     "project_overview",
     "project_page",
-    "project_records",
+    "project_entities",
     "run_page",
 }
 
@@ -56,7 +56,7 @@ _GROUPS: dict[tuple[Action, ...], set[str]] = {
     (_READ,): {
         "search_entities",
         "component_entities",
-        "start_record_export",
+        "start_entity_export",
         "start_inspection",
         "read_helm",
         "check_app",

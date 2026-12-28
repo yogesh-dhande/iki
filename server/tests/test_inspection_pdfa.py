@@ -86,7 +86,7 @@ def copy_of(world: World, s3: Any, *, pages: str) -> tuple[bytes, dict[str, Any]
             {"kind": "step", "instruction": "Record the A280 reading", "required": True},
         ]
     entry = make(world, title="Lot {nb} purity check", body=blocks)
-    api, url = start(world, [{"record": entry["id"]}], "copy", user="viewer")
+    api, url = start(world, [{"entity": entry["id"]}], "copy", user="viewer")
     content, _ = download(api, url)
     shown = PdfReader(io.BytesIO(content)).pages
     assert (len(shown) == 1) is (pages == "one-page")

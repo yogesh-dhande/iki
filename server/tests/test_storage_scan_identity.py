@@ -63,7 +63,7 @@ def test_a_label_is_confirmed_only_in_its_scope_and_choices_must_still_match() -
     assert index.resolve(a["hrid"]).status == "ambiguous"
     explicit = index.resolve(a["hrid"], mode="iki_id")
     assert only_id(explicit) == aid and explicit.basis == "iki_id"
-    assert only_id(index.resolve(link)) == aid and index.resolve(link).basis == "record_link"
+    assert only_id(index.resolve(link)) == aid and index.resolve(link).basis == "entity_link"
     for encoded in (printed, hrid_link):
         assert only_id(index.resolve(encoded)) == aid
     for malformed in ("IKI:", "iki:no-record", "IKI:" + "g" * 32, "/entities/unavailable/"):
@@ -224,7 +224,7 @@ def test_receipt_evidence_records_what_matched_even_after_an_explicit_choice() -
     index = scan_identity.ScanIndex(user, [printed, link, hrid, second["hrid"], "missing"])
     for code, expected in (
         (printed, "record_code"),
-        (link, "record_link"),
+        (link, "entity_link"),
         (second["hrid"], "hrid"),
     ):
         assert index.evidence_basis(code, "label", index.resolve(code)) == expected

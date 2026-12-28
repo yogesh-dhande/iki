@@ -400,21 +400,21 @@ export class DraftController {
     const blocks = shown.map((b): Block => {
       const iki = b.block_id ? from.get(b.block_id) : undefined;
       if (iki?.kind !== b.kind || unchanged?.has(b) === false) return b;
-      if (b.kind === "record" && iki.kind === "record") {
+      if (b.kind === "entity" && iki.kind === "entity") {
         const pins = {
-          ...(iki.record_revision != null ? { record_revision: iki.record_revision } : {}),
+          ...(iki.entity_revision != null ? { entity_revision: iki.entity_revision } : {}),
           ...(iki.entry_revision != null ? { entry_revision: iki.entry_revision } : {}),
           ...(iki.run_snapshot != null ? { run_snapshot: iki.run_snapshot } : {}),
         };
         if (
-          b.record_revision === pins.record_revision &&
+          b.entity_revision === pins.entity_revision &&
           b.entry_revision === pins.entry_revision &&
           b.run_snapshot === pins.run_snapshot
         ) {
           return b;
         }
         const id = b.block_id ? { block_id: b.block_id } : {};
-        return { key: b.key, ...id, kind: "record", record_id: b.record_id, ...pins };
+        return { key: b.key, ...id, kind: "entity", entity_id: b.entity_id, ...pins };
       }
       if (b.kind === "working_table" && iki.kind === "working_table") {
         const rows = new Map(iki.working_table.rows.map((r) => [r.id, r]));

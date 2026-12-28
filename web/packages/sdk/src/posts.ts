@@ -22,7 +22,7 @@ export const posts = new Set([
   "/api/v1/entities/{ref}/signatures",
   "/api/v1/entities/{ref}/submit",
   "/api/v1/entity-exports",
-  "/api/v1/entries/{ref}/records",
+  "/api/v1/entries/{ref}/entities",
   "/api/v1/entries/{ref}/supersede",
   "/api/v1/imports/{import_id}/apply",
   "/api/v1/imports/{import_id}/complete",

@@ -30,6 +30,7 @@ from iki_server.bundles.members import audit
 from iki_server.bundles.models import ImportedEvent, ImportEntity
 from iki_server.core.postgresql import cursors
 from iki_server.entities.models import (
+    CommentAnchor,
     CommentMention,
     CommentMessage,
     CommentThread,
@@ -111,7 +112,7 @@ def _thread(context: members.Exporting, thread: CommentThread) -> dict[str, Any]
         "record": str(thread.pin.entity_id),
         "pin": str(thread.pin_id),
         "revision": thread.pin.number,
-        "anchor": thread.anchor,
+        "anchor": "record" if thread.anchor == CommentAnchor.ENTITY else thread.anchor,
         "block_id": str(thread.block_id) if thread.block_id else None,
         "row_id": str(thread.row_id) if thread.row_id else None,
         "author": str(thread.author_id),
@@ -296,7 +297,9 @@ def _apply(context: members.Applying) -> dict[str, int]:
                     CommentThread(
                         id=line["id"],
                         pin_id=pins[line["record"], line["revision"]],
-                        anchor=line["anchor"],
+                        anchor=CommentAnchor.ENTITY
+                        if line["anchor"] == "record"
+                        else line["anchor"],
                         block_id=line["block_id"],
                         row_id=line["row_id"],
                         author=_who(context, line["author"]),

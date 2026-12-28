@@ -306,7 +306,7 @@ describe("the palette", () => {
           results: sent.query.get("q") ? [hit] : [],
         },
       ],
-      searched_records: true,
+      searched_entities: true,
       recent: [],
       projects_readable: 1,
     }));

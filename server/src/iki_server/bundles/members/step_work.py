@@ -225,7 +225,7 @@ def _plan(context: members.Planning) -> dict[str, Any]:
                 gone = decision.pop("absent")
                 decision = members.waiting(
                     waiting.add(label, decision.pop("waiting_for"), [names.of(g) for g in gone]),
-                    members.Ends(records=tuple(gone)),
+                    members.Ends(entities=tuple(gone)),
                     label=label,
                 )
             elif action in ("leave", "keep"):

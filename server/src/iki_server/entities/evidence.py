@@ -161,20 +161,20 @@ def _add_notebook_results(
         return
     links = list(
         NotebookCaptureRow.objects.filter(capture__entity_id__in=parents)
-        .select_related("capture", "record")
+        .select_related("capture", "entity")
         .order_by("capture_id", "row_id")
     )
     if not links:
         return
-    readable = _readable(user, {link.record_id for link in links})
+    readable = _readable(user, {link.entity_id for link in links})
     records: dict[UUID, list[Entity]] = defaultdict(list)
     pinned: dict[UUID, tuple[int, int | None]] = {}
     hidden: dict[UUID, int] = defaultdict(int)
     for link in links:
         parent = link.capture.entity_id
-        if link.record_id in readable:
-            records[parent].append(link.record)
-            pinned[link.record_id] = (link.revision, link.entry_revision)
+        if link.entity_id in readable:
+            records[parent].append(link.entity)
+            pinned[link.entity_id] = (link.revision, link.entry_revision)
         else:
             hidden[parent] += 1
     for index, (entity, state) in enumerate(asks):

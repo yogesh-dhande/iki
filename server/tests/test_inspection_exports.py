@@ -58,7 +58,7 @@ def start(
     started = response(
         api.post(
             f"/projects/{world.project.pk}/inspection-exports",
-            {"kind": kind, "records": records, "reason": "Internal QA", "linked": linked},
+            {"kind": kind, "entities": records, "reason": "Internal QA", "linked": linked},
         ),
         202,
     )
@@ -110,7 +110,7 @@ def test_copy_paginates_notebook_content_and_embeds_the_checked_image(
             {"kind": "step", "instruction": "Confirm the run conditions", "required": True},
         ],
     )
-    api, url = start(world, [{"record": entry["id"]}], "copy", user="viewer")
+    api, url = start(world, [{"entity": entry["id"]}], "copy", user="viewer")
     problem(api.get(url + "/content"), 409, "refused")
     content, ready = download(api, url)
     assert ready["media_type"] == "application/pdf"
@@ -149,7 +149,7 @@ def test_a_copy_keeps_record_text_that_looks_like_a_page_count(world: World, fil
             prose("Closing note for lot {nb}."),
         ],
     )
-    api, url = start(world, [{"record": entry["id"]}], "copy", user="viewer")
+    api, url = start(world, [{"entity": entry["id"]}], "copy", user="viewer")
     content, _ = download(api, url)
     pages = PdfReader(io.BytesIO(content)).pages
     assert (len(pages) == 1) is (filler == 0)
@@ -181,7 +181,7 @@ def test_copy_matches_a_protocol_outcome_to_the_instruction(protocol_world: Worl
             headers=seen(run["revision"]),
         )
     )
-    api, url = start(world, [{"record": entry["id"]}], "copy", user="viewer")
+    api, url = start(world, [{"entity": entry["id"]}], "copy", user="viewer")
     content, _ = download(api, url)
     text = _text(content)
     assert "Use the primary instrument." in text
@@ -222,10 +222,10 @@ def test_pack_and_pdf_agree_at_the_frozen_signed_revision(
     draft = response(author.get(draft_path(entry) + "/draft"))
     target = f"{draft_path(entry)}/result-tables/{draft['body'][0]['block_id']}"
     capture = response(submit(author, target, draft, str(uuid4())))
-    captured = Entity.objects.get(pk=capture["rows"][0]["record"]["id"])
+    captured = Entity.objects.get(pk=capture["rows"][0]["entity"]["id"])
     signature = signed(world, "editor", entry["id"], "signed", field="review").signature
     assert signature is not None
-    api, url = start(world, [{"record": root["id"]}], linked=True)
+    api, url = start(world, [{"entity": root["id"]}], linked=True)
     services.update(world.users["admin"], captured, {"label": "A later edit"}, expected_revision=1)
     make(world, title="Late linked evidence", part_of=root["id"])
     data, ready = download(api, url)
@@ -233,8 +233,9 @@ def test_pack_and_pdf_agree_at_the_frozen_signed_revision(
     archive.write_bytes(data)
     bundle = reading.read(archive, TRUSTED, limit=1024**3)
     assert bundle.trusted_as == "test"
-    assert bundle.manifest["inspection"] == ready["result"]
-    assert ready["result"]["records"] == 3
+    result = ready["result"].copy()
+    assert result.pop("entities") == 3
+    assert bundle.manifest["inspection"] == {"records": 3, **result}
     copies = list(bundle.lines("inspection.ndjson"))
     shown = {c["record"]: c for c in copies}
     assert shown[str(captured.pk)]["revision"] == 1
@@ -289,7 +290,7 @@ def test_a_copy_names_what_it_shows_as_the_app_does(world: World) -> None:
     open_thread(
         editor, signed_revision, anchor="section", block_id=heading["block_id"], body="Which lot?"
     )
-    api, url = start(world, [{"record": entry["id"]}], "copy", user="viewer")
+    api, url = start(world, [{"entity": entry["id"]}], "copy", user="viewer")
     content, _ = download(api, url)
     text = _text(content)
     # The procedure the entry was made under, whichever version the starter installs now.
@@ -343,9 +344,9 @@ def test_an_oversize_pack_identifies_the_record_with_its_files(
         title="Raw readings",
         body=[section(), {"kind": "file", "file": str(file.pk), "caption": "Readings"}],
     )
-    records = [{"record": large["id"]}]
+    records = [{"entity": large["id"]}]
     if group:
-        records.insert(0, {"record": make(world, title="Summary")["id"]})
+        records.insert(0, {"entity": make(world, title="Summary")["id"]})
     monkeypatch.setattr(inspection_evidence, "MAX_EVIDENCE_BYTES", 99_999)
     api, url = start(world, records)
     assert run_tasks() == 1
@@ -365,10 +366,10 @@ def test_withheld_records_and_post_export_permissions(world: World, tmp_path: Pa
         admin, "acme/protein.Lot", other, {"label": "Sensitive sample"}
     ).entity
     public = make(world, title="Readable anchor")
-    api, url = start(world, [{"record": public["id"]}, {"record": str(private.pk)}])
+    api, url = start(world, [{"entity": public["id"]}, {"entity": str(private.pk)}])
     data, ready = download(api, url)
     assert ready["result"]["withheld"] == 1
-    assert ready["result"]["records"] == 1
+    assert ready["result"]["entities"] == 1
     path = tmp_path / "pack.tar.gz"
     path.write_bytes(data)
     with tarfile.open(path) as tar:
@@ -396,20 +397,20 @@ def test_withheld_records_and_post_export_permissions(world: World, tmp_path: Pa
         world.project,
         {"sequence": "MAAA", "source": str(private.pk)},
     ).entity
-    api, url = start(world, [{"record": str(related.pk)}])
+    api, url = start(world, [{"entity": str(related.pk)}])
     download(api, url)
     role.delete()
     denied = problem(api.get(url + "/content-url"), 409, "refused")
     assert str(private.pk) not in str(denied)
-    api, url = start(world, [{"record": str(related.pk)}, {"record": public["id"]}])
+    api, url = start(world, [{"entity": str(related.pk)}, {"entity": public["id"]}])
     _, ready = download(api, url)
-    assert ready["result"]["withheld"] == 1 and ready["result"]["records"] == 1
+    assert ready["result"]["withheld"] == 1 and ready["result"]["entities"] == 1
 
 
 def test_pack_needs_admin_and_the_background_job_keeps_token_limits(world: World) -> None:
     public = make(world, title="Requester scope")
     path = f"/projects/{world.project.pk}/inspection-exports"
-    body = {"kind": "pack", "records": [{"record": public["id"]}], "reason": "Internal QA"}
+    body = {"kind": "pack", "entities": [{"entity": public["id"]}], "reason": "Internal QA"}
     problem(Api(world.browser("viewer")).post(path, body), 403, "forbidden")
     _, tokens = signed_in_token(world, "admin", scope="read", projects=[world.project])
     problem(bearer(tokens["access_token"], "POST", path, body), 403, "insufficient_scope")
@@ -425,12 +426,12 @@ def test_pack_needs_admin_and_the_background_job_keeps_token_limits(world: World
     ).entity
     _, tokens = signed_in_token(world, "admin", scope="read admin", projects=[world.project])
     token = tokens["access_token"]
-    body["records"] = [{"record": str(linked.pk)}]
+    body["entities"] = [{"entity": str(linked.pk)}]
     started = response(bearer(token, "POST", path, body), 202)
     assert run_tasks() == 1
     ready = response(bearer(token, "GET", f"/inspection-exports/{started['id']}"))
     assert ready["state"] == "ready"
-    assert ready["result"]["records"] == 0
+    assert ready["result"]["entities"] == 0
     assert ready["result"]["withheld"] == 1
 
 
@@ -439,7 +440,7 @@ def test_pending_inspection_limit_uses_the_documented_retry_response(world: Worl
     api = Api(world.browser("viewer"))
     route = "/projects/{project_id}/inspection-exports"
     path = route.format(project_id=world.project.pk)
-    body = {"kind": "copy", "records": [{"record": record["id"]}], "reason": "For QA"}
+    body = {"kind": "copy", "entities": [{"entity": record["id"]}], "reason": "For QA"}
     for _ in range(3):
         assert api.post(path, body).status_code == 202
     refused = api.post(path, body)
@@ -469,7 +470,7 @@ def test_discussion_is_frozen_and_hidden_targets_stay_out_of_the_pack(
         {"id": str(hidden.pk), "revision": 1},
         body="Discussion on a hidden target",
     )
-    api, url = start(world, [{"record": root["id"]}, {"record": str(hidden.pk)}])
+    api, url = start(world, [{"entity": root["id"]}, {"entity": str(hidden.pk)}])
     problem(viewer.get(url + "/content-url"), 404, "not_found")
     response(editor.patch(root_path, {"resolved": False}, headers=seen(2)))
     response(editor.post(root_path + "/messages", {"body": "Reply after freezing"}), 201)
@@ -531,7 +532,7 @@ def test_a_lots_linked_pack_holds_the_entries_naming_it_and_the_revisions_they_p
     signed_entry = make(
         world,
         title="ABL1 thermal shift",
-        body=[ref("record", str(lot.pk)), ref("record", plate["id"])],
+        body=[ref("entity", str(lot.pk)), ref("entity", plate["id"])],
     )
     url = draft_path(signed_entry)
     checkpoint(author, url, response(author.get(url + "/draft")), "sign")
@@ -547,7 +548,7 @@ def test_a_lots_linked_pack_holds_the_entries_naming_it_and_the_revisions_they_p
                         {"name": "lot", "label": "Lot"},
                         {"name": "volume", "label": "Volume", "unit": "uL"},
                     ],
-                    "rows": [{"id": str(uuid4()), "cells": {"lot": {"record_id": str(lot.pk)}}}],
+                    "rows": [{"id": str(uuid4()), "cells": {"lot": {"entity_id": str(lot.pk)}}}],
                 },
             }
         ],
@@ -586,7 +587,7 @@ def test_a_lots_linked_pack_holds_the_entries_naming_it_and_the_revisions_they_p
     # Signing set its state: the signed checkpoint is revision 2, its state revision 3.
     signed_now = Entity.objects.get(pk=signed_entry["id"]).revision
     assert signed_now == 3
-    api, url = start(world, [{"record": lot.hrid}], linked=True)
+    api, url = start(world, [{"entity": lot.hrid}], linked=True)
     data, ready = download(api, url)
     assert ready["result"]["withheld"] == 0
     assert [(r["hrid"], r["revision"]) for r in ready["selected"]] == [(lot.hrid, 2)]
@@ -629,7 +630,7 @@ def test_a_lots_linked_pack_holds_the_entries_naming_it_and_the_revisions_they_p
         assert "Nothing in this export was withheld or omitted." in text(str(lot.pk), 2)
 
     # Without links, a pack of the signed entry still holds what its signature pinned.
-    api, url = start(world, [{"record": signed_entry["id"]}])
+    api, url = start(world, [{"entity": signed_entry["id"]}])
     _, ready = download(api, url)
     assert {(r["id"], r["revision"]) for r in ready["contents"]} == {
         (signed_entry["id"], signed_now),
@@ -662,7 +663,7 @@ def test_a_copy_names_mentions_its_exporter_can_open_and_says_which_it_cant(
             )
         ],
     )
-    api, url = start(world, [{"record": entry["id"]}], "copy", user="viewer")
+    api, url = start(world, [{"entity": entry["id"]}], "copy", user="viewer")
     content, ready = download(api, url)
     assert ready["result"]["withheld"] == 0
     assert ready["result"]["omissions"] == {"mentions_unreadable": 1}
@@ -680,7 +681,7 @@ def test_any_record_type_has_a_readable_copy_with_its_selection_and_contents(wor
             world.users["admin"], "acme/protein.Lot", world.project, {"label": "ABL1 lot 9"}
         ).entity,
     )
-    api, url = start(world, [{"record": lot.hrid, "revision": 1}], "copy", user="viewer")
+    api, url = start(world, [{"entity": lot.hrid, "revision": 1}], "copy", user="viewer")
     started = response(api.get(url))
     assert started["selected"] == [
         {
@@ -719,7 +720,7 @@ def test_inspection_resolves_only_the_agents_in_its_evidence(world: World, tmp_p
         )
     _, other = signed_in_token(world, "editor")
     create(world, other["access_token"], "Unrelated")
-    api, url = start(world, [{"record": str(record.pk)}])
+    api, url = start(world, [{"entity": str(record.pk)}])
     data, _ = download(api, url)
     archive = tmp_path / "agents.iki-bundle.tar.gz"
     archive.write_bytes(data)
@@ -761,7 +762,7 @@ def test_a_copy_names_who_acted_as_they_were_named_then(world: World) -> None:
     world.project.name = "Kinase Atlas Renamed"
     world.project.save(update_fields=["name"])
 
-    api, url = start(world, [{"record": str(record.pk)}], "copy")
+    api, url = start(world, [{"entity": str(record.pk)}], "copy")
     content, _ = download(api, url)
     text = _text(content)
     who = f"{named_then} (current name: Editor Renamed), through {client.display_name()}"
@@ -796,7 +797,7 @@ def test_only_evidence_committed_in_the_request_snapshot_is_in_the_pack(
 
     def request_pack() -> tuple[Api, str]:
         try:
-            return start(world, [{"record": entry["id"]}])
+            return start(world, [{"entity": entry["id"]}])
         finally:
             connection.close()
 
@@ -811,7 +812,7 @@ def test_only_evidence_committed_in_the_request_snapshot_is_in_the_pack(
         assert not InspectionBatch.objects.filter(kind="withdrawal").exists()
 
     for index in range(2):
-        client, path = (api, url) if index == 0 else start(world, [{"record": entry["id"]}])
+        client, path = (api, url) if index == 0 else start(world, [{"entity": entry["id"]}])
         data, _ = download(client, path)
         archive = tmp_path / f"frozen-{index}.tar.gz"
         archive.write_bytes(data)
@@ -841,7 +842,7 @@ def test_inspection_uses_the_database_clock(
     before = clock.now()
     with monkeypatch.context() as patch:
         patch.setattr(timezone, "now", lambda: before - timedelta(minutes=5))
-        api, url = start(world, [{"record": str(record.pk)}])
+        api, url = start(world, [{"entity": str(record.pk)}])
     requested = AuditEvent.objects.get(action="inspection.export_requested")
     at = requested.data["frozen_at"]
     assert before <= datetime.fromisoformat(at) <= clock.now()
@@ -861,7 +862,7 @@ def test_losing_access_to_pinned_evidence_is_disclosed_without_identifying_it(wo
     role = other.memberships.create(user=admin, role=ProjectRole.ADMIN)
     record = Entity.objects.get(pk=make(world, title="Still readable")["id"])
     audit.record("entity.linked", actor=admin, project=other, target=record)
-    api, url = start(world, [{"record": str(record.pk)}], kind="copy")
+    api, url = start(world, [{"entity": str(record.pk)}], kind="copy")
     role.delete()
     data, ready = download(api, url)
     assert ready["result"]["omissions"]["evidence_unavailable"] == 1
@@ -877,7 +878,7 @@ def test_the_copy_reports_a_record_purged_after_selection(
 
     records, _ = due(world, deployed)
     record = records[0]
-    api, url = start(world, [{"record": str(record.pk)}], kind="copy")
+    api, url = start(world, [{"entity": str(record.pk)}], kind="copy")
     assert purge.tombstone_due() > 0
     data, ready = download(api, url)
     assert ready["result"]["withheld"] == 1
@@ -897,7 +898,7 @@ def test_maintenance_keeps_retryable_inspections_and_releases_ended_ones(world: 
 
     record = Entity.objects.get(pk=make(world, title="Cleanup")["id"])
     audit.record("entity.linked", actor=world.users["admin"], project=world.project, target=record)
-    _, url = start(world, [{"record": str(record.pk)}])
+    _, url = start(world, [{"entity": str(record.pk)}])
     made = BundleExport.objects.get(pk=url.rsplit("/", 1)[1])
     task = TaskRecord.objects.get(pk=made.inspection_plan()["task"])
     batches = InspectionBatch.objects.filter(export=made)
@@ -935,11 +936,11 @@ def test_the_request_holds_only_its_selected_records_in_bounded_batches(world: W
             "'system', 'entity', %s, '', '{}', '' FROM generate_series(1, %s)",
             [str(record.pk), EVIDENCE_BATCH + 1],
         )
-    _, url = start(world, [{"record": str(record.pk)}])
+    _, url = start(world, [{"entity": str(record.pk)}])
     made = BundleExport.objects.get(pk=url.rsplit("/", 1)[1])
     batches = InspectionBatch.objects.filter(export=made)
     assert batches.count() == 2
-    assert not batches.exclude(record_id=record.pk).exists()
+    assert not batches.exclude(entity_id=record.pk).exists()
     assert batches.filter(ids__len=EVIDENCE_BATCH).exists()
     assert InspectionBatch._meta.db_table not in standby_publisher.LOCAL_TABLES
     exports._failed(made, "Request ended.")
@@ -970,7 +971,7 @@ def test_freezing_more_records_of_the_same_type_takes_no_more_queries(world: Wor
                 admin,
                 world.project,
                 kind="pack",
-                records=selected,
+                entities=selected,
                 linked=False,
                 reason="Query count",
             )
@@ -1018,7 +1019,7 @@ def test_an_edit_and_legal_hold_can_commit_during_the_freeze(
         return count
 
     monkeypatch.setattr(inspection_batches, "freeze", while_open)
-    _, url = start(world, [{"record": str(record.pk)}])
+    _, url = start(world, [{"entity": str(record.pk)}])
     assert holds.is_held(world.project)
     assert Entity.objects.get(pk=record.pk).revision == 2
     made = BundleExport.objects.get(pk=url.rsplit("/", 1)[1])
@@ -1055,7 +1056,7 @@ def test_a_maximum_inspection_request(world: World, per_record: int) -> None:
         cursor.execute("ANALYZE iki_audit_event")
         cursor.execute("SELECT pg_total_relation_size('iki_inspection_batch')")
         empty_size = cursor.fetchone()[0]
-    selection = [{"record": str(pk)} for pk in records]
+    selection = [{"entity": str(pk)} for pk in records]
     before = perf_counter()
     _, url = start(world, selection)
     elapsed = perf_counter() - before
@@ -1104,7 +1105,7 @@ def test_a_held_copy_keeps_the_correction_frozen_at_selection(world: World) -> N
     )
     author.name = "New editor name"
     author.save(update_fields=["name"])
-    api, url = start(world, [{"record": entry["id"]}], "copy")
+    api, url = start(world, [{"entity": entry["id"]}], "copy")
     record = Entity.objects.get(pk=entry["id"])
     later = "Amended the title after selection"
     services.update(author, record, {"title": "Later title"}, expected_revision=2, reason=later)
@@ -1165,7 +1166,7 @@ def test_inspection_pairs_each_reason_with_the_edits_that_gave_it(
             headers=seen(draft["revision"]),
         )
     )
-    api, url = start(world, [{"record": entry["id"]}])
+    api, url = start(world, [{"entity": entry["id"]}])
     writer = world.users["editor"]
     name = writer.name
     writer.name = "Renamed writer"
@@ -1233,7 +1234,7 @@ def test_edit_reason_limits_count_exact_bytes_and_fail_instead_of_truncating(
         draft = response(editor.get(path + "/draft"))
         draft = response(save(editor, path, draft, [section("Done")], reason="Follow-up"))
         checkpoint(editor, path, draft)
-        records.append({"record": entry["id"]})
+        records.append({"entity": entry["id"]})
     api, url = start(world, records)
     data, _ = download(api, url)
     archive = tmp_path / "size.tar.gz"
@@ -1311,7 +1312,7 @@ def test_signed_notebook_edit_detail_requires_access_to_the_owner_project(
         result = response(
             api.post(
                 f"/projects/{shared.pk}/inspection-exports",
-                {"kind": "pack", "records": [{"record": entry["id"]}], "reason": "Verify"},
+                {"kind": "pack", "entities": [{"entity": entry["id"]}], "reason": "Verify"},
             ),
             202,
         )
@@ -1384,7 +1385,7 @@ def test_each_reason_names_blocks_as_of_its_revision_including_a_removed_block(
         save(api, path, saved, [{**heading, "heading": "Third"}], reason="Final pass")
     )
     checkpoint(api, path, changed)
-    data, _ = download(*start(world, [{"record": entry["id"]}], "copy"))
+    data, _ = download(*start(world, [{"entity": entry["id"]}], "copy"))
     text = _text(data)
     second, third = text.split("Revision 2 ·")[1].split("Revision 3 ·")
     assert "Only in a draft" not in text and "Block IDs:" not in text

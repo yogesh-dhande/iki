@@ -35,7 +35,7 @@ MAX_DERIVED = 500
 def made(user: User, entry: Entity) -> list[UUID]:
     """The records the entry made that the caller can read: its result tables' and those
     imported from its file blocks' files, in its latest revision."""
-    captured = NotebookCaptureRow.objects.filter(capture__entity=entry).values("record_id")
+    captured = NotebookCaptureRow.objects.filter(capture__entity=entry).values("entity_id")
     files = set(
         NotebookEntry_body.objects.filter(entity_id=entry.pk, kind="file")
         .filter(file_id__isnull=False)
@@ -85,8 +85,8 @@ def used_by(user: User, entry: Entity) -> dict[UUID, list[UUID]]:
     ).values_list("node_id", "on_id"):
         use(node, on)
     # Its result tables made a record from one.
-    for maker, result in NotebookCaptureRow.objects.filter(record_id__in=targets).values_list(
-        "capture__entity_id", "record_id"
+    for maker, result in NotebookCaptureRow.objects.filter(entity_id__in=targets).values_list(
+        "capture__entity_id", "entity_id"
     ):
         use(maker, result)
     # Its latest revision mentions one, shows it as a block, or names it in a cell.

@@ -156,17 +156,17 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
         user,
         world.project,
         kind="copy",
-        records=[inspection.Pick(str(record.pk))],
+        entities=[inspection.Pick(str(record.pk))],
         linked=False,
         reason="Internal QA",
     )
     copy.state = ExportState.READY
     copy.sha256 = "a" * 64
     copy.size = 9120
-    copy.inspection_result = {"records": 1, "copies": 1, "withheld": 0, "omissions": {}}
+    copy.inspection_result = {"entities": 1, "copies": 1, "withheld": 0, "omissions": {}}
     copy.inspection = {
         **(copy.inspection or {}),
-        "copies": [{"record": str(record.pk), "revision": record.revision, "entry_revision": None}],
+        "copies": [{"entity": str(record.pk), "revision": record.revision, "entry_revision": None}],
     }
     copy.save()
     cookie = session_cookie(user)

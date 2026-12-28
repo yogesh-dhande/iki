@@ -34,7 +34,7 @@ def captured(entry: dict[str, Any], *records: dict[str, Any]) -> None:
     )
     for record in records:
         NotebookCaptureRow.objects.create(
-            capture=capture, row_id=uuid4(), edit=1, record_id=record["id"], revision=1
+            capture=capture, row_id=uuid4(), edit=1, entity_id=record["id"], revision=1
         )
 
 
@@ -47,7 +47,7 @@ def working(record: dict[str, Any]) -> dict[str, Any]:
         "kind": "working_table",
         "working_table": {
             "columns": [{"name": "sample", "label": "Sample"}, {"name": "volume", "label": "µL"}],
-            "rows": [{"id": str(uuid4()), "cells": {"sample": {"record_id": record["id"]}}}],
+            "rows": [{"id": str(uuid4()), "cells": {"sample": {"entity_id": record["id"]}}}],
         },
     }
 
@@ -64,7 +64,7 @@ def test_an_entry_lists_the_entries_that_used_what_it_made(world: World) -> None
 
     mentioning = make(world, title="Kinase assay", body=[mention(protein)])
     showing = make(
-        world, title="Thermal shift", body=[{"kind": "record", "record_id": lysate["id"]}]
+        world, title="Thermal shift", body=[{"kind": "entity", "entity_id": lysate["id"]}]
     )
     tabling = make(world, title="Dilution series", body=[working(lysate)])
     making = make(world, title="Lysate preparation")

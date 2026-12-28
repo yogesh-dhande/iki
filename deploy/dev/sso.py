@@ -3749,7 +3749,7 @@ def moved(
 def moves_body(items: list[tuple[Any, Any, str | None]], reason: str) -> dict[str, Any]:
     return {
         "moves": [
-            {"record": r["id"], "to": t["id"] if t else None, "position": p} for r, t, p in items
+            {"entity": r["id"], "to": t["id"] if t else None, "position": p} for r, t, p in items
         ],
         "reason": reason,
     }
@@ -3882,7 +3882,7 @@ def bench_material(
         alice,
         "POST",
         "/storage/labels",
-        {"records": [box["id"], tubes[0]["id"]], "size": "standard", "format": "zpl"},
+        {"entities": [box["id"], tubes[0]["id"]], "size": "standard", "format": "zpl"},
     )
     if labels.status_code != 200 or labels.json()["zpl"].count("^BXN") != 2:
         fail(f"labels answered HTTP {labels.status_code}: {labels.text[:300]}")
@@ -5195,9 +5195,9 @@ def linked_experiment(
                         "kind": "prose",
                         "prose": [{"text": "Tox21 apigenin activity against firefly luciferase."}],
                     },
-                    {"kind": "mention", "record_id": sample},
+                    {"kind": "mention", "entity_id": sample},
                     {"kind": "file", "file": raw_file, "caption": "Plate reader export"},
-                    {"kind": "record", "record_id": result},
+                    {"kind": "entity", "entity_id": result},
                 ],
             },
         )
@@ -5275,16 +5275,16 @@ def linked_experiment(
     [proof] = api_call(witness, "GET", path + "/signatures?verify=true").json()["signatures"]
     snapshot = api_call(witness, "GET", f"{path}/revisions/{proof['revision']}").json()
     values = snapshot["values"]
-    [pin] = [block for block in values["body"] if block["kind"] == "record"]
+    [pin] = [block for block in values["body"] if block["kind"] == "entity"]
     [draw] = values["material_draws"]
     pinned = api_call(
-        witness, "GET", f"/entities/{result}/revisions/{pin['record_revision']}"
+        witness, "GET", f"/entities/{result}/revisions/{pin['entity_revision']}"
     ).json()
     if (
         not proof["verification"]["valid"]
         or proof["meaning"] != "witness"
         or proof["signer"]["id"] != person
-        or pin["record_id"] != result
+        or pin["entity_id"] != result
         or pinned["values"]["review"] != "signed_off"
         or draw["movement"] != movement["id"]
         or draw["record"] != lot["id"]
@@ -5293,7 +5293,7 @@ def linked_experiment(
         or values["eln_revision"] != "2"
         or values["protocol_id"] != public_plate.ASSAY
         or values["protocol_revision"] != public_plate.SOURCE["procedure_revision"]
-        or [block["record_id"] for block in values["body"] if block["kind"] == "mention"]
+        or [block["entity_id"] for block in values["body"] if block["kind"] == "mention"]
         != [sample]
         or raw_file not in snapshot["files"]
     ):
@@ -5470,7 +5470,7 @@ def reagent_stock(alice: requests.Session, project: dict[str, Any]) -> None:
     run_maintenance()
     notices = api_call(alice, "GET", "/notifications?limit=100").json()["items"]
     if not any(
-        note["kind"] == "stock.low" and any(r["id"] == item["id"] for r in note["records"])
+        note["kind"] == "stock.low" and any(r["id"] == item["id"] for r in note["entities"])
         for note in notices
     ):
         fail(f"the stock manager was not notified that {item['hrid']} was low")

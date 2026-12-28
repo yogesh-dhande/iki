@@ -39,7 +39,7 @@ every tool in one area, named for the work a lab does:
 
 | Area          | What it's for                                                        | Listed by default |
 | ------------- | -------------------------------------------------------------------- | ----------------- |
-| `records`     | Records, their history, lineage and impact, files and record exports | Yes               |
+| `entities`    | Records, their history, lineage and impact, files and record exports | Yes               |
 | `runs`        | Actions, runs, batches and workflows                                 | Yes               |
 | `notebooks`   | Notebook entries, their drafts, references, files and result tables  | No                |
 | `protocols`   | Protocols and notebook templates, and starting entries from them     | No                |
@@ -66,8 +66,9 @@ every address. The person's roles and the scopes they granted decide what
 an agent may do, at each call, as before. Each listing names its area in
 `_meta["org.ikisci/area"]`.
 
-**`list_tool_areas` says what's elsewhere.** It's in the `records` area, so
-every client lists it. It gives each area's description and tools, whether
+**`list_tool_areas` says what's elsewhere.** It's in the `entities` area, so
+every client lists it. It lists each tool’s REST operation IDs (ADR 0427).
+It gives each area's description and tools, whether
 this address lists it, and the address that adds it. An agent that needs
 an unlisted area tells the person which address to use. The server's
 instructions point agents to it.

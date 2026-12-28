@@ -239,7 +239,7 @@ def test_a_movement_naming_another_projects_record_arrives_and_waits_for_it(
     assert waits["member"] == "amounts"
     assert waits["label"].startswith(f"{named['antibody']}'s draw on ")
     assert waits["label"].endswith(": what it was used in")
-    assert waits["records"] == [named["blot"]]
+    assert waits["entities"] == [named["blot"]]
     assert applied(Api(world.browser("admin")), made)["state"] == "applied"
     # The whole ledger, in order, with the blot's link empty until the blot is here.
     assert [(m["change"], m["used_in_id"]) for m in ledger(named["id"])] == [

@@ -978,7 +978,7 @@ class Entities(_Part):
             ref, "adjust", {"amount": _quantity(amount), "reason": reason}, headers=headers
         )
 
-    def split(
+    def aliquot(
         self,
         ref: str,
         count: int,
@@ -991,7 +991,7 @@ class Entities(_Part):
         and takes exactly that much from it. ``values``: the aliquots' own, one mapping
         for all or a list, one each::
 
-            iki.entities.split(
+            iki.entities.aliquot(
                 "TUB-000003",
                 3,
                 (20, "uL"),
@@ -1026,9 +1026,22 @@ class Entities(_Part):
             ),
         )
 
-    def history(self, ref: str, *, limit: int = DEFAULT_LIMIT) -> Results[RevisionOut]:
+    def revisions(
+        self,
+        ref: str,
+        *,
+        person: str | None = None,
+        field: str | None = None,
+        project: str | None = None,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[RevisionOut]:
         """Its revisions, newest first: who changed what, when, how and why."""
-        return _pages(self._client, _path("/entities/{ref}/revisions", ref=ref), limit=limit)
+        return _pages(
+            self._client,
+            _path("/entities/{ref}/revisions", ref=ref),
+            {"person": person, "field": field, "project": project},
+            limit=limit,
+        )
 
     def revision(self, ref: str, number: int) -> RevisionDetailOut:
         """The record's values at that numbered revision, with its changes and provenance."""
@@ -1182,7 +1195,7 @@ class Notebooks(_Part):
         project: str,
         *,
         entry_kind: Literal["note", "experiment"] | None = None,
-        query: str = "",
+        q: str = "",
         archived: bool = False,
         limit: int = DEFAULT_LIMIT,
     ) -> Results[NotebookEntrySummaryOut]:
@@ -1190,7 +1203,7 @@ class Notebooks(_Part):
         return _pages(
             self._client,
             _path("/projects/{project}/notebook/entries", project=project),
-            {"entry_kind": entry_kind, "q": query, "archived": archived},
+            {"entry_kind": entry_kind, "q": q, "archived": archived},
             limit=limit,
         )
 
@@ -1230,12 +1243,12 @@ class Notebooks(_Part):
         )
 
     def mentioned_in(
-        self, record_id: str, *, limit: int = DEFAULT_LIMIT
+        self, entity_id: str, *, limit: int = DEFAULT_LIMIT
     ) -> Results[NotebookMentionOut]:
         """Find readable notebooks that mention or embed a readable record or file."""
         return _pages(
             self._client,
-            _path("/notebook-references/{record_id}/mentioned-in", record_id=record_id),
+            _path("/notebook-references/{entity_id}/mentioned-in", entity_id=entity_id),
             limit=limit,
         )
 
@@ -1721,7 +1734,7 @@ class Notifications(_Part):
         self, *, unread: bool | None = None, limit: int = DEFAULT_LIMIT
     ) -> Results[NotificationOut]:
         """Newest first. Each says what it's about (``kind``), who caused it (``actor``,
-        and ``agent`` if one acted for them), and the ``records`` it tells of that you can
+        and ``agent`` if one acted for them), and the ``entities`` it tells of that you can
         read now."""
         params: dict[str, Any] = {}
         if unread is not None:
@@ -1796,12 +1809,24 @@ class Entries(_Part):
         """An entry, by its ID or HRID, with the records of it in projects you can read."""
         return cast("EntryOut", self._client.request("GET", _path("/entries/{ref}", ref=ref)))
 
-    def history(self, ref: str, *, limit: int = DEFAULT_LIMIT) -> Results[RevisionOut]:
+    def revisions(
+        self,
+        ref: str,
+        *,
+        person: str | None = None,
+        field: str | None = None,
+        limit: int = DEFAULT_LIMIT,
+    ) -> Results[RevisionOut]:
         """Its revisions, newest first. For changes through projects you can't read,
         only what was set: not who or when."""
-        return _pages(self._client, _path("/entries/{ref}/revisions", ref=ref), limit=limit)
+        return _pages(
+            self._client,
+            _path("/entries/{ref}/revisions", ref=ref),
+            {"person": person, "field": field},
+            limit=limit,
+        )
 
-    def add_to(
+    def add_entity(
         self,
         ref: str,
         project: str | Mapping[str, Any],
@@ -1818,7 +1843,7 @@ class Entries(_Part):
         }
         return cast(
             "CreatedOut",
-            self._client.request("POST", _path("/entries/{ref}/records", ref=ref), json=body),
+            self._client.request("POST", _path("/entries/{ref}/entities", ref=ref), json=body),
         )
 
     def curate(
@@ -1933,7 +1958,7 @@ class ReviewAssignments(_Part):
             ),
         )
 
-    def inbox(
+    def my(
         self, *, project: str | None = None, limit: int = DEFAULT_LIMIT
     ) -> Results[ReviewAssignmentOut]:
         """My pending review assignments, earliest due first."""
@@ -2004,7 +2029,7 @@ class Inspections(_Part):
         self,
         project: str,
         kind: Literal["copy", "pack"],
-        records: Sequence[InspectionPickIn],
+        entities: Sequence[InspectionPickIn],
         *,
         reason: str,
         linked: bool = False,
@@ -2015,7 +2040,7 @@ class Inspections(_Part):
             self._client.request(
                 "POST",
                 _path("/projects/{id}/inspection-exports", id=project),
-                json={"kind": kind, "records": list(records), "linked": linked, "reason": reason},
+                json={"kind": kind, "entities": list(entities), "linked": linked, "reason": reason},
             ),
         )
 
@@ -2032,7 +2057,7 @@ class Inspections(_Part):
             self._client.request("GET", _path("/inspection-exports/{id}", id=export_id)),
         )
 
-    def download_link(self, export_id: str) -> ContentUrlOut:
+    def content_url(self, export_id: str) -> ContentUrlOut:
         """Get a short-lived URL and SHA-256 for a ready export. Fetch it without the Iki token."""
         return cast(
             "ContentUrlOut",
@@ -2751,7 +2776,7 @@ class Files(_Part):
         file_id: str,
         *,
         samples_cursor: str | None = None,
-        records_cursor: str | None = None,
+        entities_cursor: str | None = None,
         runs_cursor: str | None = None,
         limit: int = DEFAULT_LIMIT,
     ) -> FileWithUses:
@@ -2760,7 +2785,7 @@ class Files(_Part):
         number, operator, software and protocol, and ``read_groups`` a SAM or BAM file's
         read groups.
 
-        ``samples``, ``records`` and ``runs`` each contain ``items`` and a ``next_cursor``.
+        ``samples``, ``entities`` and ``runs`` each contain ``items`` and a ``next_cursor``.
         Pass a cursor back to continue that list. Each sample gives the run it came through,
         or none when it holds the file itself. Each record gives the revision spans and
         fields that held the file. Each run gives its roles, such as input or output
@@ -2775,8 +2800,8 @@ class Files(_Part):
                 "samples": self._client.request(
                     "GET", path + "/samples", params={"cursor": samples_cursor, "limit": limit}
                 ),
-                "records": self._client.request(
-                    "GET", path + "/records", params={"cursor": records_cursor, "limit": limit}
+                "entities": self._client.request(
+                    "GET", path + "/entities", params={"cursor": entities_cursor, "limit": limit}
                 ),
                 "runs": self._client.request(
                     "GET", path + "/runs", params={"cursor": runs_cursor, "limit": limit}

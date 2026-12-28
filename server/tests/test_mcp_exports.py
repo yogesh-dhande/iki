@@ -32,7 +32,7 @@ async def test_an_agent_exports_records_and_downloads_them_as_its_person(
     )
     assert made["state"] == "ready"
     assert data(await tool(token, "get_entity_export", export_id=made["id"]))["count"] == 2
-    link = data(await tool(token, "get_entity_export_download_link", export_id=made["id"]))
+    link = data(await tool(token, "get_entity_export_content_url", export_id=made["id"]))
     content = await sync_to_async(lambda: requests.get(link["url"], timeout=30).content)()
     assert hashlib.sha256(content).hexdigest() == link["sha256"] == made["sha256"]
     assert [r.id for r in SeqIO.parse(io.StringIO(content.decode()), "fasta")] == [  # type: ignore[no-untyped-call]
@@ -58,7 +58,7 @@ async def test_an_agent_requests_and_downloads_a_readable_copy(world: World, s3:
             "export_inspection",
             project=str(world.project.pk),
             kind="copy",
-            records=[{"record": record.hrid, "revision": 1}],
+            entities=[{"entity": record.hrid, "revision": 1}],
             reason="Inspector request",
         )
     )
@@ -66,7 +66,7 @@ async def test_an_agent_requests_and_downloads_a_readable_copy(world: World, s3:
     await sync_to_async(Runner(queues=["default"]).run_ready)()
     polled = data(await tool(token, "get_inspection_export", export_id=started["id"]))
     assert polled["state"] == "ready"
-    link = data(await tool(token, "get_inspection_export_download_link", export_id=started["id"]))
+    link = data(await tool(token, "get_inspection_export_content_url", export_id=started["id"]))
     content = await sync_to_async(lambda: requests.get(link["url"], timeout=30).content)()
     assert content.startswith(b"%PDF")
     assert hashlib.sha256(content).hexdigest() == link["sha256"] == polled["sha256"]

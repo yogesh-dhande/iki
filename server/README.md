@@ -155,10 +155,10 @@ expire after 7 days, when `maintain` runs.
 Iki's tools come in areas (ADR 0398). Every client lists the two default
 areas, about 50 tools:
 
-| Area      | What it's for                                                                                             |
-| --------- | --------------------------------------------------------------------------------------------------------- |
-| `records` | Find, read, make and change records, with their history, lineage and impact, and files and record exports |
-| `runs`    | Actions and workflows: start them, follow and cancel their runs, read their logs and reproduce them       |
+| Area       | What it's for                                                                                             |
+| ---------- | --------------------------------------------------------------------------------------------------------- |
+| `entities` | Find, read, make and change records, with their history, lineage and impact, and files and record exports |
+| `runs`     | Actions and workflows: start them, follow and cancel their runs, read their logs and reproduce them       |
 
 To list more, add `areas` to the server's address, with the area names
 separated by commas, or `all` for every tool:
@@ -186,6 +186,9 @@ do. Each tool's listing names its area in `_meta["org.ikisci/area"]`. The
 `list_tool_areas` tool, in the default areas, gives each area's tools and
 the address that adds it, so an agent can tell the person which to add. An
 unknown area name is refused with a 400 that lists the areas.
+Each tool in the result lists the OpenAPI operation IDs it can call in `operations`.
+For example, `get_batch` lists both `get_batch` and `list_runs`.
+See the [names across clients](../docs/adr/0291-every-collection-is-a-page-and-filters-share-one-glossary.md#names-across-clients).
 
 The MCP specification (revision 2026-07-28) keeps a server's tool list the
 same for every request with the same authorization, so the address, which
@@ -232,12 +235,12 @@ file ID both return 404.
   label, media type and count with all filters except `format` applied. Aliases count together.
 - `get_file(file_id)` returns `file` with its byte size, SHA-256,
   acquisition and origin. A registration's origin includes its URI and
-  pinned object version. `records` lists revision spans and the fields
+  pinned object version. `entities` lists revision spans and the fields
   that held the file. `runs` lists how each run used it. Both are pages
-  with `items` and `next_cursor`. Continue them with `records_cursor`
+  with `items` and `next_cursor`. Continue them with `entities_cursor`
   and `runs_cursor`, respectively. Both file tools that return pages take
   `limit` (1–100, default 50).
-- `get_file_download_link(file_id)` returns `url`, `expires_at` and
+- `get_file_content_url(file_id)` returns `url`, `expires_at` and
   `sha256` when the file is usable. For a held file the tool returns the
   scan problem. Fetch the URL from object storage without an Iki token.
   Anyone holding the URL can read the file for five minutes. Iki records
@@ -280,8 +283,8 @@ or the qualified ID of an installed writer. Choose a format from
   and once ready its file's name, size, SHA-256 and `notes`, what it
   couldn't hold of each record. A failed export's `refused` says which
   records couldn't be written, and why.
-- `get_entity_export_download_link(export_id)` returns `url`, `expires_at`
-  and `sha256`, as `get_file_download_link` does. Each link is in the audit
+- `get_entity_export_content_url(export_id)` returns `url`, `expires_at`
+  and `sha256`, as `get_file_content_url` does. Each link is in the audit
   log as a download.
 
 ### Database roles
@@ -664,7 +667,7 @@ either way.
 
 `iki_graph_edge` holds what depends on what (ADR 0123): `reference` (a ref
 field names it), `run` (a run made or updated it from an input), `file` (a
-run made it from a file an entity held, or a run wrote) and `record` (a
+run made it from a file an entity held, or a run wrote) and `entity` (a
 project's record and its registry entry, both ways). Triggers keep it,
 whatever writes: `iki_graph`'s migration puts them on runs' lineage and
 effects and on records' entries, and `sync_plugins` on every plugin table

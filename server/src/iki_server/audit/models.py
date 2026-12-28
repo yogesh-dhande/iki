@@ -134,7 +134,7 @@ class ActivityBatch(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     export = models.ForeignKey(
-        "iki_entities.RecordExport", on_delete=models.CASCADE, related_name="+", db_index=False
+        "iki_entities.EntityExport", on_delete=models.CASCADE, related_name="+", db_index=False
     )
     position = models.PositiveIntegerField()
     events = ArrayField(models.UUIDField(), size=ACTIVITY_BATCH)

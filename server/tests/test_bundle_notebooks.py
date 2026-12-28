@@ -103,7 +103,7 @@ def references(world: World, entry_id: uuid.UUID) -> list[tuple[str, str]]:
     """What the entry's document names here, as its readers see it: each target's ID and
     title, in reading order."""
     found = Api(world.browser("editor")).every(f"/notebook-entries/{entry_id}/references")
-    return [(item["record_id"], item["target"]["title"]) for item in found]
+    return [(item["entity_id"], item["target"]["title"]) for item in found]
 
 
 @pytest.mark.usefixtures("lab")
@@ -274,7 +274,7 @@ def test_an_entry_arrives_with_its_edits_and_the_run_snapshot_it_signed(
         entry, url, draft = started(world)
         author = Api(world.browser("editor"))
         # The plate reader's run, as evidence: pinned as it was when the author signed.
-        body = [*draft["body"], {"kind": "record", "record_id": str(run.pk)}]
+        body = [*draft["body"], {"kind": "entity", "entity_id": str(run.pk)}]
         draft = response(save(author, url, draft, body))
         signing = response(
             author.post(
@@ -319,7 +319,7 @@ def test_an_entry_arrives_with_its_edits_and_the_run_snapshot_it_signed(
     assert notebook_references.run_digest(snapshot.content) == there["snapshot"]
     # The entry's signed revision is pinned to it, as it was there.
     signed = response(Api(world.browser("editor")).get(there["url"] + "/draft"))
-    assert signed["body"][-1]["record_id"] == str(there["run"])
+    assert signed["body"][-1]["entity_id"] == str(there["run"])
     assert signed["body"][-1]["run_snapshot"] == there["snapshot"]
     # Found by what its document says, as a checkpoint here would have it.
     found = Api(world.browser("editor")).every("/entities", type=notebooks.ENTRY, q="GFP-positive")

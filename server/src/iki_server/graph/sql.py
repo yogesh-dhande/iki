@@ -79,9 +79,9 @@ WHERE ri.entity_id <> m.entity_id
 #: Edges between new records and their registry entries, both ways (ADR 0115).
 RECORDS = r"""
 INSERT INTO %1$I.iki_graph_edge (node_id, on_id, kind)
-SELECT e.id, e.entry_id, 'record' FROM added e WHERE e.entry_id IS NOT NULL
+SELECT e.id, e.entry_id, 'entity' FROM added e WHERE e.entry_id IS NOT NULL
 UNION ALL
-SELECT e.entry_id, e.id, 'record' FROM added e WHERE e.entry_id IS NOT NULL
+SELECT e.entry_id, e.id, 'entity' FROM added e WHERE e.entry_id IS NOT NULL
 """
 
 
@@ -116,12 +116,12 @@ CREATE FUNCTION iki_graph_moved() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
     EXECUTE format(
-        'DELETE FROM %1$I.iki_graph_edge WHERE kind = ''record'' AND (node_id = $1 OR on_id = $1)',
+        'DELETE FROM %1$I.iki_graph_edge WHERE kind = ''entity'' AND (node_id = $1 OR on_id = $1)',
         TG_TABLE_SCHEMA) USING NEW.id;
     IF NEW.entry_id IS NOT NULL THEN
         EXECUTE format(
             'INSERT INTO %1$I.iki_graph_edge (node_id, on_id, kind) '
-            'VALUES ($1, $2, ''record''), ($2, $1, ''record'')',
+            'VALUES ($1, $2, ''entity''), ($2, $1, ''entity'')',
             TG_TABLE_SCHEMA) USING NEW.id, NEW.entry_id;
     END IF;
     RETURN NULL;

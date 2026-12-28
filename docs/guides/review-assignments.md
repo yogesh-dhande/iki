@@ -39,7 +39,7 @@ record is returned for correction, show the signed reason in history and
 prefill the author’s next submission with the kept assignments and due dates.
 
 Python clients use `client.review_assignments.get()`, `.eligible()`,
-`.assign()`, `.inbox()` and `.managed()`. The MCP equivalents are
+`.assign()`, `.my()` and `.managed()`. The MCP equivalents are
 `get_review_assignments`, `list_eligible_reviewers`, `assign_reviewer`,
 `list_my_review_assignments` and `list_managed_review_assignments`, in the
 `review` area: connect the client to `/mcp?areas=review`

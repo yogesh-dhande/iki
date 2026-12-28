@@ -108,7 +108,7 @@ const GIVEN: Schemas["SignatureOut"] = {
   id: SIGNATURE_ID,
   manifestation:
     "Reviewed by Ada Lovelace on 2026-11-18 at 14:03:22 UTC. Meaning: Review. Reason: Data checked.",
-  record: LOT_ID,
+  entity: LOT_ID,
   hrid: "LOT-000001",
   revision: 2,
   entry_revision: null,
@@ -237,7 +237,7 @@ function checking(
                 ? []
                 : [
                     {
-                      name: "record",
+                      name: "entity",
                       ok: false,
                       detail: "The record's history isn't what was signed.",
                     },
@@ -323,7 +323,7 @@ describe("a record's signatures", () => {
       id: SIGNING_ID,
       status: "started",
       message: "",
-      record: LOT_ID,
+      entity: LOT_ID,
       hrid: "LOT-000001",
       field: "status",
       field_label: "Status",
@@ -362,7 +362,7 @@ describe("a record's signatures", () => {
           {
             name: "certificate",
             label: "Certificate of analysis",
-            records: [
+            entities: [
               { hrid: "COA-000002", type: "iki/qc_release.CertificateOfAnalysis", revision: 3 },
             ],
             unseen: 0,
@@ -385,7 +385,7 @@ describe("a record's signatures", () => {
                 name: "certificate",
                 label: "Certificate of analysis",
                 description: null,
-                records: [
+                entities: [
                   {
                     id: "00000000-0000-7000-8000-00000000c0a2",
                     hrid: "COA-000002",
@@ -522,7 +522,7 @@ describe("a record's signatures", () => {
       id: SIGNING_ID,
       status: "failed",
       message: "The identity provider didn’t ask you to sign in again just now.",
-      record: LOT_ID,
+      entity: LOT_ID,
       hrid: "LOT-000001",
       field: "status",
       field_label: "Status",
@@ -553,7 +553,7 @@ describe("a record's signatures", () => {
       id: SIGNING_ID,
       status: "signed",
       message: "",
-      record: LOT_ID,
+      entity: LOT_ID,
       hrid: "LOT-000001",
       field: "status",
       field_label: "Status",
@@ -895,7 +895,7 @@ describe("how each signature was authenticated", () => {
     onLot([]);
     answer(`GET /api/v1/signatures/${SIGNATURE_ID}`, {
       ...GIVEN,
-      record: "00000000-0000-7000-8000-00000000e799",
+      entity: "00000000-0000-7000-8000-00000000e799",
       hrid: "LOT-000009",
     });
     await renderApp(`/entities/LOT-000001/signatures/${SIGNATURE_ID}/`);

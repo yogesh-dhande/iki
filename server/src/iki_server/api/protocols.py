@@ -16,6 +16,7 @@ from iki_server.api import preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import ChangeReasons, CreatedOut, _created, _invalid
 from iki_server.api.inputs import RequestBody
+from iki_server.api.notebook_document import public_pin
 from iki_server.api.notebook_library import NotebookSharing
 from iki_server.api.notebooks import (
     NotebookBlock,
@@ -600,7 +601,7 @@ def _run(
     values = services.values_at(entity, number)
     run = protocols.run_at(caller(request), entity, number, values=values)
     origin = values.get(notebooks.TEMPLATE_ORIGIN) or []
-    template_start = origin[0] if origin else None
+    template_start = public_pin(origin[0]) if origin else None
     preconditions.tagged(response, number)
     response["Cache-Control"] = "private, no-store"
     if run is None:

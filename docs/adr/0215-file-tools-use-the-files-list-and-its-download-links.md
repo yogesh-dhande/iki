@@ -24,7 +24,7 @@ records and runs under **Used by**. Independent cursors let the caller follow
 a long history. Both tools include only files and uses the caller can read.
 Looking up an unreadable file by ID returns the same 404 as an unknown file.
 
-`get_file_download_link` asks the file's content URL endpoint for a signed
+`get_file_content_url` asks the file's content URL endpoint for a signed
 link when the agent needs the bytes. The link reads one file for five minutes.
 The answer includes its expiry and the SHA-256 to check after transfer. Iki
 audits issuing the link with the file, the person and the agent acting for

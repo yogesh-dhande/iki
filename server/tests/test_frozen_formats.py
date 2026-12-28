@@ -59,7 +59,7 @@ def test_archives(
     assert ids
     kept(tmp_path / "audit-log.ndjson", [line for line in stream if line["audit_id"] in ids])
     pack = tmp_path / "inspection.tar.gz"
-    data, _ = download(*start(world, [{"record": entry["id"]}, {"record": correction["id"]}]))
+    data, _ = download(*start(world, [{"entity": entry["id"]}, {"entity": correction["id"]}]))
     pack.write_bytes(data)
 
     for archive in (project, pack):

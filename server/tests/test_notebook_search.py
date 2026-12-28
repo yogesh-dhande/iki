@@ -343,7 +343,7 @@ def test_captured_values_follow_capture_and_checkpoint_order_at_their_pins(world
     block_id = draft["body"][1]["block_id"]
     submitted = submit_table(editor, url, draft, block_id)
     assert [r["status"] for r in submitted["rows"]] == ["submitted", "invalid"]
-    result = submitted["rows"][0]["record"]
+    result = submitted["rows"][0]["entity"]
 
     # The capture committed against an autosave: no numbered document includes it yet.
     assert value_matches(reader, world, "Calibrant A7") == [[], [], [], []]
@@ -506,7 +506,7 @@ def shared_capture(world: World) -> tuple[dict[str, Any], dict[str, Any], dict[s
     )
     captured = submit_table(editor, url, draft, draft["body"][1]["block_id"])
     checkpoint(editor, url, response(editor.get(url + "/draft")))
-    return entry, row, captured["rows"][0]["record"]
+    return entry, row, captured["rows"][0]["entity"]
 
 
 def test_result_access_token_scope_and_revocation_govern_value_matches(world: World) -> None:
@@ -609,7 +609,7 @@ def antibody_capture(world: World) -> tuple[dict[str, Any], dict[str, Any]]:
     draft = response(save(editor, url, draft, [{"kind": "table", "table": table}]))
     captured = submit_table(editor, url, draft, draft["body"][0]["block_id"])
     checkpoint(editor, url, response(editor.get(url + "/draft")))
-    return entry, captured["rows"][0]["record"]
+    return entry, captured["rows"][0]["entity"]
 
 
 def test_registry_values_keep_their_entry_pin_and_need_the_entry(
@@ -683,7 +683,7 @@ def test_purged_results_take_their_captured_values_with_them(
     sync._states()
     # The search index goes with the records: it isn't among what refers to them, so
     # rebuilding it doesn't change the report someone confirms.
-    assert NotebookSearchValue.objects.filter(record__type__startswith="acme/protein.").exists()
+    assert NotebookSearchValue.objects.filter(entity__type__startswith="acme/protein.").exists()
     assert not [r for r in purge.report("acme/protein")["references"] if "search" in r["what"]]
     scheduled = purge.request(
         world.users["org_admin"],
@@ -695,7 +695,7 @@ def test_purged_results_take_their_captured_values_with_them(
     PluginPurge.objects.filter(pk=scheduled.pk).update(run_after=timezone.now())
     while purge.tombstone_due():
         pass
-    assert not NotebookSearchValue.objects.filter(record_id=result["id"]).exists()
+    assert not NotebookSearchValue.objects.filter(entity_id=result["id"]).exists()
     assert value_matches(reader, world, "Calibrant K9") == [[], [], [], []]
     assert only_match(reader, world, "Plate reader run")
 

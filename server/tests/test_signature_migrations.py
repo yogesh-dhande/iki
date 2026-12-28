@@ -156,8 +156,8 @@ from iki_server.signatures.models import Signature
 result = {}
 for s in Signature.objects.select_related("entity"):
     checks = {c.name: c for c in signatures.verify(s)}
-    assert all(c.ok for name, c in checks.items() if name != "record"), checks
-    result[s.entity.hrid] = [checks["record"].ok, checks["record"].detail]
+    assert all(c.ok for name, c in checks.items() if name != "entity"), checks
+    result[s.entity.hrid] = [checks["entity"].ok, checks["entity"].detail]
 """
 
 

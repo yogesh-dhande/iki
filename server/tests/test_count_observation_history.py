@@ -577,8 +577,8 @@ def test_count_evidence_records_which_identifier_was_reviewed(world: World) -> N
     tube(api, world.project, hrid)
     variants = (
         ({"code": hrid, "mode": "iki_id"}, "iki_id"),
-        ({"code": f"/entities/{hrid}/"}, "record_link"),
-        ({"code": f"/entities/{expected['entity']}/"}, "record_link"),
+        ({"code": f"/entities/{hrid}/"}, "entity_link"),
+        ({"code": f"/entities/{expected['entity']}/"}, "entity_link"),
         ({"code": "COUNT-A"}, "label"),
     )
     previous = None

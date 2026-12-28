@@ -25,7 +25,7 @@ class Migration(migrations.Migration):
                             ("reference", "Reference"),
                             ("run", "Run"),
                             ("file", "File read by a run"),
-                            ("record", "Record of an entry"),
+                            ("entity", "Record of an entry"),
                         ],
                         max_length=16,
                     ),
@@ -90,7 +90,7 @@ class Migration(migrations.Migration):
                 ],
                 "constraints": [
                     models.CheckConstraint(
-                        condition=models.Q(("kind__in", ["reference", "run", "file", "record"])),
+                        condition=models.Q(("kind__in", ["reference", "run", "file", "entity"])),
                         name="iki_graph_edge_kind",
                     ),
                     models.CheckConstraint(
