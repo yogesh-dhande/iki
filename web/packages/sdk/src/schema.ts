@@ -13101,6 +13101,22 @@ export interface components {
              */
             reproduced: string;
         };
+        /** BundleKeyOut */
+        BundleKeyOut: {
+            /**
+             * First Signed At
+             * Format: date-time
+             * @description When this deployment first signed with it.
+             */
+            first_signed_at: string;
+            /** Key */
+            key: string;
+            /**
+             * Retired At
+             * @description When it first signed with another key instead, or null while it signs.
+             */
+            retired_at: string | null;
+        };
         /** BundleOriginOut */
         BundleOriginOut: {
             /**
@@ -35565,6 +35581,11 @@ export interface components {
         };
         /** SigningKeysOut */
         SigningKeysOut: {
+            /**
+             * Bundle Keys
+             * @description Each Ed25519 key this deployment signed bundles, inspection packs and moves with, oldest first: check one offline against the key that signed it (`iki bundle verify --trust`). Every key and its dates are kept.
+             */
+            bundle_keys: components["schemas"]["BundleKeyOut"][];
             /** Deployment */
             deployment: string;
             /**

@@ -30,6 +30,7 @@ from test_states import ANALYST, QA, REVIEWER, roles
 from iki_server.accounts import service_accounts
 from iki_server.accounts.models import IdentityProvider, UserSession
 from iki_server.audit.models import AuditEvent
+from iki_server.core import identity
 from iki_server.core.postgresql import clock
 from iki_server.entities import registry, states
 from iki_server.entities import services as entity_services
@@ -39,6 +40,7 @@ from iki_server.notifications.models import Notification
 from iki_server.org.services import Refused
 from iki_server.signatures import services, signing_keys
 from iki_server.signatures.models import Acknowledgment, Signature, Signing, Status
+from iki_spec.bundles import keys as bundle_keys
 from iki_spec.bundles import proof
 
 pytestmark = pytest.mark.django_db
@@ -396,7 +398,13 @@ def test_one_signature_sets_its_state(lab: World, monkeypatch: pytest.MonkeyPatc
         .order_by("occurred_at")
         .values_list("action", flat=True)
     )
-    assert actions[-3:] == ["signature.requested", "signature.acknowledged", "signature.signed"]
+    # The deployment's first signature makes its signing key (ADR 0425).
+    assert actions[-4:] == [
+        "signature.requested",
+        "signature.acknowledged",
+        "signature.key_made",
+        "signature.signed",
+    ]
     moved = AuditEvent.objects.get(action="entity.state_changed")
     assert moved.data["signatures"] == [str(signing.signature_id)]
     # The revision says it was signed, and by whom.
@@ -1503,6 +1511,62 @@ def test_signatures_are_append_only(lab: World) -> None:
     assert signing.signature is not None
     signing.signature.refresh_from_db()
     assert signing.signature.meaning == "authorship"
+
+
+def test_signing_keys_are_kept_with_their_dates(lab: World) -> None:
+    """Making a key is in the audit log, a bundle lists each of this deployment's keys with
+    when it was made and retired, and nothing removes one or rewrites more than its
+    retirement, once, and its encrypted half (ADR 0425)."""
+    made = lot(lab)
+    signed(lab, "editor", made["id"], "in_review")
+    first, _ = signing_keys.current()
+    assert AuditEvent.objects.get(action="signature.key_made").data == {"key": first.public}
+    signing_keys.rotate()
+    second, _ = signing_keys.current()
+    assert {e.data["key"] for e in AuditEvent.objects.filter(action="signature.key_made")} == {
+        first.public,
+        second.public,
+    }
+    first.refresh_from_db()
+    assert first.retired_at is not None
+    listed = {b["key"]: b for b in signing_keys.bindings([second.public, first.public])}
+    assert listed[first.public] == {
+        "key": first.public,
+        "deployment": "test",
+        "deployment_id": identity.deployment_id(),
+        "made_at": first.created_at.isoformat(),
+        "retired_at": first.retired_at.isoformat(),
+    }
+    assert listed[second.public]["made_at"] == second.created_at.isoformat()
+    assert listed[second.public]["retired_at"] is None
+    # Another deployment's key has no dates here: that deployment's bundles give them.
+    _, theirs = bundle_keys.generate()
+    assert signing_keys.trust(theirs, "staging")
+    assert signing_keys.bindings([theirs]) == [{"key": theirs, "deployment": "staging"}]
+    listed = api_as(lab, "viewer").get("/signing-keys").json()
+    assert [k["key"] for k in listed["keys"]] == [first.public, second.public]
+    assert listed["bundle_keys"] == []
+
+    for statement in (
+        "DELETE FROM iki_signing_key",
+        "UPDATE iki_signing_key SET public = 'ed25519:x'",
+        "UPDATE iki_signing_key SET created_at = created_at - interval '1 day'",
+        "UPDATE iki_signing_key SET retired_at = NULL",
+        "UPDATE iki_signing_key SET retired_at = retired_at + interval '1 second'",
+        "DELETE FROM iki_signing_key_foreign",
+        "UPDATE iki_signing_key_foreign SET deployment = 'prod'",
+    ):
+        with pytest.raises(ProgrammingError, match="kept"), transaction.atomic():
+            connection.cursor().execute(statement)
+    # Encrypting it again under new IKI_ENCRYPTION_KEYS rewrites its private half.
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE iki_signing_key SET private_encrypted = private_encrypted WHERE id = %s",
+            [first.pk],
+        )
+        assert cursor.rowcount == 1
+        cursor.execute("UPDATE iki_signing_key_foreign SET sealed = sealed")
+        assert cursor.rowcount == 1
 
 
 def test_only_readers_see_signatures(lab: World) -> None:
