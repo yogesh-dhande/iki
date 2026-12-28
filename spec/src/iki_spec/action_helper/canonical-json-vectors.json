@@ -1,0 +1,71 @@
+{
+  "description": "Test vectors for canonical JSON (RFC 8785) and the SHA-256 digests Iki states of JSON values. `input` is JSON text; `canonical` is its canonical JSON, and `sha256` the SHA-256, in hex, of that canonical JSON in UTF-8. Numbers are read as IEEE 754 doubles, as RFC 8785 reads them.",
+  "vectors": [
+    {
+      "name": "A whole-valued number is written as an integer",
+      "input": "{\"result\": 99.0}",
+      "canonical": "{\"result\":99}",
+      "sha256": "9884156f4221e0390fa1c73aaafeb92eb196c3dea3dcb3373bbd5f33a0aa40dc"
+    },
+    {
+      "name": "Negative zero is zero",
+      "input": "[-0.0, 0.0, 0]",
+      "canonical": "[0,0,0]",
+      "sha256": "2a08979e8002252124e861b2816490b04fe03b6b779f9287fb7c25652bbc4052"
+    },
+    {
+      "name": "Small numbers are written in full down to 1e-6, then with an exponent",
+      "input": "[1e-05, 0.000001, 1e-7, 2e-3, -0.0000033333333333333333]",
+      "canonical": "[0.00001,0.000001,1e-7,0.002,-0.0000033333333333333333]",
+      "sha256": "4ac88622972faa3b49123ada671e267e378133de99bbc8fa49ee3a4ad1eb5017"
+    },
+    {
+      "name": "Large numbers are written in full below 1e21, then with an exponent",
+      "input": "[1e20, 999999999999999900000, 1e21, 1E30, 295147905179352825856]",
+      "canonical": "[100000000000000000000,999999999999999900000,1e+21,1e+30,295147905179352830000]",
+      "sha256": "069d94de47bc7a50ee8c1a66fd25bbbd8da3c3cf0608f6acfd567c51a05c6930"
+    },
+    {
+      "name": "An integer beyond 2**53 is the double nearest it",
+      "input": "[9007199254740992, 9007199254740993, -9007199254740993]",
+      "canonical": "[9007199254740992,9007199254740992,-9007199254740992]",
+      "sha256": "38423890d002dccda994303b3360d7bac5069e628b2c5e7d4b992a9230a2fdd4"
+    },
+    {
+      "name": "A number is its shortest round-trip digits",
+      "input": "[333333333.33333329, 4.50, 0.1, 5e-324, 1.7976931348623157e308, 1424953923781206.25]",
+      "canonical": "[333333333.3333333,4.5,0.1,5e-324,1.7976931348623157e+308,1424953923781206.2]",
+      "sha256": "bf0be0e463284bcfdcce50e2c7bf27bd4955d2d260976e55a2a0b0bc9535a56e"
+    },
+    {
+      "name": "Strings escape only quote, backslash and control characters",
+      "input": "\"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\\u001f\\t\\b\\f\\r\\u007f\\u2028\"",
+      "canonical": "\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\\u001f\\t\\b\\f\\r \"",
+      "sha256": "3781b5fbfc291d3b56125a2522c7aacb68bbd7e4544f7a6f4d9f802f706388c5"
+    },
+    {
+      "name": "Text outside ASCII is written as itself",
+      "input": "{\"name\": \"Natriumchlorid \\u00f6\", \"unit\": \"\\u00b5g/mL\", \"symbol\": \"\\u03bcM\", \"face\": \"\\ud83d\\ude00\"}",
+      "canonical": "{\"face\":\"😀\",\"name\":\"Natriumchlorid ö\",\"symbol\":\"μM\",\"unit\":\"µg/mL\"}",
+      "sha256": "c59ab749fb9e091011abd4c92dcba72fcc40812358a479f67ecfac13e3b61dbd"
+    },
+    {
+      "name": "Keys are sorted by their UTF-16 code units, not their code points",
+      "input": "{\"\\u20ac\": \"Euro Sign\", \"\\r\": \"Carriage Return\", \"\\ufb33\": \"Hebrew Letter Dalet With Dagesh\", \"1\": \"One\", \"\\ud83d\\ude00\": \"Emoji: Grinning Face\", \"\\u0080\": \"Control\", \"\\u00f6\": \"Latin Small Letter O With Diaeresis\"}",
+      "canonical": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\":\"Control\",\"ö\":\"Latin Small Letter O With Diaeresis\",\"€\":\"Euro Sign\",\"😀\":\"Emoji: Grinning Face\",\"דּ\":\"Hebrew Letter Dalet With Dagesh\"}",
+      "sha256": "5e321556d22018a9656991a9e94f77ec175fa193e52a2429d312f8419ec8b08c"
+    },
+    {
+      "name": "Nested objects are sorted at every level, and arrays keep their order",
+      "input": "{\"numbers\": [333333333.33333329, 1E30, 4.50, 2e-3, 0.000000000000000000000000001], \"string\": \"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\", \"literals\": [null, true, false], \"b\": {\"z\": [], \"a\": {}}}",
+      "canonical": "{\"b\":{\"a\":{},\"z\":[]},\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}",
+      "sha256": "a906ea0a96d00face231b611fd12e50a904ef7e17cf5bd4d0263c115b44042f6"
+    },
+    {
+      "name": "A certificate of analysis with numeric results",
+      "input": "{\"format\": \"iki/coa/v3\", \"title\": \"Certificate of analysis\", \"material\": {\"name\": \"Sodium chloride\", \"hrid\": \"MAT-000001\", \"grade\": \"USP\"}, \"lot\": {\"lot_number\": \"NaCl-2024-0117\", \"hrid\": \"LOT-000001\", \"revision\": 3, \"made_on\": \"2024-11-02\"}, \"testing_on\": \"2024-12-31\", \"results\": [{\"test\": \"Assay\", \"method\": \"USP Sodium Chloride assay\", \"unit\": \"% NaCl, dried basis\", \"lower\": \"99.0\", \"upper\": \"100.5\", \"reported\": 99.0}, {\"test\": \"Iodide\", \"unit\": \"% w/w\", \"upper\": \"0.004\", \"reported\": 1e-05}, {\"test\": \"Bacterial endotoxins\", \"unit\": \"EU/mg\", \"upper\": \"5\", \"reported\": 0.25}], \"issue\": {\"state\": \"released\"}}",
+      "canonical": "{\"format\":\"iki/coa/v3\",\"issue\":{\"state\":\"released\"},\"lot\":{\"hrid\":\"LOT-000001\",\"lot_number\":\"NaCl-2024-0117\",\"made_on\":\"2024-11-02\",\"revision\":3},\"material\":{\"grade\":\"USP\",\"hrid\":\"MAT-000001\",\"name\":\"Sodium chloride\"},\"results\":[{\"lower\":\"99.0\",\"method\":\"USP Sodium Chloride assay\",\"reported\":99,\"test\":\"Assay\",\"unit\":\"% NaCl, dried basis\",\"upper\":\"100.5\"},{\"reported\":0.00001,\"test\":\"Iodide\",\"unit\":\"% w/w\",\"upper\":\"0.004\"},{\"reported\":0.25,\"test\":\"Bacterial endotoxins\",\"unit\":\"EU/mg\",\"upper\":\"5\"}],\"testing_on\":\"2024-12-31\",\"title\":\"Certificate of analysis\"}",
+      "sha256": "87673101bd0470ab653e8f90befa5098213ae48fdcac6070704d06356b24e30b"
+    }
+  ]
+}

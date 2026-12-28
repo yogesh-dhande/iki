@@ -1,4 +1,8 @@
-"""Render a readable inspection copy from canonical evidence with no HTML or network assets."""
+"""Render a readable inspection copy from canonical evidence with no HTML or network assets.
+
+A copy is PDF/A-2b (ISO 19005-2, level B): every font embedded, an sRGB output intent, and
+XMP metadata naming the conformance, with the frozen time as its dates, so the same
+evidence gives the same bytes."""
 
 from __future__ import annotations
 
@@ -10,11 +14,12 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
+from xml.sax.saxutils import escape
 
 from django.core.exceptions import ImproperlyConfigured, ObjectDoesNotExist
 from fontTools.ttLib import TTFont  # type: ignore[import-untyped]
 from fpdf import FPDF
-from fpdf.enums import MethodReturnValue, XPos, YPos
+from fpdf.enums import DocumentCompliance, MethodReturnValue, XPos, YPos
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from iki_server.audit import log as audit
@@ -32,6 +37,9 @@ if TYPE_CHECKING:
     from iki_spec.model import Field
 
 FONT = Path(__file__).with_name("fonts") / "NotoSans.ttf"
+#: The archival profile every copy conforms to: PDF/A-2b (ISO 19005-2:2011, level B).
+COMPLIANCE = DocumentCompliance.PDFA_2B
+CREATOR = "Iki inspection copy"
 MAX_IMAGE_BYTES = 25 * 1024**2
 MAX_IMAGE_PIXELS = 16_000_000
 MAX_PAGES = 500
@@ -286,7 +294,8 @@ class Images:
                         pixels.alpha_composite(oriented.convert("RGBA"))
                         pixels.thumbnail((1200, 1200))
                         path = work / f"image-{file_id}.png"
-                        pixels.save(path, "PNG")
+                        # Opaque on white, so the page needs no transparency.
+                        pixels.convert("RGB").save(path, "PNG")
                         return path, pixels.width, pixels.height
             except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError):
                 pass
@@ -310,15 +319,43 @@ def _note(evidence: Evidence, key: str) -> None:
     evidence.notes[key] = evidence.notes.get(key, 0) + 1
 
 
+def _xmp(label: str, at: datetime) -> str:
+    """The copy's XMP metadata: its PDF/A identification, title and creator, and the
+    frozen time as its creation, modification and metadata dates."""
+    stamp = escape(at.astimezone(UTC).isoformat(timespec="seconds"))
+    # XML 1.0 holds no control characters but tab and newlines.
+    title = escape("".join(ch for ch in label if ch in "\t\n" or ord(ch) >= 0x20))
+    return f"""<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description rdf:about=""
+        xmlns:dc="http://purl.org/dc/elements/1.1/"
+        xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+        xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"
+        xmp:CreatorTool="{CREATOR}"
+        xmp:CreateDate="{stamp}"
+        xmp:ModifyDate="{stamp}"
+        xmp:MetadataDate="{stamp}">
+      <pdfaid:part>{COMPLIANCE.part}</pdfaid:part>
+      <pdfaid:conformance>{COMPLIANCE.conformance}</pdfaid:conformance>
+      <dc:format>application/pdf</dc:format>
+      <dc:title><rdf:Alt><rdf:li xml:lang="x-default">{title}</rdf:li></rdf:Alt></dc:title>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>"""
+
+
 class CopyPDF(FPDF):
     def __init__(self, evidence: Evidence, label: str) -> None:
-        super().__init__(format="A4")
+        # fpdf2 refuses what PDF/A-2b forbids (an unembedded font, encryption), and adds
+        # the sRGB output intent its colours are read in.
+        super().__init__(format="A4", enforce_compliance=COMPLIANCE)
         self.label = label
         with TTFont(FONT, lazy=True) as font:
             self.characters = frozenset(font.getBestCmap())
         self.set_creation_date(evidence.at)
         self.set_title(label)
-        self.set_creator("Iki inspection copy")
+        self.set_creator(CREATOR)
+        self.set_xmp_metadata(_xmp(label, evidence.at))
         self.set_margins(17, 19, 17)
         self.set_auto_page_break(True, margin=18)
         self.add_font("Noto", fname=str(FONT))

@@ -179,6 +179,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Run the tests against a Slurm cluster in a container (marked slurm_e2e): "
         "`make check-slurm`, which builds it.",
     )
+    parser.addoption(
+        "--verapdf",
+        action="store_true",
+        help="Validate inspection copies with veraPDF (marked verapdf): `make check-pdfa`. "
+        "scripts/ci/install-tools.sh verapdf installs it.",
+    )
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
@@ -205,6 +211,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         "slurm_e2e": (
             config.getoption("--slurm"),
             "needs the Slurm cluster in a container: run it with --slurm (make check-slurm)",
+        ),
+        "verapdf": (
+            config.getoption("--verapdf"),
+            "validates PDF/A with veraPDF: run it with --verapdf (make check-pdfa)",
         ),
     }
     for marker, (run, reason) in opted.items():

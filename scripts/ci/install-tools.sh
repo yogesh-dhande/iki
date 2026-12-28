@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Installs pinned, checksum-verified CLI tools into /usr/local/bin on Linux CI
-# runners (amd64 or arm64). Usage: scripts/ci/install-tools.sh tilt grype ...
+# Installs pinned, checksum-verified CLI tools into /usr/local/bin on Linux CI runners
+# (amd64 or arm64), and veraPDF with its Java runtime under /opt.
+# Usage: scripts/ci/install-tools.sh tilt grype ...
 # Bump a tool by updating its version and both checksums together.
 set -euo pipefail
 
@@ -60,6 +61,41 @@ install_tool() {
         "$(pick 9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704 \
                 410cbfa0ae0f63246bc0057843760b1de2833cd23919e025e368fd7681308cdb)" syft.tgz
       sudo tar -xzf "$tmp/syft.tgz" -C "$dest" syft ;;
+    verapdf)
+      # veraPDF, the PDF/A validator, with the Java runtime it runs on: Eclipse
+      # Temurin's, so it runs the same wherever it's installed. The installer is Java,
+      # one file for both architectures.
+      v=1.30.4
+      local jre=21.0.13.1+2 home=/opt/verapdf-$v
+      fetch "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-${jre/+/%2B}/OpenJDK21U-jre_$(pick x64 aarch64)_linux_hotspot_${jre/+/_}.tar.gz" \
+        "$(pick 18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0 \
+                52bc58323d9266538a6361a3cf8365fc1186dd9510d7f33f623681c4aabb7e72)" jre.tgz
+      fetch "https://software.verapdf.org/releases/${v%.*}/verapdf-greenfield-$v-installer.zip" \
+        04415ef3f149526a3048b9889723e81320ddf013bd891bcc7f0f297f3eadcc23 verapdf.zip
+      sudo rm -rf "$home"
+      sudo mkdir -p "$home/jre"
+      sudo tar -xzf "$tmp/jre.tgz" -C "$home/jre" --strip-components=1
+      unzip -q "$tmp/verapdf.zip" -d "$tmp"
+      cat >"$tmp/auto-install.xml" <<EOF
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<AutomatedInstallation langpack="eng">
+  <com.izforge.izpack.panels.htmlhello.HTMLHelloPanel id="welcome"/>
+  <com.izforge.izpack.panels.target.TargetPanel id="install_dir">
+    <installpath>$home/app</installpath>
+  </com.izforge.izpack.panels.target.TargetPanel>
+  <com.izforge.izpack.panels.packs.PacksPanel id="sdk_pack_select">
+    <pack index="0" name="veraPDF GUI" selected="true"/>
+    <pack index="1" name="veraPDF CLI" selected="true"/>
+  </com.izforge.izpack.panels.packs.PacksPanel>
+  <com.izforge.izpack.panels.install.InstallPanel id="install"/>
+  <com.izforge.izpack.panels.finish.FinishPanel id="finish"/>
+</AutomatedInstallation>
+EOF
+      sudo "$home/jre/bin/java" -jar "$tmp/verapdf-greenfield-$v/verapdf-izpack-installer-$v.jar" \
+        "$tmp/auto-install.xml" >/dev/null
+      printf '#!/bin/sh\nJAVA_HOME=%s/jre exec %s/app/verapdf "$@"\n' "$home" "$home" \
+        | sudo tee "$dest/verapdf" >/dev/null
+      sudo chmod 0755 "$dest/verapdf" ;;
     *)
       echo "unknown tool: $1" >&2
       exit 2 ;;

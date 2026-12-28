@@ -15,7 +15,10 @@ signature it holds, with its signing key: :func:`read_through`.
 
 Canonical JSON is RFC 8785's (JCS): object keys sorted by their UTF-16 code units, no
 whitespace, strings as ECMAScript's ``JSON.stringify`` writes them, and numbers as
-ECMAScript writes them (``5.0`` is ``5``, ``1e21`` is ``1e+21``).
+ECMAScript writes them (``5.0`` is ``5``, ``1e21`` is ``1e+21``). It is the action helper's
+:func:`~iki_spec.action_helper.iki_action.canonical`, so a digest a plugin states of a JSON
+value is the one a signature names, and both pass the vectors Iki publishes beside it
+(ADR 0287).
 """
 
 from __future__ import annotations
@@ -25,12 +28,12 @@ import binascii
 import datetime as dt
 import hashlib
 import json
-import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
 from typing import Any
 
+from iki_spec.action_helper.iki_action import NotCanonical as NotCanonical
+from iki_spec.action_helper.iki_action import canonical as canonical
 from iki_spec.bundles import keys
 from iki_spec.model import SIGNATURE_MEANINGS, path_field
 
@@ -69,67 +72,8 @@ def manifestation(document: Mapping[str, Any]) -> str:
     return f"{verb} by {who} on {shown}. Meaning: {label}."
 
 
-class NotCanonical(ValueError):  # noqa: N818 - reads as "the JSON is not canonical"
-    """A value canonical JSON can't hold: NaN, infinity, or a key that isn't a string."""
-
-
-def canonical(value: Any) -> str:  # noqa: ANN401 - any JSON value
-    """``value`` as RFC 8785 canonical JSON."""
-    if value is None:
-        return "null"
-    if value is True:
-        return "true"
-    if value is False:
-        return "false"
-    if isinstance(value, int):
-        return _integer(value)
-    if isinstance(value, float):
-        return _number(value)
-    if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False)
-    if isinstance(value, (list, tuple)):
-        return "[" + ",".join(canonical(v) for v in value) + "]"
-    if isinstance(value, Mapping):
-        if not all(isinstance(k, str) for k in value):
-            raise NotCanonical("Canonical JSON's keys are strings.")
-        ordered = sorted(value, key=lambda k: k.encode("utf-16-be"))
-        return "{" + ",".join(f"{canonical(k)}:{canonical(value[k])}" for k in ordered) + "}"
-    raise NotCanonical(f"Canonical JSON can't hold a {type(value).__name__}.")
-
-
 def canonical_bytes(value: Any) -> bytes:  # noqa: ANN401 - any JSON value
     return canonical(value).encode()
-
-
-def _integer(value: int) -> str:
-    # ECMAScript numbers are doubles: integers beyond 2**53 are written as the double.
-    return str(value) if abs(value) <= 2**53 else _number(float(value))
-
-
-def _number(value: float) -> str:
-    """As ECMAScript's Number::toString writes a double (RFC 8785 section 3.2.2.3)."""
-    if not math.isfinite(value):
-        raise NotCanonical("Canonical JSON can't hold NaN or infinity.")
-    if value == 0:
-        return "0"
-    sign = "-" if value < 0 else ""
-    # Python's repr is the shortest string that reads back as the same double, as
-    # ECMAScript's is: only the layout differs.
-    digits_tuple, exponent = Decimal(repr(abs(value))).as_tuple()[1:]
-    digits = "".join(map(str, digits_tuple)).rstrip("0") or "0"
-    assert isinstance(exponent, int)  # noqa: S101 - finite
-    exponent += len("".join(map(str, digits_tuple))) - len(digits)
-    k = len(digits)
-    n = exponent + k  # the value is 0.digits * 10**n
-    if k <= n <= 21:
-        return sign + digits + "0" * (n - k)
-    if 0 < n <= 21:
-        return sign + digits[:n] + "." + digits[n:]
-    if -6 < n <= 0:
-        return sign + "0." + "0" * -n + digits
-    e = n - 1
-    mantissa = digits if k == 1 else digits[0] + "." + digits[1:]
-    return f"{sign}{mantissa}e{'+' if e >= 0 else '-'}{abs(e)}"
 
 
 def sha256(text: str) -> str:
@@ -347,8 +291,8 @@ def described(changes: Sequence[Mapping[str, Any]]) -> str:
             said.append(f"`{c['from']}` renamed `{c['to']}`")
         elif c.get("kind") == "convert":
             offset = float(c["offset"])
-            how = f"× {_number(float(c['scale']))}" + (
-                f" {'+' if offset >= 0 else '-'} {_number(abs(offset))}" if offset else ""
+            how = f"× {canonical(float(c['scale']))}" + (
+                f" {'+' if offset >= 0 else '-'} {canonical(abs(offset))}" if offset else ""
             )
             said.append(f"`{c['field']}` converted from {c['from_unit']} to {c['to_unit']} ({how})")
         elif c.get("kind") == "retype":

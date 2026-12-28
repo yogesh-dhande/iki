@@ -134,3 +134,30 @@ additional JSON can occupy up to 1 MiB per record and 16 MiB per request,
 including for a standalone PDF. The worker checks the growing list of
 references and counts the exact serialized addition at each checkpoint.
 Exceeding a bound fails the export so a partial list cannot look complete.
+
+## Amendment, 2026-12-27. A copy is PDF/A-2b
+
+A copy outlives the deployment and the viewer it was first read in, and a records office
+keeps it for the retention period of what it records. So every copy, standalone or in a
+pack, is PDF/A-2b (ISO 19005-2:2011, level B): it renders the same in any conforming
+viewer, from what the file holds alone.
+
+- **The writer enforces it.** fpdf2, pinned in the lockfile, writes the copy with
+  `enforce_compliance` set to PDF/A-2b. It refuses what the profile forbids, such as an
+  unembedded font or encryption. Noto Sans is embedded with its Unicode map, as it was
+  already. The copy carries an sRGB output intent with its ICC profile, and inline
+  images are opaque RGB, composited on white.
+- **Its XMP metadata identifies it.** It names PDF/A part 2, conformance B, the copy's
+  title and Iki as its creator, with the frozen time as its creation, modification and
+  metadata dates. The same evidence still gives the same bytes.
+- **veraPDF validates it.** veraPDF, installed pinned and checksum-verified with the
+  Java runtime it runs on, validates a one-page and a multi-page copy with result
+  tables, working tables and images against the PDF/A-2b profile (`make check-pdfa`).
+  The copies come from the server's export task, so the check runs with the other
+  server suites after each merge. Every server test run checks the copy's PDF/A
+  identification, output intent, embedded fonts and repeatable bytes.
+
+Level B is the profile that fits: it guarantees how each page looks. The copy's text
+stays extractable, as the literal-text tests check, and level A's tagged structure is
+not what an inspection copy is read for. PDF/A-3 would allow attachments; the copy
+needs none, since the pack carries the machine-readable evidence beside it.

@@ -47,8 +47,11 @@ fields:
     immutable: true
     indexed: true
     description: >-
-      The SHA-256 of the certificate's canonical JSON. Its certificate record holds the
-      same digest, which links the two inside Iki.
+      The SHA-256, in hex, of the certificate (`coa`) as RFC 8785 canonical JSON in UTF-8,
+      the JSON Iki signs: keys sorted by their UTF-16 code units, no whitespace, and
+      numbers as ECMAScript writes them (99.0 is 99, 1e-05 is 0.00001). Anyone can work it
+      out again from the certificate alone. Its certificate record holds the same digest,
+      which links the two inside Iki.
 rules:
   names_its_lot:
     label: It names the lot its certificate record does, at the revision it states

@@ -211,6 +211,50 @@ def test_a_number_json_cant_hold_is_refused(tmp_path: Path) -> None:
         iki.write({"metrics": {"kd": float("nan")}}, tmp_path / "output.json")
 
 
+def vectors() -> list[dict[str, str]]:
+    vectors: list[dict[str, str]] = json.loads(action_helper.VECTORS.read_text("utf-8"))["vectors"]
+    return vectors
+
+
+@pytest.mark.parametrize("vector", vectors(), ids=lambda v: v["name"])
+def test_canonical_json_is_rfc_8785s(vector: dict[str, str]) -> None:
+    value = json.loads(vector["input"])
+    assert iki.canonical(value) == vector["canonical"]
+    assert iki.digest(value) == vector["sha256"]
+    assert hashlib.sha256(vector["canonical"].encode()).hexdigest() == vector["sha256"]
+
+
+def test_the_vectors_cover_what_python_writes_another_way() -> None:
+    """Python's own JSON writes these differently, and a digest of it would differ."""
+    differ = {
+        v["name"]
+        for v in vectors()
+        if json.dumps(
+            json.loads(v["input"]), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        != v["canonical"]
+    }
+    assert {
+        "A whole-valued number is written as an integer",
+        "Small numbers are written in full down to 1e-6, then with an exponent",
+        "Large numbers are written in full below 1e21, then with an exponent",
+        "Keys are sorted by their UTF-16 code units, not their code points",
+        "A certificate of analysis with numeric results",
+    } <= differ
+
+
+@pytest.mark.parametrize(
+    "value",
+    [float("nan"), float("inf"), -float("inf"), {1: "one"}, "\ud800", {"a": {1, 2}}, b"bytes"],
+    ids=["nan", "infinity", "negative-infinity", "integer-key", "lone-surrogate", "set", "bytes"],
+)
+def test_canonical_json_refuses_what_it_cant_hold(value: object) -> None:
+    with pytest.raises(iki.NotCanonical):
+        iki.canonical(value)
+    # It's a ValueError, so a script's refuse=ValueError fails the run with its reason.
+    assert issubclass(iki.NotCanonical, ValueError)
+
+
 def test_a_type_is_compared_by_its_lineage() -> None:
     # A lab's own protein is a protein (ADR 0042: launch takes subtypes).
     lab = entity("acme/lab.GmpProtein", "iki/protein.Protein")
@@ -352,7 +396,19 @@ def test_it_runs_on_the_oldest_python_an_image_may_bring() -> None:
         )
         if name
     }
-    assert imported <= {"__future__", "contextlib", "json", "os", "re", "sys", "pathlib", "typing"}
+    assert imported <= {
+        "__future__",
+        "contextlib",
+        "decimal",
+        "hashlib",
+        "json",
+        "math",
+        "os",
+        "re",
+        "sys",
+        "pathlib",
+        "typing",
+    }
 
 
 def test_every_published_version_keeps_its_digest() -> None:

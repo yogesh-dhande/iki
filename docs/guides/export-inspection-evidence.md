@@ -3,7 +3,10 @@
 Use a readable copy for a PDF of one saved record revision. It carries the
 content, signature manifestations, revision history, and audit events. A
 PDF of a notebook entry also lays out its blocks, completed protocol steps,
-tables, and inline images and lists attachment checksums.
+tables, and inline images and lists attachment checksums. Every copy is
+PDF/A-2b (ISO 19005-2), the ISO standard for PDFs kept long term: its fonts
+are embedded, its colours are sRGB, and its metadata names the profile, so
+it renders the same in any conforming viewer.
 
 Use an inspection pack to send those readable copies together with original
 files and verifiable evidence. A project Admin can pack a selected set or
