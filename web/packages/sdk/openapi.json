@@ -19601,6 +19601,69 @@
         "title": "HookRun",
         "type": "object"
       },
+      "HookRunEnded": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookId"
+          },
+          "run": {
+            "$ref": "#/components/schemas/HookRun"
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled",
+              "timed_out",
+              "rejected",
+              "declined"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "run",
+          "project",
+          "status",
+          "error_code"
+        ],
+        "title": "HookRunEnded",
+        "type": "object"
+      },
       "HookStateChange": {
         "properties": {
           "actor": {
@@ -20084,6 +20147,89 @@
           "user"
         ],
         "title": "HookUserEvent",
+        "type": "object"
+      },
+      "HookWorkflowEnded": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HookAgent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "project": {
+            "$ref": "#/components/schemas/HookId"
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "workflow_run": {
+            "$ref": "#/components/schemas/HookWorkflowRun"
+          }
+        },
+        "required": [
+          "actor",
+          "agent",
+          "workflow_run",
+          "project",
+          "status",
+          "error_code"
+        ],
+        "title": "HookWorkflowEnded",
+        "type": "object"
+      },
+      "HookWorkflowRun": {
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "workflow": {
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "workflow"
+        ],
+        "title": "HookWorkflowRun",
         "type": "object"
       },
       "IdempotencyKeyReusedProblem": {
@@ -126808,7 +126954,7 @@
     },
     "/api/v1/runs": {
       "get": {
-        "description": "Newest first.",
+        "description": "Newest first, or in launch order for a batch or workflow. To follow a batch,\npass its ID or HRID as `batch`, use `limit=100` and follow `next_cursor` to the end.\nStart each new poll at the first page and check the runs you are waiting for.",
         "operationId": "list_runs",
         "parameters": [
           {
@@ -144262,6 +144408,75 @@
         }
       }
     },
+    "run.ended": {
+      "post": {
+        "description": "An action run ends. Read its results or error with GET /runs/{ref}.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookRunEnded"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "run.ended",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
     "storage.moved": {
       "post": {
         "description": "A record moves in storage or changes custody (ADR 0180). Organization webhooks identify the record, location event, movement kind, actor and agent. Project webhooks also give its previous and new container and position (null when hidden from the project), custodian and operation. Read the reason by location_event in location history.",
@@ -144999,6 +145214,75 @@
                   },
                   "type": {
                     "const": "user.deactivated",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "payload_version",
+                  "timestamp",
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Accepted by the receiver."
+          }
+        }
+      }
+    },
+    "workflow.ended": {
+      "post": {
+        "description": "A workflow run ends. Read its steps with GET /workflow-runs/{ref}.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "webhook-id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-timestamp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "webhook-signature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/HookWorkflowEnded"
+                  },
+                  "payload_version": {
+                    "const": 1,
+                    "type": "integer"
+                  },
+                  "timestamp": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "workflow.ended",
                     "type": "string"
                   }
                 },

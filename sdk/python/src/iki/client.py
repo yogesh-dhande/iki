@@ -232,8 +232,13 @@ class Results[T]:
         self._frame = frame
 
     def __iter__(self) -> Iterator[T]:
+        return self._iterate()
+
+    def _iterate(self, before_page: Callable[[], None] | None = None) -> Iterator[T]:
         cursor: str | None = None
         while True:
+            if before_page is not None:
+                before_page()
             page = self._fetch(cursor)
             yield from cast("list[T]", page["items"])
             cursor = page.get("next_cursor")
@@ -2356,16 +2361,18 @@ class Runs(_Part):
         action: str | None = None,
         status: str | None = None,
         workflow_run: str | None = None,
+        batch: str | Mapping[str, Any] | None = None,
         limit: int = DEFAULT_LIMIT,
     ) -> Results[RunOut]:
-        """Runs you can read, newest first; a workflow run's steps (``workflow_run``, its ID
-        or HRID) in launch order."""
+        """Runs you can read, newest first. A batch or workflow run (by ID or HRID)
+        lists its runs in launch order."""
         client = self._client
         params = {
             "project": client._project_id(project) if project is not None else None,
             "action": action,
             "status": status,
             "workflow_run": workflow_run,
+            "batch": _ref(batch) if batch is not None else None,
         }
         from iki import frames
 
@@ -2458,6 +2465,30 @@ class Runs(_Part):
                 return "".join(text)
             offset = page["next_offset"]
 
+    def _poll(
+        self, pending: Mapping[str, str | None], check_time: Callable[[], None]
+    ) -> Iterator[tuple[str, RunOut]]:
+        """Read each pending run once, stopping each batch at its last wanted run."""
+        groups: dict[str | None, builtins.list[str]] = {}
+        for ref, batch in pending.items():
+            groups.setdefault(batch, []).append(ref)
+        for batch, refs in groups.items():
+            if batch is None:
+                for ref in refs:
+                    check_time()
+                    yield ref, self.get(ref)
+                continue
+            wanted = set(refs)
+            for run in self.list(batch=batch, limit=100)._iterate(check_time):
+                for ref in (run["hrid"], run["id"]):
+                    if ref in wanted:
+                        wanted.remove(ref)
+                        yield ref, run
+                if not wanted:
+                    break
+            if wanted:
+                raise IkiError(f"Missing from batch {batch}: {', '.join(sorted(wanted))}.")
+
     def wait(
         self,
         runs: str | Mapping[str, Any] | Sequence[str | Mapping[str, Any]],
@@ -2468,29 +2499,35 @@ class Runs(_Part):
     ) -> Any:  # noqa: ANN401 - a run, or a list of them, as given
         """Waits until each run has ended, and returns it (or them, in order).
 
-        With `check`, a run that didn't succeed raises ``iki.RunFailed``. With a
-        `timeout` (in seconds), waiting longer raises ``iki.TimedOut``; the runs go on.
+        Pass runs from `start_each` to follow them by batch, one page at a time.
+        A bare ID or HRID is read individually. With `check`, a run that didn't
+        succeed raises ``iki.RunFailed``. With a `timeout` (in seconds), waiting
+        longer raises ``iki.TimedOut``. The runs go on.
         """
         single = isinstance(runs, str | Mapping)
-        refs = [_ref(runs)] if isinstance(runs, str | Mapping) else [_ref(r) for r in runs]
+        items = [runs] if isinstance(runs, str | Mapping) else runs
+        refs = [_ref(r) for r in items]
+        pending: dict[str, str | None] = dict.fromkeys(refs)
+        for item in items:
+            if isinstance(item, Mapping) and item.get("batch"):
+                pending[_ref(item)] = _ref(item["batch"])
         deadline = None if timeout is None else time.monotonic() + timeout
-        # A run named twice is followed once, and given back wherever it was named.
-        unique = list(dict.fromkeys(refs))
         done: dict[str, RunOut] = {}
+
+        def check_time(delay: float = 0) -> None:
+            if deadline is not None and time.monotonic() + delay >= deadline:
+                raise TimedOut(f"Still going after {timeout} s: {', '.join(pending)}.")
+
         delay = min(poll, 1.0)
-        while True:
-            for ref in unique:
-                if ref not in done:
-                    run = self.get(ref)
-                    if run["status"] in FINISHED:
-                        done[ref] = run
-            if len(done) == len(unique):
-                break
-            if deadline is not None and time.monotonic() + delay > deadline:
-                waiting = [r for r in unique if r not in done]
-                raise TimedOut(f"Still going after {timeout} s: {', '.join(waiting)}.")
-            self._client._sleep(delay)
-            delay = min(delay * 1.5, poll)
+        while pending:
+            for ref, run in self._poll(pending, check_time):
+                if run["status"] in FINISHED:
+                    done[ref] = run
+                    del pending[ref]
+            if pending:
+                check_time(delay)
+                self._client._sleep(delay)
+                delay = min(delay * 1.5, poll)
         ended = [done[r] for r in refs]
         if check:
             for run in ended:

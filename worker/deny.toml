@@ -40,7 +40,7 @@ unused-allowed-license = "allow"
 # notify dedicates its cross-platform filesystem watcher to the public domain.
 # winx, used by cap-std on Windows, grants the LLVM exception to Apache-2.0.
 exceptions = [
-  { crate = "notify@9.0.0", allow = ["CC0-1.0"] },
+  { crate = "notify@9.0.1", allow = ["CC0-1.0"] },
   { crate = "winx@0.36.4", allow = ["Apache-2.0 WITH LLVM-exception"] },
 ]
 
