@@ -87,8 +87,8 @@ The record is signed under the case's procedure, and it has no export.
 
 `issue_certificate` creates the **certificate of analysis** (`CertificateOfAnalysis`)
 from a finally signed record. The new record holds only `coa`, the SHA-256 of its
-canonical JSON, and the procedure. It names none of the tests, investigations or people
-behind it.
+canonical JSON (RFC 8785, ADR 0287), and the procedure. It names none of the tests,
+investigations or people behind it.
 
 Its reviewer issues a research certificate, and Release Testing QA issues a regulated
 one. Each signs it as a separate record. Its signed export, in HTML or JSON, therefore

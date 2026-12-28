@@ -409,7 +409,13 @@ def test_post_merge_runs_all_suites() -> None:
         "workflow_call": {"inputs": {"migrations": {"required": "true", "type": "string"}}}
     }
     jobs = post_merge["jobs"]
-    assert set(jobs) == {"shard-durations", "python-tests", "python-summary", "dev-cluster"}
+    assert set(jobs) == {
+        "shard-durations",
+        "python-tests",
+        "python-summary",
+        "pdf-archival",
+        "dev-cluster",
+    }
     assert all("if" not in job for job in jobs.values())
     assert jobs["python-tests"]["needs"] == "shard-durations"
     assert jobs["python-summary"]["needs"] == "python-tests"
@@ -421,6 +427,9 @@ def test_post_merge_runs_all_suites() -> None:
         for shard in range(1, count + 1)
     )
     assert jobs["dev-cluster"]["strategy"]["matrix"]["target"] == ["dev-product-ci", "dev-ci"]
+    # veraPDF, installed pinned, validates the copies the server writes.
+    runs = [step.get("run") for step in jobs["pdf-archival"]["steps"]]
+    assert runs[-2:] == ["scripts/ci/install-tools.sh verapdf", "make check-pdfa"]
 
 
 def test_only_the_selected_shards_prepare_their_disposable_postgres() -> None:
