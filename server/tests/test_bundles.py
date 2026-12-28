@@ -21,13 +21,14 @@ from scan_fixtures import clean_blob
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, keys, members, reading
+from iki_server.bundles import export, members
 from iki_server.core import identity
 from iki_server.entities import services
 from iki_server.entities.models import Entity
 from iki_server.files import storage
 from iki_server.files.models import File
 from iki_server.org.models import Project, ProjectMembership, ProjectRole, Team
+from iki_spec.bundles import keys, reading
 
 pytestmark = pytest.mark.django_db
 

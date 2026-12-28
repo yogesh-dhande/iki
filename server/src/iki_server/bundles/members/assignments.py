@@ -24,13 +24,14 @@ from collections.abc import Iterator
 from itertools import batched
 from typing import Any
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import stamp
 from iki_server.bundles.models import EntityPlan, ImportPerson
 from iki_server.entities.models import Entity
 from iki_server.reviews import assignments as routing
 from iki_server.reviews.models import Assignment
+from iki_spec.bundles import reading
 
 
 def _export(context: members.Exporting) -> Iterator[dict[str, Any]]:

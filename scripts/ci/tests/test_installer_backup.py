@@ -26,6 +26,7 @@ from typing import Any
 
 import pytest
 from deploy.installer import backup, install, preflight
+from fake_sigstore import sign_release
 from this_thread import replace_sleep
 
 INSTALLER = Path(install.__file__).resolve().parent
@@ -299,6 +300,7 @@ def package(tmp_path: Path) -> Path:
     ):  # fmt: skip
         (directory / name).write_bytes((INSTALLER / name).read_bytes())
     (directory / "iki-release-manifest.json").write_text(json.dumps({"commit": "c" * 40}))
+    sign_release(directory / "iki-release-manifest.json")
     return directory
 
 
@@ -319,6 +321,10 @@ def manager(tmp_path: Path, host: Host, found: install.State | None = None) -> b
         out=io.StringIO(),
         state=found or state(tmp_path),
     )
+    # The proof of the release the machine runs, as its install kept it.
+    proof = preflight.read_release_proof(subject.package)
+    assert proof is not None
+    install.keep_release_proof(subject.paths, subject.release["tag"], proof)
     (tmp_path / "root" / "var/lib/iki").mkdir(parents=True, exist_ok=True)
     return subject
 
@@ -408,7 +414,10 @@ def test_configure_keeps_the_key_private_and_writes_the_kit_once(
     assert recorded.backup["configuration"]["target"]["location"] == "/srv/iki-backup"
     assert recorded.backup["repository_id"] == "5d0a6c0"
     assert recorded.backup["automatic_updates"] == {"status": "not coordinated"}
-    assert set(recorded.backup["package"]) >= {"install.py", "backup.py", "backup_pod.py"}
+    assert set(recorded.backup["package"]) >= {
+        "install.py", "backup.py", "backup_pod.py",
+        preflight.RELEASE_MANIFEST, preflight.RELEASE_PROOF,
+    }  # fmt: skip
     timer = subject.at("/etc/systemd/system/iki-backup.timer").read_text()
     assert "OnCalendar=*-*-* 00/4:00:00" in timer
     service = subject.at("/etc/systemd/system/iki-backup.service").read_text()
@@ -688,6 +697,10 @@ def test_a_point_holds_the_database_new_file_versions_and_the_keys(tmp_path: Pat
     [point] = cluster.snapshots["point"]
     stored = cluster.stored[point["id"]]
     assert json.loads(stored["keys.json"]) == KEYS
+    # The signed manifest and bundle of the release that took it, as the release published
+    # them.
+    for name in (preflight.RELEASE_MANIFEST, preflight.RELEASE_PROOF):
+        assert stored[name] == (subject.package / name).read_bytes()
     assert json.loads(stored["point.json"])["keys"]["versions"] == install.secret_fingerprints(KEYS)
     assert [json.loads(line)["f"] for line in stored["objects.jsonl"].splitlines()] == [
         "files2", "files2",

@@ -24,7 +24,7 @@ from test_signatures import ready, second_factor_provider, signed
 from test_states import ANALYST, QA, REVIEWER, roles
 
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.entities import states
 from iki_server.entities.models import Entity
 from iki_server.org import permissions
@@ -32,6 +32,7 @@ from iki_server.org import services as org
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.reviews import choices, pins, sync
 from iki_server.reviews.models import Choice, Composition, Flow, FlowState, Procedure
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]

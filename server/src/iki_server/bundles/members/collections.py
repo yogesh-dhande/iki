@@ -52,7 +52,7 @@ from django.db.models import F, Value
 from django.db.models.functions import Greatest
 
 from iki_server.audit import log
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members._ledgers import ident, stamp
 from iki_server.core.postgresql import cursors
 from iki_server.entities.models import Entity
@@ -72,6 +72,7 @@ from iki_server.files.models import File
 from iki_server.org.services import Refused
 from iki_server.runs import workers
 from iki_server.runs.models import ActionRun, Worker, WorkerAdmission
+from iki_spec.bundles import reading
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import User

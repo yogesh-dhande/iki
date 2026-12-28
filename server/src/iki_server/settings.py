@@ -20,11 +20,11 @@ import environ
 from django.utils.csp import CSP
 
 from iki_server import __version__
-from iki_server.bundles import keys as bundle_keys
 from iki_server.core.crypto import validate_keys as validate_encryption_keys
 from iki_server.observability.logging import configure_logging
 from iki_server.runs.machines import public_certificates
 from iki_server.web.static_headers import add_headers as add_static_headers
+from iki_spec.bundles import keys as bundle_keys
 from iki_spec.lockfile import repository
 
 env = environ.Env()

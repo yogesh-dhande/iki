@@ -18,8 +18,8 @@ from typing import Any
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
-from iki_server.bundles import keys
 from iki_server.core import identity
+from iki_spec.bundles import keys
 
 
 class Command(BaseCommand):

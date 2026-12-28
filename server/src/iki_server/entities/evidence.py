@@ -214,8 +214,8 @@ def pinned(found: Sequence[Found]) -> dict[str, Any]:
     """What a signature names of the evidence found: by name, its label, each record at its
     revision with the SHA-256 of its content then, and how many more it found that its
     signer can't open."""
-    from iki_server.signatures import proof
     from iki_server.signatures.services import canonical_content
+    from iki_spec.bundles import proof
 
     out: dict[str, Any] = {}
     for each in found:

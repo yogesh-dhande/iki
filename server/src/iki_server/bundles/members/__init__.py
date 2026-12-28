@@ -62,11 +62,11 @@ from iki_server.core.postgresql import cursors
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
     from iki_server.audit.models import Agent
-    from iki_server.bundles import reading
     from iki_server.bundles.models import BundleImport
     from iki_server.entities.models import Entity
     from iki_server.org.models import Project
     from iki_server.runs.models import ActionRun
+    from iki_spec.bundles import reading
 
 #: The rows waiting for another project a plan lists by name; it counts the rest.
 WAITING_SHOWN = 100

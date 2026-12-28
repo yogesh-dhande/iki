@@ -8,9 +8,9 @@ import json
 
 import pytest
 
-from iki_server.signatures import proof
 from iki_spec import action_helper
 from iki_spec.action_helper import iki_action
+from iki_spec.bundles import proof
 
 VECTORS = json.loads(action_helper.VECTORS.read_text("utf-8"))["vectors"]
 

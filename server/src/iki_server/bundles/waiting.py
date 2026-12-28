@@ -33,12 +33,13 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import Agent
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.models import BundleImport, WaitingRow, WaitingState
 from iki_server.core.postgresql import cursors
 from iki_server.entities.models import Entity
 from iki_server.files.models import File
 from iki_server.runs.models import ActionRun
+from iki_spec.bundles import reading
 
 #: Rows read at a time.
 BATCH = 500

@@ -16,8 +16,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from iki_server.bundles.reading import BundleError
-from iki_server.signatures import proof
+from iki_spec.bundles import proof
+from iki_spec.bundles.reading import BundleError
 
 
 def values_at(line: Mapping[str, Any], revision: int) -> dict[str, Any]:

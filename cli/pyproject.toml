@@ -8,11 +8,12 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "The Iki Authors" }]
 dependencies = [
-  "iki-spec",
-  "iki-codegen",
-  "ikisci",
+  "iki-spec==0.1.0.dev0",
+  "iki-codegen==0.1.0.dev0",
+  "ikisci==0.1.0.dev0",
   # Commands that build or check a deployment use its Python 3.14 engine.
-  "iki-server; python_version >= '3.14'",
+  "psycopg[binary]>=3.3.10; python_version >= '3.14'",
+  "iki-server==0.1.0.dev0; python_version >= '3.14'",
 ]
 
 [tool.uv.sources]

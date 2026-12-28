@@ -25,11 +25,12 @@ from typing import Any
 
 from django.db.models import F, Q
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import stamp
 from iki_server.bundles.models import EntityPlan
 from iki_server.entities.models import Entity, NotebookCapture, NotebookCaptureRow
+from iki_spec.bundles import reading
 
 NAME = "captures"
 #: Captures planned or written at a time.
