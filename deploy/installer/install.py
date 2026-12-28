@@ -306,6 +306,17 @@ def canonical(data: object) -> bytes:
     return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
 
 
+def keep_release_proof(paths: Paths, tag: str, proof: tuple[bytes, bytes]) -> Path:
+    """Keep a release's signed manifest and its Sigstore bundle, as the release published
+    them, for as long as the installation exists: the proof, offline and years later, that
+    the release it ran was the one Iki signed (docs/installer.md)."""
+    directory = paths.release_proof(tag)
+    manifest, bundle = proof
+    write_private(directory / preflight.RELEASE_MANIFEST, manifest, 0o400)
+    write_private(directory / preflight.RELEASE_PROOF, bundle, 0o400)
+    return directory
+
+
 # --- Options ------------------------------------------------------------------------------------
 
 
@@ -981,6 +992,11 @@ class Paths:
     @property
     def receipts(self) -> Path:
         return self.state_dir / "receipts"
+
+    def release_proof(self, tag: str) -> Path:
+        """Where the installation keeps a release's signed manifest and its Sigstore bundle,
+        for every release it has run."""
+        return self.state_dir / "releases" / tag
 
     @property
     def k3s(self) -> Path:
@@ -2855,7 +2871,7 @@ class Installer(ClusterTools):
         self.out = out
         self.settings = Settings.from_args(args)
         self.release, self.dependencies = preflight.read_package(package)
-        self.manifest = json.loads((package / "iki-release-manifest.json").read_bytes())
+        self.manifest = json.loads((package / preflight.RELEASE_MANIFEST).read_bytes())
         self.arch = preflight.ARCHITECTURES.get(platform.machine())
         self.plan = preflight.build_plan(args, self.release, self.dependencies, self.arch)
         self._state: State | None = None
@@ -2985,6 +3001,7 @@ class Installer(ClusterTools):
             return 0
         self._state = state
         self.check_inputs()
+        proof = self.release_proof()
         resuming = state is not None
         checks = self.machine_checks(resuming=resuming)
         if state is None:
@@ -3003,6 +3020,9 @@ class Installer(ClusterTools):
                 self.retry_database(state, settings, fingerprint)
             state.event("resumed", operator=operator(), checks=checks)
             self.save()
+        # The release's signed manifest and bundle, kept from the moment the machine first
+        # runs it.
+        keep_release_proof(self.paths, self.release["tag"], proof)
         self.say(
             f"{'Resuming' if resuming else 'Installing'} Iki {self.release['tag']} at "
             f"{self.settings.origin} (installation {state.installation_id})"
@@ -3734,6 +3754,16 @@ class Installer(ClusterTools):
             found[name] = dict(data["data"])
         return secret_fingerprints(found)
 
+    def release_proof(self) -> tuple[bytes, bytes]:
+        """The package's signed release manifest and the Sigstore bundle that signs it."""
+        found = preflight.read_release_proof(self.package)
+        if found is None:
+            raise InstallError(
+                "This package's release manifest comes without the Sigstore bundle that signs "
+                "it. Download and verify the installer archive again (docs/installer.md)."
+            )
+        return found
+
     def install_iki(self) -> dict[str, Any]:
         chart = self.package / self.release["chart"]
         if sha256_file(chart) != self.release["chart_sha256"]:
@@ -3799,7 +3829,8 @@ class Installer(ClusterTools):
             "server_image": self.release["server_image"],
             "worker_image": self.release["worker_image"],
             "values_sha256": sha256_bytes(canonical(values)),
-            "manifest_sha256": sha256_file(self.package / "iki-release-manifest.json"),
+            "manifest_sha256": sha256_file(self.package / preflight.RELEASE_MANIFEST),
+            "manifest_proof_sha256": sha256_file(self.package / preflight.RELEASE_PROOF),
         }
         if resumed:
             detail["resumed_from"] = resumed
@@ -4615,7 +4646,9 @@ def status(paths: Paths, *, as_json: bool, out: IO[str] = sys.stdout) -> int:
     if state.completed_at:
         print(f"  Completed {state.completed_at}", file=out)
         print(f"  Receipt {(state.receipt or {}).get('path')}", file=out)
-        print(f"  Runs Iki {state.plan['release']['tag']}", file=out)
+        tag = state.plan["release"]["tag"]
+        print(f"  Runs Iki {tag}", file=out)
+        print(f"  Its signed release manifest and bundle: {paths.release_proof(tag)}", file=out)
         for run in state.upgrades[-5:]:
             print(
                 f"  Upgrade {run['source']} to {run['candidate']} {run['finished_at']}: "

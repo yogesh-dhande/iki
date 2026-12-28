@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "tag": "v0.4.2",
+  "version": "0.4.2",
+  "commit": "5555555555555555555555555555555555555555",
+  "migration_anchor": {
+    "server_image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "first_party": {
+    "server_image_digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "worker_image_digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "plugin_lockfile_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "plugins": [
+      "iki/dna",
+      "iki/oligo",
+      "iki/plasmid",
+      "iki/samples"
+    ]
+  },
+  "lts_lines": [
+    "0.4"
+  ]
+}

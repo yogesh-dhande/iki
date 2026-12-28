@@ -50,3 +50,6 @@ examples/plugins/*/components/*.js
 plugins/plasmid_sequencing/conda/long-read-tools-lock.yml
 # Translated from the checked Rust binary by pnpm generate:temperature.
 web/packages/science/generated/oligo-temperature.js
+# A release manifest, its Sigstore bundle and the trusted root, byte for byte as
+# scripts/ci/fake_sigstore.py signed them.
+worker/crates/iki-release/tests/fixtures/

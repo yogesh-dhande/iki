@@ -20,6 +20,7 @@ from typing import IO, Any
 import pytest
 import yaml
 from deploy.installer import install, preflight
+from fake_sigstore import sign_release
 from this_thread import replace_sleep
 
 INSTALLER = Path(install.__file__).resolve().parent
@@ -591,6 +592,7 @@ def package(tmp_path: Path) -> Path:
     (directory / "release.json").write_text(json.dumps(RELEASE))
     (directory / "dependencies.json").write_bytes((INSTALLER / "dependencies.json").read_bytes())
     (directory / "iki-release-manifest.json").write_text(json.dumps({"commit": "c" * 40}))
+    sign_release(directory / "iki-release-manifest.json")
     return directory
 
 
@@ -664,6 +666,60 @@ def test_a_resumed_install_skips_completed_steps_and_a_finished_one_changes_noth
     assert third.install() == 0
     assert calls == []
     assert "is complete" in third.out.getvalue()  # type: ignore[attr-defined]
+
+
+#: Every step of an install on this machine, none of which a test of the steps' order runs.
+STEPS = (
+    "firewall", "install_k3s", "install_helm", "prepare_namespace", "install_cert_manager",
+    "install_tls", "install_database", "install_objects", "install_iki", "configure_bucket",
+    "check_readiness", "start_worker", "bootstrap",
+)  # fmt: skip
+
+
+@pytest.mark.usefixtures("ubuntu")
+def test_an_installation_keeps_its_releases_signed_manifest_and_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The proof, offline and years later, that the release it ran was the one Iki signed."""
+    for name in STEPS:
+        monkeypatch.setattr(install.Installer, name, lambda self: {})
+    subject = installer(tmp_path)
+    assert subject.install() == 0
+    kept = subject.paths.release_proof("v0.1.0")
+    for name in (preflight.RELEASE_MANIFEST, preflight.RELEASE_PROOF):
+        assert (kept / name).read_bytes() == (subject.package / name).read_bytes()
+        assert (kept / name).stat().st_mode & 0o777 == 0o400
+    state = install.State.load(subject.paths.state)
+    assert state is not None and state.receipt is not None
+    receipt = json.loads(Path(state.receipt["path"]).read_bytes())
+    assert receipt["installer_package"][preflight.RELEASE_PROOF] == install.sha256_file(
+        kept / preflight.RELEASE_PROOF
+    )
+    out = io.StringIO()
+    assert install.status(subject.paths, as_json=False, out=out) == 0
+    assert f"Its signed release manifest and bundle: {kept}" in out.getvalue()
+
+
+@pytest.mark.usefixtures("ubuntu")
+@pytest.mark.parametrize("bundle", ["missing", "another manifest's", "without its log entry"])
+def test_an_install_refuses_a_package_without_the_bundle_that_signs_its_manifest(
+    tmp_path: Path, bundle: str
+) -> None:
+    subject = installer(tmp_path)
+    proof = subject.package / preflight.RELEASE_PROOF
+    manifest = subject.package / preflight.RELEASE_MANIFEST
+    if bundle == "missing":
+        proof.unlink()
+    elif bundle == "another manifest's":
+        manifest.write_text(json.dumps({"commit": "d" * 40}))
+    else:
+        found = json.loads(proof.read_bytes())
+        del found["verificationMaterial"]["tlogEntries"]
+        proof.write_text(json.dumps(found))
+    with pytest.raises(install.InstallError, match="without the Sigstore bundle that signs it"):
+        subject.install()
+    assert install.State.load(subject.paths.state) is None
+    assert not subject.paths.release_proof("v0.1.0").exists()
 
 
 @pytest.mark.usefixtures("ubuntu")
