@@ -10,7 +10,7 @@ deployment's secret (``IKI_BUNDLE_SIGNING_KEY``)::
 The public key goes to standard error. ``--public`` prints this deployment's public key,
 named by the deployment's ID (ADR 0380), for the deployments that import its bundles to
 list as trusted: ``<deployment-id>=ed25519:...``. ``--history`` prints every key it has
-signed with, oldest first, with when it began and stopped (ADR 0422): what to archive, so
+signed with, oldest first, with when it began and stopped (ADR 0425): what to archive, so
 a bundle signed with a retired key can be checked against it, whenever it's read.
 """
 

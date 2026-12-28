@@ -1,4 +1,4 @@
-"""Every signing key is kept for as long as the deployment is (ADR 0422): a trigger refuses
+"""Every signing key is kept for as long as the deployment is (ADR 0425): a trigger refuses
 to delete one, for every role, the tables' owner included, and lets an update change only
 what rotating keys changes. A key's retirement is set once, and its encrypted half may be
 encrypted again under new ``IKI_ENCRYPTION_KEYS``; its public half, deployment and dates

@@ -292,7 +292,7 @@
             "$ref": "#/$defs/uuid"
           },
           "made_at": {
-            "description": "When the key was made (ADR 0422). Given with `retired_at` for each of the source's own keys; another deployment's key has neither here, since that deployment's own bundles give them.",
+            "description": "When the key was made (ADR 0425). Given with `retired_at` for each of the source's own keys; another deployment's key has neither here, since that deployment's own bundles give them.",
             "$ref": "#/$defs/time"
           },
           "retired_at": {

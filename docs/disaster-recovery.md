@@ -666,7 +666,7 @@ Record it before running a subsequent migration.
 
 A signature, bundle, inspection pack or move stays verifiable for as long
 as the public key that signed it is kept
-([ADR 0422](adr/0422-every-signing-key-is-kept-with-its-dates.md)).
+([ADR 0425](adr/0425-every-signing-key-is-kept-with-its-dates.md)).
 
 - **Retired public keys are kept forever.** The database keeps every key
   the deployment made for signatures, every other deployment's key it

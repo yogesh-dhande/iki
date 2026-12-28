@@ -1,4 +1,4 @@
-"""The bundle signing keys this deployment signed with, and when (ADR 0422). A row is kept
+"""The bundle signing keys this deployment signed with, and when (ADR 0425). A row is kept
 for as long as the deployment is: a trigger refuses to delete one, for every role, the
 table's owner included, and an update only retires a key, once."""
 

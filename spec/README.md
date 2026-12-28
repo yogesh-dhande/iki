@@ -5035,7 +5035,7 @@ to the release the target runs, then export it again.
 `bundle.json` names the public key that signed it (`source.key`), and
 `signing_keys` lists each key that signed its electronic signatures or
 vouches for their `since`
-([ADR 0422](../docs/adr/0422-every-signing-key-is-kept-with-its-dates.md)).
+([ADR 0425](../docs/adr/0425-every-signing-key-is-kept-with-its-dates.md)).
 Each of the source's own keys has when it was made (`made_at`) and
 retired (`retired_at`, null if it still signed when the bundle was
 written). A key of another deployment it

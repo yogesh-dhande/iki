@@ -663,7 +663,7 @@ class BundleKey(models.Model):
     """A bundle signing key this deployment signed with (``IKI_BUNDLE_SIGNING_KEY``), and
     when: from its first bundle until the first one a newer key signed. Only its public half
     is here, and the row is kept for as long as the deployment is: a bundle signed with a
-    key stays verifiable by that key, whenever it's read (ADR 0422). A key used again after
+    key stays verifiable by that key, whenever it's read (ADR 0425). A key used again after
     another has a second row."""
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)

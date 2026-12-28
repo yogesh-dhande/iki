@@ -1,4 +1,4 @@
-# 0422. Every signing key is kept, with its dates
+# 0425. Every signing key is kept, with its dates
 
 - Status: Accepted
 - Date: 2026-12-27

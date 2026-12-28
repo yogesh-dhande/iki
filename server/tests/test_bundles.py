@@ -690,7 +690,7 @@ def test_each_bundle_key_is_recorded_with_its_dates_and_kept(
     lab: dict[str, Any], tmp_path: Path, settings: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The deployment keeps every bundle key it signed with, from its first bundle until the
-    first a newer key signed (ADR 0422), and in the audit log."""
+    first a newer key signed (ADR 0425), and in the audit log."""
     exported(lab, tmp_path)
     exported(lab, tmp_path)
     [first] = BundleKey.objects.all()

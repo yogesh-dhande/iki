@@ -6,7 +6,7 @@ from :func:`key`, which notes each key's public half the first time it signs, an
 the one before (``BundleKey``), in the audit log too (``bundle.key_rotated``). So the
 deployment keeps every public key it signed with, and when, for as long as it exists: what
 a bundle signed with a retired key says checks out against that key's dates, whenever it's
-read (ADR 0422).
+read (ADR 0425).
 """
 
 from __future__ import annotations

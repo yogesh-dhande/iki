@@ -129,7 +129,7 @@ def bindings(keys: Iterable[str]) -> list[dict[str, str | None]]:
     deployment's ID where it's known: what a bundle or a signed report lists for the keys
     that signed what it carries, and vouch for what was done to its records' history since
     (ADR 0148). Each of this deployment's own keys has when it was made and retired (ADR
-    0422); another deployment's has no dates here, as that deployment's own bundles give
+    0425); another deployment's has no dates here, as that deployment's own bundles give
     them."""
     known = trusted()
     ids = trusted_ids()

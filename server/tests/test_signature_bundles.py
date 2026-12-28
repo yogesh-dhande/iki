@@ -79,7 +79,7 @@ def test_a_bundle_carries_its_records_signatures(world: World, tmp_path: Path) -
     assert bundle.manifest["counts"]["signatures"] == 2
     [key] = bundle.manifest["signing_keys"]
     assert key["deployment"] == "test" and key["key"].startswith("ed25519:")
-    # With when it was made, and null for its retirement while it signs (ADR 0422).
+    # With when it was made, and null for its retirement while it signs (ADR 0425).
     assert dt.datetime.fromisoformat(key["made_at"]).tzinfo is not None
     assert key["retired_at"] is None
     lines = list(bundle.lines("signatures.ndjson"))

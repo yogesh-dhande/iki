@@ -397,7 +397,7 @@ def test_one_signature_sets_its_state(lab: World, monkeypatch: pytest.MonkeyPatc
         .order_by("occurred_at")
         .values_list("action", flat=True)
     )
-    # The deployment's first signature makes its signing key (ADR 0422).
+    # The deployment's first signature makes its signing key (ADR 0425).
     assert actions[-4:] == [
         "signature.requested",
         "signature.acknowledged",
@@ -1515,7 +1515,7 @@ def test_signatures_are_append_only(lab: World) -> None:
 def test_signing_keys_are_kept_with_their_dates(lab: World) -> None:
     """Making a key is in the audit log, a bundle lists each of this deployment's keys with
     when it was made and retired, and nothing removes one or rewrites more than its
-    retirement, once, and its encrypted half (ADR 0422)."""
+    retirement, once, and its encrypted half (ADR 0425)."""
     made = lot(lab)
     signed(lab, "editor", made["id"], "in_review")
     first, _ = signing_keys.current()
