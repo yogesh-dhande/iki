@@ -510,6 +510,17 @@ def applied(api: Api, made: dict[str, Any], reason: str = "Moving the kinase wor
     return api.get(f"/imports/{made['id']}").json()
 
 
+def retried(api: Api, made: dict[str, Any]) -> Any:
+    """Run the next scheduled attempt of this import immediately."""
+    from test_tasks import due
+
+    task_id = BundleImport.objects.get(pk=made["id"]).task_id
+    assert task_id is not None
+    due(str(task_id))
+    run_tasks()
+    return api.get(f"/imports/{made['id']}").json()
+
+
 def test_applying_makes_its_entities_with_their_history_files_and_authors(
     world: World, tmp_path: Path
 ) -> None:
@@ -1659,18 +1670,11 @@ def test_an_unexpected_error_imports_nothing_and_says_so(
         raise RuntimeError("boom")
 
     monkeypatch.setattr(applying._Writer, "write", crash)
-    from django.utils import timezone
-
-    from iki_server.tasks.models import TaskRecord
-
     done = applied(api, made)
     for _ in range(2):
         assert done["state"] == "applying"
-        TaskRecord.objects.filter(task_path__endswith="apply_import").update(
-            run_after=timezone.now()
-        )
-        run_tasks()
-        done = api.get(f"/imports/{made['id']}").json()
+        assert not Entity.objects.filter(pk=line["id"]).exists()
+        done = retried(api, made)
     assert done["state"] == "failed"
     assert done["error"] == applying.UNEXPECTED
     assert not Entity.objects.filter(pk=line["id"]).exists()
