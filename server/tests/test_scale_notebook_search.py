@@ -227,7 +227,7 @@ def fill(
     entry_own = {"id": ENTRY, "entity_id": ENTRY, "hrid": "'NBX-' || lpad(n::text, 7, '0')"}
     capture = "md5(t.capture_id::text || '/' || n)::uuid"
     entity = (
-        "CASE t.result_id "
+        "CASE t.entity_id "
         + " ".join(
             f"WHEN '{result}'::uuid THEN {result_expr(r)}" for r, result in enumerate(results)
         )
