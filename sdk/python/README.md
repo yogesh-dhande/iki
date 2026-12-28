@@ -70,6 +70,10 @@ fewer scopes, use `iki.Client(scopes=["read"])`. You can also pass
 a secret, create a second credential, switch jobs to it and revoke the
 first. Revocation ends access for tokens issued with that credential.
 
+[Automate Iki with a service account](../../docs/guides/automate-iki.md)
+builds a pipeline step by step: searching every page, retrying writes,
+running a batch, following a run and verifying webhook deliveries.
+
 For a fixed bearer, set `IKI_URL` and `IKI_TOKEN`. The caller replaces
 that token when it expires. Choose one kind of credential per process.
 
