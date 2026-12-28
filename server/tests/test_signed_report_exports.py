@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from api_client import Api, problem
+from frozen_formats import FIRST, shape
 from org_world import build_world
 from test_plugin_migrations import build, database, django, made, migrate, sync
 from test_signatures import past_the_triggers, ready, signed
@@ -228,6 +229,7 @@ def test_an_issued_report_still_exports_after_its_fields_are_renamed(
     assert after.returncode == 0, after.stdout + after.stderr
     *_, line, printable, anchors = after.stdout.strip().splitlines()
     packet, trusted = json.loads(line), json.loads(anchors)
+    assert shape(packet) == shape(json.loads((FIRST / "report.json").read_bytes()))
     # The printable copy carries the same proofs.
     assert json.loads(printable) == packet
     assert packet["report_field"] == "findings"
@@ -339,3 +341,17 @@ def exported_now() -> None:
     print(downloaded.content.decode().replace("\n", ""))  # noqa: T201 - read by the test
     print(json.dumps(json.loads(unescape(proofs))))  # noqa: T201 - read by the test
     print(json.dumps(signing_keys.trusted()))  # noqa: T201 - read by the test
+
+
+def test_read_the_frozen_report_after_the_field_rename() -> None:
+    from iki_server.entities import signed_reports
+
+    raw = (FIRST / "report.json").read_bytes()
+    packet = json.loads(raw)
+    trusted = json.loads((FIRST / "trust.json").read_bytes())["report"]
+    assert verified(packet, trusted) == [True] * 3
+    # The server does not import reports. Its printable reader must still present
+    # the frozen evidence and its JSON writer must preserve the download exactly.
+    assert signed_reports.json_file(packet) == raw
+    html = signed_reports.html_file(packet).decode()
+    assert json.loads(unescape(html.split("<pre>", 1)[1].split("</pre>", 1)[0])) == packet

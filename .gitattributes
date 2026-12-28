@@ -50,3 +50,6 @@ testdata/instruments/files/*.nd2 binary
 # Noto Sans for offline inspection PDF exports (ADR 0343).
 *.ttf binary
 server/src/iki_server/bundles/fonts/OFL.txt -text -whitespace
+
+# Exact bytes of the published evidence examples (ADR 0428).
+spec/tests/data/archives/first/* -text

@@ -1,0 +1,67 @@
+{
+  "format": "iki/signed-report/v1",
+  "record": {
+    "hrid": "RPT-000001",
+    "id": "01a2bd18-d25d-72e8-b896-a509c7fa692d",
+    "issued_revision": 4,
+    "type": "acme/signed_reports.SignedReport"
+  },
+  "report": {
+    "ec50_nm": 12.5,
+    "title": "Potency"
+  },
+  "report_field": "findings",
+  "signatures": [
+    {
+      "carried_by": 2,
+      "content": "{\"entry\":null,\"entry_fields\":[],\"files\":{},\"format\":\"iki/signed-content/v3\",\"record\":\"01a2bd18-d25d-72e8-b896-a509c7fa692d\",\"revision\":1,\"type\":\"acme/signed_reports.SignedReport\",\"units\":{},\"values\":{\"report\":{\"ec50_nm\":12.5,\"title\":\"Potency\"},\"review\":\"recorded\"}}",
+      "document": "{\"authentication\":{\"assurance\":\"re_sign_in\",\"authenticated_at\":\"2026-12-28T14:40:50.335550Z\",\"context\":\"\",\"issuer\":\"https://idp.example.com/realms/test\",\"methods\":[\"pwd\",\"otp\"],\"protocol\":\"oidc\",\"subject\":\"uid-editor\"},\"change\":{\"field\":\"review\",\"field_label\":\"Review\",\"from\":\"recorded\",\"from_label\":\"Recorded\",\"to\":\"submitted\",\"to_label\":\"Submitted\"},\"deployment\":\"test\",\"format\":\"iki/signature/v1\",\"id\":\"01a2bd18-d2b2-74d4-8ee5-6a5102c12b6a\",\"key\":\"ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE\",\"reason\":\"\",\"record\":{\"content_sha256\":\"cda7aa0ddf128cb92eef690d3c57f93b0e9eab935a3babf4ac7e8388198bd99b\",\"entry\":null,\"hrid\":\"RPT-000001\",\"id\":\"01a2bd18-d25d-72e8-b896-a509c7fa692d\",\"revision\":1,\"type\":\"acme/signed_reports.SignedReport\"},\"signature\":{\"index\":0,\"label\":\"Authorship\",\"meaning\":\"authorship\",\"meaning_label\":\"Authorship\",\"of\":1,\"roles\":[\"acme/signed_reports.analyst\"],\"statement\":\"I made this record, and what it says is accurate and complete.\"},\"signed_at\":\"2026-12-28T14:40:50.353986Z\",\"signer\":{\"email\":\"editor@example.com\",\"id\":\"01a2bd18-be43-7180-abc6-c789707add4d\",\"name\":\"Editor\"}}",
+      "key": "ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE",
+      "manifestation": "Authored by Editor on 2026-12-28 at 14:40:50 UTC. Meaning: Authorship.",
+      "report_field": "report",
+      "signature": "Yt3a8Q8J15qs5iIKqD-CC5-B7f_jD6Fv5dfAcSUiyb40_bmOfe9LjcR3qYu2vZuOgLaZKFk1eZ5o28prJXYwCQ",
+      "since": {
+        "document": "{\"changes\":[{\"at\":\"2026-12-28\",\"from\":\"review\",\"kind\":\"rename\",\"plugin\":\"acme/signed_reports\",\"to\":\"approval\"},{\"at\":\"2026-12-28\",\"from\":\"report\",\"kind\":\"rename\",\"plugin\":\"acme/signed_reports\",\"to\":\"findings\"}],\"deployment\":\"test\",\"format\":\"iki/read-through/v1\",\"key\":\"ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE\",\"made_at\":\"2026-12-28T14:41:03.569625Z\",\"record\":\"01a2bd18-d25d-72e8-b896-a509c7fa692d\",\"revision\":1,\"signature\":\"01a2bd18-d2b2-74d4-8ee5-6a5102c12b6a\"}",
+        "key": "ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE",
+        "signature": "16ZBAPr_eL_YkITxqaabJHZxN8PoFeE4Z5SYN_BNQ1uyGU87lPxFUdTZiXaw-3OVeLOZ8kEpmsKtZVTSUBVnCg"
+      }
+    },
+    {
+      "carried_by": 3,
+      "content": "{\"entry\":null,\"entry_fields\":[],\"files\":{},\"format\":\"iki/signed-content/v3\",\"record\":\"01a2bd18-d25d-72e8-b896-a509c7fa692d\",\"revision\":2,\"type\":\"acme/signed_reports.SignedReport\",\"units\":{},\"values\":{\"report\":{\"ec50_nm\":12.5,\"title\":\"Potency\"},\"review\":\"submitted\"}}",
+      "document": "{\"authentication\":{\"assurance\":\"re_sign_in\",\"authenticated_at\":\"2026-12-28T14:40:50.387622Z\",\"context\":\"\",\"issuer\":\"https://idp.example.com/realms/test\",\"methods\":[\"pwd\",\"otp\"],\"protocol\":\"oidc\",\"subject\":\"uid-admin\"},\"change\":{\"field\":\"review\",\"field_label\":\"Review\",\"from\":\"submitted\",\"from_label\":\"Submitted\",\"to\":\"reviewed\",\"to_label\":\"Reviewed\"},\"deployment\":\"test\",\"format\":\"iki/signature/v1\",\"id\":\"01a2bd18-d2e4-717a-90af-fb99f9069c6c\",\"key\":\"ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE\",\"reason\":\"\",\"record\":{\"content_sha256\":\"53cdf2cec3861bcedcd61e8d0de6993f6f3691734386d855c03862c3fb3fc3ca\",\"entry\":null,\"hrid\":\"RPT-000001\",\"id\":\"01a2bd18-d25d-72e8-b896-a509c7fa692d\",\"revision\":2,\"type\":\"acme/signed_reports.SignedReport\"},\"signature\":{\"index\":0,\"label\":\"Review\",\"meaning\":\"review\",\"meaning_label\":\"Review\",\"of\":1,\"roles\":[\"acme/signed_reports.reviewer\"],\"statement\":\"I reviewed this record and found it in order.\"},\"signed_at\":\"2026-12-28T14:40:50.404365Z\",\"signer\":{\"email\":\"admin@example.com\",\"id\":\"01a2bd18-be44-72fb-a02c-b7e06dfbb8e3\",\"name\":\"Admin\"}}",
+      "key": "ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE",
+      "manifestation": "Reviewed by Admin on 2026-12-28 at 14:40:50 UTC. Meaning: Review.",
+      "report_field": "report",
+      "signature": "GwTnbaCGxj8knmZ_lbCXAgmYLff35DNyKDWN0gh9H3_5SINavEeXVQP4X9L4dtnsQ-W9YaEZmPo5NK44oVH6AQ",
+      "since": {
+        "document": "{\"changes\":[{\"at\":\"2026-12-28\",\"from\":\"review\",\"kind\":\"rename\",\"plugin\":\"acme/signed_reports\",\"to\":\"approval\"},{\"at\":\"2026-12-28\",\"from\":\"report\",\"kind\":\"rename\",\"plugin\":\"acme/signed_reports\",\"to\":\"findings\"}],\"deployment\":\"test\",\"format\":\"iki/read-through/v1\",\"key\":\"ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE\",\"made_at\":\"2026-12-28T14:41:03.569625Z\",\"record\":\"01a2bd18-d25d-72e8-b896-a509c7fa692d\",\"revision\":2,\"signature\":\"01a2bd18-d2e4-717a-90af-fb99f9069c6c\"}",
+        "key": "ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE",
+        "signature": "KUQ-a7qGmCnbKTNJvBV9cDA-5Yragm7pSAfKO6T0sV2Luz0pjPpVtD-rCZqKRZdiAjP92aZLu3KfCQEyL252BA"
+      }
+    },
+    {
+      "carried_by": 4,
+      "content": "{\"entry\":null,\"entry_fields\":[],\"files\":{},\"format\":\"iki/signed-content/v3\",\"record\":\"01a2bd18-d25d-72e8-b896-a509c7fa692d\",\"revision\":3,\"type\":\"acme/signed_reports.SignedReport\",\"units\":{},\"values\":{\"report\":{\"ec50_nm\":12.5,\"title\":\"Potency\"},\"review\":\"reviewed\"}}",
+      "document": "{\"authentication\":{\"assurance\":\"re_sign_in\",\"authenticated_at\":\"2026-12-28T14:40:50.435144Z\",\"context\":\"\",\"issuer\":\"https://idp.example.com/realms/test\",\"methods\":[\"pwd\",\"otp\"],\"protocol\":\"oidc\",\"subject\":\"uid-viewer\"},\"change\":{\"field\":\"review\",\"field_label\":\"Review\",\"from\":\"reviewed\",\"from_label\":\"Reviewed\",\"to\":\"issued\",\"to_label\":\"Issued\"},\"deployment\":\"test\",\"format\":\"iki/signature/v1\",\"id\":\"01a2bd18-d313-76a6-b87f-87a9c6f7c019\",\"key\":\"ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE\",\"reason\":\"\",\"record\":{\"content_sha256\":\"dd72ae3ed8565ec7228151f7ff1ed75cc7976d724e6bcd47ea3f7b2d6ee07302\",\"entry\":null,\"hrid\":\"RPT-000001\",\"id\":\"01a2bd18-d25d-72e8-b896-a509c7fa692d\",\"revision\":3,\"type\":\"acme/signed_reports.SignedReport\"},\"signature\":{\"index\":0,\"label\":\"Approval\",\"meaning\":\"approval\",\"meaning_label\":\"Approval\",\"of\":1,\"roles\":[\"acme/signed_reports.qa\"],\"statement\":\"I approve this record.\"},\"signed_at\":\"2026-12-28T14:40:50.451673Z\",\"signer\":{\"email\":\"viewer@example.com\",\"id\":\"01a2bd18-be43-7180-abc6-c788c763abbd\",\"name\":\"Viewer\"}}",
+      "key": "ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE",
+      "manifestation": "Approved by Viewer on 2026-12-28 at 14:40:50 UTC. Meaning: Approval.",
+      "report_field": "report",
+      "signature": "mgAE2fYl14iUouBPdsIR9aXTlFN4m8KUunoBdhDvF0zOQguF2KYPTplR1xG42to39egwDsOOVFWKAW8Lgn9SBw",
+      "since": {
+        "document": "{\"changes\":[{\"at\":\"2026-12-28\",\"from\":\"review\",\"kind\":\"rename\",\"plugin\":\"acme/signed_reports\",\"to\":\"approval\"},{\"at\":\"2026-12-28\",\"from\":\"report\",\"kind\":\"rename\",\"plugin\":\"acme/signed_reports\",\"to\":\"findings\"}],\"deployment\":\"test\",\"format\":\"iki/read-through/v1\",\"key\":\"ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE\",\"made_at\":\"2026-12-28T14:41:03.569625Z\",\"record\":\"01a2bd18-d25d-72e8-b896-a509c7fa692d\",\"revision\":3,\"signature\":\"01a2bd18-d313-76a6-b87f-87a9c6f7c019\"}",
+        "key": "ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE",
+        "signature": "5QujhXhqezl-1GegVz1pb5RG-rO2gJHaVjmShYp2dlJ0nqmtA8cwIhea68vAxfKi2KXwROLZIz-2XrJL2eH7Cg"
+      }
+    }
+  ],
+  "signing_keys": [
+    {
+      "deployment": "test",
+      "deployment_id": "d481fa00-a12a-4b0a-8545-60bfe529654b",
+      "key": "ed25519:62ZNNM9Vh9cDNQIFsdGGfUwxZbbxAoeqkIOkM0cIXsE",
+      "made_at": "2026-12-28T14:40:50.351404+00:00",
+      "retired_at": null
+    }
+  ]
+}

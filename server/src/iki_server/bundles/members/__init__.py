@@ -118,6 +118,7 @@ _RESERVED = frozenset(
     )
 )
 
+_ORDER = {module: i for i, module in enumerate(MODULES)}
 _registered: list[Member] = []
 
 
@@ -459,7 +460,9 @@ def registered() -> list[Member]:
     """Every member, in :data:`MODULES` order."""
     for module in MODULES:
         import_module(module)
-    return list(_registered)
+    # A caller can import an individual module before the first export. Use its
+    # declared position, keeping registration order within it (parent then children).
+    return sorted(_registered, key=lambda m: _ORDER.get(m.export.__module__, len(MODULES)))
 
 
 def line_of(path: str) -> str | None:
