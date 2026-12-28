@@ -208,7 +208,7 @@ describe("the label dialog", () => {
     answer(
       "POST /api/v1/storage/labels",
       problem(422, "validation_failed", "Some fields are invalid.", [
-        { pointer: "#/records/0", detail: why },
+        { pointer: "#/entities/0", detail: why },
       ]),
     );
     await user.click(

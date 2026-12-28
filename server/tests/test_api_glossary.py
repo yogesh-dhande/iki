@@ -4,12 +4,16 @@ import ast
 import inspect
 import json
 import re
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from deploy.dev import sso
+
 from iki import Client
 from iki_cli.main import build_parser
+from iki_server.api.storage import MovesIn
 from iki_server.api.v1 import api
 from iki_server.mcp import catalogue, tools
 
@@ -360,3 +364,49 @@ def test_cli_uses_entity_for_a_bundle_selection() -> None:
     command = ["bundle", "export", "project", "--reason", "Archive"]
     args = build_parser().parse_args([*command, "--entity", "SMP-000001"])
     assert args.entity == ["SMP-000001"]
+
+
+def test_dev_scenarios_send_entity_moves() -> None:
+    body = sso.moves_body([({"id": "TUBE-000001"}, {"id": "BOX-000001"}, "A1")], "Store")
+    assert MovesIn.model_validate(body).moves[0].entity == "TUBE-000001"
+
+
+# An instruction to call a tool is a client too. Include inline examples, skills and the
+# docs site's samples, as well as fenced code blocks. Ordinary prose still uses the noun record.
+_SDK_CALL = re.compile(r"\b(?:iki|client)\.(\w+)\.(\w+)\(")
+_RETIRED = re.compile(
+    r"\b(?:get_entity_history|get_lineage|get_impact|list_notebook_file_records"
+    r"|get_(?:file|entity_export|inspection_export)_download_link"
+    r"|list_record_(?:folders|organization_events)|(?:check|save)_record_sheet"
+    r"|records_cursor|entry_records|searched_records)\b"
+    r"|/mcp\?areas=(?:\w+,)*records\b|--record\b|/records-page\b"
+    r"|/(?:files|file-blocks|entries)/[^/\s]+/records\b"
+    r"|\b(?:entries|entities)\.(?:history|add_to|lineage|impact)\("
+    r"|(?<![.\w])entities\.split\("
+    r"|\binspections\.download_link\(|\breview_assignments\.inbox\("
+)
+
+
+def test_examples_and_caller_names() -> None:
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"],  # noqa: S607
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    with Client("https://example.test", token="test") as client:
+        for name in filter(None, tracked.split("\0")):
+            path = _ROOT / name
+            docs = path.suffix in {".md", ".mdx", ".astro"}
+            if not docs:
+                if path.suffix not in {".py", ".sh", ".ts", ".tsx", ".js", ".yaml", ".yml", ".tpl"}:
+                    continue
+                if name.startswith(("server/tests/", "spec/")):
+                    continue
+            source = path.read_text()
+            if found := _RETIRED.search(source):
+                raise AssertionError(f"{name} uses {found.group()}")
+            if docs:
+                for resource, method in _SDK_CALL.findall(source):
+                    assert callable(getattr(getattr(client, resource), method)), name
