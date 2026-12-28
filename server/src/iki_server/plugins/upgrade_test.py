@@ -196,8 +196,8 @@ def _history(state: dict[str, Any], sample: dict[str, Any], entity: Any, when: s
     as plugins' migrations have kept it since: their renames and conversions (ADR 0148)."""
     from iki_server.entities import services
     from iki_server.entities.values import shape
-    from iki_server.signatures import proof
     from iki_server.signatures.services import history_changes
+    from iki_spec.bundles import proof
 
     changes = [c.change() for c in history_changes(entity, state.get("history_seen", 0))]
     fields = shape(entity.type).fields()
@@ -247,7 +247,7 @@ def _after(state: dict[str, Any]) -> None:
     from iki_server.entities.history import FieldNames, history_changes
     from iki_server.entities.models import Entity, RevisionKind
     from iki_server.entities.values import shape
-    from iki_server.signatures import proof
+    from iki_spec.bundles import proof
 
     for sample in state.get("made", ()):
         entity = Entity.objects.filter(pk=sample["id"]).first()

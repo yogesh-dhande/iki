@@ -18,12 +18,12 @@ from django.core.management import CommandError, call_command
 from iki_cli import bundle as cli
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
-from iki_server.audit import reconcile
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, reading
+from iki_server.bundles import export
 from iki_server.entities import services
 from iki_server.entities.models import Entity
 from iki_server.org.models import Project, ProjectMembership, ProjectRole, Team
+from iki_spec.bundles import reading, reconcile
 
 pytestmark = pytest.mark.django_db
 
@@ -200,14 +200,14 @@ def test_a_copy_reconciles_with_a_bundle(
 
 
 def test_the_comparison_runs_without_django(tmp_path: Path) -> None:
-    """``iki bundle reconcile`` runs anywhere ``iki`` does."""
+    """``iki bundle reconcile`` runs anywhere ``iki`` does: without Django or the server."""
     found = subprocess.run(
         [
             sys.executable,
             "-I",
             "-c",
-            "import sys; import iki_server.audit.reconcile, iki_cli.bundle; "
-            "print(sorted(m for m in sys.modules if m.split('.')[0] == 'django'))",
+            "import sys; import iki_spec.bundles.reconcile, iki_cli.bundle; "
+            "print(sorted(m for m in sys.modules if m.split('.')[0] in ('django', 'iki_server')))",
         ],
         capture_output=True,
         text=True,
@@ -215,3 +215,13 @@ def test_the_comparison_runs_without_django(tmp_path: Path) -> None:
         cwd=tmp_path,
     )
     assert found.stdout.strip() == "[]"
+
+
+def test_the_offline_reader_reads_each_member_reconciling_needs() -> None:
+    """``iki bundle reconcile`` reads a bundle's audit events, and the lines they're about,
+    as the server's members declare them, without the server."""
+    from iki_server.bundles import members
+
+    needed = {*reconcile.ABOUT, *reconcile.ABOUT_SELECTION, "audit.ndjson"}
+    assert needed <= {*reading._LINES, *reading.OFFLINE}
+    assert {path: members.line_of(path) for path in reading.OFFLINE} == reading.OFFLINE

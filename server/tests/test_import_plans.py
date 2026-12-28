@@ -322,11 +322,12 @@ def test_app_lookup_after_bundle_inserts(
 ) -> None:
     from test_run_imports import stored
 
-    from iki_server.bundles import applying, reading
+    from iki_server.bundles import applying
     from iki_server.bundles.models import BundleImport, EntityPlan, ImportEntity
     from iki_server.entities import services
     from iki_server.entities.dashboards import APP
     from iki_server.files.models import Upload
+    from iki_spec.bundles import reading
 
     user = world.users["editor"]
     upload = Upload.objects.get(file_id=stored(world))

@@ -26,9 +26,9 @@ from asgiref.sync import iscoroutinefunction, markcoroutinefunction
 from django.db import models, transaction
 from django.http import HttpRequest, HttpResponseBase
 
-from iki_server.audit import reconcile
 from iki_server.audit.models import Agent, AuditEvent, Via
 from iki_server.org.models import Project, Team
+from iki_spec.bundles import reconcile
 
 logger = structlog.get_logger("iki.audit")
 

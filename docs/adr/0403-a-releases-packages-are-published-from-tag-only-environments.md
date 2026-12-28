@@ -1,6 +1,7 @@
 # 0403. A release's packages are published from tag-only environments, by jobs that build nothing
 
 - Status: Accepted
+- Amended by [0422](0422-the-sdks-and-cli-ship-with-the-api.md)
 - Date: 2026-12-25
 - Amends: [0191](0191-web-components-are-published-by-entry-point.md) (how
   the npm packages are published),

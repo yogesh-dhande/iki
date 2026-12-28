@@ -28,12 +28,13 @@ from typing import Any
 
 from django.db.models import Case, IntegerField, Value, When
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.models import EntityPlan
 from iki_server.core.postgresql import cursors
 from iki_server.entities import folders
 from iki_server.entities.models import Folder, FolderPlacement, ProjectLink
 from iki_server.org.models import Project
+from iki_spec.bundles import reading
 
 NAME = "folders"
 #: The member of the entities placed in the folders, a line each (ADR 0397).

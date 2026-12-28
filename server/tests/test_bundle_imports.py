@@ -203,7 +203,7 @@ def test_a_taken_hrid_is_renumbered_and_shared_values_are_conflicts(
 
 
 def registry_lines(path: Path) -> list[dict[str, Any]]:
-    from iki_server.bundles import reading
+    from iki_spec.bundles import reading
 
     return list(reading.read(path, {}, limit=1024**3).records("entities.ndjson"))
 
@@ -467,7 +467,8 @@ def test_imported_agent_identity_is_derived_from_its_fields(world: World, tmp_pa
 
     from iki_server.audit.log import AgentInfo
     from iki_server.audit.models import Agent
-    from iki_server.bundles import applying, reading
+    from iki_server.bundles import applying
+    from iki_spec.bundles import reading
 
     identity = AgentInfo(client_id="acme", client_name="Workbench")
     local = Agent.objects.create(key=identity.key(), **asdict(identity))
@@ -1388,7 +1389,7 @@ def test_runs_come_with_what_they_made_and_read(world: World, tmp_path: Path) ->
         return [made]  # what it read comes too
 
     path = bundle_of(world, tmp_path, elsewhere)
-    from iki_server.bundles import reading
+    from iki_spec.bundles import reading
 
     bundle = reading.read(path, {}, limit=1024**3)
     assert bundle.manifest["counts"]["entities"] == 2
@@ -1468,7 +1469,7 @@ def test_a_runs_files_come_with_it_and_still_list_it(world: World, tmp_path: Pat
         return [made]
 
     path = bundle_of(world, tmp_path, elsewhere)
-    from iki_server.bundles import reading
+    from iki_spec.bundles import reading
 
     bundle = reading.read(path, {}, limit=1024**3)
     (line,) = bundle.lines("runs.ndjson")
@@ -1605,7 +1606,7 @@ def test_a_run_that_parked_brings_each_attempts_output(world: World, tmp_path: P
 
 
 def reading_runs(path: Path) -> list[dict[str, Any]]:
-    from iki_server.bundles import reading
+    from iki_spec.bundles import reading
 
     return list(reading.read(path, {}, limit=1024**3).lines("runs.ndjson"))
 

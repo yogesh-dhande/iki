@@ -23,10 +23,11 @@ from django.db import connection
 from django.db.models import Q
 
 from iki_server.amounts.models import Amount, Movement
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import exact, ident, stamp
 from iki_server.bundles.models import EntityPlan
+from iki_spec.bundles import reading
 
 #: What a movement names besides its own record.
 _NAMES = ("counterpart", "used_in", "source")

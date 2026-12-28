@@ -20,10 +20,10 @@ from typing import Any
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
-from iki_server.bundles import keys
 from iki_server.bundles.members import audit
 from iki_server.bundles.models import BundleImport, ImportedEvent, ImportState
 from iki_server.core.postgresql import cursors
+from iki_spec.bundles import keys
 
 
 class Command(BaseCommand):

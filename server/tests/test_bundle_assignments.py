@@ -19,9 +19,9 @@ from test_review_assignments import assign, inbox, routes
 from test_signatures import signed
 
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import reading
 from iki_server.notifications.models import Notification
 from iki_server.reviews.models import Assignment
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]

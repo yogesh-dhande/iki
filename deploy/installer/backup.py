@@ -978,7 +978,7 @@ class Backups(install.ClusterTools):
         names = (
             "install.py", "preflight.py", "systemd.py", "apt-lock.sh", "backup.py", "backup_pod.py",
             "upgrade.py", "change_settings.py", "release.json", "dependencies.json",
-            "iki-release-manifest.json",
+            preflight.RELEASE_MANIFEST, preflight.RELEASE_PROOF,
         )  # fmt: skip
         if self.copy.exists():
             shutil.rmtree(self.copy)
@@ -1385,6 +1385,19 @@ class Backups(install.ClusterTools):
                 directory / "objects.jsonl",
                 "".join(json.dumps(r, sort_keys=True) + "\n" for r in objects).encode(),
             )
+            # The signed manifest and bundle of the release that took the point, so a point
+            # read back years later still proves which release wrote it.
+            kept = self.paths.release_proof(self.release["tag"])
+            for name in (preflight.RELEASE_MANIFEST, preflight.RELEASE_PROOF):
+                try:
+                    payload = (kept / name).read_bytes()
+                except OSError:
+                    raise InstallError(
+                        f"{kept} is missing {name}, the proof of the release this machine runs. "
+                        f"Copy it there from Iki {self.release['tag']}'s verified installer "
+                        "archive."
+                    ) from None
+                install.write_private(directory / name, payload)
             install.write_private(
                 directory / "installation.json",
                 json.dumps(

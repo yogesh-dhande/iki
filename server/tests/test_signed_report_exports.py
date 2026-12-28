@@ -17,8 +17,9 @@ from iki_server.audit.models import AuditEvent
 from iki_server.entities import services
 from iki_server.entities.models import Entity
 from iki_server.org.models import Project, ProjectRole
-from iki_server.signatures import proof, signing_keys
+from iki_server.signatures import signing_keys
 from iki_server.signatures.models import Signature
+from iki_spec.bundles import proof
 
 __all__ = ["database"]
 

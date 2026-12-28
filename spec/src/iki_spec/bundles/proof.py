@@ -32,9 +32,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from iki_server.bundles import keys
 from iki_spec.action_helper.iki_action import NotCanonical as NotCanonical
 from iki_spec.action_helper.iki_action import canonical as canonical
+from iki_spec.bundles import keys
 from iki_spec.model import SIGNATURE_MEANINGS, path_field
 
 #: The format of what a signature signs.

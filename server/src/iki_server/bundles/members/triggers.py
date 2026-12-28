@@ -39,7 +39,7 @@ from django.db.models import QuerySet
 from django.utils import timezone
 
 from iki_server.audit import log as audit
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _ledgers, _setup
 from iki_server.core.postgresql import cursors
 from iki_server.entities import registry
@@ -54,6 +54,7 @@ from iki_server.runs.models import (
     ProjectTrigger,
     TriggerFiring,
 )
+from iki_spec.bundles import reading
 
 NAME = "triggers"
 #: The member of the triggers' firings, a line each (ADR 0397).

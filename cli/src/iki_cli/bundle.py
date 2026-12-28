@@ -20,7 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
 
-from iki_cli import server_tools, transfer
+from iki_cli import transfer
+from iki_spec.bundles import offline, reading, reconcile
 
 #: The most a bundle may come to, uncompressed, when it's checked here.
 LIMIT = 1024**4
@@ -310,10 +311,6 @@ def run_verify(
 ) -> int:
     out = out if out is not None else sys.stdout
     err = err if err is not None else sys.stderr
-    if not server_tools.available(err):
-        return 1
-    from iki_server.bundles import reading
-    from iki_server.signatures import offline
 
     trusts = _pairs(args.trust, key_first=False)
     keys = _pairs(args.key, key_first=True)
@@ -338,11 +335,6 @@ def run_reconcile(
 ) -> int:
     out = out if out is not None else sys.stdout
     err = err if err is not None else sys.stderr
-    if not server_tools.available(err):
-        return 1
-    from iki_server.audit import reconcile
-    from iki_server.bundles import reading
-
     trusts = _pairs(args.trust, key_first=False)
     if trusts is None:
         print("iki: give --trust as DEPLOYMENT=ed25519:KEY.", file=err)

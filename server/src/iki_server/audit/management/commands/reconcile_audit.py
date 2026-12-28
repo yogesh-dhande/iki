@@ -22,10 +22,10 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import connection
 
-from iki_server.audit import reconcile
 from iki_server.audit.models import AuditEvent
 from iki_server.core.postgresql import cursors
 from iki_server.core.snapshots import snapshot
+from iki_spec.bundles import reconcile
 
 #: How many events are read at a time.
 BATCH = 2000

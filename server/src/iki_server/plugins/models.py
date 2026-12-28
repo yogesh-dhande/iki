@@ -221,7 +221,7 @@ class HistoryChange(models.Model):
 
     def signed(self) -> bytes:
         """What its signature signs: canonical JSON (RFC 8785) of it, its ID included."""
-        from iki_server.signatures import proof
+        from iki_spec.bundles import proof
 
         return proof.canonical_bytes(
             {

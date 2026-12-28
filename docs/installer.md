@@ -61,7 +61,8 @@ When copying the archive to the target machine, carry the checksum alongside
 it over a trusted channel. Use the attestation to establish who built the
 archive. Use the checksum to verify the copy against the verified download.
 The archive includes the exact Iki chart, the release manifest with the server
-image digest and migration anchor, and the k3s version and binary hashes.
+image digest and migration anchor, the Sigstore bundle that signs the
+manifest, and the k3s version and binary hashes.
 See the [release evidence](supply-chain.md).
 
 ## Check the machine and see the plan
@@ -424,6 +425,43 @@ that has since been changed by someone else.
 To move to a later release, see [Upgrade Iki](#upgrade-iki). Managed laptop
 guests and moving work follow the design in
 [ADR 0360](adr/0360-a-signed-installer-runs-iki-on-one-machine.md).
+
+### Prove which release it runs
+
+The archive carries the signed release manifest and the Sigstore bundle the
+release signed it with. The manifest names the release's commit and the
+digests of the images the installer runs. The install and every upgrade
+refuse a package whose bundle doesn't sign its manifest. The installation
+keeps both files, exactly as published, for every release it has run or
+tried to upgrade to, in `/var/lib/iki-installer/releases/<tag>/`.
+`install.py status` names the folder for the release it runs, and every
+recovery point holds the pair for the release that took it.
+
+Checking the signature needs no network and nothing from Iki's servers, so
+it still works years later on a machine that's offline. You need
+[cosign](https://github.com/sigstore/cosign) 3.1 or later and Sigstore's
+trusted root, `trusted_root.json`. Sigstore keeps every root it has used.
+`cosign initialize`, run once on a computer with a network, saves the
+current root as
+`~/.sigstore/root/tuf-repo-cdn.sigstore.dev/targets/trusted_root.json`.
+Keep a copy with your release records.
+
+```bash
+OWNER=yogesh-dhande
+TAG=v0.1.0 # The release the installation ran.
+KEPT=/var/lib/iki-installer/releases/$TAG
+cosign verify-blob "$KEPT/iki-release-manifest.json" \
+  --bundle "$KEPT/iki-release-manifest.json.sigstore.json" \
+  --trusted-root trusted_root.json \
+  --certificate-identity "https://github.com/$OWNER/iki/.github/workflows/release.yml@refs/tags/$TAG" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+`Verified OK` means Iki's release workflow signed this manifest at that tag.
+The transparency log entry inside the bundle shows when. The `iki-worker`
+binary of any release makes the same check offline, with the Sigstore root
+it was built with:
+`iki-worker verify "$KEPT/iki-release-manifest.json" "$KEPT/iki-release-manifest.json.sigstore.json" --version "${TAG#v}"`.
 
 ## Try Iki on your own machine
 
@@ -873,7 +911,11 @@ names the old ones. To match them, run `restic snapshots --json` on your
 repository: `original` is the old ID and `id` is the new one.
 
 Each point names its database dump (a PostgreSQL custom-format dump, which
-`pg_restore` reads) and the file archives that hold its files' versions.
+`pg_restore` reads) and the file archives that hold its files' versions. The
+point also holds the signed manifest and Sigstore bundle of the release that
+took it, as `iki-release-manifest.json` and
+`iki-release-manifest.json.sigstore.json`, which check as in
+[Prove which release it runs](#prove-which-release-it-runs).
 Restoring an installation on another machine from them comes with moving
 work, in a later release of the installer.
 
@@ -1089,8 +1131,9 @@ while k3s restarts if the release upgrades it. Choose a quiet time.
 Before anything changes, the installer checks the package: its chart and
 release manifest match its release, the manifest lists Iki's LTS lines, the
 first-party server and worker images and their plugin lock are the ones the
-signed manifest names, the image comes from the same publisher as the
-installed one, and the release is later than the installed one. Then each step says what it's
+signed manifest names, the package's Sigstore bundle signs that manifest,
+the image comes from the same publisher as the installed one, and the
+release is later than the installed one. Then each step says what it's
 doing, how long it usually takes, and how long it took:
 
 1. **Check that Iki can move to the release in one step** (about 2 minutes).

@@ -30,13 +30,13 @@ from typing import Any
 
 from django.db.models import Exists, OuterRef, Q, QuerySet
 
-from iki_server.audit import reconcile
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.models import ImportedEvent
 from iki_server.core.postgresql import cursors
 from iki_server.entities import folders
 from iki_server.storage.models import Reconciliation
+from iki_spec.bundles import reading, reconcile
 
 NAME = "audit"
 PATH = f"{NAME}.ndjson"

@@ -4,6 +4,11 @@ Work with [Iki](https://ikisci.org) from notebooks and scripts: search and read
 entities, change them on the record, run actions and wait for them, and turn
 what you find into pandas DataFrames.
 
+The SDK version matches the Iki release in `info.version` at
+`/api/v1/openapi.json`. It works with that server and later releases
+through the end of the first LTS line that includes a deprecation of
+an interface you use.
+
 ```sh
 pip install 'ikisci[pandas]'    # or just ikisci, without DataFrames
 ```

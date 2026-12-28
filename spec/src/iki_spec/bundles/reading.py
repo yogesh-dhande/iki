@@ -20,13 +20,13 @@ import json
 import re
 import tarfile
 import zlib
-from collections.abc import Collection, Generator, Iterator, Mapping
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, cast
 
-from iki_server.bundles import keys, members
 from iki_spec import schemas
+from iki_spec.bundles import keys
 
 #: The bundle format this reader reads, and its writer writes (ADR 0397).
 FORMAT = "bundle/v2"
@@ -59,6 +59,19 @@ _LINES = {
     "signatures.ndjson": "signature",
     "inspection.ndjson": "inspectionCopy",
     CONTENTS: "content",
+}
+
+
+#: The importing server supplies its optional members' line schemas on startup.
+#: Offline verification needs only the standard members above.
+optional_line: Callable[[str], str | None] | None = None
+
+#: The optional members an offline reader reads too, with their lines' ``$def``: those
+#: ``iki bundle reconcile`` needs (ADR 0423), as the server's members declare them.
+OFFLINE = {
+    "audit.ndjson": "auditEvent",
+    "folders.ndjson": "folder",
+    "reconciliations.ndjson": "reconciliation",
 }
 
 
@@ -104,13 +117,17 @@ class Bundle:
 
     def lines(self, member: str) -> Generator[dict[str, Any]]:
         """Each line of an NDJSON member, checked against its schema: one of the members every
-        bundle has, or an optional one (:mod:`.members`). A bundle without it has none."""
+        bundle has, or an optional one (ADR 0378). A bundle without it has none."""
         for _, row in self.texts(member):
             yield row
 
     def texts(self, member: str) -> Iterator[tuple[bytes, dict[str, Any]]]:
         """:meth:`lines`, each with its bytes as they are in the archive, line end included."""
-        optional = members.line_of(member) if member not in _LINES else None
+        optional = (
+            (optional_line(member) if optional_line else None) or OFFLINE.get(member)
+            if member not in _LINES
+            else None
+        )
         part = _LINES.get(member) or optional
         if part is None:
             raise KeyError(member)

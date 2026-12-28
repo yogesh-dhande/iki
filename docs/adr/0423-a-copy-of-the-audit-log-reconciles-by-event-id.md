@@ -62,7 +62,10 @@ long the log.
   have committed after the read, so it counts as later, not missing.
 
 `iki bundle reconcile BUNDLE COPY` reconciles a bundle offline, with no
-Django or database. It reconciles the events the source recorded. Events a
+server, Django or database, on every Python the CLI supports. The canonical
+form, the digest and the comparison live in iki-spec beside the offline
+bundle reader, and the server and the CLI both use them, so there is one
+implementation. It reconciles the events the source recorded. Events a
 bundle carries from another deployment reconcile against that deployment's
 copy. `iki-server reconcile_audit COPY` reconciles the database, for the
 events that occurred in the copy's window or from `--from` to `--to`, and

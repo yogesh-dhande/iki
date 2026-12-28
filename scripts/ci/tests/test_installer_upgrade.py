@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 import yaml
 from deploy.installer import backup, install, preflight, upgrade
+from fake_sigstore import sign_release
 
 INSTALLER = Path(install.__file__).resolve().parent
 CHART = INSTALLER.parent / "helm" / "iki"
@@ -98,6 +99,7 @@ def candidate_package(tmp_path: Path, tag: str = "v0.5.0", **manifest: Any) -> P
         "lts_lines": ["0.4"],
     } | manifest
     (directory / "iki-release-manifest.json").write_text(json.dumps(found))
+    sign_release(directory / "iki-release-manifest.json")
     return directory
 
 
@@ -125,6 +127,10 @@ def installation(tmp_path: Path, *extra: str, backups: bool = True) -> install.P
     paths = install.Paths(tmp_path / "root")
     paths.data(settings).mkdir(parents=True, exist_ok=True)
     state.save(paths.state)
+    # The proof of the release it runs, as the install kept it.
+    proof = preflight.read_release_proof(candidate_package(tmp_path / "installed", SOURCE["tag"]))
+    assert proof is not None
+    install.keep_release_proof(paths, SOURCE["tag"], proof)
     return paths
 
 
@@ -502,6 +508,22 @@ def test_a_package_whose_chart_or_manifest_doesnt_match_its_release_is_refused(
     manifest["first_party"]["worker_image_digest"] = "sha256:" + "d" * 64
     (machine.package / "iki-release-manifest.json").write_text(json.dumps(manifest))
     refused(machine, "release manifest doesn't match")
+
+
+@pytest.mark.parametrize("bundle", ["missing", "another manifest's"])
+def test_a_package_without_the_bundle_that_signs_its_manifest_is_refused(
+    machine: Machine, bundle: str
+) -> None:
+    proof = machine.package / preflight.RELEASE_PROOF
+    if bundle == "missing":
+        proof.unlink()
+    else:
+        other = candidate_package(
+            machine.package.parent.parent / "other", "v0.5.0", commit="6" * 40
+        )
+        proof.write_bytes((other / preflight.RELEASE_PROOF).read_bytes())
+    refused(machine, "without the Sigstore bundle that signs it")
+    assert not machine.paths.release_proof("v0.5.0").exists()
 
 
 @pytest.mark.parametrize("lines", [None, "0.4", [4], ["v0.4"]])
@@ -891,6 +913,15 @@ def test_an_upgrade_pauses_iki_proves_its_point_then_migrates_from_it(machine: M
     state = machine.state()
     assert state.plan["release"]["tag"] == "v0.5.0" and state.upgrade is None
     assert state.steps["iki"]["server_image"] == CANDIDATE_IMAGE
+    # The installation keeps each release's signed manifest and bundle, as published.
+    for tag in ("v0.4.2", "v0.5.0"):
+        assert (machine.paths.release_proof(tag) / preflight.RELEASE_PROOF).is_file()
+    kept = machine.paths.release_proof("v0.5.0")
+    for name in (preflight.RELEASE_MANIFEST, preflight.RELEASE_PROOF):
+        assert (kept / name).read_bytes() == (machine.package / name).read_bytes()
+    assert state.steps["iki"]["manifest_proof_sha256"] == install.sha256_file(
+        kept / preflight.RELEASE_PROOF
+    )
     [run] = state.upgrades
     assert (run["source"], run["candidate"], run["result"]) == ("v0.4.2", "v0.5.0", "upgraded")
     receipt = json.loads(Path(run["receipt"]["path"]).read_bytes())

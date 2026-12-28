@@ -31,8 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TextIO
 
-from iki_server.bundles import spool
-from iki_server.signatures import proof
+from iki_spec.bundles import proof, spool
 
 #: What each discrepancy is called, in the order a report lists them.
 KINDS = ("changed", "missing", "not_in_copy")
@@ -216,7 +215,7 @@ def compare(
 
 
 #: The members whose lines' IDs a bundle's audit events are about: every bundle's, and a
-#: selection's folders and counts besides, as ``bundles.members.audit`` picks them.
+#: selection's folders and counts besides, as the server's audit member picks them.
 ABOUT = ("entities.ndjson", "entries.ndjson", "runs.ndjson")
 ABOUT_SELECTION = ("folders.ndjson", "reconciliations.ndjson")
 

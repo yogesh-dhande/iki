@@ -18,7 +18,7 @@ from iki_server.entities.values import RowProblems
 from iki_server.files.models import UploadState
 from iki_server.runs.models import RunArtifact
 from iki_server.runs.services import visible_runs
-from iki_server.signatures.proof import canonical_bytes
+from iki_spec.bundles.proof import canonical_bytes
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import User

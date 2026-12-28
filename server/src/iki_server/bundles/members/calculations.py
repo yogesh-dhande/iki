@@ -18,10 +18,11 @@ from typing import Any
 
 from django.db import IntegrityError, transaction
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _setup
 from iki_server.runs import calculations
 from iki_server.runs.models import ProjectCalculation
+from iki_spec.bundles import reading
 
 NAME = "calculations"
 _FIELDS = ("enabled", "revision", "reason")

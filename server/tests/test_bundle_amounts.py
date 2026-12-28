@@ -22,12 +22,13 @@ from iki_server.amounts import services as amounts
 from iki_server.amounts.models import Amount, LowStockAlert, Movement
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.core import identity
 from iki_server.entities import services
 from iki_server.entities.models import Entity
 from iki_server.graph.models import Edge
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]

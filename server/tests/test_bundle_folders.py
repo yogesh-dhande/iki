@@ -13,10 +13,11 @@ from test_bundle_history import plasmid
 from test_bundle_imports import SOURCE, applied, bundle_of, made_at, upload, world
 from test_bundle_notebooks import CELLS, batch
 
-from iki_server.bundles import export, reading
+from iki_server.bundles import export
 from iki_server.bundles.models import BundleImport
 from iki_server.entities import folders
 from iki_server.entities.models import Entity, Folder
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]
