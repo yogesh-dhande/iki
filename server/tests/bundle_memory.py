@@ -30,7 +30,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from org_world import World, build_world
 from psycopg import sql
 
-from iki_server.bundles import export, imports, reading
+from iki_server.bundles import export, imports
 from iki_server.entities import services
 from iki_server.entities.models import Entity, Folder, FolderPlacement, ProjectLink
 from iki_server.org.models import (
@@ -42,7 +42,7 @@ from iki_server.org.models import (
 )
 from iki_server.runs.models import ProjectTrigger, TriggerFiring
 from iki_server.samples import performance
-from iki_server.signatures import offline
+from iki_spec.bundles import offline, reading
 
 TUBE = "acme/protein.Tube"
 #: The test deployment's bundle signing key, which it trusts its own bundles by.

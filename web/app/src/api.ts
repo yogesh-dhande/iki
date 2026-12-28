@@ -50,6 +50,7 @@ function csrfToken(): string | undefined {
 export const iki: IkiClient = createIkiClient({
   baseUrl: window.location.origin,
   csrfToken,
+  retry: false, // PageQueryClient schedules retries and restarts interrupted page reads.
   // Page data uses GET or HEAD, and stops when the page goes away (page-reads.ts). A query
   // that sends JSON selects fetchPageRead too. A write goes straight to the browser, so a
   // save in flight finishes after the page has gone, as does an independent operation such

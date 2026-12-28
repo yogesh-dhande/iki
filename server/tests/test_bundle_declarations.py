@@ -13,8 +13,8 @@ from first_party_dependencies import FIRST_PARTY, PLUGINS
 from iki_server.bundles import declarations
 from iki_server.bundles.imports import _Planner
 from iki_server.entities import registry
-from iki_server.signatures import proof
 from iki_spec import schemas
+from iki_spec.bundles import proof
 from iki_spec.model import EntityType, quantity_units
 from iki_spec.validate import load_plugin
 

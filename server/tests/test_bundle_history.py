@@ -20,7 +20,7 @@ from test_signatures import provider
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, members, reading
+from iki_server.bundles import export, members
 from iki_server.bundles.models import BundleImport, ImportedEvent
 from iki_server.entities import comments, services
 from iki_server.entities.models import (
@@ -31,6 +31,7 @@ from iki_server.entities.models import (
     Revision,
 )
 from iki_server.org.models import ProjectRole
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]

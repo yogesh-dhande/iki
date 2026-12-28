@@ -23,7 +23,7 @@ from test_signatures import provider
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, reading
+from iki_server.bundles import export
 from iki_server.entities import request_lines, requests, services, states
 from iki_server.entities.models import (
     Entity,
@@ -41,6 +41,7 @@ from iki_server.org.models import LabRoleGrant, Project, ProjectMembership, Proj
 from iki_server.runs.models import TriggerFiring
 from iki_server.storage import receipts
 from iki_server.storage.models import ObservationEvent, Receipt, ReceiptLine
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 

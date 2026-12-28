@@ -14,8 +14,8 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from iki_server.bundles import spool
-from iki_server.bundles.reading import BundleError
+from iki_spec.bundles import spool
+from iki_spec.bundles.reading import BundleError
 
 NOTEBOOK = "iki/core.NotebookEntry"
 LINKS = ("amends", "amended_by", "pending", "current")

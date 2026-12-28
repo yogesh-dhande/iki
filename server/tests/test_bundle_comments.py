@@ -27,7 +27,7 @@ from test_bundle_imports import SOURCE, applied, bundle_of, run_tasks, upload, w
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.models import BundleImport
 from iki_server.entities import comments, services
 from iki_server.entities.models import (
@@ -38,6 +38,7 @@ from iki_server.entities.models import (
     Revision,
 )
 from iki_server.notifications.models import Notification
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]

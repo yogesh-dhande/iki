@@ -239,6 +239,18 @@ feature's tests.
 
 ## Before tagging a release
 
+Update the release versions in the Python projects and their exact Iki
+dependency pins together. Run `uv lock` and `make client` to record the
+release contract. Use `make test-release-packages` to pack the SDKs, CLI
+and engine locally. It needs Docker and the tools from `make setup`. It
+checks the archived files and runs fresh installs without uploading them.
+
+The `npm`, `pypi` and `crates-io` environments each require a single
+deployment rule allowing tags matching `v*`. Register each project for
+trusted publishing from this repository's `release.yml` and its own
+registry's environment (ADR 0422). A manual run exercises the build
+without publishing, even when run at a tag.
+
 Refresh the [EKS support calendar](deploy/aws/modules/cluster/eks-standard-support.json)
 from the [AWS release calendar](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html#kubernetes-release-calendar).
 Check that the AWS examples and tests still use versions in standard support.

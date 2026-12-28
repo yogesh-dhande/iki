@@ -16,16 +16,17 @@ from test_bundle_imports import SOURCE, applied, bundle_of, entities_of, upload
 from test_bundle_imports import world as world  # a fixture
 
 from iki_server.accounts.models import User
-from iki_server.bundles import export, reading
+from iki_server.bundles import export
 from iki_server.core.ids import uuid7
 from iki_server.entities import entries, services
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid, shape
 from iki_server.org import registries
 from iki_server.org.models import Project, ProjectMembership, ProjectRole, RegistryRole
-from iki_server.signatures import proof, signing_keys
 from iki_server.signatures import services as signature_services
+from iki_server.signatures import signing_keys
 from iki_server.signatures.models import Signature
+from iki_spec.bundles import proof, reading
 
 pytestmark = pytest.mark.django_db
 

@@ -37,7 +37,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
-from iki_server.bundles import amendments, entry_history, keys, members, reading, spool, waiting
+from iki_server.bundles import members, waiting
 from iki_server.bundles import people as bundle_people
 from iki_server.bundles.models import (
     BundleImport,
@@ -67,6 +67,7 @@ from iki_server.runs.models import ActionRun
 from iki_server.storage.codes import RESERVED_VENDOR_MESSAGE
 from iki_server.tasks import task
 from iki_spec import titles
+from iki_spec.bundles import amendments, entry_history, keys, reading, spool
 from iki_spec.model import LIST_CODE, EntityType, Field, quantity_units
 
 logger = structlog.get_logger("iki.bundles")

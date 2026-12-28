@@ -14,10 +14,11 @@ from typing import Any
 
 from django.db import IntegrityError, transaction
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _ledgers, _setup
 from iki_server.bundles.models import EntityPlan
 from iki_server.entities.models import ProjectDashboard, ProjectLink
+from iki_spec.bundles import reading
 
 NAME = "dashboard"
 #: The one decision: the project has one dashboard.

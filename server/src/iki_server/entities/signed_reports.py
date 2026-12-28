@@ -13,8 +13,9 @@ from iki_server.entities import access
 from iki_server.entities.history import FieldNames
 from iki_server.entities.models import Entity, Revision
 from iki_server.entities.services import values_at
-from iki_server.signatures import proof, services, signing_keys
+from iki_server.signatures import services, signing_keys
 from iki_server.signatures.models import Signature
+from iki_spec.bundles import proof
 from iki_spec.model import ReportExport
 
 FORMAT = "iki/signed-report/v1"

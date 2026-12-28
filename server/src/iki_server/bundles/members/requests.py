@@ -57,7 +57,7 @@ from django.db.models import Q
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import Agent
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members._ledgers import ident, stamp
 from iki_server.bundles.models import EntityPlan, ImportEntity
 from iki_server.core.postgresql import cursors
@@ -74,6 +74,7 @@ from iki_server.entities.models import (
 )
 from iki_server.org.models import Project
 from iki_server.storage.models import ObservationEvent, Receipt, ReceiptLine
+from iki_spec.bundles import reading
 
 REQUESTS = "requests"
 INTAKES = "intakes"

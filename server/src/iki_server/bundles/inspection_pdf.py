@@ -29,8 +29,8 @@ from iki_server.bundles.inspection_evidence import checked_image
 from iki_server.entities import notebook_references, registry
 from iki_server.entities.models import RevisionKind
 from iki_server.reviews import pins
-from iki_server.signatures import proof
 from iki_spec import titles
+from iki_spec.bundles import proof
 
 if TYPE_CHECKING:
     from iki_server.bundles.inspection_evidence import Evidence, Record

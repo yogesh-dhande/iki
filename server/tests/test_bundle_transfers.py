@@ -30,7 +30,7 @@ from test_bundle_imports import (
 )
 from test_registries import registrar
 
-from iki_server.bundles import export, reading
+from iki_server.bundles import export
 from iki_server.bundles.models import ImportedEvent
 from iki_server.entities import comments, entries, services
 from iki_server.entities.history import FieldNames
@@ -41,6 +41,7 @@ from iki_server.org.services import Refused
 from iki_server.plugins.models import HistoryChange
 from iki_server.runs import services as runs
 from iki_server.runs.models import ActionRun, RunInput
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 

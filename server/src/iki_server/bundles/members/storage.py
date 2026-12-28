@@ -25,7 +25,7 @@ from typing import Any
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import ident, stamp
 from iki_server.bundles.models import EntityPlan
@@ -33,6 +33,7 @@ from iki_server.entities.models import Entity
 from iki_server.storage import services
 from iki_server.storage.grids import Shape
 from iki_server.storage.models import Container, Event, Place
+from iki_spec.bundles import reading
 
 #: A position: its container, row and column.
 type _Position = tuple[str, int, int]

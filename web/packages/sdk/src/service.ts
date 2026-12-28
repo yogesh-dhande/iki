@@ -1,6 +1,6 @@
 import type { ClientOptions } from "./index.js";
 
-interface Grant {
+export interface Grant {
   bearer: string;
   renewAt: number;
 }
@@ -109,19 +109,12 @@ export function serviceAccount(options: ClientOptions) {
     return pending;
   }
 
-  async function send(request: Request) {
+  function authorize(request: Request, rejected?: Grant) {
     if (new URL(request.url).origin !== issuer) {
       throw new Error("Client credentials can only be used at their issuer.");
     }
-    const first = await grant();
-    request.headers.set("Authorization", first.bearer);
-    // Fetch consumes the body. Keep the same bytes and submission key for one renewal.
-    const response = await transport(request.clone());
-    if (response.status !== 401) return response;
-    await response.body?.cancel();
-    request.headers.set("Authorization", (await grant(first)).bearer);
-    return transport(request);
+    return grant(rejected);
   }
 
-  return { issuer, send, transport };
+  return { issuer, authorize };
 }

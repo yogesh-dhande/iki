@@ -35,7 +35,7 @@ from test_notebook_entries import draft_path, make, response, save
 
 from iki_server.amounts import services as amounts
 from iki_server.audit import log as audit
-from iki_server.bundles import export, reading
+from iki_server.bundles import export
 from iki_server.entities import hrids, notebook_steps, services
 from iki_server.entities.models import (
     Entity,
@@ -47,6 +47,7 @@ from iki_server.files.models import File
 from iki_server.org.models import Project, ProjectRole
 from iki_server.runs import catalog
 from iki_server.runs.models import HRID_SEQUENCE, ActionRun
+from iki_spec.bundles import reading
 from iki_spec.model import action_to_dict
 
 pytestmark = pytest.mark.django_db

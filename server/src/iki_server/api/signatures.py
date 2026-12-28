@@ -33,8 +33,9 @@ from iki_server.entities.consistency import CurrentCheck, check_current
 from iki_server.entities.models import Entity
 from iki_server.entities.values import Invalid
 from iki_server.org.permissions import Action
-from iki_server.signatures import proof, services, signing_keys
+from iki_server.signatures import services, signing_keys
 from iki_server.signatures.models import Certification, Signature, Signing
+from iki_spec.bundles import proof
 
 router = Router(tags=["signatures"])
 

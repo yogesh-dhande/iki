@@ -1352,6 +1352,7 @@ dependencies = [
     { name = "iki-server", marker = "python_full_version >= '3.14'" },
     { name = "iki-spec" },
     { name = "ikisci" },
+    { name = "psycopg", extra = ["binary"], marker = "python_full_version >= '3.14'" },
 ]
 
 [package.metadata]
@@ -1360,6 +1361,7 @@ requires-dist = [
     { name = "iki-server", marker = "python_full_version >= '3.14'", editable = "server" },
     { name = "iki-spec", editable = "spec" },
     { name = "ikisci", editable = "sdk/python" },
+    { name = "psycopg", extras = ["binary"], marker = "python_full_version >= '3.14'", specifier = ">=3.3.10" },
 ]
 
 [[package]]
@@ -1466,6 +1468,7 @@ name = "iki-spec"
 version = "0.1.0.dev0"
 source = { editable = "spec" }
 dependencies = [
+    { name = "cryptography" },
     { name = "jsonschema" },
     { name = "pyyaml" },
     { name = "sqlparse" },
@@ -1474,6 +1477,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=50.0.2" },
     { name = "jsonschema", specifier = ">=4.25.1" },
     { name = "pyyaml", specifier = ">=6.0.4" },
     { name = "sqlparse", specifier = ">=0.6.1" },
