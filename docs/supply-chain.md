@@ -175,6 +175,11 @@ attestation before extraction. Check the source repository, exact release
 workflow, and selected tag. See [Verify the installer](installer.md#verify-the-archive)
 for the commands and the read-only server preflight.
 
+The archive carries the release manifest with the Sigstore bundle that signs
+it, and the installation keeps both for every release it runs, so it can
+prove offline, years later, which release ran
+([Prove which release it runs](installer.md#prove-which-release-it-runs)).
+
 ### OpenTofu modules and the server migration anchor
 
 Download the manifest and its Sigstore bundle for the tag you plan to deploy.

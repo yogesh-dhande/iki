@@ -131,6 +131,10 @@ Path(path).write_text(json.dumps({
     "lts_lines": [row["release"] for row in anchors if row["lts"]],
 }))
 PY
+  # Signed as the release signs it, by a Sigstore of the drill's own: the package carries
+  # the bundle beside the manifest, and the installation keeps both.
+  uv run --frozen python -I scripts/ci/fake_sigstore.py "$out/manifest-$1.json" \
+    "https://github.com/$owner/iki/.github/workflows/release.yml@refs/tags/v$1"
   python3 -IB scripts/ci/package_installer.py --chart "$out/iki-$1.tgz" \
     --manifest "$out/manifest-$1.json" --output "$out" --repo "$owner/iki" \
     --tag "v$1" --commit "$2"

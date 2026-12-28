@@ -1,7 +1,8 @@
 # 0344. Deployment migrations start from a verified recovery point
 
 - Status: Accepted (amended 2026-12-06: Iki's own commands roll back to the recorded point;
-  amended 2026-12-07: a migration run that changes nothing needs no recovery point)
+  amended 2026-12-07: a migration run that changes nothing needs no recovery point;
+  amended 2026-12-27: a backup taken under one release restores onto the next)
 - Date: 2026-12-02
 - Refines: [0034](0034-deployment-lockfile-and-plugin-builds.md),
   [0099](0099-restores-are-checked-and-tested-automatically.md) and
@@ -130,6 +131,26 @@ and no data the migrate Job writes; re-encryption is its own command. A restored
 deployment after losing its source runs under its own deployment key versions (ADR 0375),
 so counting them would refuse the very run this exists for. They're recorded in the
 event, so a rotation stays visible in the audit history.
+
+## Amendment of 2026-12-27 — a backup taken under one release restores onto the next
+
+A backup is read by the release that took it or by the next one, through one upgrade
+hop ([ADR 0350](0350-deployment-preflight-checks-one-upgrade-hop.md)): it is restored as
+the deployment's database, as the runbook restores one, and the next release's migration
+Job upgrades it from the point's verified evidence, with no override. The evidence names
+the source database by its endpoint and name, which a restored instance takes over, and a
+restored copy holds no migration attempt after its marker. A later release is reached one
+hop at a time.
+
+The release exercise proves the hop on every run. While the deployment is fenced for the
+rollback, it restores the verified point's backup with the cluster's own pinned PostgreSQL
+(`pg_restore` of the `pg_dump` custom-format dump) as the deployment's database and runs
+1.1.0's migration Job on it with the point's evidence. With 1.1.0's image it then reads
+back what 1.0.0 recorded: the deploy record names the point and both builds, every stock's
+values and certificate digest match what the scientist entered, the 1.1.0 migration has
+filled each one's new field, the volume versions and the audit history up to the point
+are unchanged, and `check_restore --external --hashes` reads every file's bytes. Then the
+failed attempt's database comes back, and the rollback goes on as before.
 
 ## Consequences
 

@@ -1,6 +1,6 @@
 # 0400. A one-machine installation runs every first-party plugin
 
-- Status: Accepted (a backend run on one machine runs on the installation's own worker, amended by [0402](0402-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md))
+- Status: Accepted (a backend run on one machine runs on the installation's own worker, amended by [0402](0402-a-one-machine-installation-runs-backend-actions-on-its-own-worker.md); the installation keeps its signed manifest and bundle, amended by [0424](0424-an-installation-keeps-the-proof-of-each-release-it-runs.md))
 - Date: 2026-12-25
 - Amends: [0357](0357-stock-deployments-record-an-explicit-empty-plugin-lock.md)
   (the installer runs a first-party image, not a stock one),
