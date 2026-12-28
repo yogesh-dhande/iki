@@ -4,6 +4,7 @@ import hashlib
 import inspect
 import io
 import json
+import runpy
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
@@ -1680,6 +1681,39 @@ def test_signatures_are_read_and_checked_never_given(fake: FakeIki, client: Clie
     fake.on("GET", f"/api/v1/signatures/{signature}/verification", {"valid": True, "checks": []})
     assert client.signatures.verify(signature)["valid"] is True
     assert not [name for name in dir(client.signatures) if name.startswith("sign")]
+
+
+def test_signature_example_in_the_readme(
+    fake: FakeIki,
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(iki, "_default", client)
+    fake.on(
+        "GET",
+        "/api/v1/entities/SAM-000012/signatures",
+        {
+            "current": None,
+            "missing": ["Revision 2 lacks its signature."],
+            "signatures": [{"manifestation": "Approved", "verification": {"valid": True}}],
+        },
+    )
+    readme = (Path(__file__).parents[1] / "README.md").read_text()
+    example = next(
+        block.split("```", 1)[0]
+        for block in readme.split("```python\n")[1:]
+        if "iki.signatures.list(" in block.split("```", 1)[0]
+    )
+    script = tmp_path / "signatures.py"
+    script.write_text(example)
+    runpy.run_path(str(script))
+    assert capsys.readouterr().out.splitlines() == [
+        "Revision 2 lacks its signature.",
+        "Approved True",
+    ]
+    assert dict(fake.requests[-1].url.params) == {"verify": "true"}
 
 
 def test_team_membership_preview_and_writes(fake: FakeIki, client: Client) -> None:

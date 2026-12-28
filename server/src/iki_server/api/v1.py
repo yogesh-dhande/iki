@@ -59,6 +59,7 @@ from iki_server.api import (
     record_exports,
     record_pages,
     recovery,
+    reference,
     registries,
     replays,
     request_lines,
@@ -109,8 +110,10 @@ class _Api(NinjaAPI):
         preconditions.document(schema)
         deprecation.document_parameters(schema)
         idempotency.document(schema, replays.CREATIONS)
+        reference.streams(schema, path_prefix)
         documented(schema)
         webhooks.document(schema)
+        reference.document(schema)
         return schema
 
 

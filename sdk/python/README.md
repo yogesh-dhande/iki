@@ -70,6 +70,10 @@ fewer scopes, use `iki.Client(scopes=["read"])`. You can also pass
 a secret, create a second credential, switch jobs to it and revoke the
 first. Revocation ends access for tokens issued with that credential.
 
+[Automate Iki with a service account](../../docs/guides/automate-iki.md)
+builds a pipeline step by step: searching every page, retrying writes,
+running a batch, following a run and verifying webhook deliveries.
+
 For a fixed bearer, set `IKI_URL` and `IKI_TOKEN`. The caller replaces
 that token when it expires. Choose one kind of credential per process.
 
@@ -171,11 +175,23 @@ bos = {"field": "analyst", "op": "eq", "value": "bo@example.com"}
 late = list(iki.entities.search("iki/samples.ReviewedSample", where=bos))
 iki.entities.assign(late, "analyst", "ana@example.com", reason="Bo is away")["skipped"]
 mine = {"field": "assigned", "op": "eq", "value": "{{ me }}"}  # whoever searches
+```
 
-# Its electronic signatures (21 CFR Part 11), each as people read it, checked again.
-# They're read and checked here; only a person signing in again in the web app signs.
-for signature in iki.signatures.list("SAM-000012", verify=True)["items"]:
+Only a person signing in again in the web app signs. The SDK can check
+those electronic signatures (21 CFR Part 11). The report's `missing`
+list names signatures a state change refers to that are absent from the database.
+
+```python
+import iki
+
+report = iki.signatures.list("SAM-000012", verify=True)
+for problem in report["missing"]:
+    print(problem)
+for signature in report["signatures"]:
     print(signature["manifestation"], signature["verification"]["valid"])
+```
+
+```python
 # What you were told (ADR 0129), how you're told of each kind, and what you watch.
 for n in client.notifications.list(unread=True):
     print(n["title"], [r["hrid"] for r in n["entities"]])

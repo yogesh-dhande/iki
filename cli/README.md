@@ -44,6 +44,8 @@ For a service account, set `IKI_ISSUER` to the deployment origin and
 supply `IKI_CLIENT_ID` and `IKI_CLIENT_SECRET` through the environment.
 The SDK renews access in memory. For a fixed token use `IKI_URL` and
 `IKI_TOKEN`. Clear these variables before signing in as a person.
+[Automate Iki with a service account](../docs/guides/automate-iki.md)
+sets up a service account and its scopes step by step.
 
 ## `iki starter`
 
