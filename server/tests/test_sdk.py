@@ -522,6 +522,45 @@ def test_a_sign_in_is_renewed_and_ended(
         iki.me()
 
 
+class LosesTheFirstReply(httpx2.BaseTransport):
+    """Delivers every request, and loses the answer to the first new team on its way back,
+    as a connection that drops once Iki has answered."""
+
+    def __init__(self) -> None:
+        self.inner = httpx2.HTTPTransport()
+        self.sent: list[httpx2.Request] = []
+        self.replayed: list[str | None] = []
+
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+        response = self.inner.handle_request(request)
+        if (request.method, request.url.path) != ("POST", "/api/v1/teams"):
+            return response
+        self.sent.append(request)
+        response.read()
+        if len(self.sent) == 1:
+            response.close()
+            raise httpx2.ReadError("Connection reset by peer", request=request)
+        self.replayed.append(response.headers.get("Idempotent-Replayed"))
+        return response
+
+
+def test_a_submission_whose_answer_was_lost_is_made_once(
+    world: World, server: Server, sdk: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from iki_server.org.models import Team
+
+    signed_in(world, server, sdk, monkeypatch, "org_admin")
+    transport = LosesTheFirstReply()
+    with iki.Client(server.url, transport=transport, sleep=lambda _: None) as client:
+        team = client.request("POST", "/teams", json={"name": "Structural biology"})
+    first, again = transport.sent
+    assert first.headers["Idempotency-Key"] == again.headers["Idempotency-Key"]
+    assert first.content == again.content
+    assert transport.replayed == ["true"]
+    made = Team.objects.filter(name="Structural biology").values_list("pk", flat=True)
+    assert [str(pk) for pk in made] == [team["id"]]
+
+
 def test_the_cli_and_sdk_share_a_device_sign_in(
     world: World,
     server: Server,

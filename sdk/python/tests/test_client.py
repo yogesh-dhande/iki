@@ -2006,6 +2006,79 @@ def test_unreachable_is_typed_and_only_reads_are_repeated(
     assert len(fake.requests) == attempts
 
 
+def test_a_submission_is_sent_again_under_its_key_until_iki_answers(
+    fake: FakeIki, client: Client
+) -> None:
+    running = problem(409, "This request is still running.", "in_progress")
+    fake.on("POST", "/api/v1/teams", offline, httpx2.Response(502), running, offline, {"id": "t"})
+    assert client.request("POST", "/teams", json={"name": "Core"}) == {"id": "t"}
+    assert fake.slept == [1, 2, 4, 8]
+    sent = fake.sent("POST", "/api/v1/teams")
+    assert len(sent) == 5
+    assert len({r.headers["Idempotency-Key"] for r in sent}) == 1
+    assert {r.content for r in sent} == {b'{"name":"Core"}'}
+
+
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_a_caller_keyed_submission_waits_out_an_outage(
+    fake: FakeIki, client: Client, status: int
+) -> None:
+    fake.on("POST", "/api/v1/me", httpx2.Response(status, headers={"Retry-After": "3"}), {})
+    client.request("POST", "/me", headers={"Idempotency-Key": "mine"})
+    assert fake.slept == [3]
+    assert [r.headers["Idempotency-Key"] for r in fake.requests] == ["mine", "mine"]
+
+
+def test_an_unreachable_submission_gives_its_key_to_send_again(
+    fake: FakeIki, client: Client
+) -> None:
+    fake.on("POST", "/api/v1/teams", offline)
+    with pytest.raises(iki.Unreachable) as caught:
+        client.request("POST", "/teams", json={"name": "Core"})
+    key = caught.value.idempotency_key
+    assert key and f"Idempotency-Key {key}" in str(caught.value)
+    assert len(fake.requests) == 5
+    fake.on("POST", "/api/v1/teams", httpx2.Response(503, headers={"Retry-After": "61"}))
+    with pytest.raises(iki.ApiError) as refused:
+        client.request("POST", "/teams", json={"name": "Core"}, headers={"Idempotency-Key": key})
+    assert refused.value.idempotency_key == key
+    assert fake.requests[-1].headers["Idempotency-Key"] == key
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        problem(409, "A team has that name.", "already_exists"),
+        problem(409, "It conflicts with what's recorded now.", "conflict"),
+        problem(422, "This key names another request.", "idempotency_key_reused"),
+        httpx2.Response(500),
+    ],
+)
+def test_other_refusals_of_a_submission_are_never_sent_again(
+    fake: FakeIki, client: Client, answer: httpx2.Response
+) -> None:
+    fake.on("POST", "/api/v1/teams", answer)
+    with pytest.raises(iki.ApiError) as refused:
+        client.request("POST", "/teams", json={"name": "Core"})
+    assert len(fake.requests) == 1 and not fake.slept
+    assert refused.value.idempotency_key == fake.requests[0].headers["Idempotency-Key"]
+
+
+@pytest.mark.parametrize("method", ["POST", "PATCH", "PUT", "DELETE"])
+def test_a_change_without_a_key_is_never_sent_again(
+    fake: FakeIki, client: Client, method: str
+) -> None:
+    fake.on(method, "/api/v1/me", httpx2.Response(503), offline)
+    with pytest.raises(iki.ApiError) as refused:
+        client.request(method, "/me")
+    assert refused.value.idempotency_key is None
+    with pytest.raises(iki.Unreachable) as caught:
+        client.request(method, "/me")
+    assert caught.value.idempotency_key is None
+    assert len(fake.requests) == 2 and not fake.slept
+    assert "Idempotency-Key" not in fake.requests[0].headers
+
+
 @pytest.mark.parametrize(("cap", "pages"), [(0, 0), (2, 1), (3, 2), (4, 2)])
 def test_a_frame_reads_only_pages_it_uses(cap: int, pages: int) -> None:
     fetched = []

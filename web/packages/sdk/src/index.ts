@@ -20,12 +20,13 @@ import createClient, {
   type PathSerializer,
 } from "openapi-fetch";
 
-import { retryAfter, send, wait } from "./request.js";
+import { retryAfter, send, submissionKey, wait } from "./request.js";
 import { posts } from "./posts.js";
 import type { components, paths } from "./schema.js";
 import { serviceAccount } from "./service.js";
 
 export type { components, paths };
+export { Unreachable } from "./request.js";
 
 /** The API's request and response bodies, by schema name. */
 export type Schemas = components["schemas"];
@@ -101,11 +102,16 @@ export class ApiError extends Error {
   /** Seconds Iki asked the caller to wait before trying again. */
   readonly retryAfter: number | undefined;
 
+  /** The `Idempotency-Key` the submission was sent with, if it had one: sending it again
+   * with this key, after a 503 or `in_progress`, can't make it twice (ADR 0432). */
+  readonly idempotencyKey: string | undefined;
+
   constructor(problem: Problem, response?: Response) {
     super(problem.detail);
     this.name = "ApiError";
     this.problem = problem;
     this.retryAfter = response && retryAfter(response);
+    this.idempotencyKey = response && submissionKey(response);
   }
 
   get status(): number {

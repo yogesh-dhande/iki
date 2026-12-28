@@ -175,6 +175,8 @@ FINISHED = frozenset({"succeeded", "failed", "cancelled", "timed_out", "rejected
 #: Retries of a request the API asked to wait for (429, or 503 while it restarts).
 _RETRIES = 4
 _LONGEST_WAIT = 60.0
+#: What a proxy or Iki answers while Iki, or its database, can't be reached.
+_UNAVAILABLE = frozenset({502, 503, 504})
 
 
 def _version() -> str:
@@ -423,8 +425,9 @@ class Client:
     ) -> Any:  # noqa: ANN401 - JSON
         """Calls ``/api/v1`` + `path` and returns its JSON, or raises an ``ApiError``.
 
-        A 401 allows one renewal. A 429, or a 503 or connection failure on GET or HEAD,
-        allows up to four waits of at most one minute each.
+        A 401 allows one renewal. Up to four waits of at most one minute each are shared
+        by a 429, and, on GET, HEAD or a submission with its ``Idempotency-Key``, by a 502,
+        503, 504 or a connection failure; a submission also waits on ``in_progress``.
         """
         response = self._send(method, path, params=params, json=json, headers=headers)
         if response.status_code == 204 or not response.content:
@@ -441,28 +444,43 @@ class Client:
         headers: Mapping[str, str] | None = None,
     ) -> httpx2.Response:
         query = {k: _param(v) for k, v in (params or {}).items() if v is not None}
-        if (
-            method.upper() == "POST"
-            and _CREATES.fullmatch(path)
-            and not any(h.lower() == "idempotency-key" for h in headers or {})
-        ):
-            headers = {**(headers or {}), "Idempotency-Key": str(uuid4())}
+        key = next((v for h, v in (headers or {}).items() if h.lower() == "idempotency-key"), None)
+        if key is None and method.upper() == "POST" and _CREATES.fullmatch(path):
+            key = str(uuid4())
+            headers = {**(headers or {}), "Idempotency-Key": key}
+        # A read, and a submission under its key, come to the same however often they're
+        # sent: Iki answers a key it has seen with what it made (ADR 0414, ADR 0432).
         read = method.upper() in ("GET", "HEAD")
+        repeatable = read or key is not None
+        # Encoded once, so every attempt sends the same bytes under the same key.
+        sending = self._http.build_request(
+            method, "/api/v1" + path, params=query, json=json, headers=headers
+        )
         waits = 0
         renewed = False
         rejected = None
         while True:
             token = self._access_token(rejected)
             rejected = None
-            sent = {**(headers or {}), "Authorization": f"Bearer {token}"}
-            request = self._http.build_request(
-                method, "/api/v1" + path, params=query, json=json, headers=sent
+            request = httpx2.Request(
+                method,
+                sending.url,
+                headers=sending.headers,
+                content=sending.content,
+                extensions=sending.extensions,
             )
+            request.headers["Authorization"] = f"Bearer {token}"
             try:
                 response = self._http.send(request)
             except httpx2.TransportError:
-                if not read or waits >= _RETRIES:
-                    raise Unreachable(f"Could not reach {self.url} for {method}.") from None
+                if not repeatable or waits >= _RETRIES:
+                    message = f"Could not reach {self.url} for {method}."
+                    if key is not None:
+                        message += (
+                            f" Send it again with Idempotency-Key {key} to learn whether"
+                            " Iki made it."
+                        )
+                    raise Unreachable(message, idempotency_key=key) from None
                 self._sleep(2.0**waits)
                 waits += 1
                 continue
@@ -488,17 +506,23 @@ class Client:
                 raise NotSignedIn(f"{self.url} refused the sign-in: {advice}")
             if response.status_code < 400:
                 return response
-            delay = _delay(response)
-            retry = response.status_code == 429 or (response.status_code == 503 and read)
-            if retry and waits < _RETRIES and (delay is None or delay <= _LONGEST_WAIT):
-                self._sleep(_retry_after(delay, waits))
-                waits += 1
-                continue
             try:
                 body = response.json()
             except ValueError:
                 body = None
-            raise from_response(response.status_code, body, retry_after=delay)
+            code = body.get("code") if isinstance(body, dict) else None
+            delay = _delay(response)
+            retry = (
+                response.status_code == 429
+                or (repeatable and response.status_code in _UNAVAILABLE)
+                # The same submission, still running: its answer comes to the same key.
+                or (key is not None and response.status_code == 409 and code == "in_progress")
+            )
+            if retry and waits < _RETRIES and (delay is None or delay <= _LONGEST_WAIT):
+                self._sleep(_retry_after(delay, waits))
+                waits += 1
+                continue
+            raise from_response(response.status_code, body, retry_after=delay, idempotency_key=key)
 
     def me(self) -> MeOut:
         """Who you are, with your organization roles."""

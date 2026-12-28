@@ -32,14 +32,30 @@ for await (const page of pages((cursor) =>
 Stop the loop at any time to leave the remaining pages unread. Both
 `pages` and `unwrap` throw `ApiError` for a refusal.
 
-The SDK waits up to four times in total on HTTP 429 and, for GET and
-HEAD, on HTTP 503 or a failed connection. It follows `Retry-After` in
-seconds with a minimum wait of half a second. Without a delay, the waits
-are 1, 2, 4 and 8 seconds. A delay over 60 seconds returns the refusal
-immediately. `ApiError.retryAfter` keeps the requested delay. A 401 can
-renew a service token once, even after all four waits. Resending a
-submission preserves its body and `Idempotency-Key`. To manage the waits
-yourself, pass `retry: false` to `createIkiClient`.
+The SDK waits up to four times in total on HTTP 429. It also waits on
+HTTP 502, 503, 504 or a failed connection for GET, HEAD and a submission
+with its `Idempotency-Key`. The SDK adds a key to every create and launch,
+and Iki makes the work once per key. A keyed submission also waits on 409
+`in_progress` while its first copy runs. Resending a submission preserves
+its body and key. It follows `Retry-After` in seconds with a minimum wait
+of half a second. Without a delay, the waits are 1, 2, 4 and 8 seconds. A
+delay over 60 seconds returns the refusal immediately.
+`ApiError.retryAfter` keeps the requested delay. A 401 can renew a service
+token once, even after all four waits. To manage the waits yourself, pass
+`retry: false` to `createIkiClient`.
+
+A change without a key, such as a PATCH, is sent once. Any other refusal,
+including every other 409, comes back the first time. A failed connection
+throws `Unreachable`, with the fetch error as its `cause`. That error and
+`ApiError` both carry `idempotencyKey`, the key the submission was sent
+with. To get what it made, or make it, send the same request again within
+24 hours under that key:
+
+```ts
+const key = error.idempotencyKey; // kept from the ApiError or Unreachable
+if (key)
+  unwrap(await iki.POST("/api/v1/teams", { body, params: { header: { "Idempotency-Key": key } } }));
+```
 
 ## Waiting for runs
 

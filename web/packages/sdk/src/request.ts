@@ -20,8 +20,48 @@ export function wait(seconds: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** What a proxy or Iki answers while Iki, or its database, can't be reached. */
+const UNAVAILABLE = new Set([502, 503, 504]);
+
+/** The `Idempotency-Key` each answer's submission was sent with (ADR 0432). */
+const submissions = new WeakMap<Response, string>();
+
+/** The `Idempotency-Key` the submission `response` answers was sent with, if it had one. */
+export function submissionKey(response: Response): string | undefined {
+  return submissions.get(response);
+}
+
+/** The connection failed, so there's no answer. A change may have reached Iki even so:
+ * send it again with its `idempotencyKey` to learn what it made, without making it
+ * twice (ADR 0432). The connection's own error is its `cause`. */
+export class Unreachable extends Error {
+  /** The `Idempotency-Key` the submission was sent with, if it had one. */
+  readonly idempotencyKey: string | undefined;
+
+  constructor(request: Request, cause: unknown) {
+    const key = request.headers.get("Idempotency-Key") ?? undefined;
+    const again = key
+      ? ` Send it again with Idempotency-Key ${key} to learn whether Iki made it.`
+      : "";
+    super(`Could not reach Iki for ${request.method}.${again}`, { cause });
+    this.name = "Unreachable";
+    this.idempotencyKey = key;
+  }
+}
+
+async function code(response: Response): Promise<unknown> {
+  try {
+    return ((await response.clone().json()) as { code?: unknown } | null)?.code;
+  } catch {
+    return undefined;
+  }
+}
+
 /** All transient failures spend the same four waits. A single credential
- * renewal can still succeed after the last wait (ADR 0417). */
+ * renewal can still succeed after the last wait (ADR 0417). A read, and a submission
+ * under its `Idempotency-Key`, come to the same however often they're sent, so they also
+ * wait out a failed connection, a 502, 503 or 504, and a submission its own
+ * `in_progress` (ADR 0432). */
 export async function send(
   request: Request,
   transport: typeof globalThis.fetch,
@@ -29,6 +69,8 @@ export async function send(
   retry = true,
 ): Promise<Response> {
   const read = request.method === "GET" || request.method === "HEAD";
+  const key = request.headers.get("Idempotency-Key");
+  const repeatable = read || key !== null;
   const budget = retry ? 4 : 0;
   let waits = 0;
   let renewed = false;
@@ -46,7 +88,9 @@ export async function send(
     try {
       response = await transport(attempt);
     } catch (error) {
-      if (!read || waits >= budget || !(error instanceof TypeError)) throw error;
+      // Fetch rejects with a TypeError, and only then, when the network fails.
+      if (!(error instanceof TypeError)) throw error;
+      if (!repeatable || waits >= budget) throw new Unreachable(request, error);
       await wait(2 ** waits++, request.signal);
       continue;
     }
@@ -56,9 +100,16 @@ export async function send(
       renewed = true;
       continue;
     }
-    const transient = response.status === 429 || (read && response.status === 503);
+    const transient =
+      response.status === 429 ||
+      (repeatable && UNAVAILABLE.has(response.status)) ||
+      // The same submission, still running: its answer comes to the same key.
+      (key !== null && response.status === 409 && (await code(response)) === "in_progress");
     const delay = retryAfter(response) ?? 2 ** waits;
-    if (!transient || waits >= budget || delay > 60) return response;
+    if (!transient || waits >= budget || delay > 60) {
+      if (key !== null) submissions.set(response, key);
+      return response;
+    }
     await response.body?.cancel();
     await wait(Math.max(0.5, delay), request.signal);
     waits++;

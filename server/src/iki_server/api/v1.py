@@ -7,9 +7,11 @@ and any OpenAPI viewer can read the document instead.
 
 from typing import Any
 
+import psycopg
 import structlog
 from botocore.exceptions import BotoCoreError, ClientError
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
+from django.db import OperationalError
 from django.http import Http404, HttpRequest, HttpResponse
 from ninja import NinjaAPI
 from ninja.errors import AuthenticationError, HttpError, ValidationError
@@ -268,6 +270,33 @@ def _storage_unavailable(request: HttpRequest, exc: Exception) -> HttpResponse:
             "Iki can’t reach its file storage right now. Try again shortly.",
             code="storage_unavailable",
             headers={"Retry-After": "30"},
+        )
+    )
+
+
+#: The SQLSTATEs of a database Iki can't reach: a connection lost or refused (class 08),
+#: a server shutting down or starting up, or one with no connection to spare.
+_UNREACHABLE = ("08", "57P01", "57P02", "57P03", "53300")
+
+
+@api.exception_handler(OperationalError)
+def _database_unavailable(request: HttpRequest, exc: OperationalError) -> HttpResponse:
+    # psycopg's error says what failed. One with no SQLSTATE never reached the server, or
+    # lost it: a refused or dropped connection, or none free in the pool in time.
+    cause = exc.__cause__
+    if not isinstance(cause, psycopg.OperationalError) or not (
+        cause.sqlstate is None or cause.sqlstate.startswith(_UNREACHABLE)
+    ):
+        raise exc
+    # The request's transaction rolled back, or committed with its Idempotency-Key's
+    # receipt: sending it again with the key makes it once either way (ADR 0432).
+    logger.error("database_unavailable", error=str(exc), exc_info=exc)
+    return response(
+        Problem(
+            503,
+            "Iki can’t reach its database right now. Try again shortly.",
+            code="unavailable",
+            headers={"Retry-After": "10"},
         )
     )
 

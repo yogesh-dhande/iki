@@ -517,12 +517,19 @@ mapping untouched.
 
 ## Retrying a submission
 
-The SDK sends one `Idempotency-Key` per create or launch and keeps it if
-it retries the request. Each new call gets a new key. To recover across a
-restart, save a UUID before sending and pass it to `client.request` as
-`headers={"Idempotency-Key": str(saved_uuid)}`. Repeat the same request
-within 24 hours to read the resource with your current access. Wait on
-`in_progress`. Changing the input needs a fresh key.
+The SDK sends one `Idempotency-Key` per create or launch. Iki makes the
+work once per key, and answers the same submission under the same key with
+what it made. So the SDK sends a submission again, with the same body and
+key, when the connection fails, on a 502, 503 or 504, and on `in_progress`
+while the first copy is still running. These waits share the allowance
+below. Each new call gets a new key.
+
+When the waits run out, the error carries the key as `idempotency_key`, on
+`iki.Unreachable` and on `iki.ApiError`. Send the same request again with
+`headers={"Idempotency-Key": error.idempotency_key}` within 24 hours to get
+what it made, or make it, with your current access. To recover across a
+restart, save a UUID before sending and pass it the same way. Changing the
+input needs a fresh key.
 
 ## Errors
 
@@ -530,19 +537,19 @@ When Iki refuses something, you get an `iki.ApiError` that says why, with a
 `code` for programs, `errors` for invalid input, and a `request_id` to quote to
 your administrator. Its subclasses let you catch what you'd handle differently:
 
-| Exception                  | When                                                          |
-| -------------------------- | ------------------------------------------------------------- |
-| `iki.Invalid`              | What you sent isn't valid; `errors` says what, field by field |
-| `iki.NotFound`             | There's no such thing, or you can't see it                    |
-| `iki.Forbidden`            | Your role, or your sign-in's scopes, don't allow it           |
-| `iki.Conflict`             | It can't be done as things are now                            |
-| `iki.Stale`                | It changed since the revision you named (412): read it again  |
-| `iki.PreconditionRequired` | A change didn't name the revision it replaces (428)           |
-| `iki.RateLimited`          | Too many requests. Check `retry_after` for the delay          |
-| `iki.Unreachable`          | The connection failed. A write may have reached Iki           |
-| `iki.NotSignedIn`          | No sign-in, or it has expired: run `iki.login()`              |
-| `iki.RunFailed`            | A run you waited for didn't succeed                           |
-| `iki.TimedOut`             | The wait expired while the run or file check was in progress  |
+| Exception                  | When                                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------- |
+| `iki.Invalid`              | What you sent isn't valid; `errors` says what, field by field                             |
+| `iki.NotFound`             | There's no such thing, or you can't see it                                                |
+| `iki.Forbidden`            | Your role, or your sign-in's scopes, don't allow it                                       |
+| `iki.Conflict`             | It can't be done as things are now                                                        |
+| `iki.Stale`                | It changed since the revision you named (412): read it again                              |
+| `iki.PreconditionRequired` | A change didn't name the revision it replaces (428)                                       |
+| `iki.RateLimited`          | Too many requests. Check `retry_after` for the delay                                      |
+| `iki.Unreachable`          | The connection failed. A write may have reached Iki: its `idempotency_key` sends it again |
+| `iki.NotSignedIn`          | No sign-in, or it has expired: run `iki.login()`                                          |
+| `iki.RunFailed`            | A run you waited for didn't succeed                                                       |
+| `iki.TimedOut`             | The wait expired while the run or file check was in progress                              |
 
 An unknown query parameter or request member raises `iki.Invalid` with
 `code="validation_failed"`. Each entry in `errors` identifies the parameter
@@ -550,11 +557,15 @@ by name or the member by JSON Pointer. For example, a request to
 `/notebook-templates` takes the project's UUID in `project`.
 
 The SDK waits up to four times for a request. It retries a 429 on any
-method and a 503 or a connection failure on GET and HEAD. Token renewal
-has a separate allowance. If Iki asks for more than 60 seconds, the SDK
-raises the refusal immediately. `ApiError.retry_after` is the delay in
-seconds, or `None` when Iki gave none. A connection failure on a write
-raises `iki.Unreachable` immediately because Iki may have made the change.
+method. On GET, HEAD and a submission with its `Idempotency-Key`, it also
+retries a 502, 503, 504 or a connection failure. Token renewal has a
+separate allowance. If Iki asks for more than 60 seconds, the SDK raises
+the refusal immediately. `ApiError.retry_after` is the delay in seconds,
+or `None` when Iki gave none. A change without a key, such as an update,
+is sent once: a connection failure raises `iki.Unreachable` at once,
+because Iki may have made the change. Read what it changed before deciding
+to send it again. Any other refusal, including every other 409, is raised
+the first time.
 
 Every code, its status and the members it carries are in Iki's OpenAPI
 description (ADR 0290), and `error.problem` is typed from it: compare its

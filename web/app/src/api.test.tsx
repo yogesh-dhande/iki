@@ -208,7 +208,7 @@ describe("queries belonging to the current page", () => {
       response.reject(failure);
       transition("pagehide");
       try {
-        await expect(result).rejects.toBe(failure);
+        await expect(result).rejects.toMatchObject({ name: "Unreachable", cause: failure });
       } finally {
         transition("pageshow");
       }
