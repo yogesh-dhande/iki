@@ -436,6 +436,39 @@ def test_a_move_is_imported_planned_together_and_applied_in_order(
         assert made.source_deployment == moved.source_id
 
 
+def test_projects_applied_together_fit_the_bundle_limit_together(
+    world: World, tmp_path: Path, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Projects that refer to each other are applied together, with all their archives on
+    the task runner's scratch volume at once: together they may come to what one bundle
+    may (ADR 0431). Refused before any is downloaded."""
+    from iki_server.bundles import applying
+
+    _, make = kinase_and_elisa(world)
+    moved = moved_from_elsewhere(world, tmp_path, make)
+    trust(settings, moved)
+    status = import_move(Api(world.browser("admin")), world, moved)
+    ids = [p["bundle_import"]["id"] for p in status["projects"]]
+    BundleImport.objects.filter(pk__in=ids).update(state=ImportState.APPLYING)
+    group = list(BundleImport.objects.filter(pk__in=ids).select_related("project"))
+    together = sum(made.size for made in group)
+    assert len(group) > 1 and max(made.size for made in group) < together - 1
+    settings.IKI_BUNDLE_MAX_BYTES = together - 1
+    monkeypatch.setattr(storage, "download_file", lambda *args: pytest.fail("downloaded"))
+    applying.apply_together(group)
+    found = {made.pk: BundleImport.objects.get(pk=made.pk) for made in group}
+    assert {made.state for made in found.values()} == {ImportState.FAILED}
+    (culprit,) = [m for m in found.values() if m.error.startswith("It's applied together")]
+    assert f"come to {together:,} bytes" in culprit.error
+    assert "IKI_BUNDLE_MAX_BYTES" in culprit.error
+    for other in found.values():
+        if other.pk != culprit.pk:
+            assert other.project.name in culprit.error
+            assert other.error.startswith(
+                f"Nothing was imported: it's applied together with {culprit.project.name}"
+            )
+
+
 def test_a_move_reports_the_source_policy_alongside_its_plan_warnings(
     world: World, tmp_path: Path, settings: Any
 ) -> None:

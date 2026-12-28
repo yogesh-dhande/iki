@@ -194,6 +194,8 @@ none of that size fits says so, even while the pool has no pods. */}}
 - name: IKI_BUNDLE_TRUSTED_KEYS
   value: {{ join "," $pairs | quote }}
 {{- end }}
+- name: IKI_BUNDLE_MAX_BYTES
+  value: {{ include "iki.bytes" (list $ctx.Values.bundles.maxBytes "bundles.maxBytes") | quote }}
 - name: IKI_SESSION_IDLE_TIMEOUT_MINUTES
   value: {{ $ctx.Values.sessions.idleTimeoutMinutes | quote }}
 - name: IKI_SESSION_MAX_AGE_HOURS
@@ -462,46 +464,52 @@ Where web pods and task runners send plugins' exports (ADR 0230). Only with sand
 {{- end }}
 {{- end -}}
 
+{{/*
+The pod's volumes. Its /tmp holds 64Mi, or .tmp: the task runner's scratch volume, which
+background work's temporary files need (tasks.scratch).
+*/}}
 {{- define "iki.volumes" -}}
+{{- $ctx := .ctx | default . -}}
 - name: tmp
+  # On the node's disk, not in memory.
   emptyDir:
-    sizeLimit: 64Mi
-{{- if .Values.plugins.stockLockConfigMap }}
+    sizeLimit: {{ .tmp | default "64Mi" }}
+{{- if $ctx.Values.plugins.stockLockConfigMap }}
 - name: stock-lock
   configMap:
-    name: {{ .Values.plugins.stockLockConfigMap | quote }}
+    name: {{ $ctx.Values.plugins.stockLockConfigMap | quote }}
 {{- end }}
-{{- if .Values.database.caSecret.name }}
+{{- if $ctx.Values.database.caSecret.name }}
 - name: db-ca
   secret:
-    secretName: {{ .Values.database.caSecret.name }}
+    secretName: {{ $ctx.Values.database.caSecret.name }}
     items:
-      - key: {{ .Values.database.caSecret.key }}
-        path: {{ .Values.database.caSecret.key }}
+      - key: {{ $ctx.Values.database.caSecret.key }}
+        path: {{ $ctx.Values.database.caSecret.key }}
 {{- end }}
-{{- if .Values.webhooks.caSecret.name }}
+{{- if $ctx.Values.webhooks.caSecret.name }}
 - name: webhook-ca
   secret:
-    secretName: {{ .Values.webhooks.caSecret.name }}
+    secretName: {{ $ctx.Values.webhooks.caSecret.name }}
     items:
-      - key: {{ .Values.webhooks.caSecret.key }}
-        path: {{ .Values.webhooks.caSecret.key }}
+      - key: {{ $ctx.Values.webhooks.caSecret.key }}
+        path: {{ $ctx.Values.webhooks.caSecret.key }}
 {{- end }}
-{{- if and .Values.files.bucket .Values.files.caSecret.name }}
+{{- if and $ctx.Values.files.bucket $ctx.Values.files.caSecret.name }}
 - name: files-ca
   secret:
-    secretName: {{ .Values.files.caSecret.name }}
+    secretName: {{ $ctx.Values.files.caSecret.name }}
     items:
-      - key: {{ .Values.files.caSecret.key }}
-        path: {{ .Values.files.caSecret.key }}
+      - key: {{ $ctx.Values.files.caSecret.key }}
+        path: {{ $ctx.Values.files.caSecret.key }}
 {{- end }}
-{{- if and .Values.email.existingSecret .Values.email.caSecret.name }}
+{{- if and $ctx.Values.email.existingSecret $ctx.Values.email.caSecret.name }}
 - name: email-ca
   secret:
-    secretName: {{ .Values.email.caSecret.name }}
+    secretName: {{ $ctx.Values.email.caSecret.name }}
     items:
-      - key: {{ .Values.email.caSecret.key }}
-        path: {{ .Values.email.caSecret.key }}
+      - key: {{ $ctx.Values.email.caSecret.key }}
+        path: {{ $ctx.Values.email.caSecret.key }}
 {{- end }}
 {{- end -}}
 
@@ -702,6 +710,37 @@ initContainers:
 {{- end -}}
 {{- $units := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 -}}
 {{- mul (regexFind "^[0-9]+" $size | int64) (get $units (regexFind "[A-Za-z]+$" $size)) -}}
+{{- end -}}
+
+{{/*
+A size, such as 20Gi, in bytes. Called with the size and the setting it's from.
+*/}}
+{{- define "iki.bytes" -}}
+{{- $size := toString (index . 0) -}}
+{{- if not (regexMatch "^[1-9][0-9]*(Ki|Mi|Gi|Ti)?$" $size) -}}
+{{- fail (printf "%s must be a size in bytes, Ki, Mi, Gi or Ti, such as 20Gi" (index . 1)) -}}
+{{- end -}}
+{{- $units := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 -}}
+{{- mul (regexFind "^[0-9]+" $size | int64) (get $units (regexFind "[A-Za-z]+$" $size)) -}}
+{{- end -}}
+
+{{/*
+The task runner's scratch volume holds what all its threads may write at once (ADR 0431):
+1Gi for each, for a workbook, a record export or an inspection copy, and twice
+bundles.maxBytes more for each that takes long tasks, for a bundle's archive beside one
+of its files or its checks' working copy. Fails if it's smaller.
+*/}}
+{{- define "iki.tasksScratch" -}}
+{{- $t := .Values.tasks -}}
+{{- $have := include "iki.bytes" (list $t.scratch.sizeLimit "tasks.scratch.sizeLimit") | int64 -}}
+{{- $bundle := include "iki.bytes" (list .Values.bundles.maxBytes "bundles.maxBytes") | int64 -}}
+{{- $threads := int64 $t.concurrency -}}
+{{- $long := max (div $threads 2) 1 -}}
+{{- $need := add (mul $threads 1073741824) (mul $long 2 $bundle) -}}
+{{- if lt $have $need -}}
+{{- fail (printf "tasks.scratch.sizeLimit must be at least %dGi: each of tasks.concurrency's %d threads needs 1Gi, and each of the %d that take long tasks twice bundles.maxBytes (%s) more" (div (add $need 1073741823) 1073741824) $threads $long (toString .Values.bundles.maxBytes)) -}}
+{{- end -}}
+{{- $t.scratch.sizeLimit -}}
 {{- end -}}
 
 {{- define "iki.backendWorkerDemandCapacity" -}}

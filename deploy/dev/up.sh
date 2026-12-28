@@ -165,6 +165,15 @@ fi
 ensure_secret iki-encryption-keys --from-literal=keys="$(openssl rand -base64 32 | tr '+/' '-_')"
 # Bundle signing key (ADR 0096): an Ed25519 seed, 32 random bytes in base64url.
 ensure_secret iki-bundle-key --from-literal=key="$(openssl rand 32 | base64 | tr '+/' '-_' | tr -d '=')"
+# The cluster trusts its own bundles under its environment's name (values-dev.yaml), so
+# dev-ci imports a project's bundle again. Pods read it when they start.
+if ! kc -n "$NAMESPACE" get configmap iki-bundle-trust >/dev/null 2>&1; then
+  seed=$(kc -n "$NAMESPACE" get secret iki-bundle-key -o jsonpath='{.data.key}' | base64 -d)
+  public=$(cd "$HERE/../.." && IKI_BUNDLE_SEED="$seed" uv run --quiet python -c \
+    "import os; from iki_spec.bundles import keys; print(keys.public_text(keys.private_key(os.environ['IKI_BUNDLE_SEED'])))")
+  log "Trusting the cluster's own bundles"
+  kc -n "$NAMESPACE" create configmap iki-bundle-trust --from-literal=trusted="dev=$public" >/dev/null
+fi
 ensure_secret keycloak-dev \
   --from-literal=KC_BOOTSTRAP_ADMIN_USERNAME=admin \
   --from-literal=KC_BOOTSTRAP_ADMIN_PASSWORD="$(rand 24 24)" \

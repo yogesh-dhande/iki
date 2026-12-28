@@ -200,6 +200,10 @@ def test_bundled_values_render_the_production_chart_with_tight_policies(tmp_path
     resources = tasks["spec"]["template"]["spec"]["containers"][0]["resources"]
     assert resources["requests"]["memory"] == "512Mi"
     assert resources["limits"]["memory"] == "1Gi"
+    # Its scratch volume holds what its four threads may write at once with this machine's
+    # largest bundle, which the chart checks as it renders (ADR 0431).
+    assert resources["requests"]["ephemeral-storage"] == install.TASKS_SCRATCH == "12Gi"
+    assert env["IKI_BUNDLE_MAX_BYTES"] == str(2 * 1024**3)
     ingress = next(d for d in docs if d["kind"] == "Ingress")
     assert ingress["spec"]["ingressClassName"] == "traefik"
     assert ingress["spec"]["tls"] == [{"hosts": ["iki.lab.example.org"], "secretName": "iki-tls"}]
