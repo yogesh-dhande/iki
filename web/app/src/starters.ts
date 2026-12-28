@@ -171,8 +171,7 @@ export function eligible(
   return members.filter(
     (m): m is Member & { user: NonNullable<Member["user"]> } =>
       m.team === null &&
-      m.user !== null &&
-      m.user.kind === "person" &&
+      m.user?.kind === "person" &&
       m.user.active &&
       RANK[m.role] >= RANK[minimum],
   );
