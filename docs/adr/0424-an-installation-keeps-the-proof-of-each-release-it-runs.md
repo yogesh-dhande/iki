@@ -1,4 +1,4 @@
-# 0422. An installation keeps the proof of each release it runs
+# 0424. An installation keeps the proof of each release it runs
 
 - Status: Accepted
 - Date: 2026-12-27
