@@ -24,7 +24,7 @@ from test_bundles import PDB, stored
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import keys, moves, reading
+from iki_server.bundles import moves
 from iki_server.bundles.models import (
     BundleExport,
     BundleImport,
@@ -52,6 +52,7 @@ from iki_server.org.models import (
 )
 from iki_server.org.services import Refused
 from iki_server.tasks.runner import Runner
+from iki_spec.bundles import keys, reading
 
 pytestmark = pytest.mark.django_db
 

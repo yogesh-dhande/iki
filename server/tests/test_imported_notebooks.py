@@ -27,14 +27,13 @@ from test_signatures import signed
 from test_triggers import proxied
 from test_workers import keep_connection, worker
 
-from iki_server.bundles import reading
 from iki_server.entities import notebook_search, notebooks
 from iki_server.entities.models import Entity, NotebookEdit, NotebookSearchDocument, Revision
 from iki_server.oauth import services
 from iki_server.oauth.models import Consent
 from iki_server.runs import imports, triggers
 from iki_server.runs.models import ActionRun, RunEffect, RunImport
-from iki_server.signatures import offline
+from iki_spec.bundles import offline, reading
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("lab", "proxied")]
 __all__ = ["keep_connection", "lab", "proxied", "world"]

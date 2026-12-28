@@ -35,15 +35,16 @@ from test_states import ANALYST, QA, REVIEWER, roles
 from iki_cli import bundle as cli
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import declarations, export, reading
-from iki_server.bundles import keys as keys_module
+from iki_server.bundles import declarations, export
 from iki_server.core import identity
 from iki_server.entities import services
 from iki_server.entities.models import Entity, Revision
 from iki_server.org.models import OrgRole, OrgRoleAssignment
-from iki_server.signatures import offline, proof, signing_keys
 from iki_server.signatures import services as signature_services
+from iki_server.signatures import signing_keys
 from iki_server.signatures.models import ForeignSigningKey, Signature, SigningKey
+from iki_spec.bundles import keys as keys_module
+from iki_spec.bundles import offline, proof, reading
 
 pytestmark = pytest.mark.django_db
 

@@ -1,6 +1,7 @@
 # 0417. Sign-ins and retries for API clients
 
 - Status: Accepted
+- Amended by [0422](0422-the-sdks-and-cli-ship-with-the-api.md)
 - Date: 2026-12-27
 - Amends [0027](0027-rest-api-conventions-and-service-accounts.md)
   and [0051](0051-the-python-sdk.md)

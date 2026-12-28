@@ -54,7 +54,7 @@ from iki_server.accounts.models import PLACEHOLDER_DOMAIN, SERVICE_ACCOUNT_DOMAI
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
-from iki_server.bundles import members, reading, waiting
+from iki_server.bundles import members, waiting
 from iki_server.bundles.imports import _current, _Planner, _typed, archive_hold, check_archive
 from iki_server.bundles.models import (
     BundleImport,
@@ -114,10 +114,10 @@ from iki_server.runs.models import (
     RunInput,
     RunOutput,
 )
-from iki_server.signatures import proof
 from iki_server.tasks import task
 from iki_server.tasks.backend import Retry
 from iki_spec import schemas
+from iki_spec.bundles import proof, reading
 from iki_spec.model import LIST_CODE, Field, stored_in_list_table
 
 logger = structlog.get_logger("iki.bundles")
@@ -1421,9 +1421,9 @@ class _Writer:
     ) -> None:
         """A carried QA release retains its reviewed revision here without sharing the
         imported record. Verify the evidence against the bundle's history before commit."""
-        from iki_server.signatures import offline
         from iki_server.signatures import services as signature_services
         from iki_server.signatures.models import Signature
+        from iki_spec.bundles import offline
 
         if reviews:
             with closing(offline.verify(self.bundle, trusted)) as checked:

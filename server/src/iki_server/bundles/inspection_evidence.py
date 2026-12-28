@@ -17,7 +17,7 @@ from django.db.models import Prefetch
 from iki_server.accounts.models import User
 from iki_server.audit import records as record_audit
 from iki_server.audit.models import Agent, AuditEvent
-from iki_server.bundles import export, inspection_batches, inspection_reasons, keys, reading
+from iki_server.bundles import export, inspection_batches, inspection_reasons
 from iki_server.bundles import signing as bundle_signing
 from iki_server.bundles.inspection import Pin, signed_pins
 from iki_server.bundles.models import BundleExport, ImportedEvent
@@ -27,10 +27,11 @@ from iki_server.entities.values import ids_in, shape
 from iki_server.files import storage
 from iki_server.files.models import Blob, File
 from iki_server.files.scan_state import statuses_for_blobs
-from iki_server.signatures import proof, signing_keys
 from iki_server.signatures import services as signatures
+from iki_server.signatures import signing_keys
 from iki_server.signatures.models import Signature, Withdrawal
 from iki_spec import releases
+from iki_spec.bundles import keys, proof, reading
 
 MAX_EVIDENCE_BYTES = 512 * 1024**2
 

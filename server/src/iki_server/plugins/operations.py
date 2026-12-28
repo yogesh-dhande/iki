@@ -75,10 +75,10 @@ def record_change(
     signing key, if it has one yet, as an electronic signature is (ADR 0126)."""
     from django.utils import timezone
 
-    from iki_server.bundles import keys
     from iki_server.core import crypto
     from iki_server.plugins.models import HistoryChange
     from iki_spec import naming
+    from iki_spec.bundles import keys
 
     scale, offset = conversion if conversion is not None else (None, None)
     with schema_editor.connection.cursor() as cursor:

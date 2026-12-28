@@ -153,6 +153,14 @@ test-contracts: ## Run the light CI contract tests (run make test-wasm first)
 	  server/tests/test_migration_anchors.py::test_the_operations_module_is_the_published_list \
 	  server/tests/test_migration_anchors.py::test_every_first_party_plugin_migration_reads_back_to_itself
 
+.PHONY: test-release-packages
+test-release-packages: ## Pack the SDKs, CLI and engine and test fresh installs without publishing
+	work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+	  scripts/ci/pack-python.sh "$$work/wheels"; \
+	  $(PNPM) --filter @ikisci/sdk build; \
+	  (cd web/packages/sdk && $(PNPM) pack --pack-destination "$$work"); \
+	  scripts/ci/check-sdk-pack.sh "$$work"/ikisci-sdk-*.tgz
+
 .PHONY: test-lab-py312
 test-lab-py312: ## Import and test the lab packages on Python 3.12 (run make test-wasm first)
 	scripts/check-imports-py312 --all
@@ -364,7 +372,7 @@ dev-ci dev-product-ci:
 	  { test "$${IKI_DEV_ACTIVATION:-0}" != 1 || uv run -m deploy.dev.activation; } || { rc=$$?; \
 	  deploy/dev/collect-logs.sh "$(or $(DEV_CI_LOGS),build/dev/ci-logs/$@-$$(date -u +%Y%m%dT%H%M%SZ))"; exit $$rc; }
 
-#: The release exercise (roadmap row 62ah, ADR 0344) takes about five minutes, more than the three
+#: The release exercise (roadmap row 62ah, ADR 0344) takes about six minutes, more than the three
 #: dev-ci can spare, so the nightly runs it on a cluster of its own, and it runs before merging
 #: changes to recovery (deploy/dev/README.md).
 .PHONY: dev-recovery-ci dev-release-exercise

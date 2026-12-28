@@ -39,7 +39,7 @@ from django.utils import timezone
 
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
-from iki_server.bundles import exports, imports, keys, members, reading
+from iki_server.bundles import exports, imports, members
 from iki_server.bundles import people as bundle_people
 from iki_server.bundles import signing as bundle_signing
 from iki_server.bundles.models import (
@@ -65,6 +65,7 @@ from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
 from iki_server.tasks import task
 from iki_spec import releases, schemas
+from iki_spec.bundles import keys, reading
 
 logger = structlog.get_logger("iki.bundles")
 

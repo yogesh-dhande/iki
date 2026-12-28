@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.db.models import Prefetch, prefetch_related_objects
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import audit
 from iki_server.bundles.models import ImportedEvent, ImportEntity
 from iki_server.core.postgresql import cursors
@@ -36,6 +36,7 @@ from iki_server.entities.models import (
     CommentVersion,
     Revision,
 )
+from iki_spec.bundles import reading
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import User

@@ -30,7 +30,6 @@ from test_states import ANALYST, QA, REVIEWER, roles
 from iki_server.accounts import service_accounts
 from iki_server.accounts.models import IdentityProvider, UserSession
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import keys as bundle_keys
 from iki_server.core import identity
 from iki_server.core.postgresql import clock
 from iki_server.entities import registry, states
@@ -39,8 +38,10 @@ from iki_server.entities.models import Entity, Revision
 from iki_server.entities.values import Invalid
 from iki_server.notifications.models import Notification
 from iki_server.org.services import Refused
-from iki_server.signatures import proof, services, signing_keys
+from iki_server.signatures import services, signing_keys
 from iki_server.signatures.models import Acknowledgment, Signature, Signing, Status
+from iki_spec.bundles import keys as bundle_keys
+from iki_spec.bundles import proof
 
 pytestmark = pytest.mark.django_db
 

@@ -10,6 +10,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from fake_sigstore import FakeSigstore, sign_release
 from package_installer import package_installer, validate_lock
 
 INSTALLER = Path(__file__).resolve().parents[3] / "deploy" / "installer"
@@ -44,9 +45,14 @@ def inputs(tmp_path: Path) -> tuple[Path, Path]:
             }
         )
     )
+    sign_release(manifest)
     chart = tmp_path / "iki-0.1.0.tgz"
     chart.write_bytes(b"chart artifact from release CI")
     return chart, manifest
+
+
+def proof(manifest: Path) -> Path:
+    return manifest.with_name(f"{manifest.name}.sigstore.json")
 
 
 def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> None:
@@ -55,6 +61,7 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         INSTALLER,
         chart,
         manifest,
+        proof(manifest),
         tmp_path,
         tag=TAG,
         commit=COMMIT,
@@ -93,6 +100,8 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
     assert files == {
         chart.name: chart.read_bytes(),
         manifest.name: manifest.read_bytes(),
+        # The bundle the release signed it with, which the installation keeps.
+        f"{manifest.name}.sigstore.json": proof(manifest).read_bytes(),
         "dependencies.json": (INSTALLER / "dependencies.json").read_bytes(),
         "install.py": (INSTALLER / "install.py").read_bytes(),
         "preflight.py": (INSTALLER / "preflight.py").read_bytes(),
@@ -107,6 +116,7 @@ def test_package_contains_release_inputs_and_install_plan(tmp_path: Path) -> Non
         INSTALLER,
         chart,
         manifest,
+        proof(manifest),
         tmp_path,
         tag=TAG,
         commit=COMMIT,
@@ -150,6 +160,7 @@ def test_package_refuses_a_manifest_without_the_lts_lines(tmp_path: Path) -> Non
             INSTALLER,
             chart,
             manifest,
+            proof(manifest),
             tmp_path,
             tag=TAG,
             commit=COMMIT,
@@ -187,6 +198,39 @@ def test_package_refuses_a_manifest_without_its_first_party_image(
             INSTALLER,
             chart,
             manifest,
+            proof(manifest),
+            tmp_path,
+            tag=TAG,
+            commit=COMMIT,
+            repo="example/iki",
+            now=RELEASE_TIME,
+        )
+    assert not list(tmp_path.glob("*.tar.gz"))
+
+
+@pytest.mark.parametrize("bundle", ["missing", "another manifest's", "unsigned"])
+def test_package_refuses_a_manifest_without_the_bundle_that_signs_it(
+    tmp_path: Path, bundle: str
+) -> None:
+    chart, manifest = inputs(tmp_path)
+    signed = proof(manifest)
+    if bundle == "missing":
+        signed.unlink()
+    elif bundle == "another manifest's":
+        other = tmp_path / "other" / manifest.name
+        other.parent.mkdir()
+        other.write_bytes(manifest.read_bytes() + b" ")
+        signed.write_bytes(FakeSigstore().sign(other, "https://example.org").read_bytes())
+    else:
+        found = json.loads(signed.read_bytes())
+        found["verificationMaterial"]["tlogEntries"] = []
+        signed.write_text(json.dumps(found))
+    with pytest.raises((OSError, ValueError), match=r"sigstore|Sigstore bundle must sign"):
+        package_installer(
+            INSTALLER,
+            chart,
+            manifest,
+            signed,
             tmp_path,
             tag=TAG,
             commit=COMMIT,
@@ -203,6 +247,7 @@ def test_package_refuses_a_manifest_for_another_commit(tmp_path: Path) -> None:
             INSTALLER,
             chart,
             manifest,
+            proof(manifest),
             tmp_path,
             tag=TAG,
             commit="b" * 40,

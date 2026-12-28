@@ -20,10 +20,11 @@ from typing import Any
 from django.db import IntegrityError, transaction
 from pydantic import ValidationError
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _setup
 from iki_server.searches import schema, services
 from iki_server.searches.models import SavedSearch
+from iki_spec.bundles import reading
 
 NAME = "searches"
 #: The longest name a saved search has.

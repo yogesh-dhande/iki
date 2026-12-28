@@ -17,7 +17,7 @@ from test_bundles import LIMIT, TRUSTED, stored
 from test_registrations import lab, put
 
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import imports, reading
+from iki_server.bundles import imports
 from iki_server.bundles.models import BundleImport
 from iki_server.bundles.review import ReviewedPlan
 from iki_server.entities import services
@@ -25,6 +25,7 @@ from iki_server.entities.models import Entity
 from iki_server.files import scan_state, storage
 from iki_server.files.models import Blob, File
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 __all__ = ["lab", "world"]

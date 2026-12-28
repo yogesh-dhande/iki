@@ -40,7 +40,6 @@ from iki_server.accounts import signing as assurance
 from iki_server.accounts.models import IdentityProvider, SigningAssurance, User
 from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import keys
 from iki_server.core.ids import uuid7, uuid_array
 from iki_server.core.postgresql import clock
 from iki_server.entities import access, registry, requests, states
@@ -58,7 +57,7 @@ from iki_server.plugins.models import HistoryChange
 from iki_server.reviews import assignments, pins, readiness
 from iki_server.reviews.models import Assignment
 from iki_server.setup.models import PersonalPasskey
-from iki_server.signatures import changes, proof, signing_keys
+from iki_server.signatures import changes, signing_keys
 from iki_server.signatures.changes import Change, roles_for
 from iki_server.signatures.entries import Reversal
 from iki_server.signatures.models import (
@@ -69,7 +68,8 @@ from iki_server.signatures.models import (
     Status,
     Withdrawal,
 )
-from iki_server.signatures.proof import manifestation as manifestation
+from iki_spec.bundles import keys, proof
+from iki_spec.bundles.proof import manifestation as manifestation
 from iki_spec.model import SIGNATURE_MEANINGS, path_field, quantity_units
 from iki_spec.model import Signature as Wanted
 

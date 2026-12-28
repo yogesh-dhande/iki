@@ -16,13 +16,12 @@ from test_notebook_entries import world as world
 from test_signature_bundles import TRUSTED
 from test_signatures import signed
 
-from iki_server.bundles import amendments, reading
 from iki_server.entities import services
 from iki_server.entities.models import Entity
 from iki_server.org.models import OrgRole, OrgRoleAssignment, Project, ProjectRole
-from iki_server.signatures import offline
 from iki_server.signatures import services as signing
 from iki_server.signatures.models import Signature
+from iki_spec.bundles import amendments, offline, reading
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("s3")]
 

@@ -24,9 +24,9 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from iki_server.bundles import keys
 from iki_server.core import crypto
 from iki_server.signatures.models import ForeignSigningKey, SigningKey
+from iki_spec.bundles import keys
 
 if TYPE_CHECKING:
     from iki_server.bundles.models import BundleImport

@@ -353,7 +353,7 @@ class Upgrade(install.ClusterTools):
         self.terminal = out
         self.out: IO[str] = out
         self.release, self.dependencies = preflight.read_package(package)
-        self.manifest = json.loads((package / "iki-release-manifest.json").read_bytes())
+        self.manifest = json.loads((package / preflight.RELEASE_MANIFEST).read_bytes())
         self.faults = drill_faults()
         self.state = self.load()
         self.record: dict[str, Any] = {}
@@ -361,6 +361,8 @@ class Upgrade(install.ClusterTools):
         self.closed: dict[str, Any] = {}
         self.planned: list[Change] = []
         self.preflight_report: dict[str, Any] = {}
+        #: The package's signed manifest and bundle, once the package is checked.
+        self.proof: tuple[bytes, bytes] = (b"", b"")
         self._backups: Any = None
 
     # -- the installation --
@@ -510,6 +512,9 @@ class Upgrade(install.ClusterTools):
             "planned": [c.stored() for c in self.planned],
             "steps": [],
         }
+        # The candidate's signed manifest and bundle, kept from the moment the installation
+        # first tries to run it.
+        install.keep_release_proof(self.paths, self.release["tag"], self.proof)
         if self.settings.database != "bundled":
             # The external database Iki runs on, and the empty one a rollback restores into.
             self.record["database"] = self.backups().database_uris()["migrator"].database
@@ -626,6 +631,14 @@ class Upgrade(install.ClusterTools):
                 "This package's chart doesn't match its release. Download and verify the "
                 "installer archive again (docs/installer.md). Nothing was changed."
             )
+        proof = preflight.read_release_proof(self.package)
+        if proof is None:
+            raise RefusedError(
+                "This package's release manifest comes without the Sigstore bundle that signs "
+                "it. Download and verify the installer archive again (docs/installer.md). "
+                "Nothing was changed."
+            )
+        self.proof = proof
         new_repository, _ = install.image_parts(release["server_image"])
         old_repository, _ = install.image_parts(source["server_image"])
         if new_repository != old_repository:
@@ -1446,7 +1459,10 @@ class Upgrade(install.ClusterTools):
                 "chart_sha256": self.release["chart_sha256"],
                 "server_image": self.release["server_image"],
                 "worker_image": self.release["worker_image"],
-                "manifest_sha256": install.sha256_file(self.package / "iki-release-manifest.json"),
+                "manifest_sha256": install.sha256_file(self.package / preflight.RELEASE_MANIFEST),
+                "manifest_proof_sha256": install.sha256_file(
+                    self.paths.release_proof(self.release["tag"]) / preflight.RELEASE_PROOF
+                ),
                 "upgraded_at": record["finished_at"],
             }
         files = sorted(p for p in self.package.iterdir() if p.is_file())

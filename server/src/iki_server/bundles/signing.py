@@ -18,8 +18,8 @@ from django.conf import settings
 from django.db import connection, transaction
 
 from iki_server.audit import log as audit
-from iki_server.bundles import keys
 from iki_server.bundles.models import BundleKey
+from iki_spec.bundles import keys
 
 
 def key() -> Ed25519PrivateKey:
