@@ -87,7 +87,7 @@ def configuration(**overrides: Any) -> dict[str, Any]:
 
 def create(world: World, **overrides: Any) -> dict[str, Any]:
     result = api_as(world, "admin").post(rules(world), configuration(**overrides))
-    assert result.status_code == 200, result.content
+    assert result.status_code == 201, result.content
     body: dict[str, Any] = result.json()
     return body
 

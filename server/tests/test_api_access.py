@@ -8,11 +8,13 @@ document isn't listed here, so no endpoint ships without its row.
 import contextlib
 import typing
 from collections.abc import Callable
+from functools import cache
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from api_client import Api
+from django.urls import URLPattern, get_resolver
 from ninja import NinjaAPI
 from org_world import PRINCIPALS, World, build_world
 from pydantic import BaseModel
@@ -2609,6 +2611,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     # Workers and the tokens they register with are the Compute admin's.
     ("GET", "/compute/registration-tokens", fixed("/compute/registration-tokens"), COMPUTE_ONLY),
     (
+        "GET",
+        "/compute/registration-tokens/{token_id}",
+        lambda w: (f"/compute/registration-tokens/{_registration(w).pk}", None),
+        COMPUTE_ONLY,
+    ),
+    (
         "POST",
         "/compute/registration-tokens",
         lambda w: ("/compute/registration-tokens", {"label": "Lab 3", "teams": [str(w.team.pk)]}),
@@ -2734,6 +2742,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     # No compute template here has a price: there's nothing to budget, but only Compute
     # Admins are told so.
     (
+        "GET",
+        "/compute/budgets/{budget_id}",
+        lambda w: (f"/compute/budgets/{_budget(w).pk}", None),
+        row(403, compute_admin=200, auditor=200, org_admin=200),
+    ),
+    (
         "POST",
         "/compute/budgets",
         fixed("/compute/budgets", {"amount": "10"}),
@@ -2756,6 +2770,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/compute/costs/records.csv",
         fixed("/compute/costs/records.csv"),
         row(403, compute_admin=200, auditor=200, org_admin=200),
+    ),
+    (
+        "GET",
+        "/compute/quotas/{quota_id}",
+        lambda w: (f"/compute/quotas/{_quota(w).pk}", None),
+        COMPUTE_ONLY,
     ),
     (
         "POST",
@@ -2894,7 +2914,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "POST",
         "/projects/{project_id}/collection-rules",
         project("/collection-rules", COLLECTION_CONFIG),
-        visible(403, admin=200),
+        visible(403, admin=201),
     ),
     (
         "GET",
@@ -3866,6 +3886,28 @@ CASES += [
 ]
 
 
+def _streams() -> dict[str, str]:
+    # These async views have their own access tests in test_realtime.
+    return {
+        "/" + str(route.pattern).replace("<str:ref>", "{ref}"): route.callback.__name__
+        for route in get_resolver().url_patterns
+        if isinstance(route, URLPattern)
+        and route.callback.__module__ == "iki_server.realtime.views"
+    }
+
+
+def test_registered_streams_are_in_the_reference() -> None:
+    streams = {
+        path: op["operationId"]
+        for path, methods in api.get_openapi_schema()["paths"].items()
+        for method, op in methods.items()
+        if method == "get"
+        and "text/event-stream" in op["responses"].get("200", {}).get("content", {})
+    }
+    assert len(streams) == 6
+    assert streams == _streams()
+
+
 def test_every_operation_is_in_the_matrix() -> None:
     schema = api.get_openapi_schema()
     operations = {
@@ -3873,7 +3915,9 @@ def test_every_operation_is_in_the_matrix() -> None:
         for path, methods in schema["paths"].items()
         for method in methods
     }
-    assert operations == {(case[0], case[1]) for case in CASES}
+    assert operations == {(case[0], case[1]) for case in CASES} | {
+        ("GET", path.removeprefix("/api/v1")) for path in _streams()
+    }
 
 
 def _schemas_by_name(ninja: NinjaAPI) -> dict[str, set[type[BaseModel]]]:
@@ -3927,7 +3971,7 @@ def test_operation_ids_are_unique_function_names() -> None:
         for op in methods.values()
     ]
     assert len(published) == len(set(published))
-    assert sorted(published) == sorted(expected)
+    assert sorted(published) == sorted([*expected, *_streams().values()])
 
 
 def test_only_declared_inputs_are_accepted() -> None:
@@ -3965,6 +4009,17 @@ def test_every_operation_documents_its_summary() -> None:
     for methods in api.get_openapi_schema()["paths"].values():
         for operation in methods.values():
             assert operation.get("summary"), operation["operationId"]
+
+
+@cache
+def _location_responses() -> set[tuple[str, str, int]]:
+    return {
+        (method.upper(), path.removeprefix("/api/v1"), int(status))
+        for path, methods in api.get_openapi_schema()["paths"].items()
+        for method, op in methods.items()
+        for status, answer in op["responses"].items()
+        if "Location" in answer.get("headers", {})
+    }
 
 
 @pytest.mark.parametrize("principal", PRINCIPALS)
@@ -4024,6 +4079,16 @@ def test_operation_matrix(
         response.status_code,
         response.content[:300],
     )
+    assert response.has_header("Location") == (
+        (method, template, response.status_code) in _location_responses()
+    )
+    if response.has_header("Location") and response.status_code in {200, 201}:
+        location = response["Location"]
+        assert location.startswith("/api/v1/")
+        linked = client.get(location.removeprefix("/api/v1"))
+        assert linked.status_code == 200, location
+        if template == "/compute/registration-tokens":
+            assert "token" not in linked.json()
     if response.status_code >= 400:
         assert response["Content-Type"] == "application/problem+json"
 
