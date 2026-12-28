@@ -381,6 +381,13 @@ def test_withheld_records_and_post_export_permissions(world: World, tmp_path: Pa
     assert [row["id"] for row in api.every(collection)] == [ready["id"]]
     assert not Api(world.browser("viewer")).every(collection)
     problem(Api(world.browser("viewer")).get(url), 404, "not_found")
+    editor = world.project.memberships.get(user=world.users["editor"])
+    editor.role = ProjectRole.ADMIN
+    editor.save(update_fields=["role"])
+    other_admin = Api(world.browser("editor"))
+    assert not other_admin.every(collection)
+    for suffix in ("", "/content", "/content-url"):
+        problem(other_admin.get(url + suffix), 404, "not_found")
     problem(api.get(f"/bundles/{ready['id']}"), 404, "not_found")
 
     related = services.create(
