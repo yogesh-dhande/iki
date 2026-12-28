@@ -6,9 +6,9 @@ from typing import Any, Literal, cast
 from uuid import UUID
 
 from django.db.models import Q
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
-from ninja import Field, Query, Router, Schema
+from ninja import Field, Query, Router, Schema, Status
 
 from iki_server.api.common import caller, project, require
 from iki_server.api.inputs import RequestBody
@@ -396,12 +396,14 @@ def list_rules_to_approve(request: HttpRequest, params: Query[PageParams]) -> di
     return found
 
 
-@router.post("/projects/{project_id}/collection-rules", response=CollectionRuleOut)
+@router.post("/projects/{project_id}/collection-rules", response={201: CollectionRuleOut})
 def create_collection_rule(
-    request: HttpRequest, project_id: UUID, payload: CollectionRuleConfig
-) -> CollectionRule:
+    request: HttpRequest, project_id: UUID, payload: CollectionRuleConfig, response: HttpResponse
+) -> Status[CollectionRule]:
     actor = caller(request)
-    return collection.configure(project(actor, project_id, MANAGE), actor, payload)
+    rule = collection.configure(project(actor, project_id, MANAGE), actor, payload)
+    response["Location"] = f"/api/v1/projects/{project_id}/collection-rules/{rule.pk}"
+    return Status(201, rule)
 
 
 @router.get("/projects/{project_id}/collection-rules/{rule_id}", response=CollectionRuleOut)

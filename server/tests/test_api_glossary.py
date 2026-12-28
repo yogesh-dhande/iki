@@ -410,3 +410,49 @@ def test_examples_and_caller_names() -> None:
             if docs:
                 for resource, method in _SDK_CALL.findall(source):
                     assert callable(getattr(getattr(client, resource), method)), name
+
+
+async def test_mcp_callers_use_declared_arguments() -> None:
+    """Check literal calls, including those in the query budget harness (ADR 0429)."""
+    arguments = {
+        tool.name: tool.input_schema["properties"] for tool in await tools.build().every_tool()
+    }
+    for folder in (_ROOT / "server/tests", _ROOT / "deploy/dev"):
+        for path in folder.rglob("*.py"):
+            source = path.read_text()
+            if not any(token in source for token in ("tool(", "_mcp(", "assistant.call(")):
+                continue
+            for call in ast.walk(ast.parse(source)):
+                if not isinstance(call, ast.Call) or not call.args:
+                    continue
+                match call.func:
+                    case ast.Name(id="tool" | "_mcp") if len(call.args) >= 2:
+                        name = call.args[1]
+                        keys = {k.arg for k in call.keywords if k.arg}
+                    case (
+                        ast.Attribute(attr="call_tool")
+                        | ast.Attribute(value=ast.Name(id="assistant"), attr="call")
+                    ):
+                        name = call.args[0]
+                        keys = set()
+                    case _:
+                        continue
+                if not isinstance(name, ast.Constant) or not isinstance(name.value, str):
+                    continue
+                for arg in [*call.args[1:], *(kw.value for kw in call.keywords if not kw.arg)]:
+                    if isinstance(arg, ast.Dict):
+                        keys.update(
+                            k.value
+                            for k in arg.keys
+                            if isinstance(k, ast.Constant) and isinstance(k.value, str)
+                        )
+                at = (path.name, call.lineno, name.value)
+                assert name.value in arguments, at
+                unknown = keys - arguments[name.value].keys()
+                if unknown:
+                    # The strict-input test exercises refusal of both unknown names.
+                    assert (path.name, name.value, unknown) == (
+                        "test_mcp.py",
+                        "search_entities",
+                        {"projects", "limt"},
+                    ), at

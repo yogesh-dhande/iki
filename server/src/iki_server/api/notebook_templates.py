@@ -577,7 +577,7 @@ def create_notebook_template_edition(
 @router.get(
     "/notebook-templates/{ref}/revisions",
     response=Page[NotebookTemplateRevision],
-    summary="List the owning project's template revisions",
+    summary="List a template's revisions",
 )
 def list_notebook_template_revisions(
     request: HttpRequest, ref: str, params: Query[PageParams]

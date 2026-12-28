@@ -169,7 +169,7 @@ def screened(world: World, reader: WorkerClient) -> dict[str, Any]:
     made = admin.post(
         f"/projects/{world.project.pk}/collection-rules", configuration(reader.credential)
     )
-    assert made.status_code == 200, made.content
+    assert made.status_code == 201, made.content
     rule = made.json()["id"]
     assert control(world, rule, 1, "approve").status_code == 200
     assert control(world, rule, 1, "start").status_code == 200

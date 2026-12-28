@@ -92,9 +92,12 @@ def spend(of: World, amount: str, *, run: dict[str, Any] | None = None) -> dict[
 
 
 def set_budget(of: World, **body: Any) -> dict[str, Any]:
-    made = api_as(of, "compute_admin").post("/compute/budgets", body)
+    admin = api_as(of, "compute_admin")
+    made = admin.post("/compute/budgets", body)
     assert made.status_code == 201, made.content
     found: dict[str, Any] = made.json()
+    assert made["Location"] == f"/api/v1/compute/budgets/{found['id']}"
+    assert admin.get(made["Location"].removeprefix("/api/v1")).json() == found
     return found
 
 

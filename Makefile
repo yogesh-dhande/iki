@@ -120,7 +120,8 @@ test-pr: ## Run the server tests selected for a PR against origin/main
 .PHONY: test-contracts
 test-contracts: ## Run the light CI contract tests (run make test-wasm first)
 	IKI_GATE=1 uv run --locked pytest $(PYTEST_PARALLEL) --durations=10 \
-	  server/tests/test_api_access.py \
+	  server/tests/test_api_access.py server/tests/test_api_reference.py \
+	  server/tests/test_api_glossary.py::test_mcp_callers_use_declared_arguments \
 	  server/tests/test_token_reach.py \
 	  deploy/dev/tests/test_journey_fields.py \
 	  deploy/live/test_live_runs.py \
