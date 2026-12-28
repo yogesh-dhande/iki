@@ -523,8 +523,8 @@ def test_a_sign_in_is_renewed_and_ended(
 
 
 class LosesTheFirstReply(httpx2.BaseTransport):
-    """Delivers every request, and loses the answer to the first new team on its way back,
-    as a connection that drops once Iki has answered."""
+    """Delivers every request, and loses the answer to the first new entity on its way
+    back, as a connection that drops once Iki has answered."""
 
     def __init__(self) -> None:
         self.inner = httpx2.HTTPTransport()
@@ -533,7 +533,7 @@ class LosesTheFirstReply(httpx2.BaseTransport):
 
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:
         response = self.inner.handle_request(request)
-        if (request.method, request.url.path) != ("POST", "/api/v1/teams"):
+        if (request.method, request.url.path) != ("POST", "/api/v1/entities"):
             return response
         self.sent.append(request)
         response.read()
@@ -543,22 +543,31 @@ class LosesTheFirstReply(httpx2.BaseTransport):
         self.replayed.append(response.headers.get("Idempotent-Replayed"))
         return response
 
+    def close(self) -> None:
+        self.inner.close()
+
 
 def test_a_submission_whose_answer_was_lost_is_made_once(
     world: World, server: Server, sdk: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from iki_server.org.models import Team
+    from iki_server.entities.models import Entity
 
-    signed_in(world, server, sdk, monkeypatch, "org_admin")
+    signed_in(world, server, sdk, monkeypatch)
+    before = set(Entity.objects.filter(owner_project=world.project).values_list("pk", flat=True))
     transport = LosesTheFirstReply()
     with iki.Client(server.url, transport=transport, sleep=lambda _: None) as client:
-        team = client.request("POST", "/teams", json={"name": "Structural biology"})
+        made = client.entities.create(
+            "acme/protein.Sample",
+            {"label": "Lysate 3", "additions": []},
+            project=str(world.project.pk),
+            reason="Thawed for the pull-down",
+        )
     first, again = transport.sent
     assert first.headers["Idempotency-Key"] == again.headers["Idempotency-Key"]
     assert first.content == again.content
     assert transport.replayed == ["true"]
-    made = Team.objects.filter(name="Structural biology").values_list("pk", flat=True)
-    assert [str(pk) for pk in made] == [team["id"]]
+    after = set(Entity.objects.filter(owner_project=world.project).values_list("pk", flat=True))
+    assert [str(pk) for pk in after - before] == [made["id"]]
 
 
 def test_the_cli_and_sdk_share_a_device_sign_in(
