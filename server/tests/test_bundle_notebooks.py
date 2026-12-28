@@ -26,11 +26,11 @@ from test_notebook_entries import (
 from test_signatures import ready
 from test_states import roles
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.entities import notebook_references, notebook_search, notebooks, services
 from iki_server.entities.models import Entity, NotebookEdit, NotebookRunSnapshot
 from iki_server.org.models import Project, ProjectRole
-from iki_server.signatures import proof
+from iki_spec.bundles import proof, reading
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]
@@ -493,7 +493,7 @@ def test_a_notebook_with_content_needs_its_numbered_edits(
     from test_bundle_imports import same_people
     from test_signatures import signed
 
-    from iki_server.signatures import offline
+    from iki_spec.bundles import offline
 
     same_people(world)
     missing: dict[str, str] = {}

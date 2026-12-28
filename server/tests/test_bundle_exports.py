@@ -15,7 +15,7 @@ from test_file_fields import add_file
 from test_oauth import bearer, signed_in_token
 
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import coverage, exports, reading
+from iki_server.bundles import coverage, exports
 from iki_server.bundles.models import BundleExport
 from iki_server.entities import services
 from iki_server.entities.models import Entity
@@ -24,6 +24,7 @@ from iki_server.org import holds
 from iki_server.org.models import Project, ProjectRole
 from iki_server.searches.models import SavedSearch
 from iki_server.tasks.runner import Runner
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 

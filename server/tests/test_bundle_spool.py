@@ -4,7 +4,7 @@
 import gc
 from pathlib import Path
 
-from iki_server.bundles import spool
+from iki_spec.bundles import spool
 
 
 def _folder(store: spool.Spool) -> Path:

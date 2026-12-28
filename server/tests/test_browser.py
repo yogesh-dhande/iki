@@ -2443,8 +2443,8 @@ def test_a_run_waits_for_its_file_to_upload_and_says_so(
 def test_exporting_a_collection_and_downloading_its_bundle(
     open_as: Any, world: World, tasks: Server, tmp_path: Path
 ) -> None:
-    from iki_server.bundles import keys, reading
     from iki_server.entities import services as entities
+    from iki_spec.bundles import keys, reading
 
     protein: Any = entities.create(
         world.users["admin"],

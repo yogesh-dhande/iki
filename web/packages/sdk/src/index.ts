@@ -20,6 +20,7 @@ import createClient, {
   type PathSerializer,
 } from "openapi-fetch";
 
+import { retryAfter, send } from "./request.js";
 import { posts } from "./posts.js";
 import type { components, paths } from "./schema.js";
 import { serviceAccount } from "./service.js";
@@ -104,8 +105,7 @@ export class ApiError extends Error {
     super(problem.detail);
     this.name = "ApiError";
     this.problem = problem;
-    const delay = response?.headers.get("Retry-After");
-    this.retryAfter = delay && /^\d{1,15}$/.test(delay) ? Number(delay) : undefined;
+    this.retryAfter = response && retryAfter(response);
   }
 
   get status(): number {
@@ -188,6 +188,8 @@ export interface ClientOptions {
     sunset: string | null;
     link: string | null;
   }) => void;
+  /** Set to false when the caller already schedules retries. */
+  retry?: boolean;
   fetch?: typeof globalThis.fetch;
 }
 
@@ -229,12 +231,12 @@ const serializePath: PathSerializer = (pathname, params) => {
 
 export function createIkiClient(options: ClientOptions = {}): IkiClient {
   const service = serviceAccount(options);
-  const fetcher = service?.send ?? options.fetch;
+  const transport = options.fetch ?? globalThis.fetch;
   const client = createClient<paths>({
     baseUrl: service?.issuer ?? options.baseUrl ?? "",
     pathSerializer: serializePath,
     credentials: service || options.accessToken ? "omit" : "same-origin",
-    ...(fetcher ? { fetch: fetcher } : {}),
+    fetch: (request) => send(request, transport, service, options.retry),
   });
   const redirectedReads = new WeakSet<Request>();
   const sign: Middleware = {
@@ -299,7 +301,7 @@ export function createIkiClient(options: ClientOptions = {}): IkiClient {
       )
         throw new Error("Iki returned an unsafe redirect.");
       // Storage reads use the raw transport so only Iki ever receives its token.
-      const follow = service?.transport ?? fetch;
+      const follow = service ? transport : fetch;
       return follow(
         new Request(next, {
           method: request.method,
@@ -337,4 +339,24 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
     throw new ApiError(problem, result.response);
   }
   return result.data as T;
+}
+
+/** Fetch one typed page at a time. The first cursor is null. Stop iterating to
+ * leave later pages unread. A failed call throws the same ApiError as unwrap.
+ *
+ * ```ts
+ * for await (const page of pages(cursor =>
+ *   iki.GET("/api/v1/projects", { params: { query: { member: true, cursor } } })
+ * )) console.log(page.items);
+ * ```
+ */
+export async function* pages<Page extends { next_cursor: string | null }>(
+  read: (cursor: string | null) => Promise<{ data?: Page; error?: unknown; response: Response }>,
+): AsyncGenerator<Page> {
+  let cursor: string | null = null;
+  do {
+    const page: Page = unwrap(await read(cursor));
+    cursor = page.next_cursor;
+    yield page;
+  } while (cursor);
 }

@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
-from iki_server.bundles import amendments
-from iki_server.bundles.reading import BundleError
+from iki_spec.bundles import amendments
+from iki_spec.bundles.reading import BundleError
 
 SOURCE = "0192f6b0-0000-7000-8000-000000000001"
 FIXED = "0192f6b0-0000-7000-8000-000000000002"

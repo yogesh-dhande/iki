@@ -8,7 +8,6 @@ from iki_cli.main import main
 @pytest.mark.parametrize(
     "args",
     [
-        ["bundle", "verify", "bundle.tar.gz"],
         ["deploy", "build", ".", "-o", "output"],
         ["plugin", "makemigrations"],
         ["plugin", "test", "--upgrade-from", "HEAD"],

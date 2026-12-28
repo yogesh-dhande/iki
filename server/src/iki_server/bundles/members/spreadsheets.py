@@ -20,12 +20,13 @@ from typing import Any
 
 from django.db import IntegrityError, transaction
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _setup
 from iki_server.files.models import File
 from iki_server.org.models import Project
 from iki_server.runs.models import ActionRun
 from iki_server.spreadsheets.models import ImportState, SpreadsheetImport
+from iki_spec.bundles import reading
 
 NAME = "spreadsheets"
 #: What each line keeps of its import, as stored.

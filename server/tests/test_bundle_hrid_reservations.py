@@ -13,12 +13,12 @@ from org_world import World
 from test_bundle_imports import applied, bundle_of, entities_of, protein, ran, upload, world
 from test_hrid_prefix_moves import building
 
-from iki_server.bundles import reading
 from iki_server.entities import hrids, registry, services
 from iki_server.entities.models import Entity
 from iki_server.plugins import deploy, sync
 from iki_server.runs import services as run_services
 from iki_server.runs.models import ActionRun
+from iki_spec.bundles import reading
 
 PROTEIN = "acme/protein.Protein"
 SAMPLE = "acme/protein.Sample"

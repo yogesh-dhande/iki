@@ -33,7 +33,7 @@ from iki_server.accounts.models import Kind, User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
-from iki_server.bundles import coverage, declarations, keys, members, reading
+from iki_server.bundles import coverage, declarations, members
 from iki_server.core import identity
 from iki_server.core.postgresql import cursors
 from iki_server.core.snapshots import snapshot
@@ -65,9 +65,10 @@ from iki_server.runs.models import (
     RunInput,
     RunOutput,
 )
-from iki_server.signatures import proof, signing_keys
+from iki_server.signatures import signing_keys
 from iki_server.signatures.models import Signature, Withdrawal
 from iki_spec import releases
+from iki_spec.bundles import keys, proof, reading
 from iki_spec.model import Field, names_people, quantity_units
 
 if TYPE_CHECKING:

@@ -36,7 +36,7 @@ from typing import Any
 
 from django.utils import timezone
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import stamp
 from iki_server.bundles.models import EntityPlan
@@ -46,6 +46,7 @@ from iki_server.entities.values import shape
 from iki_server.org.models import Project
 from iki_server.reviews import compose, pins, sync
 from iki_server.reviews.models import Choice, Composition, Flow, Procedure
+from iki_spec.bundles import reading
 from iki_spec.model import ReviewProcedure
 
 #: What the plan does with each version: install it, reuse the one here, or neither.

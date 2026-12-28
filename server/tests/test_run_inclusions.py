@@ -20,13 +20,13 @@ from test_run_reuse import pod as built_pod
 from test_runs import launch, protein
 from test_workers import keep_connection, worker
 
-from iki_server.bundles import reading
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.entities.values import UNREADABLE_REFERENCE
 from iki_server.org.models import OrgRole, OrgRoleAssignment, ProjectMembership, ProjectRole
 from iki_server.runs import included, services
 from iki_server.runs.models import ActionRun, RunInclusion
 from iki_spec import schemas
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 
