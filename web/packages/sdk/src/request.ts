@@ -7,14 +7,14 @@ export function retryAfter(response: Response): number | undefined {
 
 function wait(seconds: number, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const timer = setTimeout(() => {
       signal.removeEventListener("abort", abort);
       resolve();
     }, seconds * 1000);
     function abort() {
       clearTimeout(timer);
-      reject(signal.reason);
+      resolve(); // The loop checks the signal before sending another request.
     }
     signal.addEventListener("abort", abort, { once: true });
   });

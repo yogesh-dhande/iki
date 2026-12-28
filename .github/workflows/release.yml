@@ -869,7 +869,7 @@ jobs:
     timeout-minutes: 10
     environment: pypi
     permissions:
-      id-token: write
+      id-token: write # PyPI trusted publishing and wheel provenance
     env:
       PROJECT: ${{ matrix.project }}
     steps: &publish-wheel
@@ -898,7 +898,7 @@ jobs:
     timeout-minutes: 10
     environment: pypi
     permissions:
-      id-token: write
+      id-token: write # PyPI trusted publishing and wheel provenance
     env:
       PROJECT: iki-cli
     steps: *publish-wheel
