@@ -5062,6 +5062,50 @@ Every column of every table a bundle carries is written in its line, or
 listed in `iki_server/bundles/coverage.py` as rebuilt by an import or the
 deployment's own, with why: a test checks each against this schema.
 
+### Reconciling the audit log
+
+Every audit event reaches the `iki.audit` log stream once it commits
+([ADR 0025](../docs/adr/0025-append-only-audit-log-and-database-roles.md)),
+and a lab keeps its own copy of the stream outside Iki. A copy can be
+reconciled with a bundle or with the database, by event ID
+([ADR 0423](../docs/adr/0423-a-copy-of-the-audit-log-reconciles-by-event-id.md)).
+
+- **Each line carries the event's digest.** `event_sha256` is the SHA-256,
+  in hex, of the event's RFC 8785 canonical JSON as `audit.ndjson` carries
+  it: `id`, `occurred_at`, `action`, `actor`, `actor_label`, `actor_name`,
+  `project_name`, `agent`, `via`, `target` (`type`, `id`, `label`), `data`
+  and `request_id`. A line gives each of them: `audit_id`, `occurred_at`
+  (the database's time), the message (`event`) as the action, `actor_id`,
+  `actor`, `actor_name`, `project_name`, `agent_id`, `via`, `target_type`,
+  `target_id`, `target`, `data` and `request_id`. An absent or null string
+  is empty, and absent `data` is `{}`. The client's address and OAuth
+  client are on the line too, outside the digest, as a bundle never carries
+  them.
+- **A bundle says which events it carries.** `bundle.json`'s `audit` gives
+  its `scope`, when its one read of the database began (`through`, by the
+  database's clock) and how many lines `audit.ndjson` has (`events`). With
+  `scope` `project`, an event is in scope if its `project_id` is the
+  bundle's project, or its `target_id` is a line's `id` in
+  `entities.ndjson`, `entries.ndjson` or `runs.ndjson`. With `selection`,
+  only the target counts, and `folders.ndjson` and `reconciliations.ndjson`
+  count too.
+- **The comparison goes by event ID.** Lines of `audit.ndjson` that name a
+  `deployment` were recorded by another deployment, whose own copy
+  reconciles them. Of the rest and the copy:
+  - an event on both sides is **matched** when the copy's line digests to
+    its own `event_sha256` and that is the event's digest. Otherwise it's
+    **changed**, as is an event the copy has twice with different digests;
+  - an event the bundle has and the copy doesn't is **not in the copy**;
+  - an event in scope that the copy logged (its `timestamp`) before
+    `through` and the bundle doesn't have is **missing**. One logged then
+    or later may have committed after the read, so it's **later**, not a
+    discrepancy.
+- **The same comparison holds for the database.**
+  `iki-server reconcile_audit COPY` compares every event that occurred from
+  the copy's first event to its last, or from `--from` to `--to` inclusive,
+  optionally one `--project`'s. `iki bundle reconcile BUNDLE COPY` compares
+  a bundle, offline.
+
 ## YAML
 
 Manifests are read as YAML 1.2: only `true` and `false` are booleans, so

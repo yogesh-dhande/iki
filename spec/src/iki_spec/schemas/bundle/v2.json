@@ -270,6 +270,23 @@
       },
       "additionalProperties": false
     },
+    "audit": {
+      "description": "Which of its source's audit events `audit.ndjson` carries (ADR 0423), so a copy of the source's `iki.audit` log stream can be reconciled with it by event ID: with `project`, every event of the project and every event about what goes; with `selection`, every event about what goes. It carries each one in scope that committed before its one read of the database began (`through`).",
+      "type": "object",
+      "required": ["scope", "through", "events"],
+      "additionalProperties": false,
+      "properties": {
+        "scope": { "enum": ["project", "selection"] },
+        "through": {
+          "description": "When the bundle's one read of the database began, by the database's clock.",
+          "$ref": "#/$defs/time"
+        },
+        "events": {
+          "description": "Its lines in `audit.ndjson`, those another deployment recorded included.",
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
     "signing_keys": {
       "description": "The keys that signed its electronic signatures (ADR 0126), and that vouch for what was done to their records' history since (`since`), each with the deployment its source trusts it as. As trusted as the bundle: its signature covers them.",
       "type": "array",

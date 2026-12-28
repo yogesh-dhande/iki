@@ -30,6 +30,7 @@ from typing import Any
 
 from django.db.models import Exists, OuterRef, Q, QuerySet
 
+from iki_server.audit import reconcile
 from iki_server.audit.models import AuditEvent
 from iki_server.bundles import members, reading
 from iki_server.bundles.models import ImportedEvent
@@ -109,18 +110,8 @@ def _line(
     imported goes as it holds it: by the people and agents it matched them to here, naming
     the deployment that recorded it."""
     line = {
-        "id": str(pk),
-        "occurred_at": event.occurred_at.isoformat(),
-        "action": event.action,
-        "actor": str(event.actor_id) if event.actor_id else None,
-        "actor_label": event.actor_label,
-        "actor_name": event.actor_name,
-        "project_name": event.project_name,
-        "agent": str(event.agent_id) if event.agent_id else None,
-        "via": event.via,
-        "target": {"type": event.target_type, "id": event.target_id, "label": event.target_label},
-        "data": event.data,
-        "request_id": event.request_id,
+        # What the log stream's event_sha256 digests, for an event recorded here (ADR 0423).
+        **reconcile.document(pk, event),
         **({"deployment": recorded_by} if recorded_by else {}),
         **({"deployment_id": recorded_id} if recorded_by and recorded_id else {}),
     }

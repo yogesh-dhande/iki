@@ -64,6 +64,7 @@ ATTRIBUTED = {
 }
 OTHER = {
     "plan_standby_wal",
+    "reconcile_audit",
     "report_source_writes",
     "bundle_key",
     "check_settings",
