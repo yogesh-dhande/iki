@@ -154,12 +154,20 @@ def parameter_key(path: str, operation: str, param: Document) -> str:
     return f"{where}.{name}"
 
 
+def generated(name: str) -> str:
+    """The summary Ninja gives an operation whose view names none."""
+    return name.title().replace("_", " ")
+
+
 def document(schema: Document) -> None:
     for path, methods in schema["paths"].items():
         for operation in methods.values():
             name = operation["operationId"]
             if name in descriptions.OPERATIONS:
                 operation.setdefault("description", descriptions.OPERATIONS[name])
+            # In place of the title Ninja makes from the view's name, such as "Deployment Calendar".
+            if name in descriptions.SUMMARIES and operation.get("summary") == generated(name):
+                operation["summary"] = descriptions.SUMMARIES[name]
             for param in operation.get("parameters", []):
                 key = parameter_key(path, name, param)
                 if key in descriptions.INPUTS:

@@ -16,6 +16,39 @@ STREAM_RESPONSE = (
     "`ready`. Too many open streams give 429, and a busy server gives 503, each with Retry-After."
 )
 
+#: Summaries for views that name none, in place of the title Ninja makes from the view's name.
+SUMMARIES = {
+    "change_deployment_calendar": "Change the deployment calendar",
+    "control_collection_rule": "Approve, dry-run, start or stop a collection rule",
+    "create_collection_rule": "Create a collection rule",
+    "delete_comment_message": "Delete a comment",
+    "deployment_calendar": "Get the deployment calendar",
+    "download_inspection": "Download an inspection export",
+    "edit_comment_message": "Edit a comment",
+    "get_collection_rule": "Get a collection rule",
+    "get_comment_thread": "Get a comment thread",
+    "get_file_collection": "Get how a file was collected",
+    "get_inspection": "Get an inspection export",
+    "inspection_export_content_url": "Get a download link for an inspection export",
+    "link_collected_file": "Link a collected file to a record or run",
+    "list_collected_files": "List a collection rule's files",
+    "list_collection_acquisitions": "List a collection rule's acquisitions",
+    "list_collection_flags": "List collected files that changed at their source",
+    "list_collection_preview": "List what a collection rule's dry run found",
+    "list_collection_rule_versions": "List a collection rule's editions",
+    "list_collection_rules": "List a project's collection rules",
+    "list_comment_message_history": "List a comment's earlier versions",
+    "list_comment_messages": "List a thread's comments",
+    "list_comment_threads": "List a record's comment threads",
+    "list_inspections": "List your inspection exports in a project",
+    "open_comment_thread": "Start a comment thread on a record",
+    "reply_from_comment_notification": "Reply from a mention notification",
+    "reply_to_comment_thread": "Reply to a comment thread",
+    "search_comments": "Search comments",
+    "set_comment_thread_state": "Resolve or reopen a comment thread",
+    "update_collection_rule": "Save a new edition of a collection rule",
+}
+
 STREAM_SUMMARIES = {
     "batch_events": "Follow a batch's runs live",
     "comment_events": "Follow a record's discussion live",
@@ -397,13 +430,14 @@ OPERATIONS = {
         "folder its current name changes nothing. Needs the Editor role."
     ),
     "revoke_run_preauthorisation": (
-        "Revokes a credential's monthly run budget, so its costly launches wait for a person's "
-        "approval again (ADR 0050). Only the person who set the budget can revoke it, signed in to "
-        "the web app."
+        "Ends a credential's monthly pre-authorisation (ADR 0050). Its later container, VM and "
+        "outside API launches wait for approval again, and a service account's go to the person "
+        "who set it. Only that person can revoke it, signed in to the web app."
     ),
     "revoke_worker_federation": (
-        "Stops trusting a workload identity, so workers that enrolled through it lose access and "
-        "no new ones can enroll. Org Admins only. Revoking it again returns it unchanged."
+        "Stops trusting a workload identity. Workers that enrolled through it are refused from "
+        "their next call to Iki, and no new ones can enroll. Org Admins only. Revoking it again "
+        "returns it unchanged."
     ),
     "run_events": (
         "Streams `run` when a run's status, an attempt or its progress changes, and `log`, with "
@@ -538,7 +572,11 @@ INPUTS = {
     "items.item_id": "The stock item's ID, as the project's stock items list it.",
     "lines.line_id": "The line's ID in the receipt or reconciliation the path names.",
     "list_comment_threads.revision": "Only the threads pinned to this revision of the record.",
-    "list_effects.kind": "Only the records the run created, updated or reused.",
+    "list_effects.kind": (
+        "Only records the run created, updated or reused. A reused record is one the run would "
+        "have made that existed already, or one an identical earlier run made whose results this "
+        "run reused."
+    ),
     "list_lines.state": "Only the lines in this state.",
     "list_notebook_file_entities.revision": (
         "The numbered revision whose pinned records to read. Defaults to the latest. Leave it out "

@@ -61,6 +61,25 @@ def test_descriptions(document: Document) -> None:
         )
 
 
+def test_summaries_are_sentence_case(document: Document) -> None:
+    """A summary reads as a sentence, not as the title Ninja makes from the view's name."""
+    titled = []
+    for path, methods in document["paths"].items():
+        for method, op in methods.items():
+            if op.get("x-iki-internal"):
+                continue
+            name, summary = op["operationId"], op.get("summary", "")
+            rest = summary.split()[1:]
+            if summary == reference.generated(name) or (
+                len(rest) > 1 and all(word[0].isupper() for word in rest)
+            ):
+                titled.append(f"{name}: {summary!r} ({method.upper()} {path})")
+            if name in descriptions.SUMMARIES:
+                # A view that names its own summary leaves this one unused.
+                assert summary == descriptions.SUMMARIES[name], name
+    assert not titled, "\n".join(titled)
+
+
 def test_examples_match_their_schemas(document: Document) -> None:
     families: set[str] = set()
     shown: set[str] = set()

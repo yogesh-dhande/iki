@@ -260,8 +260,8 @@ class ActionOut(Schema):
     available: bool = Field(description="Whether it can run on this deployment.")
     unavailable_reason: str | None
     needs: str = Field(
-        description="The project role that runs it: Editor (client and backend tiers) or "
-        "Runner (container and vm)."
+        description="The project role that runs it: Editor for the self_hosted and backend "
+        "tiers, Runner for container and vm."
     )
     estimate: EstimateOut | None = Field(
         description="On the container and VM tiers, what a run may cost (ADR 0070). Null "
