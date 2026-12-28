@@ -33,8 +33,9 @@ from iki_server.org.services import Refused
 from iki_server.runs import catalog, queue, results
 from iki_server.runs import services as runs
 from iki_server.runs.models import ActionRun, EffectKind, Job, Lineage, RunEffect
-from iki_server.signatures import proof, signing_keys
+from iki_server.signatures import signing_keys
 from iki_server.signatures.services import verify
+from iki_spec.bundles import proof
 from iki_spec.compute import Binding
 
 __all__ = ["database"]

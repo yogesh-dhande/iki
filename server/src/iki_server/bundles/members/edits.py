@@ -25,13 +25,13 @@ from collections.abc import Iterable, Iterator
 from itertools import batched, groupby
 from typing import Any
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import ident, stamp
 from iki_server.bundles.models import EntityPlan
 from iki_server.core.postgresql import cursors
 from iki_server.entities.models import Entity, NotebookEdit
-from iki_server.signatures import proof
+from iki_spec.bundles import proof, reading
 
 NAME = "edits"
 #: Entries planned at a time.

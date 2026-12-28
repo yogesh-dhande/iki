@@ -27,7 +27,7 @@ from test_self_hosted import approved
 from test_workers import ROOMY, WorkerClient
 
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, reading
+from iki_server.bundles import export
 from iki_server.bundles.models import BundleImport
 from iki_server.entities import services
 from iki_server.entities.models import Entity
@@ -39,6 +39,7 @@ from iki_server.files.collection_models import (
     CollectionRuleVersion,
 )
 from iki_server.files.models import Upload
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 

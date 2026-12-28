@@ -12,7 +12,7 @@ from typing import Any
 
 from django.conf import settings
 
-from iki_server.bundles import keys, reading
+from iki_spec.bundles import keys, reading
 
 
 def members(path: Path) -> dict[str, bytes]:

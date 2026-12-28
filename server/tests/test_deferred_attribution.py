@@ -21,12 +21,13 @@ from workbook_files import xlsx
 
 from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, reading
+from iki_server.bundles import export
 from iki_server.entities.models import Revision
 from iki_server.files.models import File, Upload
 from iki_server.org.models import OrgRole, OrgRoleAssignment
 from iki_server.runs.models import ActionRun
 from iki_server.spreadsheets.models import SpreadsheetImport
+from iki_spec.bundles import reading
 
 __all__ = ["keep_connection", "world"]
 pytestmark = pytest.mark.django_db

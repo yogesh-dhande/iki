@@ -20,11 +20,12 @@ from django.db import transaction
 from org_world import World
 from test_bundle_imports import SOURCE, applied, made_at, same_people, upload, world
 
-from iki_server.bundles import export, reading
+from iki_server.bundles import export
 from iki_server.bundles.members import folders, triggers
 from iki_server.entities import services
 from iki_server.entities.models import Entity, FolderPlacement
 from iki_server.runs.models import FiringState, ProjectTrigger, TriggerFiring
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]

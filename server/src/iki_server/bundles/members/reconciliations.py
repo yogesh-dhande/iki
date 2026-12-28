@@ -22,7 +22,7 @@ from collections.abc import Collection, Iterator
 from itertools import batched
 from typing import Any
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import ident, stamp
 from iki_server.bundles.models import EntityPlan
@@ -33,6 +33,7 @@ from iki_server.storage.models import (
     Reconciliation,
     ReconciliationLine,
 )
+from iki_spec.bundles import reading
 
 #: The keys of an observation's snapshots that name a person.
 _PEOPLE = ("scanned_by", "resolved_by", "cancelled_by")

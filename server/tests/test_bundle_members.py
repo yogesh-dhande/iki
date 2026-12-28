@@ -23,10 +23,11 @@ from test_bundle_imports import applied, bundle_of, protein, upload, world
 from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent, AuditEvent
-from iki_server.bundles import export, members, reading
+from iki_server.bundles import export, members
 from iki_server.core import identity
 from iki_server.entities.models import Entity
 from iki_spec import schemas
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]

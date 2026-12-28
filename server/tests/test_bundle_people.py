@@ -22,7 +22,7 @@ from test_bundle_imports import world as world  # a fixture
 from iki_server.accounts import linking
 from iki_server.accounts.models import PLACEHOLDER_DOMAIN, IdentityProvider, User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, people, reading
+from iki_server.bundles import export, people
 from iki_server.bundles.models import BundleImport, ImportPerson
 from iki_server.entities import services
 from iki_server.entities.models import Entity
@@ -31,6 +31,7 @@ from iki_server.org.services import Refused
 from iki_server.setup.models import Installation, PersonalPasskey
 from iki_server.signatures import services as signature_services
 from iki_server.signatures.models import Signature
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 

@@ -14,10 +14,11 @@ from typing import Any
 
 from django.db import IntegrityError, transaction
 
-from iki_server.bundles import members, reading
+from iki_server.bundles import members
 from iki_server.bundles.members import _setup
 from iki_server.entities import registry
 from iki_server.spreadsheets.models import SavedMapping
+from iki_spec.bundles import reading
 
 NAME = "mappings"
 #: What a mapping maps: two with these the same map a sheet alike.

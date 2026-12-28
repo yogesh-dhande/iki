@@ -13,7 +13,7 @@ from typing import Any
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
-from iki_server.bundles import reading
+from iki_spec.bundles import reading
 
 
 class Command(BaseCommand):
@@ -55,7 +55,7 @@ class Command(BaseCommand):
                 f"with `iki-server bundle_key --public` on {bundle.source})."
             )
         self.stdout.write(f"  This deployment trusts it as {bundle.trusted_as}.")
-        from iki_server.signatures import offline
+        from iki_spec.bundles import offline
 
         with contextlib.closing(offline.verify(bundle)) as verified:
             failed = 0

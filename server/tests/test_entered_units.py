@@ -16,7 +16,8 @@ from iki_server.entities.models import Entity
 from iki_server.notifications.declared import _Shown
 from iki_server.plugins.preflight_types import Record
 from iki_server.plugins.preflight_values import field_findings
-from iki_server.signatures import proof, services
+from iki_server.signatures import services
+from iki_spec.bundles import proof
 from iki_spec.model import with_entered_units
 
 __all__ = ["world"]

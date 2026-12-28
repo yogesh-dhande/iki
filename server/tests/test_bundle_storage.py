@@ -19,12 +19,13 @@ from test_bundle_imports import applied, bundle_of, upload, world
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, reading
+from iki_server.bundles import export
 from iki_server.entities import services
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.storage import services as storage
 from iki_server.storage.models import Container, Event, Place
+from iki_spec.bundles import reading
 
 pytestmark = pytest.mark.django_db
 __all__ = ["world"]

@@ -41,8 +41,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, overload
 
-from iki_server.bundles import amendments, entry_history, reading, spool
-from iki_server.signatures import proof
+from iki_spec.bundles import amendments, entry_history, proof, reading, spool
 
 
 @dataclass

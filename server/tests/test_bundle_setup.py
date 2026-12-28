@@ -31,7 +31,7 @@ from workbook_files import xlsx
 
 from iki_server.accounts import service_accounts
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, reading
+from iki_server.bundles import export
 from iki_server.bundles.models import BundleImport, ImportedEvent
 from iki_server.entities import dashboards, hrids, search
 from iki_server.entities import services as entity_services
@@ -51,6 +51,7 @@ from iki_server.runs.models import (
 )
 from iki_server.searches.models import SavedSearch
 from iki_server.spreadsheets.models import SavedMapping, SpreadsheetImport
+from iki_spec.bundles import reading
 from iki_spec.model import Keeps, action_to_dict
 
 pytestmark = [pytest.mark.django_db, pytest.mark.wasm]
