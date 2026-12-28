@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from api_client import problem
+from django.apps import apps as django_apps
 from django.db import connection
 from org_world import World
 from test_api_entities import api_as, create, patch
@@ -14,10 +15,13 @@ from test_runs import world
 from test_states import ANALYST, QA, REVIEWER, roles, set_
 
 from iki_server.audit.models import AuditEvent
-from iki_server.entities import breaches, registry
-from iki_server.entities.models import Entity, Revision, RulesChecked
+from iki_server.core import recovery
+from iki_server.entities import breaches, checking, evaluators, registry
+from iki_server.entities.models import Entity, Evaluator, Revision, RulesChecked
 from iki_server.plugins.operations import UNLOCKED_SETTING
 from iki_server.runs import imports
+from iki_spec import rules as spec_rules
+from iki_spec import wasm
 
 pytestmark = pytest.mark.django_db
 
@@ -156,6 +160,92 @@ def test_a_deploy_works_out_again_what_an_expression_gives_except_on_a_locked_re
     assert api.get(f"/entities/{open_['id']}").json()["values"]["use_by"] == "2026-12-27"
     # What was locked stays as it was locked.
     assert api.get(f"/entities/{locked['id']}").json()["values"]["use_by"] == "2026-12-01"
+    event = AuditEvent.objects.get(action="plugin.computed_worked_out", data__type=BATCH)
+    assert event.data["changed"] == {"use_by": 1}
+    assert event.data["locked"] == {"use_by": 1}
+
+
+def _this_evaluator() -> Evaluator:
+    return Evaluator.objects.get(module_sha256=wasm.module_sha256(), semantics=spec_rules.SEMANTICS)
+
+
+def test_a_revision_names_the_evaluator_that_worked_its_values_out(world: World) -> None:
+    roles(world, editor=(ANALYST,))
+    body = made(world, {"made_on": "2026-11-27", "shelf_life_days": 30})
+    first = Revision.objects.get(entity_id=body["id"], number=1)
+    assert first.evaluator == _this_evaluator()
+    # A revision that sets no computed value names none.
+    set_(world, "editor", body["id"], "status", "in_review")
+    entity = Entity.objects.get(pk=body["id"])
+    assert Revision.objects.get(entity=entity, number=entity.revision).evaluator is None
+
+
+def test_a_deploy_records_its_evaluator_once_and_names_it() -> None:
+    # Recorded by the migration the test database was made with.
+    assert _this_evaluator().recorded_at is not None
+    evaluators.record(apps=django_apps, using="default")
+    assert Evaluator.objects.filter(module_sha256=wasm.module_sha256()).count() == 1
+    recovery.finish(None, "")
+    event = AuditEvent.objects.filter(action=recovery.SCHEMA_MIGRATED).first()
+    assert event is not None
+    assert event.data["evaluator"] == {
+        "module_sha256": wasm.module_sha256(),
+        "semantics": spec_rules.SEMANTICS,
+    }
+
+
+@pytest.fixture
+def deploy_digests() -> Any:
+    """A deploy's digests worked out again, as a new build's would be."""
+    checking.digest_of.cache_clear()
+    yield
+    checking.digest_of.cache_clear()
+
+
+@pytest.mark.usefixtures("deploy_digests")
+def test_a_change_in_what_evaluating_means_works_values_out_again_but_a_rebuild_doesnt(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    roles(world, editor=(ANALYST,), admin=(REVIEWER, QA))
+    open_ = made(world, {"made_on": "2026-11-27", "shelf_life_days": 30})
+    locked = made(world, {"made_on": "2026-11-27", "shelf_life_days": 30, "purity": 99.0})
+    set_(world, "editor", locked["id"], "status", "in_review")
+    assert set_(world, "admin", locked["id"], "status", "approved")["locked"]
+    breaches.recheck()
+    for ref in (open_["id"], locked["id"]):
+        _set_column(ref, "use_by", "2026-12-01")
+    api = api_as(world)
+
+    def use_by(ref: str) -> Any:
+        return api.get(f"/entities/{ref}").json()["values"]["use_by"]
+
+    revisions = Revision.objects.count()
+    # A module rebuilt for another reason answers every expression as before: nothing is
+    # worked out again.
+    monkeypatch.setattr(wasm, "module_sha256", lambda: "f" * 64)
+    evaluators.record(apps=django_apps, using="default")
+    checking.digest_of.cache_clear()
+    breaches.recheck()
+    assert Revision.objects.count() == revisions
+    assert use_by(open_["id"]) == "2026-12-01"
+    assert not AuditEvent.objects.filter(action="plugin.computed_worked_out").exists()
+
+    # What evaluating an expression means changed: the deploy works it out again.
+    monkeypatch.setattr(spec_rules, "SEMANTICS", spec_rules.SEMANTICS + 1)
+    evaluators.record(apps=django_apps, using="default")
+    checking.digest_of.cache_clear()
+    breaches.recheck()
+    assert use_by(open_["id"]) == "2026-12-27"
+    entity = Entity.objects.get(pk=open_["id"])
+    latest = Revision.objects.get(entity=entity, number=entity.revision)
+    assert (latest.kind, latest.changed_fields) == ("migrated", ["use_by"])
+    assert latest.evaluator is not None
+    assert (latest.evaluator.module_sha256, latest.evaluator.semantics) == (
+        "f" * 64,
+        spec_rules.SEMANTICS,
+    )
+    # What was locked stays as it was locked, and the deploy says so.
+    assert use_by(locked["id"]) == "2026-12-01"
     event = AuditEvent.objects.get(action="plugin.computed_worked_out", data__type=BATCH)
     assert event.data["changed"] == {"use_by": 1}
     assert event.data["locked"] == {"use_by": 1}
