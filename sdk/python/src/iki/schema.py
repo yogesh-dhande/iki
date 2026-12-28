@@ -81,7 +81,7 @@ class ActionOut(TypedDict):
     metrics: list[MetricOut]
     #: The qualified name, such as `protein.compute_properties`.
     name: str
-    #: The project role that runs it: Editor (client and backend tiers) or Runner (container and vm).
+    #: The project role that runs it: Editor for the self_hosted and backend tiers, Runner for container and vm.
     needs: str
     #: The hosts its runs may reach.
     network: list[str]

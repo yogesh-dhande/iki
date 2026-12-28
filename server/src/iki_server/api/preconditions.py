@@ -137,7 +137,7 @@ _ETAG = {
 
 def reads(status: int = 200) -> dict[str, Any]:
     """``openapi_extra`` for a read of something with a revision: its ``ETag``."""
-    return {"responses": {status: {"headers": _ETAG}}}
+    return {"responses": {status: {"headers": _ETAG.copy()}}}
 
 
 def checked_reads() -> dict[str, Any]:
@@ -147,7 +147,7 @@ def checked_reads() -> dict[str, Any]:
             412: {
                 "description": "`stale`: a newer revision replaced the one you're reading. "
                 "Its current ETag comes with it.",
-                "headers": _ETAG,
+                "headers": _ETAG.copy(),
             }
         }
     }
@@ -160,14 +160,14 @@ def changes(status: int = 200, *, tagged: bool = True) -> dict[str, Any]:
         412: {
             "description": "`stale`: what you read isn't current. Nothing changed. Its current "
             "ETag comes with it.",
-            "headers": _ETAG,
+            "headers": _ETAG.copy(),
         },
         428: {
             "description": "`precondition_required`: send the ETag you read as If-Match.",
         },
     }
     if tagged and status != 204:
-        responses[status] = {"headers": _ETAG}
+        responses[status] = {"headers": _ETAG.copy()}
     return {"responses": responses}
 
 

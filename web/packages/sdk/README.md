@@ -12,6 +12,9 @@ npm install @ikisci/sdk
 For a server program, set `IKI_ISSUER`, `IKI_CLIENT_ID` and
 `IKI_CLIENT_SECRET` in the environment. The SDK obtains and renews the
 access token. Keep the secret on the server.
+[Automate Iki with a service account](../../../docs/guides/automate-iki.md)
+shows the scopes, retries, streams and webhook checks a pipeline needs,
+with Python programs that use the same endpoints.
 
 ```ts
 import { createIkiClient, pages, unwrap } from "@ikisci/sdk";

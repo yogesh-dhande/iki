@@ -15,6 +15,7 @@ from django.utils import timezone
 from ninja import Field, Query, Router, Schema, Status
 from pydantic.json_schema import models_json_schema
 
+from iki_server.api import descriptions
 from iki_server.api.common import caller, project, require, require_scope
 from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_sorted
@@ -42,10 +43,10 @@ def document(schema: dict[str, Any]) -> None:
         components[name] = model
     webhooks = schema["webhooks"] = {}
     variants: dict[str, list[dict[str, Any]]] = {}
-    descriptions: dict[str, str] = {}
+    event_descriptions: dict[str, str] = {}
     for version, contract in sorted(events.VERSIONS.items()):
         for event in contract.events.values():
-            descriptions[event.key] = event.description
+            event_descriptions[event.key] = event.description
             properties = {
                 "type": {"type": "string", "const": event.key},
                 "payload_version": {"type": "integer", "const": version},
@@ -59,9 +60,15 @@ def document(schema: dict[str, Any]) -> None:
         body = bodies[0] if len(bodies) == 1 else {"oneOf": bodies}
         webhooks[key] = {
             "post": {
-                "description": descriptions[key],
+                "description": event_descriptions[key],
                 "parameters": [
-                    {"name": h, "in": "header", "required": True, "schema": {"type": "string"}}
+                    {
+                        "name": h,
+                        "in": "header",
+                        "description": descriptions.INPUTS[f"header.{h}"],
+                        "required": True,
+                        "schema": {"type": "string"},
+                    }
                     for h in ("webhook-id", "webhook-timestamp", "webhook-signature")
                 ],
                 "requestBody": {

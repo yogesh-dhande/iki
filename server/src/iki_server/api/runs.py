@@ -2,9 +2,9 @@
 
 ``GET /actions`` lists what installed plugins can do and whether each can run
 on this deployment. ``POST /actions/{name}/runs`` queues a run on entities
-you can read. Running on the client and backend tiers takes Editor in the
-project; the container and vm tiers take Runner. Runs are read by anyone who
-can read their project.
+you can read. The self-hosted and backend tiers require the Editor role in the
+project. The container and VM tiers require Runner. Anyone who can read the
+project can read its runs.
 """
 
 from collections.abc import Iterable
@@ -260,8 +260,8 @@ class ActionOut(Schema):
     available: bool = Field(description="Whether it can run on this deployment.")
     unavailable_reason: str | None
     needs: str = Field(
-        description="The project role that runs it: Editor (client and backend tiers) or "
-        "Runner (container and vm)."
+        description="The project role that runs it: Editor for the self_hosted and backend "
+        "tiers, Runner for container and vm."
     )
     estimate: EstimateOut | None = Field(
         description="On the container and VM tiers, what a run may cost (ADR 0070). Null "

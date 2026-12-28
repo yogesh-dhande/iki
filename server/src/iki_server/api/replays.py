@@ -126,8 +126,7 @@ def _message(r: Replay) -> dict[str, Any]:
 
 
 def _worker_token(r: Replay) -> dict[str, Any]:
-    require(caller(r.request), Action.COMPUTE_MANAGE)
-    return {**compute._registration_out(compute._registration(r.id)), "token": None}
+    return {**compute.get_worker_registration(r.request, r.id), "token": None}
 
 
 def _federation(r: Replay) -> WorkerFederation:
@@ -135,16 +134,6 @@ def _federation(r: Replay) -> WorkerFederation:
     if not permissions.can(user, Action.ORG_MANAGE):
         require(user, Action.COMPUTE_MANAGE)
     return WorkerFederation.objects.get(pk=r.id)
-
-
-def _quota(r: Replay) -> dict[str, Any]:
-    require(caller(r.request), Action.COMPUTE_MANAGE)
-    return compute._quota_out(compute._quota(r.id))
-
-
-def _budget(r: Replay) -> dict[str, Any]:
-    require(caller(r.request), Action.COSTS_READ)
-    return costs._budget_out(costs._budget(r.id))
 
 
 def _approval(r: Replay) -> dict[str, Any]:
@@ -352,8 +341,8 @@ CREATIONS = {
     "reply_to_comment_thread": MESSAGE,
     "reply_from_comment_notification": MESSAGE,
     "create_app_draft": Creation("app_draft", lambda r: apps.get_app_draft(r.request, r.id)),
-    "create_budget": Creation("budget", _budget),
-    "create_quota": Creation("quota", _quota),
+    "create_budget": Creation("budget", lambda r: costs.get_budget(r.request, r.id)),
+    "create_quota": Creation("quota", lambda r: compute.get_quota(r.request, r.id)),
     "create_registration": Creation("registration_token", _worker_token),
     "create_setup": Creation(
         "setup",
