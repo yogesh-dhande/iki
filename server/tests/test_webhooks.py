@@ -1218,6 +1218,10 @@ def test_the_event_catalog_lists_each_scopes_events(world: World) -> None:
     org_events = {e["type"] for e in api.every("/webhook-events", scope="org")}
     assert "project.updated" in project_events and "team.created" not in project_events
     assert {"team.created", "project.created", "user.created"} <= org_events
+    endings = {"run.ended", "workflow.ended"}
+    assert endings <= project_events
+    assert endings.isdisjoint(org_events)
+    assert not any("export" in key for key in project_events)
     assert "ping" not in project_events | org_events
     assert project_events | org_events == set(EVENTS) - {"ping"}
     for row in api.every("/webhook-events", scope="org"):

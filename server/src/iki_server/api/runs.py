@@ -1965,7 +1965,9 @@ class RunFilters(PageParams):
 
 @router.get("/runs", response=Page[RunOut], summary="Runs you can read")
 def list_runs(request: HttpRequest, filters: Query[RunFilters]) -> dict[str, Any]:
-    """Newest first."""
+    """Newest first, or in launch order for a batch or workflow. To follow a batch,
+    pass its ID or HRID as `batch`, use `limit=100` and follow `next_cursor` to the end.
+    Start each new poll at the first page and check the runs you are waiting for."""
     me = caller(request)
     runs = services.visible_runs(me).select_related("project__team", "requested_by", "agent")
     if filters.project is not None:

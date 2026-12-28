@@ -274,6 +274,13 @@ iki.runs.list(project="kinase-atlas", status="failed").to_pandas()
 iki.runs.cancel("RUN-000045", reason="Wrong pH")
 ```
 
+Pass the runs returned by `iki.run_each` to `iki.wait`, or pass a subset.
+Each poll reads up to 100 runs per page per batch. The result keeps your
+order and any duplicates. Use `check=False` to inspect failed or cancelled
+runs. A timeout stops the wait and leaves the runs going. A bare ID or
+HRID takes an individual read. To read a batch once in launch order,
+iterate over `iki.runs.list(batch="BAT-000123")`.
+
 Container and VM runs wait for your approval in Iki unless a monthly
 pre-authorisation covers the launch. A waiting run has status
 `awaiting_approval`. Its `approval` includes the reason when a budget
