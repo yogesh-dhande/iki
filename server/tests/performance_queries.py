@@ -233,7 +233,7 @@ def check_queries() -> None:
                 token,
                 "list_notebook_entries",
                 project=str(target.project),
-                query="Screen batch",
+                q="Screen batch",
                 limit=PAGE_SIZE,
             )
         ),
