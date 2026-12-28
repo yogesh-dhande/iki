@@ -18,6 +18,7 @@ from iki_server.accounts.models import User
 from iki_server.audit import records as record_audit
 from iki_server.audit.models import Agent, AuditEvent
 from iki_server.bundles import export, inspection_batches, inspection_reasons
+from iki_server.bundles import signing as bundle_signing
 from iki_server.bundles.inspection import Pin, signed_pins
 from iki_server.bundles.models import BundleExport, ImportedEvent
 from iki_server.entities import access, comments, notebook_references
@@ -104,7 +105,7 @@ class Evidence:
             raise export.ExportError(
                 "This deployment has no bundle signing key for inspection packs."
             )
-        signing = keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
+        signing = bundle_signing.key()
         self.verify_with = {
             "deployment": settings.IKI_ENVIRONMENT,
             "key": keys.public_text(signing),

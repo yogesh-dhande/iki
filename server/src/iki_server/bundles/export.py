@@ -28,12 +28,14 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
 from django.conf import settings
+from django.db import connection
 
 from iki_server.accounts.models import Kind, User
 from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
 from iki_server.bundles import coverage, declarations, members
+from iki_server.bundles import signing as bundle_signing
 from iki_server.core import identity
 from iki_server.core.postgresql import cursors
 from iki_server.core.snapshots import snapshot
@@ -97,7 +99,8 @@ class ExportError(Exception):
 
 @dataclass
 class Exported:
-    """A bundle that was written: its ID, its archive's SHA-256 and size, and what it holds."""
+    """A bundle that was written: its ID, its archive's SHA-256 and size, what it holds, and
+    the public key that signed it."""
 
     id: uuid.UUID
     sha256: str
@@ -105,6 +108,7 @@ class Exported:
     counts: dict[str, int]
     references: set[uuid.UUID]
     scanned_blobs: set[uuid.UUID]
+    key: str
 
 
 class _Records(Mapping[uuid.UUID, Entity]):
@@ -236,7 +240,7 @@ def write(
         )
     if not can(by, Action.PROJECT_MANAGE, project):
         raise ExportError(f"Exporting from {project.name} needs its Admin role.")
-    signing = keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
+    signing = bundle_signing.key()
     bundle_id = uuid.uuid4()
     # Which deployment this is, read before the read-only snapshot: the first read may
     # have to write the ID down (ADR 0380).
@@ -260,7 +264,15 @@ def write(
             )
         _archive(out, work, paths, manifest, signing, blobs=blobs)
     sha, size = _digest(out)
-    exported = Exported(bundle_id, sha, size, manifest["counts"], references, scanned_blobs)
+    exported = Exported(
+        bundle_id,
+        sha,
+        size,
+        manifest["counts"],
+        references,
+        scanned_blobs,
+        manifest["source"]["key"],
+    )
     if record_audit:
         audit_written(
             exported,
@@ -294,6 +306,8 @@ def audit_written(
             "bundle": str(written.id),
             "sha256": written.sha256,
             "size": written.size,
+            # The public key that signed it: the bundle's own bundle.json names it too.
+            "key": written.key,
             "selection": selection[:2000],
             "reason": reason.strip(),
             **written.counts,
@@ -381,6 +395,10 @@ def _collect(
     from iki_server.entities import notebook_amendments
 
     whole = picked is None
+    # When the snapshot began: what committed before then is what it reads (ADR 0423).
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT transaction_timestamp()")
+        (through,) = cursor.fetchone()
     named: set[uuid.UUID] = set()
     if whole:
         for member in members.registered():
@@ -557,6 +575,7 @@ def _collect(
         **({"not_carried": coverage.not_carried(project)} if whole else {}),
         "plugins": _plugins(found),
         "signing_keys": signing_keys.bindings(keys_used),
+        **_audit_scope(whole, through, optional),
         "counts": {
             "entities": len(found.entities),
             "entries": len(found.entries),
@@ -573,6 +592,23 @@ def _collect(
         "members": listed,
     }
     return paths, blobs, manifest, references, scanned_blobs
+
+
+def _audit_scope(
+    whole: bool, through: dt.datetime, optional: list[tuple[members.Member, Any, int]]
+) -> dict[str, Any]:
+    """Which audit events the bundle carries, for a copy of the log stream to be reconciled
+    with (ADR 0423): none said if it has no ``audit.ndjson``."""
+    for member, _, count in optional:
+        if member.name == "audit":
+            return {
+                "audit": {
+                    "scope": "project" if whole else "selection",
+                    "through": through.isoformat(),
+                    "events": count,
+                }
+            }
+    return {}
 
 
 # --- What goes ----------------------------------------------------------------------------------

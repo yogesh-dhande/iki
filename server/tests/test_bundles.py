@@ -16,12 +16,13 @@ import bundle_archives
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import connection
+from django.db import ProgrammingError, connection, transaction
 from scan_fixtures import clean_blob
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
-from iki_server.bundles import export, members
+from iki_server.bundles import export, members, signing
+from iki_server.bundles.models import BundleKey
 from iki_server.core import identity
 from iki_server.entities import services
 from iki_server.entities.models import Entity
@@ -378,6 +379,7 @@ def test_a_bundle_carries_entities_with_their_history_files_and_authors(
     assert event.actor_id == lab["alice"].pk
     assert event.project_id == lab["kinases"].pk
     assert event.data["sha256"] == made.sha256
+    assert event.data["key"] == TEST_KEY
     assert event.data["reason"] == "Validated structures, for production"
     assert event.data["entities"] == 2
 
@@ -683,6 +685,58 @@ def test_a_bundle_from_an_untrusted_key_reads_but_isnt_trusted(
     # A trusted key for another deployment doesn't make it trusted as this one.
     assert reading.read(out, {"staging": (public,)}, limit=LIMIT).trusted_as is None
     assert reading.read(out, {"test": (TEST_KEY, public)}, limit=LIMIT).trusted_as == "test"
+
+
+def test_each_bundle_key_is_recorded_with_its_dates_and_kept(
+    lab: dict[str, Any], tmp_path: Path, settings: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The deployment keeps every bundle key it signed with, from its first bundle until the
+    first a newer key signed (ADR 0425), and in the audit log."""
+    exported(lab, tmp_path)
+    exported(lab, tmp_path)
+    [first] = BundleKey.objects.all()
+    assert (first.public, first.retired_at) == (TEST_KEY, None)
+    made = AuditEvent.objects.get(action="bundle.key_rotated")
+    assert made.data == {"key": TEST_KEY, "retired": []}
+    assert made.actor_id is None
+
+    original = settings.IKI_BUNDLE_SIGNING_KEY
+    other, public = keys.generate()
+    settings.IKI_BUNDLE_SIGNING_KEY = other
+    written, _ = exported(lab, tmp_path)
+    assert written.key == public
+    first.refresh_from_db()
+    second = BundleKey.objects.get(retired_at__isnull=True)
+    assert second.public == public
+    # The old key stops as the new one starts.
+    assert first.retired_at == second.first_signed_at
+    rotated = AuditEvent.objects.filter(action="bundle.key_rotated").latest("occurred_at", "id")
+    assert rotated.data == {"key": public, "retired": [TEST_KEY]}
+    assert (
+        AuditEvent.objects.filter(action="bundle.exported").latest("occurred_at", "id").data["key"]
+        == public
+    )
+    # Signing with the first key again is a new period of it.
+    settings.IKI_BUNDLE_SIGNING_KEY = original
+    exported(lab, tmp_path)
+    assert [k["key"] for k in signing.history()] == [TEST_KEY, public, TEST_KEY]
+
+    call_command("bundle_key", "--history")
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[0].startswith(f"{identity.deployment_id()}={TEST_KEY}  first signed ")
+    assert printed[0].endswith(f"retired {second.first_signed_at.isoformat()}")
+    assert printed[2].endswith("signing now")
+
+    # Nothing removes or rewrites one: only its retirement is set, once.
+    for statement in (
+        "DELETE FROM iki_bundle_key",
+        "UPDATE iki_bundle_key SET public = 'ed25519:x'",
+        "UPDATE iki_bundle_key SET first_signed_at = first_signed_at - interval '1 day'",
+        "UPDATE iki_bundle_key SET retired_at = NULL",
+        "UPDATE iki_bundle_key SET retired_at = retired_at + interval '1 second'",
+    ):
+        with pytest.raises(ProgrammingError, match="kept"), transaction.atomic():
+            connection.cursor().execute(statement)
 
 
 def test_keys_are_checked_where_they_are_configured() -> None:

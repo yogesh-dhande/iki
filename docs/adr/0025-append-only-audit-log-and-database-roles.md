@@ -1,6 +1,6 @@
 # 0025. An append-only audit log, and an app role that can't change the schema
 
-- Status: Accepted
+- Status: Accepted (each stream line's time and digest, and reconciling a copy of the stream, by [0423](0423-a-copy-of-the-audit-log-reconciles-by-event-id.md))
 - Date: 2026-11-09
 - Refines: [0003](0003-roles-and-permissions.md),
   [0005](0005-postgres-only-data-infrastructure.md),
@@ -74,7 +74,8 @@ Rolling back a transaction or savepoint discards its pending messages.
 
 A SIEM fed from the logs keeps its own copy outside the
 database, which is what makes tampering by a database administrator
-detectable.
+detectable. Each line carries the event's database time and SHA-256, and a
+copy reconciles with a bundle or the database by event ID (ADR 0423).
 
 **Auditors read the log** on an audit page with filters (action, person,
 project, channel, dates) and stable keyset pagination. Other roles, Org

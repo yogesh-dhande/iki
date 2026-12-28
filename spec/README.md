@@ -2558,9 +2558,9 @@ the next ([ADR 0394](../docs/adr/0394-an-lts-line-lasts-24-months-and-upgrades-t
 The minor release's anchor gains `released_on` on publication. This ISO
 date fixes the API contract and dates its deprecation notices.
 
-| Release | LTS line | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------- | -------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1     | no       | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0014_user_scim_token`, iki_amounts `0006_project_calendar`, iki_audit `0010_activity_batches`, iki_bundles `0018_whole_deployment_labels`, iki_core `0016_unreadable_receipts`, iki_entities `0068_evaluator`, iki_files `0018_collection_worker_names`, iki_graph `0004_used_edges`, iki_notifications `0005_alter_notification_kind_and_more`, iki_oauth `0007_token_family`, iki_org `0012_regulated_projects`, iki_plugins `0010_append_only`, iki_reviews `0004_review_imports`, iki_runs `0075_worker_federation_created_by`, iki_scim `0003_token_approval`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0009_key_deployment_id`, iki_spreadsheets `0006_deferred_attribution_02_data`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0002_long_tasks`, iki_webhooks `0004_payload_version` |
+| Release | LTS line | Anchor (`iki_anchors`) | After                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------- | -------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1     | no       | `0001_iki_0_1`         | iki__core `0019_remove_view_iki__core_view__viewers__item_values_and_more`, iki_accounts `0014_user_scim_token`, iki_amounts `0006_project_calendar`, iki_audit `0010_activity_batches`, iki_bundles `0019_bundle_keys`, iki_core `0016_unreadable_receipts`, iki_entities `0068_evaluator`, iki_files `0018_collection_worker_names`, iki_graph `0004_used_edges`, iki_notifications `0005_alter_notification_kind_and_more`, iki_oauth `0007_token_family`, iki_org `0012_regulated_projects`, iki_plugins `0010_append_only`, iki_reviews `0004_review_imports`, iki_runs `0075_worker_federation_created_by`, iki_scim `0003_token_approval`, iki_searches `0002_searches_of_every_project`, iki_setup `0011_project_calendar`, iki_signatures `0010_keys_kept`, iki_spreadsheets `0006_deferred_attribution_02_data`, iki_storage `0007_receipt_and_movement_privacy`, iki_tasks `0002_long_tasks`, iki_webhooks `0004_payload_version` |
 
 A patch release adds nothing plugins depend on, so its migrations come
 after its minor release's anchor.
@@ -5032,6 +5032,18 @@ where it's imported. An import needs each type at the same schema version
 there. Where the target's is later, upgrade the deployment the bundle is from
 to the release the target runs, then export it again.
 
+`bundle.json` names the public key that signed it (`source.key`), and
+`signing_keys` lists each key that signed its electronic signatures or
+vouches for their `since`
+([ADR 0425](../docs/adr/0425-every-signing-key-is-kept-with-its-dates.md)).
+Each of the source's own keys has when it was made (`made_at`) and
+retired (`retired_at`, null if it still signed when the bundle was
+written). A key of another deployment it
+trusts has no dates there: that deployment's own bundles give them. The
+source keeps every key it signed with, of both kinds, with its dates, and
+lists them at `GET /api/v1/signing-keys`, so a bundle signed before a
+rotation is checked against the key that signed it.
+
 A revision's `user` and an audit event's `actor` point to a person by ID.
 The revision's `user_name` and `user_email`, the event's `actor_name` and
 `actor_label`, and each one's `project_name` give the labels at the time
@@ -5075,6 +5087,50 @@ first.
 Every column of every table a bundle carries is written in its line, or
 listed in `iki_server/bundles/coverage.py` as rebuilt by an import or the
 deployment's own, with why: a test checks each against this schema.
+
+### Reconciling the audit log
+
+Every audit event reaches the `iki.audit` log stream once it commits
+([ADR 0025](../docs/adr/0025-append-only-audit-log-and-database-roles.md)),
+and a lab keeps its own copy of the stream outside Iki. A copy can be
+reconciled with a bundle or with the database, by event ID
+([ADR 0423](../docs/adr/0423-a-copy-of-the-audit-log-reconciles-by-event-id.md)).
+
+- **Each line carries the event's digest.** `event_sha256` is the SHA-256,
+  in hex, of the event's RFC 8785 canonical JSON as `audit.ndjson` carries
+  it: `id`, `occurred_at`, `action`, `actor`, `actor_label`, `actor_name`,
+  `project_name`, `agent`, `via`, `target` (`type`, `id`, `label`), `data`
+  and `request_id`. A line gives each of them: `audit_id`, `occurred_at`
+  (the database's time), the message (`event`) as the action, `actor_id`,
+  `actor`, `actor_name`, `project_name`, `agent_id`, `via`, `target_type`,
+  `target_id`, `target`, `data` and `request_id`. An absent or null string
+  is empty, and absent `data` is `{}`. The client's address and OAuth
+  client are on the line too, outside the digest, as a bundle never carries
+  them.
+- **A bundle says which events it carries.** `bundle.json`'s `audit` gives
+  its `scope`, when its one read of the database began (`through`, by the
+  database's clock) and how many lines `audit.ndjson` has (`events`). With
+  `scope` `project`, an event is in scope if its `project_id` is the
+  bundle's project, or its `target_id` is a line's `id` in
+  `entities.ndjson`, `entries.ndjson` or `runs.ndjson`. With `selection`,
+  only the target counts, and `folders.ndjson` and `reconciliations.ndjson`
+  count too.
+- **The comparison goes by event ID.** Lines of `audit.ndjson` that name a
+  `deployment` were recorded by another deployment, whose own copy
+  reconciles them. Of the rest and the copy:
+  - an event on both sides is **matched** when the copy's line digests to
+    its own `event_sha256` and that is the event's digest. Otherwise it's
+    **changed**, as is an event the copy has twice with different digests;
+  - an event the bundle has and the copy doesn't is **not in the copy**;
+  - an event in scope that the copy logged (its `timestamp`) before
+    `through` and the bundle doesn't have is **missing**. One logged then
+    or later may have committed after the read, so it's **later**, not a
+    discrepancy.
+- **The same comparison holds for the database.**
+  `iki-server reconcile_audit COPY` compares every event that occurred from
+  the copy's first event to its last, or from `--from` to `--to` inclusive,
+  optionally one `--project`'s. `iki bundle reconcile BUNDLE COPY` compares
+  a bundle, offline.
 
 ## YAML
 

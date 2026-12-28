@@ -66,6 +66,14 @@ _LINES = {
 #: Offline verification needs only the standard members above.
 optional_line: Callable[[str], str | None] | None = None
 
+#: The optional members an offline reader reads too, with their lines' ``$def``: those
+#: ``iki bundle reconcile`` needs (ADR 0423), as the server's members declare them.
+OFFLINE = {
+    "audit.ndjson": "auditEvent",
+    "folders.ndjson": "folder",
+    "reconciliations.ndjson": "reconciliation",
+}
+
 
 class BundleError(Exception):
     """Why a bundle can't be read, or isn't to be trusted."""
@@ -115,7 +123,11 @@ class Bundle:
 
     def texts(self, member: str) -> Iterator[tuple[bytes, dict[str, Any]]]:
         """:meth:`lines`, each with its bytes as they are in the archive, line end included."""
-        optional = optional_line(member) if member not in _LINES and optional_line else None
+        optional = (
+            (optional_line(member) if optional_line else None) or OFFLINE.get(member)
+            if member not in _LINES
+            else None
+        )
         part = _LINES.get(member) or optional
         if part is None:
             raise KeyError(member)

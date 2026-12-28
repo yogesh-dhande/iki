@@ -41,6 +41,7 @@ from iki_server.accounts.models import User
 from iki_server.audit import log as audit
 from iki_server.bundles import exports, imports, members
 from iki_server.bundles import people as bundle_people
+from iki_server.bundles import signing as bundle_signing
 from iki_server.bundles.models import (
     OPEN_MOVE_STATES,
     BundleExport,
@@ -179,7 +180,7 @@ def _seal(move: OutgoingMove, made: list[BundleExport]) -> None:
         {pk: e.project.name for pk, e in projects.items()},
     )
     here = identity.current()
-    signing = keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
+    signing = bundle_signing.key()
     manifest: dict[str, Any] = {
         "apiVersion": "iki/v1",
         "kind": "Move",
@@ -235,6 +236,7 @@ def _seal(move: OutgoingMove, made: list[BundleExport]) -> None:
         data={
             "move": str(move.pk),
             "manifest_sha256": hashlib.sha256(text).hexdigest(),
+            "key": manifest["source"]["key"],
             "order": manifest["order"],
         },
     )

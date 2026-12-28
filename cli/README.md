@@ -5,14 +5,15 @@ matches the server's OpenAPI `info.version` and pins its Python SDK,
 spec and compiler to that version. Use it with that release and later
 servers through the deprecation window of the operations you use.
 
-`iki bundle verify` works offline on Python 3.12 and later. Run
+`iki bundle verify` and `iki bundle reconcile` work offline on Python 3.12
+and later. Run
 `iki deploy build`, `iki plugin makemigrations` and
 `iki plugin test --upgrade-from` on Python 3.14 or later, where the CLI
 also installs the matching server engine.
 
 The `iki` command-line tool for plugin authors and deployments: the
 `iki plugin` commands `validate`, `build`, `makemigrations`, `preflight` and `test`,
-`iki bundle verify`, `iki deploy build`, and `iki starter` for a project's review setup.
+`iki bundle verify` and `iki bundle reconcile`, `iki deploy build`, and `iki starter` for a project's review setup.
 
 A deprecated command or option stays through the end of the first LTS
 line that includes its deprecation. Command help names the replacement.
@@ -428,6 +429,36 @@ ok   LOT-000001: Approved by Grace Hopper on 2026-11-18 at 15:10:04 UTC. Meaning
 
 It exits with 0 when the bundle and every signature check out, 1 when
 anything doesn't (an untrusted key included), and 2 for a usage mistake.
+
+## `iki bundle reconcile`
+
+Compares the audit events a bundle carries with your own copy of its source
+deployment's `iki.audit` log stream, by event ID
+([ADR 0423](../docs/adr/0423-a-copy-of-the-audit-log-reconciles-by-event-id.md)),
+without Iki. The copy is what your SIEM or log archive kept, one JSON object
+a line. Each event on both sides must digest to the same SHA-256
+(`event_sha256`). Each event the copy logged before the bundle read the
+database, within the bundle's audit scope, must be in the bundle.
+
+```console
+$ iki bundle reconcile kinases.tar.gz audit-2026-12.ndjson --trust prod=ed25519:riAtz4…
+The bundle checks out, signed by prod's key.
+It carries the audit events of its project committed by 2026-12-27T17:02:11.204518+00:00.
+1284 events match the bundle; 3 logged after it was read.
+The copy and it reconcile.
+```
+
+| Option                   | What it does                                         |
+| ------------------------ | ---------------------------------------------------- |
+| `BUNDLE`                 | The bundle: a `.tar.gz` exported from Iki.           |
+| `COPY`                   | Your copy of the log stream, one JSON object a line. |
+| `--trust DEPLOYMENT=KEY` | Trust KEY as DEPLOYMENT's bundle key.                |
+| `--json`                 | Print the result as JSON, with every discrepancy.    |
+
+It exits with 0 when the bundle is signed by a key you trust and the copy
+and it reconcile, 1 when they don't, and 2 for a usage mistake. A line that
+names a discrepancy starts with `FAIL`. `iki-server reconcile_audit COPY`
+compares a copy with the deployment's database in the same way.
 
 ## `iki deploy build`
 
