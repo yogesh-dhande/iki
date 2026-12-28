@@ -238,3 +238,13 @@ def test_every_member_has_its_line_schema_and_count() -> None:
         assert member.line in bundle["$defs"], member.name
         assert member.name in bundle["properties"]["counts"]["properties"], member.name
         assert member.path in readme, member.name
+
+
+def test_importing_folders_first_keeps_the_declared_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    declared = members.registered()
+    pair = [m for m in declared if m.name in {"folders", "folder-placements"}]
+    assert [m.name for m in pair] == ["folders", "folder-placements"]
+    monkeypatch.setattr(members, "_registered", pair + [m for m in declared if m not in pair])
+    result = members.registered()
+    assert result[0].name == "audit"
+    assert result == declared
