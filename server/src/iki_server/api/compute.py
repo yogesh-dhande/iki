@@ -430,7 +430,9 @@ def _registration(token_id: UUID) -> RegistrationToken:
 
 
 @router.get(
-    "/compute/registration-tokens/{token_id}", response=WorkerRegistrationOut, summary="TODO"
+    "/compute/registration-tokens/{token_id}",
+    response=WorkerRegistrationOut,
+    summary="Get a worker registration token",
 )
 def get_worker_registration(request: HttpRequest, token_id: UUID) -> dict[str, Any]:
     require(caller(request), Action.COMPUTE_MANAGE)
@@ -949,7 +951,7 @@ def list_quotas(request: HttpRequest, params: Query[PageParams]) -> dict[str, An
     return {**found, "items": [_quota_out(q) for q in found["items"]]}
 
 
-@router.get("/compute/quotas/{quota_id}", response=QuotaOut, summary="TODO")
+@router.get("/compute/quotas/{quota_id}", response=QuotaOut, summary="Get a run quota")
 def get_quota(request: HttpRequest, quota_id: UUID) -> dict[str, Any]:
     require(caller(request), Action.COMPUTE_MANAGE)
     return _quota_out(_quota(quota_id))

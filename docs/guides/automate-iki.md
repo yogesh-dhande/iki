@@ -178,15 +178,10 @@ that doesn't succeed raises `iki.RunFailed`. After an hour the wait raises
 
 [`stream.py`](../../examples/automate_iki/stream.py) follows one run
 through its live-update stream, `GET /api/v1/runs/{ref}/events`, and prints
-its status at each event. It uses a bearer token with only the
-`read` scope. Get one from the token endpoint with the credential, and set
-`IKI_URL` and `IKI_TOKEN` for this program only:
+its status at each event. It uses the same three variables as the other
+programs, and asks for a token with only the `read` scope:
 
 ```sh
-export IKI_URL=$IKI_ISSUER
-export IKI_TOKEN=$(curl -s -u "$IKI_CLIENT_ID:$IKI_CLIENT_SECRET" \
-  -d grant_type=client_credentials -d scope=read "$IKI_URL/oauth/token/" |
-  python -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
 python stream.py RUN-000045
 ```
 
@@ -195,8 +190,10 @@ RUN-000045 running
 RUN-000045 succeeded
 ```
 
-The token lasts an hour unless your deployment sets another lifetime. The
-program doesn't renew it. Get a new one when it expires.
+The SDK's client renews its own token, but this program makes its requests
+with `httpx2` and gets tokens with the SDK's `iki.auth.client_grant`. Before
+each request it checks the token, and gets a new one when it's close to
+expiring.
 
 A stream says that something changed, not what changed. The program
 subscribes first and reads the run with `GET /runs/{ref}` whenever one of
@@ -206,12 +203,15 @@ these arrives:
 - `run`: the run's status, an attempt or its progress changed.
 - `resync`: events may have been lost. Read again.
 
-It stops once the run has ended. When the stream closes or the connection
-drops, it waits 1, 2, 4 and then 8 seconds between attempts, opens a new
-stream, and reads again on its `ready`. After five streams it stops and
-asks you to check the run. Iki checks the token again at least every 20
-seconds. When it's no longer valid, the stream sends `signed_out` and
-closes. Each stream also closes after at most 30 minutes.
+It stops once the run has ended. Iki checks the token again at least every
+20 seconds. When it's no longer valid, for example because it expired, the
+stream sends `signed_out` and closes. The program then drops the token and
+gets a new one before it reconnects. A 401 from Iki does the
+same. Each stream also closes after at most 30 minutes.
+
+When a stream closes or the connection drops, the program waits 1, 2, 4 and
+then 8 seconds between attempts, opens a new stream, and reads the run again
+on its `ready`. After five streams it stops and asks you to check the run.
 
 Six streams follow different things. Each starts with `ready` and sends
 `resync`:

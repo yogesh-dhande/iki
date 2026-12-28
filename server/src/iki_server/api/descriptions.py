@@ -151,6 +151,11 @@ OPERATIONS = {
         "and updates. It also returns its tier, timeout and batch size, the secrets and outside "
         "APIs it uses, the project role that runs it, and whether it can run here."
     ),
+    "get_budget": (
+        "Returns one budget: its scope, monthly amount, what's been spent this month and whether "
+        "it has stopped container and VM runs. Compute Admins, Auditors and Org Admins may read "
+        "it."
+    ),
     "get_bundle_import": (
         "Returns a bundle import: its state, where the bundle comes from and, once it's planned, "
         "the plan with any problems that block applying it. Needs the project Admin role and the "
@@ -219,6 +224,10 @@ OPERATIONS = {
         "Returns a project with your role, your lab roles and what you may do in it. Anyone with a "
         "role in it may read it, and so may Org Admins."
     ),
+    "get_quota": (
+        "Returns one run quota: its scope, tier and limits, and how many jobs are running and "
+        "runs waiting in its scope now. Compute Admins only."
+    ),
     "get_registration": (
         "Returns one of your file registrations and its state: checking, scanning, ready or "
         "failed. Only the person who started it can read it. If you can no longer read the file or "
@@ -269,6 +278,11 @@ OPERATIONS = {
     "get_webhook": (
         "Returns a webhook with its status and last delivery. Org Admins may read organization "
         "webhooks, and a project's Admins its webhooks. Anyone else gets 404."
+    ),
+    "get_worker_registration": (
+        "Returns a worker registration token's settings, expiry, last use and how many workers "
+        "registered with it, never the token itself: `hint` shows its last four characters. "
+        "Compute Admins only."
     ),
     "get_workflow": (
         "Returns an installed workflow's inputs, params and their JSON Schema, and its steps in "

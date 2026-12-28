@@ -348,7 +348,7 @@ def list_budgets(request: HttpRequest, params: Query[PageParams]) -> dict[str, A
     return {**found, "items": [_budget_out(b) for b in found["items"]]}
 
 
-@router.get("/compute/budgets/{budget_id}", response=BudgetOut, summary="TODO")
+@router.get("/compute/budgets/{budget_id}", response=BudgetOut, summary="Get a budget")
 def get_budget(request: HttpRequest, budget_id: UUID) -> dict[str, Any]:
     require(caller(request), Action.COSTS_READ)
     return _budget_out(_budget(budget_id))
