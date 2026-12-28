@@ -47,6 +47,7 @@ __all__ = [
     "COMPUTED_TYPES",
     "CONDITION",
     "MESSAGE",
+    "SEMANTICS",
     "VALUE",
     "Checked",
     "Outcome",
@@ -70,6 +71,13 @@ __all__ = [
 CONDITION = "condition"
 MESSAGE = "message"
 VALUE = "value"
+
+#: What evaluating an expression means, as a number: iki-wasm's CEL, and the values the
+#: server gives it and keeps of what it answers. A release that changes what any expression
+#: works out to gives it the next number, and its deploy then works out computed values and
+#: checks rules and standing guards again (ADR 0297). A build of the module that answers
+#: every expression as before keeps it.
+SEMANTICS = 1
 
 #: A ``referred_by`` set a guard reads (ADR 0320).
 _REFERRERS = re.compile(r"\breferrers\s*\.\s*([a-z_][a-z0-9_]*)")

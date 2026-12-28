@@ -45,6 +45,7 @@ from iki_server.entities.models import (
 )
 from iki_server.notifications import kinds
 from iki_server.org.calendar import DateRule, Evaluation
+from iki_spec import rules as spec_rules
 
 if TYPE_CHECKING:
     from iki_server.accounts.models import User
@@ -191,6 +192,8 @@ def digest_of(type_name: str) -> str:
             [n, w.type, w.field, w.where, w.revision, w.plugin] for n, w in sets.items()
         ),
         "plugins": sorted([p, plugins[p].version] for p in owners if p in plugins),
+        # What evaluating their expressions means (ADR 0297): a change checks them again.
+        "semantics": spec_rules.SEMANTICS,
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 

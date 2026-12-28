@@ -117,13 +117,18 @@ def recheck() -> list[Checked]:
 
 def _rework(type_name: str) -> None:
     """Works a type's records' computed values out again, by its expressions as they are
-    now: they may be new, or changed, since they were worked out (ADR 0297)."""
+    now: they, or what evaluating them means, may be new or changed since they were worked
+    out (ADR 0297)."""
     if not computing.fields_of(type_name):
         return
     done = computing.rework(
         type_name,
         None,
-        computing.reason(type_name, "its expressions are new, or changed, since it was saved."),
+        computing.reason(
+            type_name,
+            "its expressions, or what evaluating them means, are new or changed since it was "
+            "saved.",
+        ),
     )
     if not done.records:
         return

@@ -307,6 +307,8 @@ COLUMNS: dict[str, Columns] = {
             "(`renamed`), as of this deployment's migrations",
             "project": "rebuilt: an entry's revision made through the bundle's project is made "
             "through the one it's imported into",
+            "evaluator": "deployment: the evaluator build a deploy here recorded; an import "
+            "works the records' computed values out again here, naming this deployment's",
         },
     ),
     "iki_entities.Folder": Columns(_D + "folder", left={"project": _HERE}),

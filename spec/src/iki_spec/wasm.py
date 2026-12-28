@@ -11,6 +11,7 @@ so no expression can hold anything up however it's written.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import logging
@@ -23,7 +24,15 @@ from typing import Any
 
 import wasmtime
 
-__all__ = ["FUEL", "WASM", "UnavailableError", "call", "melting_temperature", "preload"]
+__all__ = [
+    "FUEL",
+    "WASM",
+    "UnavailableError",
+    "call",
+    "melting_temperature",
+    "module_sha256",
+    "preload",
+]
 
 #: Where the module is: built and copied here by scripts/build-wasm.sh, and by the image.
 WASM = Path(__file__).with_name("iki_wasm.wasm")
@@ -115,6 +124,18 @@ def _image_module(engine: wasmtime.Engine) -> wasmtime.Module | None:
         "Loaded precompiled iki-wasm", extra={"wasm_target": target, "wasm_sha256": digest}
     )
     return module
+
+
+def module_sha256() -> str:
+    """The SHA-256 of the module this process evaluates with: the portable build, which a
+    precompiled one is checked against before it's loaded."""
+    return _sha256(WASM)
+
+
+@functools.cache
+def _sha256(path: Path) -> str:
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
 
 
 def _module() -> tuple[wasmtime.Engine, wasmtime.Module]:
