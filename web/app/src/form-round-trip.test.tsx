@@ -199,6 +199,7 @@ const ENTERED: Case = {
 };
 
 const TYPE: EntityType = {
+  schema_version: 1,
   name: "lab.Thing",
   plugin: "acme/lab",
   label: "Thing",
@@ -478,7 +479,7 @@ function state(name: string, label: string): FieldDef["states"][number] {
     label,
     description: null,
     guards: [],
-    holds_amount: false,
+    blocks_amount: false,
     locks: false,
     on_edit: null,
     reason: null,

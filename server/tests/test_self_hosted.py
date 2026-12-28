@@ -57,7 +57,6 @@ def token(
         "/compute/registration-tokens",
         {
             "label": "Lab 3 instruments",
-            "tier": "self_hosted",
             "teams": [str(t.pk) for t in (teams or [world.team])],
             "projects": [str(p.pk) for p in projects or []],
             "labels": labels or [],
@@ -153,9 +152,7 @@ def test_a_token_needs_teams_and_projects_in_them(world: World) -> None:
 
     def refused(body: dict[str, Any], pointer: str) -> str:
         found = problem(
-            admin.post(
-                "/compute/registration-tokens", {"label": "x", "tier": "self_hosted", **body}
-            ),
+            admin.post("/compute/registration-tokens", {"label": "x", **body}),
             409,
             "refused",
         )["errors"][0]
@@ -174,14 +171,13 @@ def test_a_token_needs_teams_and_projects_in_them(world: World) -> None:
     archived = Team.objects.create(name="Gone", archived_at=timezone.now())
     assert refused({"teams": [str(archived.pk)]}, "#/teams") == "No such team."
     # The operator makes the other tiers' tokens, and only they approve workers unattended.
-    for tier in ("backend", "container", "vm"):
+    for tier in ("self_hosted", "backend", "container", "vm"):
         made = admin.post(
             "/compute/registration-tokens",
             {"label": "Pods", "tier": tier, "teams": [str(world.team.pk)]},
         )
-        refusal = problem(made, 403, "forbidden")
+        refusal = problem(made, 422, "validation_failed")
         assert refusal["errors"][0]["pointer"] == "#/tier"
-        assert "iki-server create_registration_token" in refusal["detail"]
     for extra in ({"auto_approve": True}, {"slurm_cluster": "hpc1"}):
         made = admin.post(
             "/compute/registration-tokens",
@@ -194,7 +190,7 @@ def test_a_token_needs_teams_and_projects_in_them(world: World) -> None:
     problem(
         api_as(world, "org_admin").post(
             "/compute/registration-tokens",
-            {"label": "x", "tier": "self_hosted", "teams": [str(world.team.pk)]},
+            {"label": "x", "teams": [str(world.team.pk)]},
         ),
         403,
         "forbidden",

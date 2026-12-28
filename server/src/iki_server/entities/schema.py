@@ -114,6 +114,22 @@ def _value(f: Field) -> dict[str, Any]:
                 # beside the unit it was entered in (ADR 0316).
                 out["x-iki-units"] = list(f.units)
                 out["x-iki-entered-unit-field"] = entered_unit_field(f)
+            if not f.computed:
+                # Bounds apply in the canonical unit, after conversion on the server.
+                unit: dict[str, Any] = {"type": "string", "minLength": 1}
+                if f.units:
+                    unit["enum"] = list(f.units)
+                return {
+                    "anyOf": [
+                        out,
+                        {
+                            "type": "object",
+                            "properties": {"value": {"type": "number"}, "unit": unit},
+                            "required": ["value", "unit"],
+                            "additionalProperties": False,
+                        },
+                    ]
+                }
         return out
     if kind == "bool":
         return {"type": "boolean"}

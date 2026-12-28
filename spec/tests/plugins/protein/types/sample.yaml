@@ -95,7 +95,7 @@ fields:
           set_by: [qa],
           locks: true,
           reason: required,
-          holds_amount: true,
+          blocks_amount: true,
           description: The material is being held apart from stock available for use.,
         }
       disposed:

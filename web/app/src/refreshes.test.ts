@@ -6,7 +6,7 @@
  * run ending and the lists of runs.
  */
 
-import { unwrap } from "@ikisci/sdk";
+import { ifMatch, unwrap } from "@ikisci/sdk";
 import { QueryClient, type QueryKey } from "@tanstack/react-query";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -72,7 +72,7 @@ describe("what each write refreshes", () => {
     queryClient.setQueryData(counts, { total: 0, types: [] });
     answer("POST /api/v1/entities/PRT-000001/hold/lift", problem(403, "forbidden", "No."));
     await iki.POST("/api/v1/entities/{ref}/hold/lift", {
-      params: { path: { ref: "PRT-000001" } },
+      params: { path: { ref: "PRT-000001" }, header: ifMatch(1) },
       body: { reason: "Retested" },
     });
     expect(queryClient.getQueryState(counts)?.isInvalidated).toBe(false);
@@ -81,7 +81,7 @@ describe("what each write refreshes", () => {
     await afterRefreshes(async () =>
       unwrap(
         await iki.POST("/api/v1/entities/{ref}/hold/lift", {
-          params: { path: { ref: "PRT-000001" } },
+          params: { path: { ref: "PRT-000001" }, header: ifMatch(1) },
           body: { reason: "Retested" },
         }),
       ),

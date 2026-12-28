@@ -63,11 +63,13 @@ def patch(api: Api, ref: str, body: dict[str, Any], etag: str | None) -> Any:
 
 def test_types_come_with_a_schema_of_their_values(world: World) -> None:
     api = api_as(world, "viewer")
-    names = [t["name"] for t in api.every("/entity-types")]
+    types = list(api.every("/entity-types"))
+    names = [t["name"] for t in types]
     assert names == sorted(names)
     assert {"acme/dna.Sequence", "acme/dna.DNASequence", "acme/protein.Protein"} <= set(names)
     assert "iki/core.Entity" not in names
     dna = api.get("/entity-types/acme/dna.DNASequence").json()
+    assert dna["schema_version"] == types[names.index(dna["name"])]["schema_version"] >= 1
     assert dna["extends"] == "acme/dna.Sequence"
     assert dna["identity"] == ["bases"]
     assert dna["hrid_prefix"] == "DNA"
@@ -207,12 +209,13 @@ def test_registering_again_gives_each_project_its_record(world: World, other: Pr
 
 def test_quantities_can_come_in_any_convertible_unit(world: World) -> None:
     api = api_as(world)
-    made = create(
-        api,
-        world.project,
-        {"sequence": "MKV", "temperature_optimum": {"value": 310.15, "unit": "K"}},
-        type_name="acme/protein.Protein",
-    ).json()
+    schema = api.get("/entity-types/acme/protein.Protein").json()["values_schema"]
+    values = {"sequence": "MKV", "temperature_optimum": {"value": 310.15, "unit": "K"}}
+    validator = jsonschema.Draft202012Validator(schema)
+    validator.validate(values)
+    assert not validator.is_valid({"sequence": "MKV", "temperature_optimum": {"value": 310.15}})
+    made = create(api, world.project, values, type_name="acme/protein.Protein").json()
+    validator.validate(made["values"])
     assert made["values"]["temperature_optimum"] == pytest.approx(37.0)
     body = problem(
         create(

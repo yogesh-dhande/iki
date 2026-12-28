@@ -222,9 +222,11 @@ class Comparison:
             for path, methods in self.old.get(section, {}).items():
                 current = self.new.get(section, {}).get(path, {})
                 for method, operation in methods.items():
-                    if self.expired(operation):
+                    if operation.get("x-iki-internal") or self.expired(operation):
                         continue
-                    if error := self.operation(operation, current.get(method, {})):
+                    if current.get(method, {}).get("x-iki-internal"):
+                        problems.append(f"{method.upper()} {path}: public operation made internal")
+                    elif error := self.operation(operation, current.get(method, {})):
                         problems.append(f"{method.upper()} {path}: {error}")
         return problems
 

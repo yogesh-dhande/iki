@@ -171,12 +171,42 @@ def changes(status: int = 200, *, tagged: bool = True) -> dict[str, Any]:
     return {"responses": responses}
 
 
+def document(schema: dict[str, Any]) -> None:
+    """Keep the runtime header optional so a missing precondition reaches the 428 handler."""
+    for operations in schema["paths"].values():
+        for method, operation in operations.items():
+            if method == "get":
+                continue
+            headers = {p["name"]: p for p in operation.get("parameters", []) if p["in"] == "header"}
+            if "If-Match" not in headers:
+                continue
+            if operation["operationId"] == "check_line":
+                description = (
+                    "Required for corrections or clearing a receipt line. Omit for its first check."
+                )
+                headers["If-Match"]["description"] = description
+                headers["If-Match"]["schema"] = {"type": "string", "description": description}
+            elif "If-None-Match" in headers:
+                description = (
+                    "Send exactly one of If-Match with the ETag read "
+                    "or If-None-Match with * for a new value."
+                )
+                for name in ("If-Match", "If-None-Match"):
+                    headers[name]["description"] = description
+                    headers[name]["schema"] = {"type": "string", "description": description}
+            else:
+                header = headers["If-Match"]
+                header["required"] = True
+                header["schema"] = {"type": "string", "description": header["description"]}
+
+
 __all__ = [
     "IfMatch",
     "IfNoneMatch",
     "ReadIfMatch",
     "changes",
     "checked_reads",
+    "document",
     "etag",
     "expected",
     "expected_or_nothing",

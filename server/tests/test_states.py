@@ -132,7 +132,6 @@ def test_a_type_says_its_state_fields_and_their_states(world: World) -> None:
         "set_by": [QA],
         "locks": True,
         "blocks_amount": False,
-        "holds_amount": False,
         "on_edit": None,
         "reason": "optional",
         "signatures": [],

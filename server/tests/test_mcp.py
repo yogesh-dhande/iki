@@ -615,6 +615,9 @@ async def test_tools_answer_as_the_api_does(world: World) -> None:
     ).items()
     described = data(await tool(token, "describe_entity_type", name="acme/protein.Protein"))
     assert "sequence" in {f["name"] for f in described["fields"]}
+    assert described["schema_version"] == next(
+        t["schema_version"] for t in types["items"] if t["name"] == described["name"]
+    )
     # How a reviewed type's records move: each flow its starters offer, as it's enforced.
     moves = data(
         await tool(
@@ -674,7 +677,7 @@ async def test_tools_answer_as_the_api_does(world: World) -> None:
     got = data(await tool(token, "get_run", ref=run["hrid"]))
     assert got["run"]["id"] == run["id"]
     assert [a["attempt"] for a in got["attempts"]] == [1]
-    assert got["artifacts"] == []
+    assert got["artifacts"] == {"items": [], "next_cursor": None}
     log = data(await tool(token, "get_run_log", ref=run["hrid"]))
     assert log["text"] == ""
 
@@ -2044,11 +2047,23 @@ async def test_agents_run_actions_and_costly_runs_wait_for_the_person(
         ([lck["hrid"]], "queued"),
     ]
     assert batch["batch"]["statuses"] == {"queued": 2}
-    followed = data(await tool(token, "get_batch", ref=batch["batch"]["hrid"]))
+    followed = data(await tool(token, "get_batch", ref=batch["batch"]["hrid"], limit=1))
     assert followed["batch"]["hrid"] == batch["batch"]["hrid"]
-    assert [r["hrid"] for r in followed["runs"]] == [r["hrid"] for r in batch["runs"]]
+    first = followed["runs"]
+    assert len(first["items"]) == 1 and first["next_cursor"]
+    second = data(
+        await tool(
+            token,
+            "get_batch",
+            ref=batch["batch"]["hrid"],
+            limit=1,
+            runs_cursor=first["next_cursor"],
+        )
+    )["runs"]
+    assert second["next_cursor"] is None
+    assert first["items"] + second["items"] == batch["runs"]
     none = data(await tool(token, "get_batch", ref=batch["batch"]["hrid"], status="failed"))
-    assert none["runs"] == []
+    assert none["runs"] == {"items": [], "next_cursor": None}
 
     # The vm tier waits for the person, and the agent is told where they approve it.
     predicted = await tool(

@@ -126,7 +126,7 @@ export async function breaks(
       rule: rule.name,
       label: rule.label,
       message: m && "text" in m ? m.text : `It breaks “${rule.label}”.`,
-      hold: rule.hold !== null && rule.hold !== undefined,
+      hold: rule.review_required !== null && rule.review_required !== undefined,
       fields: rule.fields.length ? rule.fields : rule.reads,
     });
   }
