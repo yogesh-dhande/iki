@@ -52,6 +52,7 @@ def digest_types() -> dict[str, dict[str, Any]]:
         kind: {
             "name": kind,
             "plugin": "iki/plasmid",
+            "schema_version": spec.schema_version,
             "label": spec.label,
             "label_plural": spec.label_plural or "Plasmids",
             "description": None,

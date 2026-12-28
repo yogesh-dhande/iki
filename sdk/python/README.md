@@ -96,6 +96,12 @@ found = iki.entities.search(
 for protein in found:  # fetched a page at a time
     print(protein["hrid"], protein["values"]["name"])
 
+# A notebook hit identifies the revision and can include matching text.
+for hit in iki.entities.search(q="elution buffer"):
+    for evidence in hit.get("notebook_matches", []):
+        if excerpt := evidence.get("excerpt"):
+            print(hit["hrid"], evidence["revision"], excerpt["match"])
+
 found.first()  # the first, or None
 found.to_pandas(limit=1000)  # a DataFrame, indexed by HRID
 

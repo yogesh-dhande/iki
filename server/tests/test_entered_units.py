@@ -4,6 +4,7 @@ mg/mL, and reads back, is signed and is exported in the unit someone entered it 
 from dataclasses import replace
 from typing import Any
 
+import jsonschema
 import pytest
 from api_client import problem
 from org_world import World
@@ -177,7 +178,18 @@ def test_a_notification_says_it_in_the_unit_it_was_entered_in(world: World) -> N
 def test_its_json_schema_says_which_units_it_takes(world: World) -> None:
     properties = schema.for_type(LOT)["properties"]
     concentration, _ = properties["concentration"]["anyOf"]  # it may be empty
+    concentration, entered = concentration["anyOf"]
+    assert entered["properties"]["unit"]["enum"] == concentration["x-iki-units"]
     assert concentration["x-iki-units"] == ["ug/mL", "mg/mL", "g/L"]
     assert concentration["x-iki-entered-unit-field"] == "concentration_unit"
+    validator = jsonschema.Draft202012Validator(properties["concentration"])
+    assert validator.is_valid({"value": 4, "unit": "ug/mL"})
+    assert not validator.is_valid({"value": 4, "unit": "kg/L"})
+    measured = registry.types()[LOT].fields["concentration"]
+    computed = schema.field_schema(replace(measured, computed=True))
+    assert computed["readOnly"]
+    check = jsonschema.Draft202012Validator(computed)
+    assert check.is_valid(4)
+    assert not check.is_valid({"value": 4, "unit": "ug/mL"})
     made = properties["concentration_unit"]
     assert made["readOnly"] and made["anyOf"][0]["x-iki-format"] == "ucum"

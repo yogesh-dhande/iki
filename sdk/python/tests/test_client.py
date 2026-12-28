@@ -278,6 +278,21 @@ def test_names_keep_their_namespace(fake: FakeIki, client: Client) -> None:
 # --- Entities ----------------------------------------------------------------------------------
 
 
+def test_search_hits_include_the_matching_notebook_excerpt(fake: FakeIki, client: Client) -> None:
+    match = {
+        "revision": 3,
+        "block_id": None,
+        "excerpt": {"before": "", "match": "buffer", "after": ""},
+    }
+    hit = {**entity("NB-000001"), "notebook_matches": [match]}
+    fake.on("POST", "/api/v1/entities/search", page([hit]))
+    found = client.entities.search(q="buffer").first()
+    assert found is not None
+    evidence = found["notebook_matches"][0]
+    excerpt = evidence["excerpt"]
+    assert excerpt and (evidence["revision"], excerpt["match"]) == (3, "buffer")
+
+
 def test_searching_goes_through_every_page(fake: FakeIki, client: Client) -> None:
     fake.on(
         "POST",

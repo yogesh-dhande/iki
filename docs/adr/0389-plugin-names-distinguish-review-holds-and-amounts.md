@@ -1,6 +1,7 @@
 # 0389. Plugin names distinguish review, holds and amounts
 
 - Status: Accepted
+- Amended by [0421](0421-programs-and-agents-share-the-api-contract.md)
 - Date: 2026-12-12
 - Refines: [ADR 0294](0294-a-manifest-says-each-thing-one-way.md) and
   [ADR 0383](0383-plugin-contracts-keep-their-meaning-across-releases.md)
@@ -19,8 +20,9 @@ A state with `blocks_amount: true` prevents draws, transfers and splits
 from the record's amount while it is in that state. The three lifecycles
 and their audit evidence keep their existing behavior.
 
-The type metadata API includes the preferred names alongside their old
-names. Search accepts `review_required` alongside `held` for open rule
+The type metadata API uses the same names as plugin declarations. It
+reports a rule’s `review_required` and a state’s `blocks_amount` boolean
+(ADR 0421). Search accepts `review_required` alongside `held` for open rule
 reviews. If a type already has a field called `review_required`, that name
 continues to address the field, and `held` addresses rule reviews.
 

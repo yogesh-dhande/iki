@@ -196,6 +196,19 @@ def test_each_precondition_declares_its_refusals_and_each_revision_its_etag() ->
             assert "ETag" in responses["412"].get("headers", {}), (method, path)
             if method != "get":
                 assert "428" in responses, (method, path)
+            for header in operation["parameters"]:
+                if header["name"] != "If-Match":
+                    continue
+                paired = "If-None-Match" in headers
+                first_check = operation["operationId"] == "check_line"
+                required = method != "get" and not paired and not first_check
+                assert header["required"] is required, (method, path)
+                if required:
+                    assert header["schema"]["type"] == "string"
+                if paired:
+                    assert "exactly one" in header["description"]
+                if first_check:
+                    assert "first check" in header["description"]
     for read in filter(None, _REVISIONED.values()):
         ok = paths[read]["get"]["responses"]["200"]
         assert "ETag" in ok.get("headers", {}), read

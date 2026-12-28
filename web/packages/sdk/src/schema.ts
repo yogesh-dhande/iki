@@ -16576,6 +16576,11 @@ export interface components {
              * @description Its records are samples (ADR 0177): a project's files are found by them.
              */
             sample: boolean;
+            /**
+             * Schema Version
+             * @description The installed type's schema version.
+             */
+            schema_version: number;
             /** @description Its records are kept somewhere, or hold others (ADR 0180): freezers, racks, boxes and tubes. */
             storage?: components["schemas"]["TypeStorageOut"] | null;
             /**
@@ -16585,7 +16590,7 @@ export interface components {
             subtypes: string[];
             /**
              * Values Schema
-             * @description A JSON Schema (2020-12) of the entity's values.
+             * @description JSON Schema (2020-12) for values. required applies to creates. On a partial edit validate only the fields sent. Quantities are read as canonical numbers.
              */
             values_schema: {
                 [key: string]: unknown;
@@ -32381,8 +32386,6 @@ export interface components {
              * @description The fields its message points at.
              */
             fields: string[];
-            /** @description Earlier name for `review_required`. */
-            hold?: components["schemas"]["HoldRuleOut"] | null;
             /**
              * Key Field
              * @description The field whose `unique: true` this rule is: a key, which lookups and a run's `match_on` use (ADR 0082).
@@ -36567,7 +36570,7 @@ export interface components {
              * Blocks Amount
              * @description This state prevents draws, transfers and splits from the record's amount.
              */
-            blocks_amount?: boolean | null;
+            blocks_amount: boolean;
             /** Description */
             description?: string | null;
             /**
@@ -36575,12 +36578,6 @@ export interface components {
              * @description Conditions on setting the field to it, besides `set_by` (ADR 0128): each must be true. `can.states` says, for a record, whether one refuses you.
              */
             guards?: components["schemas"]["GuardOut"][];
-            /**
-             * Holds Amount
-             * @description Earlier name for `blocks_amount`.
-             * @default false
-             */
-            holds_amount: boolean;
             /** Label */
             label: string;
             /**
@@ -39200,13 +39197,6 @@ export interface components {
              * @description Self-hosted: the teams whose runs its workers take. At least one.
              */
             teams?: string[];
-            /**
-             * Tier
-             * @description Only `self_hosted`: the operator makes the other tiers' tokens.
-             * @default self_hosted
-             * @enum {string}
-             */
-            tier: "self_hosted" | "backend" | "container" | "vm";
         };
         /** WorkerRegistrationOut */
         WorkerRegistrationOut: {
@@ -41174,9 +41164,9 @@ export interface operations {
     freeze_collection: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -41436,9 +41426,9 @@ export interface operations {
     set_comment_thread_state: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 thread_id: string;
@@ -41723,9 +41713,9 @@ export interface operations {
     delete_comment_message: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 thread_id: string;
@@ -41836,9 +41826,9 @@ export interface operations {
     edit_comment_message: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 thread_id: string;
@@ -46103,9 +46093,9 @@ export interface operations {
     patch_entity: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -46388,10 +46378,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
-                /** @description `*` when nothing was recorded yet, in place of If-Match. */
-                "If-None-Match"?: string | null;
+                /** @description Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value. */
+                "If-Match"?: string;
+                /** @description Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value. */
+                "If-None-Match"?: string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -47768,9 +47758,9 @@ export interface operations {
             query?: {
                 project?: string | null;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -47888,9 +47878,9 @@ export interface operations {
             query?: {
                 project?: string | null;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -48006,9 +47996,9 @@ export interface operations {
             query?: {
                 project?: string | null;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -48430,9 +48420,9 @@ export interface operations {
     move_entity: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -49878,9 +49868,9 @@ export interface operations {
             query?: {
                 project?: string | null;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -50382,9 +50372,9 @@ export interface operations {
             query?: {
                 project?: string | null;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -50500,9 +50490,9 @@ export interface operations {
             query?: {
                 project?: string | null;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -50619,9 +50609,9 @@ export interface operations {
             query?: {
                 project?: string | null;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -50737,9 +50727,9 @@ export interface operations {
     take: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -51920,9 +51910,9 @@ export interface operations {
     patch_entry: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -52293,9 +52283,9 @@ export interface operations {
     supersede_entry: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -54905,9 +54895,9 @@ export interface operations {
                 /** @description A registry you can see, by ID: for its registrars, its lists' curators and Org Admins, who may read none of its projects. */
                 registry?: string | null;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 name: string;
@@ -55027,9 +55017,9 @@ export interface operations {
                 /** @description A registry you can see, by ID: for its registrars, its lists' curators and Org Admins, who may read none of its projects. */
                 registry?: string | null;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 name: string;
@@ -55237,9 +55227,9 @@ export interface operations {
                 /** @description A registry you can see, by ID: for its registrars, its lists' curators and Org Admins, who may read none of its projects. */
                 registry?: string | null;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 name: string;
@@ -55359,9 +55349,9 @@ export interface operations {
                 /** @description A registry you can see, by ID: for its registrars, its lists' curators and Org Admins, who may read none of its projects. */
                 registry?: string | null;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 name: string;
@@ -57342,9 +57332,9 @@ export interface operations {
     start_notebook_amendment: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -57460,9 +57450,9 @@ export interface operations {
     checkpoint_notebook: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -57731,9 +57721,9 @@ export interface operations {
             query?: {
                 changes_only?: boolean;
             };
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -57997,9 +57987,9 @@ export interface operations {
     attach_notebook_file: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -58351,9 +58341,9 @@ export interface operations {
     finish_notebook_protocol_steps: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -58467,9 +58457,9 @@ export interface operations {
     record_notebook_protocol_step: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -58897,9 +58887,9 @@ export interface operations {
     submit_notebook_result_table: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -59502,9 +59492,9 @@ export interface operations {
     edit_notebook_protocol_version: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -59618,9 +59608,9 @@ export interface operations {
     set_notebook_protocol_publication: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -60052,9 +60042,9 @@ export interface operations {
     edit_notebook_protocol: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -60643,9 +60633,9 @@ export interface operations {
     edit_notebook_template: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 ref: string;
@@ -60836,9 +60826,9 @@ export interface operations {
     create_notebook_template_edition: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -62750,10 +62740,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
-                /** @description `*` when nothing was recorded yet, in place of If-Match. */
-                "If-None-Match"?: string | null;
+                /** @description Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value. */
+                "If-Match"?: string;
+                /** @description Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value. */
+                "If-None-Match"?: string;
             };
             path: {
                 project_id: string;
@@ -62869,10 +62859,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
-                /** @description `*` when nothing was recorded yet, in place of If-Match. */
-                "If-None-Match"?: string | null;
+                /** @description Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value. */
+                "If-Match"?: string;
+                /** @description Send exactly one of If-Match with the ETag read or If-None-Match with * for a new value. */
+                "If-None-Match"?: string;
             };
             path: {
                 project_id: string;
@@ -68668,9 +68658,9 @@ export interface operations {
     update_receipt: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 receipt_id: string;
@@ -68784,9 +68774,9 @@ export interface operations {
     cancel_receipt: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 receipt_id: string;
@@ -68900,9 +68890,9 @@ export interface operations {
     complete_receipt: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -69018,9 +69008,9 @@ export interface operations {
     drop_line: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 receipt_id: string;
@@ -69132,8 +69122,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                /** @description Required for corrections or clearing a receipt line. Omit for its first check. */
+                "If-Match"?: string;
             };
             path: {
                 receipt_id: string;
@@ -69244,9 +69234,9 @@ export interface operations {
     restore_line: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 receipt_id: string;
@@ -69435,9 +69425,9 @@ export interface operations {
     receipt_placeable: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 receipt_id: string;
@@ -69547,9 +69537,9 @@ export interface operations {
     preview_receipt_placement: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 receipt_id: string;
@@ -69827,9 +69817,9 @@ export interface operations {
     cancel_reconciliation: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 reconciliation_id: string;
@@ -69943,9 +69933,9 @@ export interface operations {
     complete_reconciliation: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -70061,9 +70051,9 @@ export interface operations {
     resolve_line: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 reconciliation_id: string;
@@ -74809,9 +74799,9 @@ export interface operations {
     discard_spreadsheet_import: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 import_id: string;
@@ -74915,9 +74905,9 @@ export interface operations {
     change_import: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 import_id: string;
@@ -75031,9 +75021,9 @@ export interface operations {
     commit_import: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -75149,9 +75139,9 @@ export interface operations {
     save_mapping: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -75265,9 +75255,9 @@ export interface operations {
     preview_import: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
                 /** @description Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress. */
                 "Idempotency-Key"?: string;
             };
@@ -75474,9 +75464,9 @@ export interface operations {
     replace_mapping: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 mapping_id: string;
@@ -75590,9 +75580,9 @@ export interface operations {
     delete_mapping: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description The ETag of the revision you read, such as `"3"`. Required. */
-                "If-Match"?: string | null;
+                "If-Match": string;
             };
             path: {
                 mapping_id: string;

@@ -96,6 +96,9 @@ def change_deployment_calendar(request: HttpRequest, payload: DeploymentCalendar
     return {"time_zone": zone}
 
 
+ProjectSort = Literal["created_at", "name"]
+
+
 class ProjectFilters(PageParams):
     team: UUID | None = None
     slug: str | None = Field(None, description="The project's address, as in its page's URL.")
@@ -103,7 +106,7 @@ class ProjectFilters(PageParams):
     member: bool | None = Field(
         None, description="true: only projects you have a role in. Org Admins see all names."
     )
-    sort: Literal["created_at", "name"] = Field(
+    sort: ProjectSort = Field(
         "created_at",
         description="created_at: oldest first. name: archived ones last, then by team and name, "
         "as people browse them.",

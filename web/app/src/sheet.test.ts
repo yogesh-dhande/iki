@@ -39,6 +39,7 @@ import {
 /** A kinase lab's samples: a label, the protein, purity, concentration in mg/mL (kept
  * in g/L), tags, a due date, who prepared it, a status that locks, and an amount. */
 const SAMPLE: Schemas["EntityTypeOut"] = {
+  schema_version: 1,
   name: "acme/protein.Sample",
   plugin: "acme/protein",
   label: "Sample",

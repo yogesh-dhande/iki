@@ -2471,11 +2471,13 @@ class EntityTypeOut(TypedDict):
     rules: NotRequired[list[RuleOut]]
     #: Its records are samples (ADR 0177): a project's files are found by them.
     sample: bool
+    #: The installed type's schema version.
+    schema_version: int
     #: Its records are kept somewhere, or hold others (ADR 0180): freezers, racks, boxes and tubes.
     storage: NotRequired[TypeStorageOut | None]
     #: The types that extend it, at any depth.
     subtypes: list[str]
-    #: A JSON Schema (2020-12) of the entity's values.
+    #: JSON Schema (2020-12) for values. required applies to creates. On a partial edit validate only the fields sent. Quantities are read as canonical numbers.
     values_schema: dict[str, Any]
     #: Iki's own viewers on its entities' pages, each a tab: its own, or its nearest parent's.
     viewers: list[SequenceViewerOut | StructureViewerOut | AlignmentViewerOut | GelViewerOut]
@@ -10391,7 +10393,6 @@ RuleOut = TypedDict(
         'check': 'NotRequired[str | None]',
         'description': 'NotRequired[str | None]',
         'fields': 'list[str]',
-        'hold': 'NotRequired[HoldRuleOut | None]',
         'key_field': 'NotRequired[str | None]',
         'kind': "Literal['check', 'unique', 'no_overlap']",
         'label': 'str',
@@ -12429,12 +12430,10 @@ class StateIn(TypedDict):
 class StateOut(TypedDict):
     """One of a state field's states (ADR 0125)."""
     #: This state prevents draws, transfers and splits from the record's amount.
-    blocks_amount: NotRequired[bool | None]
+    blocks_amount: bool
     description: NotRequired[str | None]
     #: Conditions on setting the field to it, besides `set_by` (ADR 0128): each must be true. `can.states` says, for a record, whether one refuses you.
     guards: NotRequired[list[GuardOut]]
-    #: Earlier name for `blocks_amount`.
-    holds_amount: NotRequired[bool]
     label: str
     #: Locks the record against value edits, archiving, restoring and moving. An unsigned lock may declare a reasoned correction through `on_edit`.
     locks: bool
@@ -13651,8 +13650,6 @@ container and VM pools register with (`iki-server create_registration_token`).
     projects: NotRequired[list[str]]
     #: Self-hosted: the teams whose runs its workers take. At least one.
     teams: NotRequired[list[str]]
-    #: Only `self_hosted`: the operator makes the other tiers' tokens.
-    tier: NotRequired[Literal['self_hosted', 'backend', 'container', 'vm']]
 
 
 class WorkerRegistrationOut(TypedDict):

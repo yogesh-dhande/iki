@@ -255,10 +255,6 @@ class WorkerRegistrationIn(ScopeIn):
     label: str = Field(
         min_length=1, max_length=100, description="What it's for, such as `Lab 3 HPLC PCs`."
     )
-    tier: Literal["self_hosted", "backend", "container", "vm"] = Field(
-        "self_hosted",
-        description="Only `self_hosted`: the operator makes the other tiers' tokens.",
-    )
     collection_only: bool = Field(False, description="Its workers only collect instrument files.")
     expires_at: datetime | None = Field(
         None, description="When it stops working. Workers already registered keep working."
@@ -376,13 +372,6 @@ def _scope(payload: ScopeIn) -> workers.Scope:
     return workers.make_scope(payload.teams, payload.projects)
 
 
-#: Why only self-hosted tokens are made here (ADR 0404).
-OPERATOR_TOKENS = (
-    "The operator makes backend, container and VM tokens, with "
-    "`iki-server create_registration_token`. Make a self-hosted token here."
-)
-
-
 @router.get(
     "/compute/registration-tokens",
     response=Page[WorkerRegistrationOut],
@@ -414,9 +403,6 @@ def create_registration(
             "Some fields are invalid.",
             errors=[{"pointer": "#/expires_at", "detail": "Choose a time in the future."}],
         )
-    if payload.tier != workers.SELF_HOSTED:
-        said = OPERATOR_TOKENS
-        raise Problem(403, said, code="forbidden", errors=[{"pointer": "#/tier", "detail": said}])
     token, value = workers.create_registration(
         label=payload.label,
         tier=workers.SELF_HOSTED,

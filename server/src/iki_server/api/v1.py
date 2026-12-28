@@ -20,6 +20,7 @@ from iki_server import __version__
 from iki_server.api import (
     amounts,
     apps,
+    audience,
     bundles,
     calculations,
     collections,
@@ -48,6 +49,7 @@ from iki_server.api import (
     outside_apis,
     plugins,
     preauthorisations,
+    preconditions,
     project_pages,
     projects,
     protocols,
@@ -101,6 +103,8 @@ class _Api(NinjaAPI):
         self, *, path_prefix: str | None = None, path_params: dict[str, Any] | None = None
     ) -> OpenAPISchema:
         schema = super().get_openapi_schema(path_prefix=path_prefix, path_params=path_params)
+        audience.document(schema)
+        preconditions.document(schema)
         deprecation.document_parameters(schema)
         idempotency.document(schema, replays.CREATIONS)
         documented(schema)
@@ -112,7 +116,8 @@ api = _Api(
     title="Iki API",
     version=__version__,
     description=(
-        "Iki's REST API. Lists use cursors. Errors are RFC 9457 problem details. "
+        "Iki's REST API. Operations marked x-iki-internal assemble web pages and may change. "
+        "Lists use cursors. Errors are RFC 9457 problem details. "
         "Send only the query parameters and request members the operation declares. "
         "An unknown name gives 422 validation_failed with the parameter or JSON Pointer. "
         "Every response to a signed-in request, or one counted against its address, has "

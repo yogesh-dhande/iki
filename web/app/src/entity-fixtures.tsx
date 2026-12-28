@@ -140,6 +140,7 @@ export const NO_FACTS: Schemas["FileFactsOut"] = {
 };
 
 export const PROTEIN: Schemas["EntityTypeOut"] = {
+  schema_version: 1,
   name: "iki/protein.Protein",
   plugin: "iki/protein",
   label: "Protein",

@@ -46,7 +46,7 @@ function state(name: string, label: string): Schemas["StateOut"] {
     description: null,
     set_by: ["acme/protein.qa"],
     locks: false,
-    holds_amount: false,
+    blocks_amount: false,
     reason: null,
     signatures: [],
   };

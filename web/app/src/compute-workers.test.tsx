@@ -347,9 +347,9 @@ describe("Compute → Workers", () => {
     expect(await tokensCard.findByText("Copy the token now.")).toBeVisible();
     expect(tokensCard.getByText("iki_reg_secret-value")).toBeVisible();
     const [made] = calls("POST", "/api/v1/compute/registration-tokens");
-    const body = made?.body as { label: string; tier: string; expires_at: string };
+    const body = made?.body as { label: string; expires_at: string };
     expect(body.label).toBe("GPU pool");
-    expect(body.tier).toBe("self_hosted");
+    expect(body).not.toHaveProperty("tier");
     const days = (Date.parse(body.expires_at) - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(6.9);
     expect(days).toBeLessThan(7.1);
@@ -387,7 +387,6 @@ describe("Compute → Workers", () => {
     const [made] = calls("POST", "/api/v1/compute/registration-tokens");
     expect(made?.body).toMatchObject({
       label: "Lab 3",
-      tier: "self_hosted",
       teams: [CHEM.id],
       projects: [ASSAYS.id],
       labels: ["chromeleon", "lab-3"],
@@ -422,7 +421,6 @@ describe("Compute → Workers", () => {
     ).toBeVisible();
     expect(calls("POST", "/api/v1/compute/registration-tokens")[0]?.body).toMatchObject({
       label: "Plate reader",
-      tier: "self_hosted",
       collection_only: true,
       teams: [CHEM.id],
     });
