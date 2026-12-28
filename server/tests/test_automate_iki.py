@@ -56,11 +56,9 @@ def test_service_job(
     cursors: list[str | None] = []
     batch_pages = []
     pod = worker(world)
-    token = ""
     runs: list[str] = []
 
     def observe(client: httpx2.Client, request: httpx2.Request, **options: Any) -> httpx2.Response:
-        nonlocal token
         path = request.url.path
         if path == "/oauth/token/":
             scopes.append(parse_qs(request.content.decode())["scope"][0])
@@ -89,8 +87,6 @@ def test_service_job(
         if path == "/api/v1/runs" and "batch" in request.url.params:
             batch_pages.append(request.url.params["batch"])
         response = send(client, request, **options)
-        if path == "/oauth/token/" and scopes[-1] == "read":
-            token = response.json()["access_token"]
         if path.endswith("/runs/batch"):
             assert response.status_code == 201, response.text
             runs.extend(item["hrid"] for item in response.json()["runs"])
@@ -126,37 +122,57 @@ def test_service_job(
     )
     assert len(runs) == 2 and len(batch_pages) == 1
     assert capsys.readouterr().out.splitlines() == [f"{ref} succeeded" for ref in runs]
-    assert scopes == ["read write"] * 3 + ["read", "read write run"]
-
-    monkeypatch.setenv("IKI_TOKEN", token)
-    monkeypatch.setenv("IKI_URL", server.url)
-    run = runs[0]
-    program("stream", run)
-    assert capsys.readouterr().out.strip() == f"{run} succeeded"
+    program("stream", runs[0])
+    assert scopes == ["read write"] * 3 + ["read", "read write run", "read"]
+    assert capsys.readouterr().out.strip() == f"{runs[0]} succeeded"
 
 
-def test_stream_reads_after_ready_reconnect_and_resync(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("cause", ["disconnect", "signed_out", "401", "expires"])
+def test_stream_reads_after_ready_reconnect_and_resync(
+    monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
     from examples.automate_iki.stream import follow
 
     states = iter(["queued", "running", "succeeded"])
     calls = []
+    grants = 0
+    now = 1000.0
 
     def serve(request: httpx2.Request) -> httpx2.Response:
+        nonlocal now, grants
+        if request.url.path == "/oauth/token/":
+            assert request.headers["Authorization"].startswith("Basic ")
+            assert parse_qs(request.content.decode())["scope"] == ["read"]
+            grants += 1
+            return httpx2.Response(200, json={"access_token": f"token-{grants}", "expires_in": 60})
         calls.append(request.url.path)
+        assert request.headers["Authorization"] == f"Bearer token-{grants}"
         if request.url.path.endswith("/events"):
             events = "event: ready\ndata: {}\n\n"
-            if len(calls) > 1:
+            if len(calls) == 1:
+                if cause == "signed_out":
+                    events += "event: signed_out\ndata: {}\n\n"
+                if cause == "expires":
+                    now += 59
+            elif cause == "401" and len(calls) == 3:
+                return httpx2.Response(401)
+            else:
                 events += "event: resync\ndata: {}\n\n"
             return httpx2.Response(200, headers={"Content-Type": "text/event-stream"}, text=events)
+        if cause == "expires":
+            assert grants == 2
         return httpx2.Response(200, json={"hrid": "RUN-1", "status": next(states)})
 
+    monkeypatch.setattr(time, "monotonic", lambda: now)
     monkeypatch.setattr(time, "sleep", lambda _delay: None)
     with httpx2.Client(
         base_url="https://example.test", transport=httpx2.MockTransport(serve)
     ) as client:
-        follow(client, "RUN-1")
+        follow(client, "RUN-1", httpx2.BasicAuth("pipeline", "secret"))
     path = "/api/v1/runs/RUN-1"
-    assert calls == [path + "/events", path, path + "/events", path, path]
+    streams = [path + "/events"] * (2 if cause == "401" else 1)
+    assert calls == [path + "/events", path, *streams, path, path]
+    assert grants == (1 if cause == "disconnect" else 2)
 
 
 def test_receive_signed_bytes(

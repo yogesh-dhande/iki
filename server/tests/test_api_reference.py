@@ -87,8 +87,11 @@ def test_examples_match_their_schemas(document: Document) -> None:
 
 
 def test_response_headers_belong_to_their_operation(document: Document) -> None:
+    created = set()
     for methods in document["paths"].values():
         for op in methods.values():
+            if "Location" in op["responses"].get("201", {}).get("headers", {}):
+                created.add(op["operationId"])
             inputs = {parameter["name"] for parameter in op.get("parameters", [])}
             for status, response in op["responses"].items():
                 headers = response.get("headers", {})
@@ -96,3 +99,4 @@ def test_response_headers_belong_to_their_operation(document: Document) -> None:
                     assert status.startswith("2") and "Idempotency-Key" in inputs, op["operationId"]
                 if "Location" in headers:
                     assert status in {"200", "201", "302"}, op["operationId"]
+    assert created == reference._CREATED

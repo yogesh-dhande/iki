@@ -2611,6 +2611,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     # Workers and the tokens they register with are the Compute admin's.
     ("GET", "/compute/registration-tokens", fixed("/compute/registration-tokens"), COMPUTE_ONLY),
     (
+        "GET",
+        "/compute/registration-tokens/{token_id}",
+        lambda w: (f"/compute/registration-tokens/{_registration(w).pk}", None),
+        COMPUTE_ONLY,
+    ),
+    (
         "POST",
         "/compute/registration-tokens",
         lambda w: ("/compute/registration-tokens", {"label": "Lab 3", "teams": [str(w.team.pk)]}),
@@ -2736,6 +2742,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     # No compute template here has a price: there's nothing to budget, but only Compute
     # Admins are told so.
     (
+        "GET",
+        "/compute/budgets/{budget_id}",
+        lambda w: (f"/compute/budgets/{_budget(w).pk}", None),
+        row(403, compute_admin=200, auditor=200, org_admin=200),
+    ),
+    (
         "POST",
         "/compute/budgets",
         fixed("/compute/budgets", {"amount": "10"}),
@@ -2758,6 +2770,12 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "/compute/costs/records.csv",
         fixed("/compute/costs/records.csv"),
         row(403, compute_admin=200, auditor=200, org_admin=200),
+    ),
+    (
+        "GET",
+        "/compute/quotas/{quota_id}",
+        lambda w: (f"/compute/quotas/{_quota(w).pk}", None),
+        COMPUTE_ONLY,
     ),
     (
         "POST",
@@ -2896,7 +2914,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
         "POST",
         "/projects/{project_id}/collection-rules",
         project("/collection-rules", COLLECTION_CONFIG),
-        visible(403, admin=200),
+        visible(403, admin=201),
     ),
     (
         "GET",
@@ -4064,6 +4082,13 @@ def test_operation_matrix(
     assert response.has_header("Location") == (
         (method, template, response.status_code) in _location_responses()
     )
+    if response.has_header("Location") and response.status_code in {200, 201}:
+        location = response["Location"]
+        assert location.startswith("/api/v1/")
+        linked = client.get(location.removeprefix("/api/v1"))
+        assert linked.status_code == 200, location
+        if template == "/compute/registration-tokens":
+            assert "token" not in linked.json()
     if response.status_code >= 400:
         assert response["Content-Type"] == "application/problem+json"
 

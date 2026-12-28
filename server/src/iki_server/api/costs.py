@@ -348,6 +348,12 @@ def list_budgets(request: HttpRequest, params: Query[PageParams]) -> dict[str, A
     return {**found, "items": [_budget_out(b) for b in found["items"]]}
 
 
+@router.get("/compute/budgets/{budget_id}", response=BudgetOut, summary="TODO")
+def get_budget(request: HttpRequest, budget_id: UUID) -> dict[str, Any]:
+    require(caller(request), Action.COSTS_READ)
+    return _budget_out(_budget(budget_id))
+
+
 @router.post("/compute/budgets", response={201: BudgetOut}, summary="Set a budget")
 def create_budget(request: HttpRequest, payload: BudgetIn, response: HttpResponse) -> Any:  # noqa: ANN401
     """One per scope: the organization, a team or a project. It's in the currency of the

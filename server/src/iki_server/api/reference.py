@@ -52,7 +52,7 @@ def streams(schema: Document, prefix: str | None) -> None:
                             "text/event-stream": {
                                 "schema": {"type": "string"},
                                 "example": f"event: ready\ndata: {ready}\n\n",
-                                "x-iki-events": ["ready", *changes, "resync"],
+                                "x-iki-events": ["ready", *changes, "resync", "signed_out"],
                             }
                         },
                     }
@@ -66,6 +66,7 @@ _CREATED = {
     "add_entry_entity",
     "create_entity",
     "create_collection",
+    "create_collection_rule",
     "create_registration",
     "create_quota",
     "create_budget",

@@ -22,8 +22,11 @@ name of a header. Each public resource family, identified by its OpenAPI tag,
 has a JSON request or response example checked against its schema.
 
 Declare `Location` for the responses that carry it, including redirects and
-the reuse of an existing entity. The access matrix checks the header on real
-responses. A replay can read back the resource without repeating the link.
+the reuse of an existing entity. A creation link supports GET with the
+same permissions as reading the resource. A worker registration link returns
+its metadata. Only creation reveals the secret. The access matrix checks
+the header on real responses and follows creation links. A replay can read
+back the resource without repeating the link.
 
 The async views that serve live updates share their URL registrations and
 operation names with the reference. Declare each stream as `text/event-stream`,
