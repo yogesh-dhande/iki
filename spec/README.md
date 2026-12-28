@@ -4940,7 +4940,9 @@ Its selection may be the whole project
 ([ADR 0378](../docs/adr/0378-a-whole-project-moves-in-its-bundle-with-its-history.md)).
 It's a `.tar.gz` of `bundle/v2`
 ([ADR 0397](../docs/adr/0397-a-bundles-parts-stay-bounded-however-large-its-project.md)),
-its members in this order, and no part of it grows with the project:
+with a bounded manifest and streamed members. The signed manifest gives
+the NDJSON order for that archive. A project or selection has this layout
+(see the [format index and examples](../docs/stored-formats.md)).
 
 ```text
 bundle.json        # the format (bundle/v2), who, when, why, the plugins and schema versions, each NDJSON member's SHA-256
@@ -4956,6 +4958,7 @@ entity-history.ndjson # a line per revision of each entity, 1 first, with each t
 outside.ndjson     # the records, files and runs it refers to that aren't in it
 runs.ndjson        # the finished runs that made or changed them: inputs, attempts with their logs and outputs, lineage
 signatures.ndjson  # their electronic signatures, as signed, and what was done to their history since (ADR 0148)
+# optional history members listed below
 contents.ndjson    # each member after it, in order, with its SHA-256 and size
 blobs/sha256/<sha> # the bytes of Iki's own files, once each
 ```
@@ -4964,10 +4967,27 @@ blobs/sha256/<sha> # the bytes of Iki's own files, once each
 `contents.ndjson` last, and `contents.ndjson` lists every member after it, in
 ascending order of path: so the one signature covers every byte. A record's
 revisions are consecutive lines of its history member, numbered from 1, in the
-order its records are listed. A reader refuses a bundle whose members aren't in
-this order, or of another format.
+order its records are listed. A reader refuses an archive whose members
+disagree with its signed lists or whose format it cannot read.
 
-Optional members may follow the signatures (ADR 0378), before
+An inspection pack uses the same envelope and signature. After
+`bundle.json` and `bundle.json.sig`, it carries these members in order.
+
+```text
+types.ndjson
+entities.ndjson
+entity-history.ndjson
+signatures.ndjson
+people.ndjson
+agents.ndjson
+files.ndjson
+inspection.ndjson  # the selected revisions and their PDF paths
+contents.ndjson
+blobs/sha256/<sha>
+copies/<id>-<revision>-<number>.pdf
+```
+
+In a project or selection, optional members may follow the signatures (ADR 0378), before
 `contents.ndjson`: each is one more `<name>.ndjson` of a kind of history,
 listed in `bundle.json` with its SHA-256 and size and counted under its name. A bundle without one has nothing of that
 kind. A bundle that carries notebook content carries its numbered edits.
@@ -4978,6 +4998,8 @@ audit.ndjson       # the source's audit events about what goes, or all of a whol
 comments.ndjson    # each comment thread on its records: its pin and anchor, every message's versions, each naming its audit event, and mentions
 amounts.ndjson     # each entity's amount and every movement of its ledger
 storage.ndjson     # each container's grid, each entity's place and custodian, every storage event
+requests.ndjson    # each request it sent or was sent, whole: links, lines with every state change and result, receipts with their observations
+intakes.ndjson     # what it takes as a service and from whom, and each service that takes requests from it
 reconciliations.ndjson # each count of its containers: what was recorded, scanned and decided, with every observation
 procedures.ndjson  # the review procedure versions its records are pinned to, each with its definition, app-composed ones whole, with the project's choices
 assignments.ndjson # who is to sign each review stage of its records, by whom they were named, by when, and where it stands
@@ -4985,8 +5007,6 @@ folders.ndjson     # the project's folders, or those holding what goes, each aft
 folder-placements.ndjson # each entity placed in a folder, a line each, by folder and ordinal
 edits.ndjson       # every saved edit and checkpoint of its notebook entries, in order
 snapshots.ndjson   # the run snapshots its notebook entries pinned, each with its SHA-256
-requests.ndjson    # each request it sent or was sent, whole: links, lines with every state change and result, receipts with their observations
-intakes.ndjson     # what it takes as a service and from whom, and each service that takes requests from it
 captures.ndjson    # the result tables its notebook entries submitted, each row with the record it made
 steps.ndjson       # the bench work done from its entries' steps, or by drawing from its records for another project's
 searches.ndjson    # a whole project's saved searches, each its owner's

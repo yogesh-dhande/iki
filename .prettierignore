@@ -53,3 +53,6 @@ web/packages/science/generated/oligo-temperature.js
 # A release manifest, its Sigstore bundle and the trusted root, byte for byte as
 # scripts/ci/fake_sigstore.py signed them.
 worker/crates/iki-release/tests/fixtures/
+
+# Captured exported bytes (ADR 0428).
+spec/tests/data/archives/first/

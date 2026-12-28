@@ -68,8 +68,9 @@ label and statement, the signer (ID, name and email as they were), the
 reason, the time, how they signed in again (protocol, issuer, subject,
 `auth_time` or `AuthnInstant`, methods, context), and the key. It also
 names the SHA-256 of the record's **content** at that revision,
-`iki/signed-content/v1`: its values as its history tables keep them, its
-references and the SHA-256 of each file it holds. The deployment's key is
+`iki/signed-content/v3` (ADR 0415). This includes its values as its history
+tables keep them, the fields that belong to its registry entry, units by
+path, references and the SHA-256 of each file it holds. The deployment's key is
 made on first use and kept encrypted with `IKI_ENCRYPTION_KEYS`, so the
 database alone can't sign; `iki-server signing_key --rotate` retires it for
 a new one, and a retired key still verifies what it signed.

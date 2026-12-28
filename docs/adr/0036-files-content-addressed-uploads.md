@@ -31,7 +31,8 @@ web tier stays small, and a lost connection costs one part.
 the file's size and SHA-256 up front. When it says the upload is complete,
 Iki checks that every part arrived at its size, assembles them, and a task
 reads the bytes back and hashes them. A mismatch fails the upload and keeps
-nothing. A match moves the bytes to `blobs/sha256/<hash>`. Only the server
+nothing. A match moves the bytes to `blobs/sha256/<first two hex digits>/<hash>`
+in object storage. A bundle carries the same bytes at `blobs/sha256/<hash>` (ADR 0397). Only the server
 writes under that prefix, and only after checking, so no signed URL can
 place bytes there.
 
