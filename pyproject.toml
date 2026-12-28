@@ -38,7 +38,7 @@ lab-tests = [
   "iki-plugin-runtime",
   "pytest>=9.2.0",
   # The spec tests compare DNA and protein calculations to Biopython.
-  "biopython==1.89",
+  "biopython==1.88",
 ]
 dev = [
   { include-group = "lab-tests" },
