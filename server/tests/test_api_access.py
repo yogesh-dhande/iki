@@ -4099,3 +4099,46 @@ def test_run_budget_bearer_matrix(
     assert bearer(token, "DELETE", path).status_code == revoke_status
     row = RunPreauthorisation.objects.get()
     assert row.amount == 10 and row.revoked_at is None
+
+
+def test_programs_can_identify_the_grant_for_each_operation() -> None:
+    from iki_server.api import audience
+    from iki_server.oauth.scopes import SCOPES
+
+    schema = api.get_openapi_schema()
+    schemes = schema["components"]["securitySchemes"]
+    grants = {
+        op["operationId"]: op["security"]
+        for operations in schema["paths"].values()
+        for op in operations.values()
+    }
+    assert set(audience._ACTIONS) <= grants.keys()
+    assert sum(map(len, audience._GROUPS.values())) == len(audience._ACTIONS)
+    for name, security in grants.items():
+        assert security, name
+        for option in security:
+            assert len(option) == 1 and option.keys() <= schemes.keys(), name
+            assert set(option.get("OAuth2", [])) <= SCOPES.keys(), name
+    session: dict[str, list[str]] = {"SessionAuth": []}
+    assert {
+        name for name, options in grants.items() if options == [session]
+    } == audience.SESSION_ONLY
+    assert grants["usage_page"] == [{"OAuth2": ["usage:read"]}]
+    assert grants["deployment_preflight"] == [{"OAuth2": ["read", "admin"]}]
+    assert grants["search_entities"] == [{"OAuth2": ["read"]}, session]
+    assert grants["create_registration"] == [{"OAuth2": ["admin"]}, session]
+    assert grants["launch_run"] == [{"OAuth2": ["read", "run"]}, session]
+    assert grants["create_project_webhook"] == [{"OAuth2": ["read", "webhooks"]}, session]
+    assert grants["put_dashboard"] == [{"OAuth2": ["read", "apps"]}, session]
+    assert {
+        path
+        for path, methods in schema["paths"].items()
+        if methods.get("get", {}).get("x-iki-internal")
+    } == {
+        "/api/v1/entities/{ref}/page",
+        "/api/v1/entities/{ref}/overview",
+        "/api/v1/projects/{project_id}/page",
+        "/api/v1/projects/{project_id}/overview",
+        "/api/v1/projects/{project_id}/records-page",
+        "/api/v1/runs/{ref}/page",
+    }

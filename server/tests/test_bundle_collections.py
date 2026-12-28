@@ -77,7 +77,6 @@ def collector(world: World, name: str = READER) -> WorkerClient:
         "/compute/registration-tokens",
         {
             "label": "Plate reader collectors",
-            "tier": "self_hosted",
             "collection_only": True,
             "teams": [str(world.team.pk)],
             "projects": [],

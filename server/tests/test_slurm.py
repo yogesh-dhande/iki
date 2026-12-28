@@ -672,7 +672,7 @@ def test_the_operator_makes_a_clusters_registration_token(world: World) -> None:
         "/compute/registration-tokens",
         {"label": "x", "tier": "container", "teams": [str(world.team.pk)]},
     )
-    problem(page, 403, "forbidden")
+    problem(page, 422, "validation_failed")
     node = login_node(world)
     shown = admin.get("/compute/workers").json()["items"]
     assert [w["slurm_cluster"] for w in shown] == ["hpc1"]

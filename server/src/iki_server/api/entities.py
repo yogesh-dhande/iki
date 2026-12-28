@@ -287,7 +287,6 @@ class RuleOut(Schema):
         description="A save that breaks this rule can stand with a `hold_reason`. The "
         "listed roles can review it before the record enters a locking state.",
     )
-    hold: HoldRuleOut | None = Field(None, description="Earlier name for `review_required`.")
     unique: list[str] = Field(
         default_factory=list,
         description="No two of a project's records share these together, or with `within` "
@@ -332,11 +331,9 @@ class StateOut(Schema):
         description="The state this field returns to on a value edit under an unsigned lock. The "
         "correction needs a reason and permission to enter this state (ADR 0179).",
     )
-    blocks_amount: bool | None = Field(
-        None,
+    blocks_amount: bool = Field(
         description="This state prevents draws, transfers and splits from the record's amount.",
     )
-    holds_amount: bool = Field(False, description="Earlier name for `blocks_amount`.")
     reason: Literal["required", "optional"] | None = Field(
         description="Whether setting it asks why: required, optional, or not at all (null)."
     )
@@ -893,6 +890,7 @@ class TypeStorageOut(Schema):
 
 
 class EntityTypeOut(Schema):
+    schema_version: int = Field(description="The installed type's schema version.")
     name: str = Field(description="Qualified: plugin.Type.")
     plugin: str
     label: str
@@ -946,7 +944,8 @@ class EntityTypeOut(Schema):
     )
     fields: list[FieldOut]
     values_schema: dict[str, Any] = Field(
-        description="A JSON Schema (2020-12) of the entity's values."
+        description="JSON Schema (2020-12) for values. required applies to creates. On a partial "
+        "edit validate only the fields sent. Quantities are read as canonical numbers."
     )
     viewers: list[ViewerOut] = Field(
         description="Iki's own viewers on its entities' pages, each a tab: its own, or its "
@@ -2172,6 +2171,7 @@ def _type_out(entity_type: EntityType) -> dict[str, Any]:
     return {
         "name": name,
         "plugin": entity_type.plugin,
+        "schema_version": entity_type.schema_version,
         "label": entity_type.label or entity_type.name,
         "label_plural": entity_type.label_plural or f"{entity_type.label or entity_type.name}s",
         "description": entity_type.description,
@@ -2243,7 +2243,6 @@ def _rule_out(rule: Rule) -> dict[str, Any]:
         "fields": list(rule.fields or rule.reads),
         "reads": list(rule.reads),
         "review_required": review,
-        "hold": review,
         "unique": list(rule.unique),
         "within": rule.within if rule.unique else None,
         "key_field": rule.unique[0] if rule.from_field else None,
@@ -2314,7 +2313,6 @@ def _state_out(state: State) -> dict[str, Any]:
         "locks": state.locks,
         "on_edit": state.on_edit,
         "blocks_amount": state.holds_amount,
-        "holds_amount": state.holds_amount,
         "reason": state.reason,
         "guards": [
             {

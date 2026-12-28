@@ -96,6 +96,13 @@ def check_filter(name: str, schema: Schema, where: str) -> None:
 def test_the_openapi_glossary() -> None:
     document = json.loads(json.dumps(api.get_openapi_schema()))
     schemas = document["components"]["schemas"]
+    state = schemas["StateOut"]
+    assert "blocks_amount" in state["required"]
+    assert state["properties"]["blocks_amount"]["type"] == "boolean"
+    assert "holds_amount" not in state["properties"]
+    rule = schemas["RuleOut"]["properties"]
+    assert "review_required" in rule and "hold" not in rule
+
     bodies: set[str] = set()
     for path, operations in document["paths"].items():
         for operation in operations.values():

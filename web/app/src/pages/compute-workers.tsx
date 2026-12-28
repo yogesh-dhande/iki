@@ -1382,7 +1382,6 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
   const make = useApiMutation(
     async (body: {
       label: string;
-      tier: "self_hosted";
       expires_at: string | null;
       teams: string[];
       projects: string[];
@@ -1404,7 +1403,6 @@ function NewToken({ onMade }: { onMade: (token: RegistrationCreated) => void }) 
     make.mutate(
       {
         label: label.trim(),
-        tier: "self_hosted",
         expires_at,
         teams: teams.map((t) => t.id),
         projects: projects.map((p) => p.id),

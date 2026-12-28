@@ -268,7 +268,7 @@ fields:
         set_by: [qa]
         locks: true
         reason: required
-        holds_amount: true
+        blocks_amount: true
         signatures:
           - meaning: responsibility
             label: QA rejection
@@ -281,7 +281,7 @@ fields:
         set_by: [qa, stock_keeper]
         locks: true
         reason: optional
-        holds_amount: true
+        blocks_amount: true
         guards:
           past_its_date:
             description: A lot expires once its expiry or retest date has come.

@@ -23,7 +23,7 @@ const IN_REVIEW: Schemas["StateOut"] = {
   description: null,
   set_by: ["acme/lims.analyst"],
   locks: false,
-  holds_amount: false,
+  blocks_amount: false,
   reason: null,
   signatures: [],
 };

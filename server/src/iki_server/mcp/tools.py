@@ -50,6 +50,7 @@ from iki_server.api.notebooks import (
 )
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from iki_server.api.preconditions import etag
+from iki_server.api.projects import ProjectSort
 from iki_server.api.protocols import (
     FinishProtocolStepsIn,
     NotebookProtocolIn,
@@ -59,6 +60,7 @@ from iki_server.api.protocols import (
     ProtocolVersionIn,
     ProtocolVersionPatch,
 )
+from iki_server.api.record_exports import ExportSearchIn, ManyFormat
 from iki_server.api.runs import MAX_BATCH
 from iki_server.api.schemas import NotebookStepIn, TeamRoleName
 from iki_server.bundles.inspection import MAX_RECORDS as MAX_INSPECTION_RECORDS
@@ -175,6 +177,33 @@ HoldReason = Annotated[
 ]
 
 
+def _selection(
+    type: str | None,
+    exact_type: bool,
+    project: UUID | None,
+    q: str | None,
+    where: Condition | None,
+    sort: Sort | None,
+    archived: bool | None,
+    collection: str | None,
+    run: str | None,
+) -> dict[str, Any]:
+    """Keep selection and order identical when handing a search to a writer."""
+    search = ExportSearchIn(
+        type=type,
+        exact_type=exact_type,
+        project=project,
+        q=q,
+        where=where,
+        sort=sort or [],
+        archived=archived,
+        collection=collection,
+        run=run,
+    )
+    fields = search.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    return {key: value for key, value in fields.items() if value is not None}
+
+
 async def _walk(
     direction: str,
     ref: str,
@@ -225,6 +254,15 @@ def answer(data: Any, *, note: str = "") -> CallToolResult:  # noqa: ANN401 - JS
     return CallToolResult(
         content=[TextContent(type="text", text=text)], structured_content=structured
     )
+
+
+def _paged_detail(data: dict[str, Any], *children: str) -> CallToolResult:
+    note = " ".join(
+        f"For more {name}, pass {name}.next_cursor as {name}_cursor."
+        for name in children
+        if data.get(name, {}).get("next_cursor")
+    )
+    return answer(data, note=note)
 
 
 def waiting(runs: list[dict[str, Any]], *, page: str = "") -> str:
@@ -625,6 +663,8 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=READ, title="List projects")
     async def list_projects(
+        team: TeamId | None = None,
+        sort: ProjectSort = "created_at",
         slug: Annotated[
             str | None, Field(description="Exact project slug, as in its web address.")
         ] = None,
@@ -640,6 +680,8 @@ def build() -> catalogue.Server:
         projects; tools take a project's ID."""
         query = {
             "slug": slug,
+            "sort": sort,
+            "team": str(team) if team else None,
             "member": member,
             "archived": archived,
             "limit": limit,
@@ -648,9 +690,22 @@ def build() -> catalogue.Server:
         return answer(await call("GET", "/projects", query=query))
 
     @server.tool(annotations=READ, title="List teams")
-    async def list_teams(limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None) -> CallToolResult:
+    async def list_teams(
+        slug: str | None = None,
+        archived: bool | None = None,
+        can_create_projects: bool | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
+    ) -> CallToolResult:
         """The teams the person can see. Org Admins can see every team."""
-        return answer(await call("GET", "/teams", query={"limit": limit, "cursor": cursor}))
+        query = {
+            "slug": slug,
+            "archived": archived,
+            "can_create_projects": can_create_projects,
+            "limit": limit,
+            "cursor": cursor,
+        }
+        return answer(await call("GET", "/teams", query=query))
 
     @server.tool(annotations=READ, title="Get a team")
     async def get_team(team: TeamId) -> CallToolResult:
@@ -1079,7 +1134,7 @@ def build() -> catalogue.Server:
         iki/dna.DNASequence), label, plugin and the type it extends. describe_entity_type
         gives one's fields."""
         listed = await call("GET", "/entity-types", query={"limit": limit, "cursor": cursor})
-        keys = ("name", "label", "description", "plugin", "extends")
+        keys = ("name", "label", "description", "plugin", "extends", "schema_version")
         return answer(
             {
                 "items": [{k: t.get(k) for k in keys} for t in listed["items"]],
@@ -1092,7 +1147,8 @@ def build() -> catalogue.Server:
         name: Annotated[str, Field(description="Its name, such as iki/protein.Protein.")],
     ) -> CallToolResult:
         """A type's fields (with units, rules and the field group each came from), what makes
-        two the same, and the JSON Schema its values follow. A state's on_edit names the
+        two the same, schema_version and the JSON Schema for values. required applies to
+        creates. Edits send only changed fields. A state's on_edit names the
         destination of a correction."""
         return answer(await call("GET", path("/entity-types/{name}", name=name)))
 
@@ -1131,6 +1187,16 @@ def build() -> catalogue.Server:
         type: Annotated[
             str | None, Field(description="This type and its subtypes, such as iki/dna.Primer.")
         ] = None,
+        exact_type: Annotated[
+            bool, Field(description="Only this type, excluding subtypes.")
+        ] = False,
+        run: Annotated[
+            str | None,
+            Field(
+                max_length=100,
+                description="What this run (ID or HRID) wrote or found already written.",
+            ),
+        ] = None,
         project: Annotated[UUID | None, Field(description="Only this project's.")] = None,
         q: Annotated[
             str | None,
@@ -1154,33 +1220,22 @@ def build() -> catalogue.Server:
         ] = None,
         sort: Sort | None = None,
         archived: Annotated[
-            bool | None, Field(description="false (the default): current ones only.")
+            bool | None,
+            Field(description="False for current (default), true for archived, null for both."),
         ] = False,
         collection: Annotated[
-            str | None, Field(description="Only members of this collection (ID or HRID).")
+            str | None,
+            Field(max_length=100, description="Only members of this collection (ID or HRID)."),
         ] = None,
         limit: Limit = DEFAULT_LIMIT,
         cursor: Cursor = None,
     ) -> CallToolResult:
         """Entities the person can read that match everything given, with their values."""
-        body: dict[str, Any] = {
-            "type": type,
-            "project": str(project) if project else None,
-            "q": q,
-            "archived": archived,
-            "collection": collection,
-            "limit": limit,
-            "cursor": cursor,
-        }
-        if where is not None:
-            body["where"] = where.model_dump(by_alias=True, exclude_unset=True)
-        if sort is not None:
-            body["sort"] = sort
-        return answer(
-            await call(
-                "POST", "/entities/search", body={k: v for k, v in body.items() if v is not None}
-            )
-        )
+        body = _selection(type, exact_type, project, q, where, sort, archived, collection, run)
+        body["limit"] = limit
+        if cursor is not None:
+            body["cursor"] = cursor
+        return answer(await call("POST", "/entities/search", body=body))
 
     @server.tool(annotations=READ, title="Look up entities by an external ID")
     async def lookup_entities(
@@ -1220,7 +1275,7 @@ def build() -> catalogue.Server:
     @server.tool(annotations=ADD, title="Export entities as one file")
     async def export_entities(
         format: Annotated[
-            Literal["genbank", "fasta", "protein-fasta", "sdf"],
+            ManyFormat,
             Field(
                 description="A format every one of their types exports, of which many make "
                 "one file: describe_entity_type lists its exports' formats (many: file)."
@@ -1231,11 +1286,21 @@ def build() -> catalogue.Server:
             Field(
                 max_length=MAX_RECORDS,
                 description="These entities, in this order. Or leave it out to export every "
-                "one the search (type, project, q, where, archived, collection) finds.",
+                "one the search finds, in its sort order.",
             ),
         ] = None,
         type: Annotated[
             str | None, Field(description="This type and its subtypes, such as iki/dna.Primer.")
+        ] = None,
+        exact_type: Annotated[
+            bool, Field(description="Only this type, excluding subtypes.")
+        ] = False,
+        run: Annotated[
+            str | None,
+            Field(
+                max_length=100,
+                description="What this run (ID or HRID) wrote or found already written.",
+            ),
         ] = None,
         project: Annotated[UUID | None, Field(description="Only this project's.")] = None,
         q: Annotated[
@@ -1250,10 +1315,12 @@ def build() -> catalogue.Server:
         ] = None,
         sort: Sort | None = None,
         archived: Annotated[
-            bool | None, Field(description="false (the default): current ones only.")
+            bool | None,
+            Field(description="False for current (default), true for archived, null for both."),
         ] = False,
         collection: Annotated[
-            str | None, Field(description="Only members of this collection (ID or HRID).")
+            str | None,
+            Field(max_length=100, description="Only members of this collection (ID or HRID)."),
         ] = None,
         fields: Annotated[
             list[str] | None,
@@ -1264,7 +1331,7 @@ def build() -> catalogue.Server:
         ] = None,
         idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
-        """Entities the person can read, as one FASTA, GenBank or SDF file (ADR 0229), up to
+        """Export entities with a built-in format or an installed writer, up to
         10,000, each at the revision it has now. Up to 100 are written straight away; more
         in the background: get_entity_export says how far it's got. Once its state is
         ready, get_entity_export_download_link gives the file. A record the format can't be
@@ -1275,18 +1342,9 @@ def build() -> catalogue.Server:
             body["entities"] = entities
             body["project"] = str(project) if project else None
         else:
-            search: dict[str, Any] = {
-                "type": type,
-                "project": str(project) if project else None,
-                "q": q,
-                "archived": archived,
-                "collection": collection,
-            }
-            if where is not None:
-                search["where"] = where.model_dump(by_alias=True, exclude_unset=True)
-            if sort is not None:
-                search["sort"] = sort
-            body["search"] = {k: v for k, v in search.items() if v is not None}
+            body["search"] = _selection(
+                type, exact_type, project, q, where, sort, archived, collection, run
+            )
         return answer(
             await call(
                 "POST",
@@ -3256,6 +3314,8 @@ def build() -> catalogue.Server:
     @server.tool(annotations=READ, title="List a project's calculations")
     async def list_calculations(
         project: Annotated[UUID, Field(description="The project's ID.")],
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
     ) -> CallToolResult:
         """The calculations installed plugins provide (ADR 0310): actions that keep a
         record's computed values current by themselves, as it's made and whenever what they
@@ -3263,18 +3323,30 @@ def build() -> catalogue.Server:
         whether it's on in the project (an Admin may turn one off, with a reason) and how
         many of its records need it worked out again. An entity's `needs_recalculation`
         names those its values wait on: run the action on it to work them out."""
-        return answer(await call("GET", path("/projects/{id}/calculations", id=str(project))))
+        return answer(
+            await call(
+                "GET",
+                path("/projects/{id}/calculations", id=str(project)),
+                query={"limit": limit, "cursor": cursor},
+            )
+        )
 
     @server.tool(annotations=READ, title="List runs")
     async def list_runs(
+        batch: Annotated[str | None, Field(description="This batch's ID or HRID.")] = None,
+        workflow_run: Annotated[
+            str | None, Field(description="This workflow run's ID or HRID.")
+        ] = None,
         project: Annotated[UUID | None, Field(description="Only this project's.")] = None,
         action: Annotated[str | None, Field(description="Only runs of this action.")] = None,
         status: Annotated[RunStatus | None, Field(description="Only runs in this state.")] = None,
         limit: Limit = DEFAULT_LIMIT,
         cursor: Cursor = None,
     ) -> CallToolResult:
-        """Runs the person can read, newest first."""
+        """Runs in launch order within a batch or workflow run, otherwise newest first."""
         query = {
+            "batch": batch,
+            "workflow_run": workflow_run,
             "project": str(project) if project else None,
             "action": action,
             "status": status,
@@ -3284,21 +3356,35 @@ def build() -> catalogue.Server:
         return answer(await call("GET", "/runs", query=query))
 
     @server.tool(annotations=READ, title="Get a run")
-    async def get_run(ref: Ref) -> CallToolResult:
-        """A run: its status, inputs, params, what it wrote, what it cost, each attempt
-        (where it ran, how it ended), and the artifacts it kept (files people download from
-        its page in Iki, each with when it's deleted). For a run that called outside APIs,
-        each call: the model and version the API said answered, the parameters, and hashes
-        of what was sent and answered. A `parked` run waits on an outside API's job."""
-        found = await call("GET", path("/runs/{ref}", ref=ref))
-        attempts = await _every(path("/runs/{ref}/attempts", ref=ref))
-        artifacts = await _every(path("/runs/{ref}/artifacts", ref=ref))
-        out = {"run": found, "attempts": attempts, "artifacts": artifacts}
-        if found.get("apis"):
-            # Its calls to outside APIs, as the egress proxy recorded them (ADR 0130).
-            calls = await call("GET", path("/runs/{ref}/api-calls", ref=ref), query={"limit": 100})
-            out["api_calls"] = calls["items"]
-        return answer(out)
+    async def get_run(
+        ref: Ref,
+        limit: Limit = DEFAULT_LIMIT,
+        artifacts_cursor: Annotated[
+            str | None, Field(description="The previous artifacts.next_cursor.")
+        ] = None,
+        api_calls_cursor: Annotated[
+            str | None, Field(description="The previous api_calls.next_cursor.")
+        ] = None,
+    ) -> CallToolResult:
+        """Read a run, its attempts, and one page each of its kept artifacts and outside
+        API calls. Calls include the reported model, version, parameters and request and
+        response hashes. A parked run waits on an outside job. Pass each next_cursor to
+        continue just that list, or both cursors to continue both lists."""
+        where = path("/runs/{ref}", ref=ref)
+        first = artifacts_cursor is None and api_calls_cursor is None
+        out: dict[str, Any] = {}
+        if first:
+            out["run"] = await call("GET", where)
+            out["attempts"] = await _every(f"{where}/attempts")
+        if first or artifacts_cursor is not None:
+            out["artifacts"] = await call(
+                "GET", f"{where}/artifacts", query={"limit": limit, "cursor": artifacts_cursor}
+            )
+        if api_calls_cursor is not None or (first and out["run"].get("apis")):
+            out["api_calls"] = await call(
+                "GET", f"{where}/api-calls", query={"limit": limit, "cursor": api_calls_cursor}
+            )
+        return _paged_detail(out, "artifacts", "api_calls")
 
     @server.tool(annotations=READ, title="Read a run's log")
     async def get_run_log(
@@ -3442,24 +3528,28 @@ def build() -> catalogue.Server:
         status: Annotated[
             RunStatus | None, Field(description="Only its runs with this status.")
         ] = None,
+        limit: Limit = DEFAULT_LIMIT,
+        runs_cursor: Annotated[
+            str | None, Field(description="The previous runs.next_cursor.")
+        ] = None,
     ) -> CallToolResult:
-        """A batch launched with run_batch: how many of its runs are in each status, and
-        each run (its HRID, status and entity), in launch order. get_run tells more."""
+        """A batch's status counts and a page of runs in launch order. Keep status the
+        same when passing runs.next_cursor. get_run gives each run's details."""
         found = await call("GET", path("/batches/{ref}", ref=ref))
-        runs: list[dict[str, Any]] = []
-        cursor = None
-        while True:
-            query: dict[str, Any] = {"batch": found["id"], "limit": 100}
-            if status is not None:
-                query["status"] = status
-            if cursor:
-                query["cursor"] = cursor
-            listed = await call("GET", "/runs", query=query)
-            runs += [_brief(run) for run in listed["items"]]
-            cursor = listed.get("next_cursor")
-            if not cursor:
-                break
-        return answer({"batch": found, "runs": runs})
+        runs = await call(
+            "GET",
+            "/runs",
+            query={
+                "batch": found["id"],
+                "limit": limit,
+                "status": status,
+                "cursor": runs_cursor,
+            },
+        )
+        return _paged_detail(
+            {"batch": found, "runs": {**runs, "items": [_brief(run) for run in runs["items"]]}},
+            "runs",
+        )
 
     @server.tool(annotations=CHANGE, title="Cancel a run")
     async def cancel_run(ref: Ref, reason: RunReason) -> CallToolResult:

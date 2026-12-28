@@ -75,6 +75,7 @@ if TYPE_CHECKING:
         DrawPurpose,
         EligibleReviewerOut,
         EntityOut,
+        EntitySearchOut,
         EntityTypeOut,
         EntryOut,
         FileCountOut,
@@ -577,7 +578,7 @@ class Entities(_Part):
         archived: bool | None = False,
         exact_type: bool = False,
         limit: int = DEFAULT_LIMIT,
-    ) -> Results[EntityOut]:
+    ) -> Results[EntitySearchOut]:
         """Entities you can read, a page at a time.
 
         `type` includes its subtypes unless `exact_type`. `where` is a condition, as
@@ -592,7 +593,8 @@ class Entities(_Part):
 
         Combine conditions with ``{"all": [...]}``, ``{"any": [...]}`` or
         ``{"not": ...}``. `archived` is False by default; None finds both. `run` finds
-        what a run wrote: a spreadsheet import's records, say.
+        what a run wrote: a spreadsheet import's records, say. A hit's
+        ``notebook_matches`` gives the matching excerpts from its notebook.
 
         What plugins' rules caught (ADR 0127): ``held``, what a rule holds for review,
         and ``breaks``, what breaks a rule it was saved before, by the rule's name or by
