@@ -1,5 +1,6 @@
 """Keep the PR jobs, post-merge suites, and required result in sync."""
 
+import json
 import os
 import re
 import runpy
@@ -97,7 +98,7 @@ def test_release_npm_dist_tag(tmp_path: Path, version: str, expected: str) -> No
 #: What runs a project's own build or test code, or its dependencies'.
 BUILD_OR_TEST = re.compile(
     r"\b(?:pnpm (?:install|build|test|run|exec)|npm (?:install|ci|run|test|pack)|npx |yarn |"
-    r"cargo (?:build|test|run)|vitest|vite build|uv (?:run|sync)|pytest|make )"
+    r"cargo (?:build|test|run)|vitest|vite build|uv (?:build|run|sync)|pytest|make )"
 )
 
 
@@ -126,12 +127,20 @@ def test_publishing_to_each_registry_waits_for_its_tag_only_environment() -> Non
     jobs = workflow("release.yml")["jobs"]
     publishing = {
         "publish-npm": ("npm", "npm publish"),
+        "publish-python": ("pypi", "pypa/gh-action-pypi-publish@"),
+        "publish-cli": ("pypi", "pypa/gh-action-pypi-publish@"),
         "publish-plugin-runtime": ("pypi", "pypa/gh-action-pypi-publish@"),
         "publish-iki-writer": ("crates-io", "rust-lang/crates-io-auth-action@"),
     }
     for name, (environment, publishes) in publishing.items():
         job = jobs[name]
         assert job["environment"] == environment, name
+        assert any(
+            "failure()" in step.get("if", "")
+            and "trusted publisher" in step.get("run", "")
+            and f"environment {environment}" in step["run"]
+            for step in job["steps"]
+        ), name
         assert job["if"] == "github.event_name == 'push' && needs.version.outputs.publish == 'true'"
         assert any(
             publishes in step.get("run", "") or step.get("uses", "").startswith(publishes)
@@ -151,6 +160,158 @@ def test_publishing_to_each_registry_waits_for_its_tag_only_environment() -> Non
     assert jobs["publish-npm"]["permissions"] == {"id-token": "write"}
     assert not any("actions/checkout@" in s.get("uses", "") for s in jobs["publish-npm"]["steps"])
     assert jobs["iki-writer"]["permissions"] == {"contents": "read"}
+
+
+def test_package_release_plan(tmp_path: Path) -> None:
+    release = workflow("release.yml")
+    assert set(release["on"]) == {"push", "workflow_dispatch"}
+    assert release["on"]["push"] == {"tags": ["v*.*.*"]}
+    jobs = release["jobs"]
+    (preflight,) = [
+        step
+        for step in jobs["version"]["steps"]
+        if "require-publish-environments.sh" in step.get("run", "")
+    ]
+    assert preflight["if"] == "steps.v.outputs.publish == 'true'"
+    assert jobs["version"]["permissions"]["actions"] == "read"
+    assert jobs["python-wheels"]["permissions"] == {"contents": "read"}
+    assert "iki-wasm" in jobs["python-wheels"]["needs"]
+    assert any("pack-python.sh" in step.get("run", "") for step in jobs["python-wheels"]["steps"])
+    npm = jobs["npm"]["strategy"]["matrix"]["package"]
+    assert jobs["publish-npm"]["strategy"]["matrix"]["package"] == npm
+    assert set(npm) == {"component", "science", "ui", "sdk"}
+    assert any("check-sdk-pack.sh" in s.get("run", "") for s in jobs["npm"]["steps"])
+    assert "python-wheels" in jobs["publish-npm"]["needs"]
+    assert "python-wheels" in jobs["publish-python"]["needs"]
+    assert "publish-python" in jobs["publish-cli"]["needs"]
+    assert {"publish-cli", "publish-npm", "publish-plugin-runtime", "publish-iki-writer"} <= set(
+        jobs["github-release"]["needs"]
+    )
+    plan = {
+        json.loads((WORKFLOWS.parents[1] / "web/packages" / package / "package.json").read_bytes())[
+            "name"
+        ]: jobs["publish-npm"]["environment"]
+        for package in npm
+    }
+    python = {"ikisci", "iki-spec", "iki-server", "iki-codegen", "iki-cli"}
+    for job_name in ("publish-python", "publish-cli"):
+        job = jobs[job_name]
+        assert job["permissions"] == {"id-token": "write"}
+        assert not any("checkout@" in step.get("uses", "") for step in job["steps"])
+        assert job["steps"][0]["with"]["name"] == "python-wheels"
+        upload = next(step for step in job["steps"] if step.get("id") == "upload")
+        assert upload["with"] == {"packages-dir": "dist/"}
+        projects = job.get("strategy", {}).get("matrix", {}).get("project", [job["env"]["PROJECT"]])
+        for project in projects:
+            # Run only the artifact selector. Each publisher receives exactly its own file.
+            folder = tmp_path / project
+            wheels = folder / "wheels"
+            wheels.mkdir(parents=True)
+            for name in python:
+                (wheels / f"{name.replace('-', '_')}-1.2.3-py3-none-any.whl").write_text(name)
+            subprocess.run(  # noqa: S603 - local wheel selection in an empty directory
+                ["/bin/bash", "-eu", "-c", job["steps"][1]["run"]],
+                env={"PROJECT": project},
+                cwd=folder,
+                check=True,
+            )
+            (selected,) = (folder / "dist").iterdir()
+            assert selected.read_text() == project
+            plan[project] = job["environment"]
+    assert plan == {
+        **dict.fromkeys(
+            ("@ikisci/component", "@ikisci/science", "@ikisci/ui", "@ikisci/sdk"), "npm"
+        ),
+        **dict.fromkeys(python, "pypi"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("event", "ref_type", "tag", "deleted", "publish"),
+    [
+        ("push", "tag", True, False, True),
+        ("push", "branch", True, False, False),
+        ("pull_request", "tag", True, False, False),
+        ("workflow_dispatch", "branch", True, False, False),
+        ("workflow_dispatch", "tag", True, False, False),
+        ("push", "tag", False, False, False),
+        ("push", "tag", True, True, False),
+    ],
+)
+def test_only_a_release_tag_push_publishes(
+    tmp_path: Path, event: str, ref_type: str, tag: bool, deleted: bool, publish: bool
+) -> None:
+    root = WORKFLOWS.parents[1]
+    version = definition(root / "deploy/helm/iki/Chart.yaml")["version"]
+    job = workflow("release.yml")["jobs"]["version"]
+    step = next(s for s in job["steps"] if s.get("id") == "v")
+    assert job["outputs"]["publish"] == "${{ steps.v.outputs.publish }}"
+    assert step["env"]["EVENT"] == "${{ github.event_name }}"
+    assert step["env"]["REF_TYPE"] == "${{ github.ref_type }}"
+    assert step["env"]["REF_NAME"] == "${{ github.ref_name }}"
+    assert step["env"]["DELETED"] == "${{ github.event.deleted }}"
+    output = tmp_path / "out"
+    subprocess.run(  # noqa: S603 - run version selection with simulated GitHub refs
+        ["/bin/bash", "-eu", "-c", step["run"]],
+        cwd=root,
+        check=True,
+        env={
+            "GITHUB_OUTPUT": str(output),
+            "EVENT": event,
+            "REF_TYPE": ref_type,
+            "REF_NAME": ("v" if tag else "") + version,
+            "DELETED": str(deleted).lower(),
+            "INSTALLER_DRY_RUN": "false",
+            "RUN": "93",
+        },
+    )
+    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert values["publish"] == str(publish).lower()
+    assert values["version"] == (version if publish else "0.0.0-dryrun.93")
+
+
+@pytest.mark.parametrize("policy", ["tag", "missing", "open", "branch", "extra", "other"])
+def test_publish_environment_must_exist_and_only_allow_release_tags(
+    tmp_path: Path, policy: str
+) -> None:
+    gh = tmp_path / "gh"
+    gh.write_text("""#!/bin/bash
+set -eu
+[[ "$1" == api ]]
+case "$2" in
+  */deployment-branch-policies) echo "$RULES" ;;
+  *) [[ -n "$ENVIRONMENT" ]] && echo "$ENVIRONMENT" ;;
+esac
+""")
+    gh.chmod(0o755)
+    rules = [
+        {
+            "type": "branch" if policy == "branch" else "tag",
+            "name": "*" if policy == "other" else "v*",
+        }
+    ]
+    environment = {
+        "deployment_branch_policy": {
+            "custom_branch_policies": policy != "open",
+            "protected_branches": False,
+        }
+    }
+    result = subprocess.run(  # noqa: S603 - the environment probe uses a local GitHub fixture
+        [str(WORKFLOWS.parents[1] / "scripts/ci/require-publish-environments.sh"), "example/iki"],
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "ENVIRONMENT": "" if policy == "missing" else json.dumps(environment),
+            "RULES": json.dumps(
+                {"branch_policies": rules, "total_count": 2 if policy == "extra" else 1}
+            ),
+        },
+        text=True,
+        capture_output=True,
+    )
+    if policy == "tag":
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0 and "npm environment" in result.stderr
 
 
 def test_release_sets_up_uv_before_building_the_runtime() -> None:
