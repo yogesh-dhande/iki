@@ -3343,7 +3343,9 @@ def build() -> catalogue.Server:
         limit: Limit = DEFAULT_LIMIT,
         cursor: Cursor = None,
     ) -> CallToolResult:
-        """Runs in launch order within a batch or workflow run, otherwise newest first."""
+        """Runs in launch order within a batch or workflow run, otherwise newest first.
+        To wait for runs, pass their batch and limit=100. Follow next_cursor with the
+        same batch and check the runs you need. Start each poll with no cursor."""
         query = {
             "batch": batch,
             "workflow_run": workflow_run,

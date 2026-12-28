@@ -307,8 +307,17 @@
           "deployment_id": {
             "description": "The ID of the deployment the key signs for (ADR 0380), when it's known.",
             "$ref": "#/$defs/uuid"
+          },
+          "made_at": {
+            "description": "When the key was made (ADR 0425). Given with `retired_at` for each of the source's own keys; another deployment's key has neither here, since that deployment's own bundles give them.",
+            "$ref": "#/$defs/time"
+          },
+          "retired_at": {
+            "description": "When the key was retired, after which it signs nothing more, or null if it still signed when the bundle was written. What it signed before then stays valid.",
+            "anyOf": [{ "$ref": "#/$defs/time" }, { "type": "null" }]
           }
-        }
+        },
+        "dependentRequired": { "made_at": ["retired_at"], "retired_at": ["made_at"] }
       }
     }
   },

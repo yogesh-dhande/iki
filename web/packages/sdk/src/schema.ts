@@ -7149,7 +7149,9 @@ export interface paths {
         };
         /**
          * Runs you can read
-         * @description Newest first.
+         * @description Newest first, or in launch order for a batch or workflow. To follow a batch,
+         *     pass its ID or HRID as `batch`, use `limit=100` and follow `next_cursor` to the end.
+         *     Start each new poll at the first page and check the runs you are waiting for.
          */
         get: operations["list_runs"];
         put?: never;
@@ -10867,6 +10869,56 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    "run.ended": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description An action run ends. Read its results or error with GET /runs/{ref}. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookRunEnded"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "run.ended";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "storage.moved": {
         parameters: {
             query?: never;
@@ -11398,6 +11450,56 @@ export interface webhooks {
                         timestamp: string;
                         /** @constant */
                         type: "user.deactivated";
+                    };
+                };
+            };
+            responses: {
+                /** @description Accepted by the receiver. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "workflow.ended": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A workflow run ends. Read its steps with GET /workflow-runs/{ref}. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "webhook-id": string;
+                    "webhook-timestamp": string;
+                    "webhook-signature": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["HookWorkflowEnded"];
+                        /** @constant */
+                        payload_version: 1;
+                        /** Format: date-time */
+                        timestamp: string;
+                        /** @constant */
+                        type: "workflow.ended";
                     };
                 };
             };
@@ -12998,6 +13100,22 @@ export interface components {
              * @description The one the reproduction ran in.
              */
             reproduced: string;
+        };
+        /** BundleKeyOut */
+        BundleKeyOut: {
+            /**
+             * First Signed At
+             * Format: date-time
+             * @description When this deployment first signed with it.
+             */
+            first_signed_at: string;
+            /** Key */
+            key: string;
+            /**
+             * Retired At
+             * @description When it first signed with another key instead, or null while it signs.
+             */
+            retired_at: string | null;
         };
         /** BundleOriginOut */
         BundleOriginOut: {
@@ -19835,6 +19953,20 @@ export interface components {
             /** Id */
             id: string;
         };
+        /** HookRunEnded */
+        HookRunEnded: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /** Error Code */
+            error_code: string | null;
+            project: components["schemas"]["HookId"];
+            run: components["schemas"]["HookRun"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "succeeded" | "failed" | "cancelled" | "timed_out" | "rejected" | "declined";
+        };
         /** HookStateChange */
         HookStateChange: {
             actor: components["schemas"]["HookActor"] | null;
@@ -19965,6 +20097,29 @@ export interface components {
             actor: components["schemas"]["HookActor"] | null;
             agent: components["schemas"]["HookAgent"] | null;
             user: components["schemas"]["HookUser"];
+        };
+        /** HookWorkflowEnded */
+        HookWorkflowEnded: {
+            actor: components["schemas"]["HookActor"] | null;
+            agent: components["schemas"]["HookAgent"] | null;
+            /** Error Code */
+            error_code: string | null;
+            project: components["schemas"]["HookId"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "succeeded" | "failed" | "cancelled";
+            workflow_run: components["schemas"]["HookWorkflowRun"];
+        };
+        /** HookWorkflowRun */
+        HookWorkflowRun: {
+            /** Hrid */
+            hrid: string;
+            /** Id */
+            id: string;
+            /** Workflow */
+            workflow: string;
         };
         /** @description `idempotency_key_reused` (422): This Idempotency-Key already names another request. */
         IdempotencyKeyReusedProblem: {
@@ -35426,6 +35581,11 @@ export interface components {
         };
         /** SigningKeysOut */
         SigningKeysOut: {
+            /**
+             * Bundle Keys
+             * @description Each Ed25519 key this deployment signed bundles, inspection packs and moves with, oldest first: check one offline against the key that signed it (`iki bundle verify --trust`). Every key and its dates are kept.
+             */
+            bundle_keys: components["schemas"]["BundleKeyOut"][];
             /** Deployment */
             deployment: string;
             /**

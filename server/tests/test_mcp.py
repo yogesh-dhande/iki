@@ -2062,6 +2062,14 @@ async def test_agents_run_actions_and_costly_runs_wait_for_the_person(
     )["runs"]
     assert second["next_cursor"] is None
     assert first["items"] + second["items"] == batch["runs"]
+    # The caller can switch between REST and list_runs at a page boundary.
+    query = {"batch": batch["batch"]["hrid"], "limit": 1}
+    head = data(await tool(token, "list_runs", **query))
+    api = await sync_to_async(api_as)(world, "runner")
+    tail = (await sync_to_async(api.get)("/runs", **query, cursor=head["next_cursor"])).json()
+    assert tail == data(await tool(token, "list_runs", **query, cursor=head["next_cursor"]))
+    assert tail["next_cursor"] is None
+    assert [r["id"] for r in head["items"] + tail["items"]] == [r["id"] for r in batch["runs"]]
     none = data(await tool(token, "get_batch", ref=batch["batch"]["hrid"], status="failed"))
     assert none["runs"] == {"items": [], "next_cursor": None}
 

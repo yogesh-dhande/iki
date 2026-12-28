@@ -58,6 +58,20 @@ _register(
         True,
     ),
     EventType(
+        "run.ended",
+        payloads.HookRunEnded,
+        "An action run ends. Read its results or error with GET /runs/{ref}.",
+        project=True,
+        org=False,
+    ),
+    EventType(
+        "workflow.ended",
+        payloads.HookWorkflowEnded,
+        "A workflow run ends. Read its steps with GET /workflow-runs/{ref}.",
+        project=True,
+        org=False,
+    ),
+    EventType(
         "project.created",
         payloads.HookProjectEvent,
         "Someone creates a project.",
@@ -542,6 +556,22 @@ def _member(target: models.Model | None) -> dict[str, Any]:
 Builder = Callable[[AuditEvent, models.Model | None], tuple[str, dict[str, Any]] | None]
 
 
+def _ended(event: AuditEvent, target: models.Model | None) -> tuple[str, dict[str, Any]] | None:
+    from iki_server.runs.models import ActionRun, WorkflowRun
+
+    if not isinstance(target, ActionRun | WorkflowRun) or event.project_id is None:
+        return None
+    ref = {"id": str(target.pk), "hrid": target.hrid}
+    data = {
+        "project": {"id": str(event.project_id)},
+        "status": event.data["outcome"],
+        "error_code": event.data["error_code"],
+    }
+    if isinstance(target, ActionRun):
+        return event.action, {**data, "run": {**ref, "action": target.action}}
+    return event.action, {**data, "workflow_run": {**ref, "workflow": target.workflow}}
+
+
 def _project(key: str) -> Builder:
     def build(event: AuditEvent, target: models.Model | None) -> tuple[str, dict[str, Any]] | None:
         if not isinstance(target, Project):
@@ -768,6 +798,8 @@ def _reconciled(
 
 
 FROM_AUDIT: dict[str, Builder] = {
+    "run.ended": _ended,
+    "workflow.ended": _ended,
     "request.submitted": _request,
     "request.received": _request,
     "request.result_released": _request,

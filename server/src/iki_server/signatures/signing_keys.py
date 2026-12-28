@@ -47,6 +47,9 @@ def current() -> tuple[SigningKey, Ed25519PrivateKey]:
         try:
             with transaction.atomic():
                 SigningKey.objects.create(public=public, private_encrypted=crypto.encrypt(text))
+                from iki_server.audit import log
+
+                log.record("signature.key_made", agent=None, data={"key": public})
         except IntegrityError:
             continue  # another signature made it first
     raise RuntimeError("Couldn't make this deployment's signing key.")  # pragma: no cover
@@ -121,17 +124,31 @@ def trusted_ids() -> dict[str, str]:
     return out
 
 
-def bindings(keys: Iterable[str]) -> list[dict[str, str]]:
+def bindings(keys: Iterable[str]) -> list[dict[str, str | None]]:
     """Each of ``keys`` this deployment trusts, with the deployment it trusts it as, and that
     deployment's ID where it's known: what a bundle or a signed report lists for the keys
     that signed what it carries, and vouch for what was done to its records' history since
-    (ADR 0148)."""
+    (ADR 0148). Each of this deployment's own keys has when it was made and retired (ADR
+    0425); another deployment's has no dates here, as that deployment's own bundles give
+    them."""
     known = trusted()
     ids = trusted_ids()
+    wanted = sorted(set(keys) & known.keys())
+    dates = {
+        k.public: {
+            "made_at": k.created_at.isoformat(),
+            "retired_at": k.retired_at.isoformat() if k.retired_at else None,
+        }
+        for k in SigningKey.objects.filter(public__in=wanted)
+    }
     return [
-        {"key": k, "deployment": known[k], **({"deployment_id": ids[k]} if ids.get(k) else {})}
-        for k in sorted(set(keys))
-        if k in known
+        {
+            "key": k,
+            "deployment": known[k],
+            **({"deployment_id": ids[k]} if ids.get(k) else {}),
+            **dates.get(k, {}),
+        }
+        for k in wanted
     ]
 
 

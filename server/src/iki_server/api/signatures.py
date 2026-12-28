@@ -291,11 +291,24 @@ class SigningKeyOut(Schema):
     retired_at: datetime | None
 
 
+class BundleKeyOut(Schema):
+    key: str
+    first_signed_at: datetime = Field(description="When this deployment first signed with it.")
+    retired_at: datetime | None = Field(
+        description="When it first signed with another key instead, or null while it signs."
+    )
+
+
 class SigningKeysOut(Schema):
     deployment: str
     keys: list[SigningKeyOut] = Field(
         description="This deployment's Ed25519 keys for signatures, oldest first: check a "
         "signature offline against one (`iki bundle verify --key`)."
+    )
+    bundle_keys: list[BundleKeyOut] = Field(
+        description="Each Ed25519 key this deployment signed bundles, inspection packs and "
+        "moves with, oldest first: check one offline against the key that signed it "
+        "(`iki bundle verify --trust`). Every key and its dates are kept."
     )
 
 
@@ -728,5 +741,11 @@ def unlock_signing(request: HttpRequest, user_id: UUID, payload: UnlockIn) -> An
 def signing_keys_list(request: HttpRequest) -> dict[str, Any]:
     from django.conf import settings
 
+    from iki_server.bundles import signing
+
     caller(request)
-    return {"deployment": settings.IKI_ENVIRONMENT, "keys": signing_keys.own()}
+    return {
+        "deployment": settings.IKI_ENVIRONMENT,
+        "keys": signing_keys.own(),
+        "bundle_keys": signing.history(),
+    }

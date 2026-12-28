@@ -728,7 +728,7 @@ function draw(
         context.fillText("-", x + CELL / 2, y + ROW / 2);
         continue;
       }
-      if (against !== null && against.charAt(c).toUpperCase() === residue.toUpperCase()) {
+      if (against?.charAt(c).toUpperCase() === residue.toUpperCase()) {
         context.fillStyle = palette.muted;
         context.fillText("·", x + CELL / 2, y + ROW / 2);
         continue;

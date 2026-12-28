@@ -5,7 +5,7 @@ export function retryAfter(response: Response): number | undefined {
   return delay && /^\d{1,15}$/.test(delay) ? Number(delay) : undefined;
 }
 
-function wait(seconds: number, signal: AbortSignal): Promise<void> {
+export function wait(seconds: number, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
   return new Promise((resolve) => {
     const timer = setTimeout(() => {

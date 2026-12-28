@@ -77,6 +77,9 @@ def examples() -> dict[str, dict[str, Any]]:
         "project.sharing_allowed project.sharing_restricted",
         p,
     )
+    end = {**p, "status": "failed", "error_code": "failed", "error": {"message": PRIVATE}}
+    add("run.ended", {**end, "run": {**rec, "action": "summarize", "params": PRIVATE}})
+    add("workflow.ended", {**end, "workflow_run": {**rec, "workflow": "weigh_and_align"}})
     add("project.updated project.intake_changed", {**p, **changed})
     add("project.member_added", added)
     add("project.member_role_changed", {**added, "previous_role": "viewer"})
@@ -216,6 +219,9 @@ def test_every_text_field_in_the_webhook_schemas_has_a_defined_purpose() -> None
         "slug",
         "type",
         "action",
+        "workflow",
+        "error_code",
+        "status",
         "bundle",
         "import",
         "sha256",

@@ -9,9 +9,9 @@
 ## Context
 
 Labs connect Iki to the systems around it, such as an ELN, a LIMS, a data
-catalog or a chat bot. Those systems want to hear when something changes,
-not poll for it. In this release that means projects, their members, teams
-and people. Runs and entities come later.
+catalog or a chat bot. Those systems want to hear when something changes.
+Events cover projects, their members, teams, people, records and the
+outcomes of runs and workflows ([ADR 0426](0426-run-events-and-batch-waits.md)).
 
 Webhooks send data out of Iki. In regulated companies, someone has to be able
 to say where that data goes, and stop it. The receivers are often inside the

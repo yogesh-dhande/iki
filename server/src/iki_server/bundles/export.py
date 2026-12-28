@@ -35,6 +35,7 @@ from iki_server.api.problems import Problem
 from iki_server.audit import log as audit
 from iki_server.audit.models import Agent
 from iki_server.bundles import coverage, declarations, members
+from iki_server.bundles import signing as bundle_signing
 from iki_server.core import identity
 from iki_server.core.postgresql import cursors
 from iki_server.core.snapshots import snapshot
@@ -98,7 +99,8 @@ class ExportError(Exception):
 
 @dataclass
 class Exported:
-    """A bundle that was written: its ID, its archive's SHA-256 and size, and what it holds."""
+    """A bundle that was written: its ID, its archive's SHA-256 and size, what it holds, and
+    the public key that signed it."""
 
     id: uuid.UUID
     sha256: str
@@ -106,6 +108,7 @@ class Exported:
     counts: dict[str, int]
     references: set[uuid.UUID]
     scanned_blobs: set[uuid.UUID]
+    key: str
 
 
 class _Records(Mapping[uuid.UUID, Entity]):
@@ -237,7 +240,7 @@ def write(
         )
     if not can(by, Action.PROJECT_MANAGE, project):
         raise ExportError(f"Exporting from {project.name} needs its Admin role.")
-    signing = keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
+    signing = bundle_signing.key()
     bundle_id = uuid.uuid4()
     # Which deployment this is, read before the read-only snapshot: the first read may
     # have to write the ID down (ADR 0380).
@@ -261,7 +264,15 @@ def write(
             )
         _archive(out, work, paths, manifest, signing, blobs=blobs)
     sha, size = _digest(out)
-    exported = Exported(bundle_id, sha, size, manifest["counts"], references, scanned_blobs)
+    exported = Exported(
+        bundle_id,
+        sha,
+        size,
+        manifest["counts"],
+        references,
+        scanned_blobs,
+        manifest["source"]["key"],
+    )
     if record_audit:
         audit_written(
             exported,
@@ -295,6 +306,8 @@ def audit_written(
             "bundle": str(written.id),
             "sha256": written.sha256,
             "size": written.size,
+            # The public key that signed it: the bundle's own bundle.json names it too.
+            "key": written.key,
             "selection": selection[:2000],
             "reason": reason.strip(),
             **written.counts,

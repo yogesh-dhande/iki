@@ -657,3 +657,34 @@ class WaitingRow(models.Model):
 
     def __str__(self) -> str:
         return f"{self.member} {self.key}: {self.state}"
+
+
+class BundleKey(models.Model):
+    """A bundle signing key this deployment signed with (``IKI_BUNDLE_SIGNING_KEY``), and
+    when: from its first bundle until the first one a newer key signed. Only its public half
+    is here, and the row is kept for as long as the deployment is: a bundle signed with a
+    key stays verifiable by that key, whenever it's read (ADR 0425). A key used again after
+    another has a second row."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    #: ``ed25519:`` and its 32 bytes in unpadded base64url, as a bundle names it.
+    public = models.CharField(max_length=64)
+    #: When this deployment first signed with it.
+    first_signed_at = models.DateTimeField(db_default=Now())
+    #: When it first signed with another key instead; empty while it signs.
+    retired_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "iki_bundle_key"
+        db_table_comment = "The bundle signing keys this deployment signed with, and when."
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["retired_at"],
+                condition=Q(retired_at__isnull=True),
+                name="iki_bundle_key_one_current",
+                nulls_distinct=False,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.public
