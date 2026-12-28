@@ -261,7 +261,7 @@ class Waiting:
                 if project is not None
                 else None
             ),
-            "records": sorted(records),
+            "entities": sorted(records),
         }
         self.count += 1
         if len(self.first) < WAITING_SHOWN:
@@ -279,14 +279,14 @@ class Ends:
     IDs, which an import keeps). It's written once they're all here."""
 
     projects: tuple[str, ...] = ()
-    records: tuple[str, ...] = ()
+    entities: tuple[str, ...] = ()
     runs: tuple[str, ...] = ()
     files: tuple[str, ...] = ()
 
     def json(self) -> dict[str, list[str]]:
         return {
             "projects": sorted(set(self.projects)),
-            "records": sorted(set(self.records)),
+            "entities": sorted(set(self.entities)),
             "runs": sorted(set(self.runs)),
             "files": sorted(set(self.files)),
         }

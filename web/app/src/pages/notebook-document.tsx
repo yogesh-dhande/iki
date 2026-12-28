@@ -299,11 +299,11 @@ export function BlockView({
     case "mention":
       return (
         <p className="nb-prose nb-prose-read">
-          <MentionChip id={block.record_id} />
+          <MentionChip id={block.entity_id} />
         </p>
       );
-    case "record":
-      return <RecordBlockView blockId={block.block_id} recordId={block.record_id} />;
+    case "entity":
+      return <RecordBlockView blockId={block.block_id} recordId={block.entity_id} />;
     case "step":
       return (
         <ProtocolStep
@@ -425,9 +425,9 @@ function blockText(block: ServerBlock, name: (id: string) => string): string {
     case "working_values":
       return "Named working values";
     case "mention":
-      return `@${name(block.record_id)}`;
-    case "record":
-      return `Record: ${name(block.record_id)}`;
+      return `@${name(block.entity_id)}`;
+    case "entity":
+      return `Record: ${name(block.entity_id)}`;
   }
 }
 
@@ -466,13 +466,13 @@ function EditedBlock({ before, after }: { before: ServerBlock; after: ServerBloc
   ) {
     notes.push("The file was replaced.");
   }
-  if (before.kind === "record" && after.kind === "record") {
-    const pinned = after.record_revision ?? (after.run_snapshot ? 0 : null);
-    const was = before.record_revision ?? (before.run_snapshot ? 0 : null);
+  if (before.kind === "entity" && after.kind === "entity") {
+    const pinned = after.entity_revision ?? (after.run_snapshot ? 0 : null);
+    const was = before.entity_revision ?? (before.run_snapshot ? 0 : null);
     if (pinned !== was || before.run_snapshot !== after.run_snapshot) {
       notes.push(
-        after.record_revision != null
-          ? `Pinned at revision ${String(after.record_revision)}.`
+        after.entity_revision != null
+          ? `Pinned at revision ${String(after.entity_revision)}.`
           : after.run_snapshot
             ? "Pinned as the run was then."
             : "No longer pinned.",

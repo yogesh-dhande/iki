@@ -29,29 +29,29 @@ def freeze(user: User, made: BundleExport, revisions: dict[str, set[int]]) -> in
             f"""  -- Only the ORM's parameterized visibility query is interpolated.
             WITH selected AS (
                 SELECT * FROM unnest(%s::uuid[], %s::integer[], %s::text[])
-                    AS pick(record_id, revision, target_type)
+                    AS pick(entity_id, revision, target_type)
             ), signed AS (
-                SELECT p.record_id, s.id
-                FROM selected p JOIN iki_signature s ON s.entity_id = p.record_id
+                SELECT p.entity_id, s.id
+                FROM selected p JOIN iki_signature s ON s.entity_id = p.entity_id
                 WHERE s.revision <= p.revision
             ), evidence AS (
-                SELECT p.record_id, 'event' AS kind, e.id
-                FROM selected p JOIN ({events}) e ON e.target_id = p.record_id::text
+                SELECT p.entity_id, 'event' AS kind, e.id
+                FROM selected p JOIN ({events}) e ON e.target_id = p.entity_id::text
                     AND e.target_type IN ('entity', p.target_type)
                 WHERE jsonb_typeof(e.data->'revision') IS DISTINCT FROM 'number'
                     OR e.data->'revision' <= to_jsonb(p.revision)
                 UNION ALL
-                SELECT record_id, 'signature', id FROM signed
+                SELECT entity_id, 'signature', id FROM signed
                 UNION ALL
-                SELECT s.record_id, 'withdrawal', s.id
+                SELECT s.entity_id, 'withdrawal', s.id
                 FROM signed s JOIN iki_signature_withdrawal w ON w.signature_id = s.id
             ), numbered AS (
-                SELECT *, (row_number() OVER (PARTITION BY record_id, kind) - 1) / %s AS batch
+                SELECT *, (row_number() OVER (PARTITION BY entity_id, kind) - 1) / %s AS batch
                 FROM evidence
             ), saved AS (
-                INSERT INTO iki_inspection_batch (id, export_id, record_id, kind, ids)
-                SELECT public.iki_uuidv7(), %s, record_id, kind, array_agg(id)
-                FROM numbered GROUP BY record_id, kind, batch
+                INSERT INTO iki_inspection_batch (id, export_id, entity_id, kind, ids)
+                SELECT public.iki_uuidv7(), %s, entity_id, kind, array_agg(id)
+                FROM numbered GROUP BY entity_id, kind, batch
                 RETURNING cardinality(ids) AS n
             )
             SELECT coalesce(sum(n), 0) FROM saved
@@ -72,7 +72,7 @@ def freeze(user: User, made: BundleExport, revisions: dict[str, set[int]]) -> in
 def ids(made: BundleExport, entity: Entity, kind: str) -> QuerySet[InspectionBatch, UUID]:
     """A subquery intersected with the worker's current access."""
     return (
-        InspectionBatch.objects.filter(export=made, record_id=entity.pk, kind=kind)
+        InspectionBatch.objects.filter(export=made, entity_id=entity.pk, kind=kind)
         .annotate(item=Func("ids", function="unnest", output_field=UUIDField()))
         .values_list("item", flat=True)
     )

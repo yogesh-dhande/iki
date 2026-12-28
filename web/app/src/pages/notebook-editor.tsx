@@ -122,7 +122,7 @@ export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/tiff", "image/webp
 
 /** What the "/" menu and the Insert menu add: a block written here, a result table, which
  * asks for its type and columns first, or a record block, which asks which record. */
-type Addable = WrittenKind | "table" | "record";
+type Addable = WrittenKind | "table" | "entity";
 
 /** The blocks people add, as the "/" menu and the Insert menu offer them. */
 const KINDS: readonly { kind: Addable; label: string; hint: string; words: string }[] = [
@@ -170,7 +170,7 @@ const KINDS: readonly { kind: Addable; label: string; hint: string; words: strin
     words: "table results readings measurements rows capture",
   },
   {
-    kind: "record",
+    kind: "entity",
     label: "Record, run or file",
     hint: "Its key values and files, pinned when the entry is signed",
     words: "record run file sample reference embed evidence mention",
@@ -504,7 +504,7 @@ export function NotebookEditor({
       setTabling(replacing ? { after, replacing } : { after });
       return;
     }
-    if (kind === "record") {
+    if (kind === "entity") {
       setRecording(replacing ? { after, replacing } : { after });
       return;
     }
@@ -539,7 +539,7 @@ export function NotebookEditor({
   /** Shows a mention as a record block after its text; a text that's only the mention
    * becomes the block. */
   const mentionToBlock = (key: string, recordId: string) => {
-    const block: Block = { key: newKey(), kind: "record", record_id: recordId };
+    const block: Block = { key: newKey(), kind: "entity", entity_id: recordId };
     const text = blocks.find((b) => b.key === key);
     const only =
       text?.kind === "prose" &&
@@ -1259,7 +1259,7 @@ export function NotebookEditor({
                     setRecording(null);
                   }}
                   onAdd={(choice) => {
-                    const block: Block = { key: newKey(), kind: "record", record_id: choice.id };
+                    const block: Block = { key: newKey(), kind: "entity", entity_id: choice.id };
                     references.onPick(choice);
                     if (recording.replacing) {
                       const replacing = recording.replacing;
@@ -1693,11 +1693,11 @@ function BlockInput(props: EditableProps & { describedBy: string | undefined }) 
     case "mention":
       return (
         <p className="nb-prose nb-prose-read">
-          <MentionChip id={block.record_id} />
+          <MentionChip id={block.entity_id} />
         </p>
       );
-    case "record":
-      return <RecordBlockView blockId={block.block_id} recordId={block.record_id} editing />;
+    case "entity":
+      return <RecordBlockView blockId={block.block_id} recordId={block.entity_id} editing />;
     case "step":
       return (
         <ProtocolStep

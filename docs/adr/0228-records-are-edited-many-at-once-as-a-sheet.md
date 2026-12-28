@@ -127,7 +127,7 @@ was reviewed (ADR 0207), never re-derived. It runs in one transaction:
    all (422), naming each at its row and cell, and nothing is written.
 3. It puts the new records away, all in one storage move, and records their
    starting amounts through the ledger (ADR 0139).
-4. The audit trail keeps one `records.sheet_saved` event with the reason,
+4. The audit trail keeps one `entities.sheet_saved` event with the reason,
    the locale and each record's changed fields.
 
 Each revision names the person and, through MCP or a token, their agent
@@ -158,7 +158,7 @@ quoted, and any cell that would start a formula made text.
 
 The endpoints are the API's, for any client: the Python SDK's
 `spreadsheets.check_edits`, `save_edits` and `template`, and the MCP tools
-`check_record_sheet` and `save_record_sheet`, which say to show the person
+`check_entity_sheet` and `save_entity_sheet`, which say to show the person
 the changes before saving.
 
 ## Consequences

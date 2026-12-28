@@ -42,7 +42,7 @@ def step_of(user: User, given: NotebookStepIn) -> notebook_steps.Step:
 
 class StepWorkDrawOut(Schema):
     movement: UUID = Field(description="The draw in the record's ledger.")
-    record: UUID | Literal["unreadable"] = Field(
+    entity: UUID | Literal["unreadable"] = Field(
         description="What it was drawn from, or `unreadable` if you can't read it."
     )
     amount: str = Field(pattern=r"^\d+(\.\d+)?$", description="How much, in `unit`.")
@@ -180,7 +180,7 @@ def work_out(user: User, items: list[NotebookStepWork]) -> dict[str, Any]:
                 "created_at": w.created_at,
                 "draw": {
                     "movement": m.pk,
-                    "record": m.entity_id if m.entity_id in refs else UNREADABLE_REFERENCE,
+                    "entity": m.entity_id if m.entity_id in refs else UNREADABLE_REFERENCE,
                     "amount": shown(m.change.copy_abs()),
                     "unit": m.unit,
                     "unit_symbol": units.symbol(m.unit),

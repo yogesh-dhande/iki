@@ -80,7 +80,7 @@ SHARED_SCHEMAS: dict[str, dict[str, Any]] = {
             },
         },
     },
-    "StaleRecord": {
+    "StaleEntity": {
         "type": "object",
         "description": "A record a change named that changed since it was read.",
         "required": ["id", "hrid", "expected_revision", "current_revision"],
@@ -172,7 +172,7 @@ CODES: dict[str, Code] = {
             "stale": {
                 "type": "array",
                 "description": "Each record or list option that changed since it was read.",
-                "items": {"anyOf": [_ref("StaleRecord"), _ref("StaleOption")]},
+                "items": {"anyOf": [_ref("StaleEntity"), _ref("StaleOption")]},
             },
             "affected_lines": {
                 "type": "array",
@@ -290,7 +290,7 @@ CODES: dict[str, Code] = {
         "The HRID names a record in several projects you can read: say which, with "
         "`?project=`, or name it by its ID.",
         {
-            "records": _list(
+            "entities": _list(
                 {
                     "type": "object",
                     "required": ["entity", "project"],
@@ -305,7 +305,7 @@ CODES: dict[str, Code] = {
                 }
             )
         },
-        ("records",),
+        ("entities",),
     ),
     "purged": Code(
         410,

@@ -197,7 +197,7 @@ function request(
   });
 }
 
-const SENT_LOT: Schemas["SentRecordOut"] = {
+const SENT_LOT: Schemas["SentEntityOut"] = {
   id: LOT_ID,
   hrid: "SMP-000001",
   type: SAMPLE.name,

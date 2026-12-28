@@ -1495,7 +1495,7 @@ export interface paths {
          *     split from it (an edge of the graph), and takes exactly that much from it: nothing is
          *     made or lost. All of them, or none.
          */
-        post: operations["split"];
+        post: operations["create_aliquots"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1757,7 +1757,7 @@ export interface paths {
          *     recall, a consent withdrawal or a correction affects. Each result says how it was
          *     reached.
          */
-        get: operations["downstream"];
+        get: operations["list_downstream"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1831,7 +1831,7 @@ export interface paths {
          * @description One path for each placement in the caller's readable projects. The project query
          *     parameter resolves a record with an ambiguous HRID, and all its readable paths are returned.
          */
-        get: operations["list_record_folders"];
+        get: operations["list_entity_folders"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2105,7 +2105,7 @@ export interface paths {
          * @description Folder placement and path changes, newest first, for the record's audit trail.
          *     Only events from projects whose folders the caller can read are shown.
          */
-        get: operations["list_organization_events"];
+        get: operations["list_entity_organization_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2147,7 +2147,7 @@ export interface paths {
          * @description The first page of each of the Overview's source lists, with their cursors.
          *     The full collections can be read separately.
          */
-        get: operations["record_overview"];
+        get: operations["entity_overview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2168,7 +2168,7 @@ export interface paths {
          * @description The current record with its permissions, type, watch state, and tab labels and
          *     counts. Audit history, full lineage and the contents of other tabs are separate reads.
          */
-        get: operations["record_page"];
+        get: operations["entity_page"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2425,7 +2425,7 @@ export interface paths {
          *     registry entry, as for reading it. ``person`` and ``field`` narrow it to the revisions
          *     a person made, or that set a field, as its audit trail's filters do (ADR 0176).
          */
-        get: operations["list_revisions"];
+        get: operations["list_entity_revisions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2492,7 +2492,7 @@ export interface paths {
          *     registry fields as a pin recorded them, such as a captured notebook result's;
          *     otherwise, as its entry was while the revision was the record's latest.
          */
-        get: operations["get_revision"];
+        get: operations["get_entity_revision"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2619,7 +2619,7 @@ export interface paths {
          *     that made it were given (and the files they read), its registry entry, and what those
          *     depend on in turn, nearest first. Each result says how it was reached.
          */
-        get: operations["upstream"];
+        get: operations["list_upstream"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2683,7 +2683,7 @@ export interface paths {
          * @description Newest first: each file of records you asked for, ready to download again until it
          *     expires a week after it's written.
          */
-        get: operations["list_record_exports"];
+        get: operations["list_entity_exports"];
         put?: never;
         /**
          * Export records as one file, such as FASTA or SDF
@@ -2697,7 +2697,7 @@ export interface paths {
          *     such record, so no file holds fewer than asked for. Asking and each download are in
          *     the audit log.
          */
-        post: operations["start_record_export"];
+        post: operations["start_entity_export"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2715,7 +2715,7 @@ export interface paths {
          * An export of records
          * @description How far it's got (``done`` of ``count``), and once it's ready, its file.
          */
-        get: operations["get_record_export"];
+        get: operations["get_entity_export"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2736,7 +2736,7 @@ export interface paths {
          * @description Redirects to the file, for a few minutes, while you can still read every record it
          *     holds and what they refer to. Each download is in the audit log.
          */
-        get: operations["download_record_export"];
+        get: operations["download_entity_export"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2757,7 +2757,7 @@ export interface paths {
          * @description The signed URL ``/content`` redirects to, for a client that fetches it without its
          *     Iki token, such as an agent. Each one issued is in the audit log, as a download.
          */
-        get: operations["record_export_content_url"];
+        get: operations["entity_export_content_url"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2876,7 +2876,7 @@ export interface paths {
         patch: operations["patch_entry"];
         trace?: never;
     };
-    "/api/v1/entries/{ref}/records": {
+    "/api/v1/entries/{ref}/entities": {
         parameters: {
             query?: never;
             header?: never;
@@ -2891,7 +2891,7 @@ export interface paths {
          *     entry (201), or keeps the one it has (200, ``reused``). You must read the entry through
          *     a project that allows sharing, in the same registry.
          */
-        post: operations["add_entry_record"];
+        post: operations["add_entry_entity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3137,7 +3137,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/files/{file_id}/records": {
+    "/api/v1/files/{file_id}/entities": {
         parameters: {
             query?: never;
             header?: never;
@@ -3149,7 +3149,7 @@ export interface paths {
          * @description Every record you can read that holds the file in a file field, at any revision,
          *     with the revisions that hold it (ADR 0177). Oldest first.
          */
-        get: operations["file_records"];
+        get: operations["list_file_entities"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3441,10 +3441,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Inspection Content Url
+         * Inspection Export Content Url
          * @description Get a short-lived signed link to use without sending an Iki token.
          */
-        get: operations["inspection_content_url"];
+        get: operations["inspection_export_content_url"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4204,7 +4204,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/records": {
+    "/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/entities": {
         parameters: {
             query?: never;
             header?: never;
@@ -4215,7 +4215,7 @@ export interface paths {
          * List the records imported from a notebook block's file
          * @description Read live import results for an open draft or the pins from a numbered revision.
          */
-        get: operations["list_notebook_file_records"];
+        get: operations["list_notebook_file_entities"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4677,7 +4677,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/notebook-references/{record_id}/mentioned-in": {
+    "/api/v1/notebook-references/{entity_id}/mentioned-in": {
         parameters: {
             query?: never;
             header?: never;
@@ -5500,6 +5500,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/entities-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The filters and views on a project's Entities tab */
+        get: operations["project_entities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/files/{file_id}/collection": {
         parameters: {
             query?: never;
@@ -5982,23 +5999,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/records-page": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The filters and views on a project's Entities tab */
-        get: operations["project_records"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/projects/{project_id}/sent-from": {
         parameters: {
             query?: never;
@@ -6083,9 +6083,9 @@ export interface paths {
          *     nothing is (412, ``stale``: the records in ``rows``, the positions in ``places``);
          *     if any row has a problem, nothing is (422, each problem at
          *     ``#/rows/<n>/values/<field>``, ``…/location``, ``…/amount`` or the row). The audit
-         *     trail records them as one change, ``records.sheet_saved``.
+         *     trail records them as one change, ``entities.sheet_saved``.
          */
-        post: operations["save_sheet"];
+        post: operations["save_entity_sheet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6108,7 +6108,7 @@ export interface paths {
          *     is held to every rule an edit is. Nothing is saved, and no HRID is spent. Needs Editor
          *     in the project, and in each record's own.
          */
-        post: operations["check_sheet"];
+        post: operations["check_entity_sheet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11824,6 +11824,30 @@ export interface components {
              */
             viewer: "alignment";
         };
+        /** AliquotsIn */
+        AliquotsIn: {
+            /**
+             * Count
+             * @description How many aliquots.
+             */
+            count: number;
+            /** @description How much each holds. */
+            each: components["schemas"]["AmountIn"];
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Values
+             * @description The aliquots' own values: one object for all, or a list, one each. An aliquot of its own type has the record's values, but not its unique ones or states.
+             */
+            values?: {
+                [key: string]: unknown;
+            }[] | {
+                [key: string]: unknown;
+            } | null;
+        };
         /** AliquotsOut */
         AliquotsOut: {
             /**
@@ -13399,10 +13423,10 @@ export interface components {
         };
         /** CheckInItemIn */
         CheckInItemIn: {
+            /** Entity */
+            entity: string;
             /** Position */
             position?: string | null;
-            /** Record */
-            record: string;
             /**
              * To
              * @description Destination container ID, label or entity link; null: where it was.
@@ -13414,13 +13438,13 @@ export interface components {
         };
         /** CheckOutIn */
         CheckOutIn: {
+            /** Entities */
+            entities: string[];
             /**
              * Reason
              * @default
              */
             reason: string;
-            /** Records */
-            records: string[];
             /**
              * To
              * @description Who has them: you, if null.
@@ -13582,9 +13606,7 @@ export interface components {
             code: "choose_project";
             /** @description What went wrong, for people. */
             detail: string;
-            /** @description What's wrong, and where: a body field or a parameter. */
-            errors?: components["schemas"]["ProblemError"][];
-            records: {
+            entities: {
                 /** Format: uuid */
                 entity: string;
                 project: {
@@ -13594,6 +13616,8 @@ export interface components {
                     slug: string;
                 };
             }[];
+            /** @description What's wrong, and where: a body field or a parameter. */
+            errors?: components["schemas"]["ProblemError"][];
             /** @description The request's ID, which helps an administrator find it. */
             request_id?: string;
             /**
@@ -13834,9 +13858,9 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            entity?: components["schemas"]["LinkedEntityOut"] | null;
             /** Entity Id */
             entity_id: string | null;
-            record?: components["schemas"]["LinkedRecordOut"] | null;
             run?: components["schemas"]["LinkedRunOut"] | null;
             /** Run Id */
             run_id: string | null;
@@ -13869,6 +13893,8 @@ export interface components {
             acquisition: string;
             /** Complete */
             complete: boolean;
+            /** @description The record it would link to. */
+            entity?: components["schemas"]["LinkedEntityOut"] | null;
             /** Entity Id */
             entity_id: string | null;
             /**
@@ -13881,8 +13907,6 @@ export interface components {
              * Format: date-time
              */
             modified_at: string;
-            /** @description The record it would link to. */
-            record?: components["schemas"]["LinkedRecordOut"] | null;
             /** Relative Path */
             relative_path: string;
             /** @description The run it would link to. */
@@ -14196,7 +14220,7 @@ export interface components {
          * CommentAnchor
          * @enum {string}
          */
-        CommentAnchor: "record" | "section" | "observation";
+        CommentAnchor: "entity" | "section" | "observation";
         /** CommentAuditOut */
         CommentAuditOut: {
             /**
@@ -14422,6 +14446,11 @@ export interface components {
             /** Deleted At */
             deleted_at: string | null;
             /**
+             * Entity
+             * Format: uuid
+             */
+            entity: string;
+            /**
              * Id
              * Format: uuid
              */
@@ -14431,11 +14460,6 @@ export interface components {
              * @description The people it mentions who could open the record when they were named.
              */
             mentions?: components["schemas"]["PersonRef"][];
-            /**
-             * Record
-             * Format: uuid
-             */
-            record: string;
             /** Revision */
             revision: number;
             /**
@@ -14485,7 +14509,7 @@ export interface components {
         };
         /** CommentThreadIn */
         CommentThreadIn: {
-            /** @default record */
+            /** @default entity */
             anchor: components["schemas"]["CommentAnchor"];
             /** Block Id */
             block_id?: string | null;
@@ -14518,6 +14542,11 @@ export interface components {
             /** Current Revision */
             current_revision: number;
             /**
+             * Entity
+             * Format: uuid
+             */
+            entity: string;
+            /**
              * Id
              * Format: uuid
              */
@@ -14528,11 +14557,6 @@ export interface components {
              */
             message_count: number;
             original_position: components["schemas"]["CommentPositionOut"] | null;
-            /**
-             * Record
-             * Format: uuid
-             */
-            record: string;
             /** Resolved At */
             resolved_at: string | null;
             /** @description Who resolved it, while it's resolved: the person of its last resolution. */
@@ -15622,13 +15646,13 @@ export interface components {
         };
         /** CustodyOut */
         CustodyOut: {
+            /** Entities */
+            entities: components["schemas"]["StepOut"][];
             /**
              * Operation
              * Format: uuid
              */
             operation: string;
-            /** Records */
-            records: components["schemas"]["StepOut"][];
         };
         /** DashboardIn */
         DashboardIn: {
@@ -16096,6 +16120,36 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** EntityBlock */
+        EntityBlock: {
+            /**
+             * Block Id
+             * @description Returned by Iki. Preserve it for a kept block and omit it for a new one.
+             */
+            block_id?: string | null;
+            /** Entity Id */
+            entity_id: string;
+            /**
+             * Entity Revision
+             * @description Set by Iki.
+             */
+            entity_revision?: number | null;
+            /**
+             * Entry Revision
+             * @description Set by Iki.
+             */
+            entry_revision?: number | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "entity";
+            /**
+             * Run Snapshot
+             * @description Set by Iki.
+             */
+            run_snapshot?: string | null;
+        };
         /** EntityCan */
         EntityCan: {
             /**
@@ -16164,6 +16218,126 @@ export interface components {
              * @description Fields in take that need the person's reason.
              */
             take_reason_required?: string[];
+        };
+        /** EntityExportIn */
+        EntityExportIn: {
+            /**
+             * Entities
+             * @description The records, by UUID or HRID, in the file's order. Or give `search`.
+             */
+            entities?: string[];
+            /**
+             * Fields
+             * @description An SDF's data: the fields it carries, in order. Every one all its records' types can carry, if left out.
+             */
+            fields?: string[] | null;
+            /**
+             * Format
+             * @description A format every record's type exports, as its `exports` list them, of which many records make one file (`many: file`), or a ZIP of one file each (`many: zip`).
+             */
+            format: string;
+            /**
+             * Project
+             * @description For an HRID naming a registry entry's record in several projects: this project's (ADR 0115).
+             */
+            project?: string | null;
+            /** @description Every record this search finds, in its order, up to 10,000: a table's whole result. */
+            search?: components["schemas"]["ExportSearchIn"] | null;
+        };
+        /** EntityExportOut */
+        EntityExportOut: {
+            /**
+             * Count
+             * @description How many records it holds.
+             */
+            count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Done
+             * @description How many of them are written so far.
+             */
+            done: number;
+            /**
+             * Error
+             * @description Why it failed, if it did.
+             */
+            error: string;
+            /**
+             * Expires At
+             * @description When its file is deleted. Files of records in a project under a legal hold are kept until the hold is released.
+             */
+            expires_at: string | null;
+            /**
+             * Fields
+             * @description The fields an SDF carries as data.
+             */
+            fields: string[];
+            /** File Name */
+            file_name: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Format */
+            format: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Notes
+             * @description What the file couldn't hold of each record, by HRID, as the file says it where the format has a place: GenBank's COMMENT, an SDF's IKI_NOTES. FASTA has none, so its notes are only here.
+             */
+            notes: {
+                [key: string]: string[];
+            };
+            /**
+             * Refused
+             * @description Records that couldn't be written, by HRID, and why: the export failed, so no file holds fewer records than were asked for.
+             */
+            refused: {
+                [key: string]: string;
+            };
+            /**
+             * Selection
+             * @description What was picked, in words.
+             */
+            selection: string;
+            /**
+             * Sha256
+             * @description The file's SHA-256, once it's ready.
+             */
+            sha256: string;
+            /**
+             * Size
+             * @description The file's size in bytes, once it's ready.
+             */
+            size: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "writing" | "ready" | "failed" | "expired";
+            /**
+             * Writer
+             * @description Which code wrote it: Iki's `builtin` and `version`; or a plugin's writer's `plugin`, `writer`, `commit`, `module_sha256` and `abi` (ADR 0230).
+             */
+            writer: {
+                [key: string]: string;
+            };
+        };
+        /** EntityFilingOut */
+        EntityFilingOut: {
+            /** Placements */
+            placements: components["schemas"]["FolderMembership"][];
+            /**
+             * Projects
+             * @description Readable projects where the caller can file this record, owner first.
+             */
+            projects: components["schemas"]["ProjectRef"][];
         };
         /** EntityFilters */
         EntityFilters: {
@@ -16254,6 +16428,18 @@ export interface components {
             values?: {
                 [key: string]: unknown;
             };
+        };
+        /** EntityLineageOut */
+        EntityLineageOut: {
+            /** Edges */
+            edges: components["schemas"]["LineageReferenceOut"][];
+            /** Entities */
+            entities: components["schemas"]["GraphNodeOut"][];
+            /**
+             * Root
+             * Format: uuid
+             */
+            root: string;
         };
         /** EntityOut */
         EntityOut: {
@@ -16385,6 +16571,61 @@ export interface components {
             values: {
                 [key: string]: unknown;
             };
+        };
+        /** EntityOverviewOut */
+        EntityOverviewOut: {
+            bundles: components["schemas"]["Page_BundleOriginOut_"];
+            /** Entry Entities */
+            entry_entities: components["schemas"]["EntryEntityOut"][];
+            makings: components["schemas"]["Page_MakingOut_"];
+            /** @description The first notebook entries you can read whose latest revision mentions it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`. */
+            mentioned_in: components["schemas"]["Page_NotebookMentionOut_"];
+            origins: components["schemas"]["Page_OriginOut_"];
+            projects: components["schemas"]["Page_EntityProjectOut_"];
+            /** Provenance */
+            provenance: {
+                [key: string]: components["schemas"]["RevisionOut"];
+            };
+            /** @description The first requests it went on that you can read, newest first: as `GET /entities/{ref}/request-lines`. */
+            sent_in: components["schemas"]["SentInPage"];
+            /** @description For a notebook entry, the first later entries you can read that used what it made: as `GET /notebook-entries/{ref}/used-by`. Null for other records. */
+            used_by?: components["schemas"]["Page_NotebookUsedByOut_"] | null;
+        };
+        /** EntityPageOut */
+        EntityPageOut: {
+            /** Apps */
+            apps: components["schemas"]["EntityAppOut"][];
+            /**
+             * Audit Count
+             * @description Revisions of this record and its registry entry.
+             */
+            audit_count: number;
+            /** Components */
+            components: components["schemas"]["ComponentTabOut"][];
+            entity: components["schemas"]["EntityOut"];
+            filing: components["schemas"]["EntityFilingOut"];
+            /** @description The Overview's one-step rail preview. Null if the graph timed out. */
+            lineage_preview: components["schemas"]["EntityLineageOut"] | null;
+            /**
+             * Linked Count
+             * @description Readable links within one step, including those beyond the rail preview.
+             */
+            linked_count: number | null;
+            /** @description Who reviews each of its signed review stages: as `GET /entities/{ref}/review-assignments` answers. Null for a record with none. */
+            review_assignments: components["schemas"]["ReviewAssignmentsOut"] | null;
+            /** @description A reviewed record's type flow, drawn for the review flow it's pinned to in its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. Null for a record that isn't pinned to one. */
+            review_flow: components["schemas"]["TypeFlowOut"] | null;
+            signatures: components["schemas"]["SignaturesOut"];
+            type: components["schemas"]["EntityTypeOut"] | null;
+            watch: components["schemas"]["WatchOut"] | null;
+        };
+        /** EntityPageParams */
+        EntityPageParams: {
+            /**
+             * Project
+             * @description Whose record, when an entry's HRID names several.
+             */
+            project?: string | null;
         };
         /** EntityPatch */
         EntityPatch: {
@@ -16700,11 +16941,42 @@ export interface components {
              */
             supersede_as?: components["schemas"]["SupersedeAsOut"][];
         };
+        /** EntryEntityIn */
+        EntryEntityIn: {
+            /**
+             * Project
+             * Format: uuid
+             * @description The project to add it to. It needs you as an Editor.
+             */
+            project: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Values
+             * @description The record's own values, as creating it takes.
+             */
+            values?: {
+                [key: string]: unknown;
+            };
+        };
+        /** EntryEntityOut */
+        EntryEntityOut: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Your record of it: GET /entities/{id}.
+             */
+            id: string;
+            project: components["schemas"]["ProjectRef"];
+        };
         /** EntryOut */
         EntryOut: {
             /**
              * Add To
-             * @description The projects you could add a record of it to (POST /entries/{ref}/records): those you edit in its registry that haven't one, where a project you read it in may share with them (ADR 0067).
+             * @description The projects you could add a record of it to (POST /entries/{ref}/entities): those you edit in its registry that haven't one, where a project you read it in may share with them (ADR 0067).
              */
             add_to: components["schemas"]["ProjectRef"][];
             can: components["schemas"]["EntryCan"];
@@ -16713,6 +16985,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Entities
+             * @description The records of it in projects you can read: yours, and those shared with them.
+             */
+            entities: components["schemas"]["EntryEntityOut"][];
             /** Files */
             files: {
                 [key: string]: components["schemas"]["FileRef"];
@@ -16729,11 +17006,6 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /**
-             * Records
-             * @description The records of it in projects you can read: yours, and those shared with them.
-             */
-            records: components["schemas"]["EntryRecordOut"][];
             /** Refs */
             refs: {
                 [key: string]: components["schemas"]["RefOut"];
@@ -16769,37 +17041,6 @@ export interface components {
             values: {
                 [key: string]: unknown;
             };
-        };
-        /** EntryRecordIn */
-        EntryRecordIn: {
-            /**
-             * Project
-             * Format: uuid
-             * @description The project to add it to. It needs you as an Editor.
-             */
-            project: string;
-            /**
-             * Reason
-             * @default
-             */
-            reason: string;
-            /**
-             * Values
-             * @description The record's own values, as creating it takes.
-             */
-            values?: {
-                [key: string]: unknown;
-            };
-        };
-        /** EntryRecordOut */
-        EntryRecordOut: {
-            /**
-             * Id
-             * Format: uuid
-             * @description Your record of it: GET /entities/{id}.
-             */
-            id: string;
-            project: components["schemas"]["ProjectRef"];
         };
         /**
          * EntryRefOut
@@ -17031,34 +17272,10 @@ export interface components {
             next_cursor: string | null;
         };
         /**
-         * EvidenceOut
-         * @description Records a state is set on (ADR 0333), such as the certificate of analysis a lot is
-         *     released on: each signature names each of them you can open, at its revision, with the
-         *     SHA-256 of its content then, and counts the others.
-         */
-        EvidenceOut: {
-            /** Description */
-            description?: string | null;
-            /** Label */
-            label: string;
-            /** Name */
-            name: string;
-            /**
-             * Records
-             * @description Those you can open, oldest first.
-             */
-            records: components["schemas"]["EvidenceRecordOut"][];
-            /**
-             * Unseen
-             * @description How many more it found, in projects you can't open.
-             */
-            unseen: number;
-        };
-        /**
-         * EvidenceRecordOut
+         * EvidenceEntityOut
          * @description A record a signature is given on (ADR 0333), at the revision it covers.
          */
-        EvidenceRecordOut: {
+        EvidenceEntityOut: {
             /**
              * Entry Revision
              * @description The registry entry revision pinned with a captured result.
@@ -17090,6 +17307,30 @@ export interface components {
             type: string;
             /** Type Label */
             type_label: string;
+        };
+        /**
+         * EvidenceOut
+         * @description Records a state is set on (ADR 0333), such as the certificate of analysis a lot is
+         *     released on: each signature names each of them you can open, at its revision, with the
+         *     SHA-256 of its content then, and counts the others.
+         */
+        EvidenceOut: {
+            /** Description */
+            description?: string | null;
+            /**
+             * Entities
+             * @description Those you can open, oldest first.
+             */
+            entities: components["schemas"]["EvidenceEntityOut"][];
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Unseen
+             * @description How many more it found, in projects you can't open.
+             */
+            unseen: number;
         };
         /** ExportCounts */
         ExportCounts: {
@@ -17558,10 +17799,10 @@ export interface components {
              */
             file: string;
             /**
-             * File Records
+             * File Entities
              * @description Import results pinned by Iki.
              */
-            file_records?: components["schemas"]["NotebookRecordPin"][] | null;
+            file_entities?: components["schemas"]["NotebookEntityPin"][] | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -18190,7 +18431,7 @@ export interface components {
              */
             breadcrumb: components["schemas"]["FolderCrumb"][];
             /** Items */
-            items: (components["schemas"]["FolderItem"] | components["schemas"]["FolderRecord"])[];
+            items: (components["schemas"]["FolderItem"] | components["schemas"]["FolderEntity"])[];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -18219,7 +18460,7 @@ export interface components {
              * Kind
              * @description Only folders or only records.
              */
-            kind?: ("folder" | "record") | null;
+            kind?: ("folder" | "entity") | null;
             /**
              * Limit
              * @description Items per page.
@@ -18248,6 +18489,56 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** FolderEntity */
+        FolderEntity: {
+            /** Archived */
+            archived: boolean;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "entity";
+            /**
+             * Locked
+             * @description Whether a state locks its values.
+             */
+            locked: boolean;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** FolderEntityParams */
+        FolderEntityParams: {
+            /**
+             * Cursor
+             * @description From the previous page's next_cursor.
+             */
+            cursor?: string | null;
+            /**
+             * Limit
+             * @description Items per page.
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Project
+             * @description Disambiguate a record's ID as on its page.
+             */
+            project?: string | null;
         };
         /** FolderFound */
         FolderFound: {
@@ -18354,56 +18645,6 @@ export interface components {
             parent_id: string | null;
             /** Position */
             position: number;
-        };
-        /** FolderRecord */
-        FolderRecord: {
-            /** Archived */
-            archived: boolean;
-            /** Hrid */
-            hrid: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Kind
-             * @constant
-             */
-            kind: "record";
-            /**
-             * Locked
-             * @description Whether a state locks its values.
-             */
-            locked: boolean;
-            /** Title */
-            title: string;
-            /** Type */
-            type: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-        };
-        /** FolderRecordParams */
-        FolderRecordParams: {
-            /**
-             * Cursor
-             * @description From the previous page's next_cursor.
-             */
-            cursor?: string | null;
-            /**
-             * Limit
-             * @description Items per page.
-             * @default 50
-             */
-            limit: number;
-            /**
-             * Project
-             * @description Disambiguate a record's ID as on its page.
-             */
-            project?: string | null;
         };
         /** FolderRenameIn */
         FolderRenameIn: {
@@ -18565,7 +18806,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "reference" | "run" | "file" | "aliquot" | "transfer" | "used" | "record";
+            kind: "reference" | "run" | "file" | "aliquot" | "transfer" | "used" | "entity";
             /**
              * Node
              * Format: uuid
@@ -18829,13 +19070,13 @@ export interface components {
         };
         /** HandOverIn */
         HandOverIn: {
+            /** Entity */
+            entity: string;
             /**
              * Reason
              * @default
              */
             reason: string;
-            /** Record */
-            record: string;
             /**
              * To
              * Format: uuid
@@ -19406,8 +19647,8 @@ export interface components {
              */
             reviewed_by: string[];
         };
-        /** HoldingRecordOut */
-        HoldingRecordOut: {
+        /** HoldingEntityOut */
+        HoldingEntityOut: {
             /** Hrid */
             hrid: string;
             /**
@@ -19615,6 +19856,13 @@ export interface components {
             /** @description Read the reason with GET /entities/{ref}/revisions/{number}. */
             revision: components["schemas"]["HookRevision"];
         };
+        /** HookEntityRef */
+        HookEntityRef: {
+            /** Hrid */
+            hrid: string;
+            /** Id */
+            id: string;
+        };
         /** HookEntry */
         HookEntry: {
             /** Hrid */
@@ -19638,7 +19886,7 @@ export interface components {
             agent: components["schemas"]["HookAgent"] | null;
             entry: components["schemas"]["HookEntry"];
             /** @default null */
-            replacement: components["schemas"]["HookRecordRef"] | null;
+            replacement: components["schemas"]["HookEntityRef"] | null;
             revision: components["schemas"]["HookEntryRevision"];
         };
         /** HookEntryRevision */
@@ -19844,13 +20092,6 @@ export interface components {
             /** Reconciliation */
             reconciliation: string;
         };
-        /** HookRecordRef */
-        HookRecordRef: {
-            /** Hrid */
-            hrid: string;
-            /** Id */
-            id: string;
-        };
         /** HookRemoval */
         HookRemoval: {
             actor: components["schemas"]["HookActor"] | null;
@@ -19886,7 +20127,7 @@ export interface components {
             agent: components["schemas"]["HookAgent"] | null;
             entity: components["schemas"]["HookEntity"];
             project: components["schemas"]["HookProject"];
-            request: components["schemas"]["HookRecordRef"];
+            request: components["schemas"]["HookEntityRef"];
             service: components["schemas"]["HookNamedProject"];
         };
         /** HookRevision */
@@ -20128,7 +20369,7 @@ export interface components {
             type: string;
         };
         /** @enum {string} */
-        IdentityBasis: "record_link" | "iki_id" | "position" | "choice" | "label";
+        IdentityBasis: "entity_link" | "iki_id" | "position" | "choice" | "label";
         /**
          * IkiIdConfirmationIn
          * @description The operator independently entered the HRID printed on the selected record.
@@ -20837,6 +21078,11 @@ export interface components {
              */
             ended_at?: string | null;
             /**
+             * Entities
+             * @description Or the records it waits for, by HRID, when it's records it names.
+             */
+            entities: string[];
+            /**
              * Label
              * @description What waits, in words.
              */
@@ -20848,11 +21094,6 @@ export interface components {
             member: string;
             /** @description The project it waits for, as it is where the bundle is from: its rows are added when that project's bundle is imported here. */
             project: components["schemas"]["WaitingProject"] | null;
-            /**
-             * Records
-             * @description Or the records it waits for, by HRID, when it's records it names.
-             */
-            records: string[];
             /**
              * State
              * @description Once the import is applied: whether it still waits, was completed (written, or found here, once what it joins was imported), or a later import's copy of it replaced it.
@@ -21103,7 +21344,7 @@ export interface components {
              * Contents
              * @description Each record revision a ready export holds that you can still read.
              */
-            contents: components["schemas"]["InspectionRecordOut"][];
+            contents: components["schemas"]["InspectionEntityOut"][];
             /** Error */
             error: string;
             /** Expires At */
@@ -21144,7 +21385,7 @@ export interface components {
              * Selected
              * @description The records the request picked that you can still read, at the revisions it froze.
              */
-            selected: components["schemas"]["InspectionRecordOut"][];
+            selected: components["schemas"]["InspectionEntityOut"][];
             /** Sha256 */
             sha256: string;
             /** Size */
@@ -21162,8 +21403,37 @@ export interface components {
             /** @description For a ready pack: `iki bundle verify FILE --trust DEPLOYMENT=KEY`. */
             verify_with: components["schemas"]["InspectionVerifyOut"] | null;
         };
+        /** InspectionEntityOut */
+        InspectionEntityOut: {
+            /**
+             * Entry Revision
+             * @description Its registry entry's frozen revision.
+             */
+            entry_revision: number | null;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Revision
+             * @description The revision frozen in the export.
+             */
+            revision: number;
+            /**
+             * Title
+             * @description Its title now. The copy shows the frozen revision.
+             */
+            title: string;
+            /** Type */
+            type: string;
+        };
         /** InspectionIn */
         InspectionIn: {
+            /** Entities */
+            entities: components["schemas"]["InspectionPickIn"][];
             /**
              * Kind
              * @enum {string}
@@ -21180,8 +21450,6 @@ export interface components {
              * @description Why this evidence is needed.
              */
             reason: string;
-            /** Records */
-            records: components["schemas"]["InspectionPickIn"][];
         };
         /** InspectionOut */
         InspectionOut: {
@@ -21225,7 +21493,7 @@ export interface components {
              * Selected
              * @description The records the request picked that you can still read, at the revisions it froze.
              */
-            selected: components["schemas"]["InspectionRecordOut"][];
+            selected: components["schemas"]["InspectionEntityOut"][];
             /** Sha256 */
             sha256: string;
             /** Size */
@@ -21241,47 +21509,22 @@ export interface components {
         /** InspectionPickIn */
         InspectionPickIn: {
             /**
-             * Record
+             * Entity
              * @description A record UUID or HRID.
              */
-            record: string;
+            entity: string;
             /**
              * Revision
              * @description A saved revision. Defaults to current.
              */
             revision?: number | null;
         };
-        /** InspectionRecordOut */
-        InspectionRecordOut: {
-            /**
-             * Entry Revision
-             * @description Its registry entry's frozen revision.
-             */
-            entry_revision: number | null;
-            /** Hrid */
-            hrid: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Revision
-             * @description The revision frozen in the export.
-             */
-            revision: number;
-            /**
-             * Title
-             * @description Its title now. The copy shows the frozen revision.
-             */
-            title: string;
-            /** Type */
-            type: string;
-        };
         /** InspectionResult */
         InspectionResult: {
             /** Copies */
             copies: number;
+            /** Entities */
+            entities: number;
             /**
              * Omissions
              * @description Other limitations, by reason.
@@ -21289,8 +21532,6 @@ export interface components {
             omissions: {
                 [key: string]: number;
             };
-            /** Records */
-            records: number;
             /**
              * Withheld
              * @description Withheld records or selections, without identifiers.
@@ -21728,6 +21969,8 @@ export interface components {
              * @default 203
              */
             dpi: number;
+            /** Entities */
+            entities: string[];
             /**
              * Format
              * @description `print`: for the browser to print; `zpl`: ZPL II for a Zebra printer.
@@ -21745,8 +21988,6 @@ export interface components {
              * @default false
              */
             preview: boolean;
-            /** Records */
-            records: string[];
             /**
              * Size
              * @description One of `GET /storage/labels`' sizes.
@@ -21933,10 +22174,10 @@ export interface components {
             };
         };
         /**
-         * LinkedRecordOut
+         * LinkedEntityOut
          * @description A record a collected file is (or would be) linked to.
          */
-        LinkedRecordOut: {
+        LinkedEntityOut: {
             /** Hrid */
             hrid: string;
             /**
@@ -22396,13 +22637,13 @@ export interface components {
              * @description Returned by Iki. Preserve it for a kept block and omit it for a new one.
              */
             block_id?: string | null;
+            /** Entity Id */
+            entity_id: string;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             kind: "mention";
-            /** Record Id */
-            record_id: string;
         };
         /** MessageOut */
         MessageOut: {
@@ -22628,15 +22869,15 @@ export interface components {
         /** MoveItemIn */
         MoveItemIn: {
             /**
+             * Entity
+             * @description By ID or HRID.
+             */
+            entity: string;
+            /**
              * Position
              * @description Its position there, such as A1 or 17; null for the container's next free one, in its order.
              */
             position?: string | null;
-            /**
-             * Record
-             * @description By ID or HRID.
-             */
-            record: string;
             /**
              * To
              * @description Destination container ID, label or entity link; null: out of storage.
@@ -23138,7 +23379,7 @@ export interface components {
         /** NotebookAmendmentIn */
         NotebookAmendmentIn: {
             /** Body */
-            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
+            body?: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["EntityBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
             /** Reason */
             reason: string;
             /** Title */
@@ -23167,7 +23408,7 @@ export interface components {
              * Body
              * @description The entire document, in order. Preserve the block IDs you received.
              */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["EntityBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
             /**
              * Edit
              * @description The draft version you read.
@@ -23279,6 +23520,8 @@ export interface components {
         };
         /** NotebookCaptureRowOut */
         NotebookCaptureRowOut: {
+            /** @description The submitted result and its pin, if readable. */
+            entity: components["schemas"]["NotebookCapturedEntity"] | null;
             /**
              * Id
              * Format: uuid
@@ -23286,8 +23529,6 @@ export interface components {
             id: string;
             /** Problems */
             problems: components["schemas"]["NotebookCaptureProblem"][];
-            /** @description The submitted result and its pin, if readable. */
-            record: components["schemas"]["NotebookCapturedRecord"] | null;
             /**
              * Status
              * @enum {string}
@@ -23341,8 +23582,8 @@ export interface components {
              */
             reason: string;
         };
-        /** NotebookCapturedRecord */
-        NotebookCapturedRecord: {
+        /** NotebookCapturedEntity */
+        NotebookCapturedEntity: {
             /**
              * Entry Revision
              * @description The corresponding registry entry revision.
@@ -23428,7 +23669,7 @@ export interface components {
              * Body
              * @description Reusable blocks. Starting a run supplies the effective method separately.
              */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["EntityBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
             /**
              * Included
              * @description Categories of content carried into this new entry.
@@ -23481,7 +23722,7 @@ export interface components {
         /** NotebookDraftOut */
         NotebookDraftOut: {
             /** Body */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["EntityBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
             /** @description The reasons this entry requires when saving or archiving it. */
             can?: components["schemas"]["ChangeReasons"];
             /** @description Set when the entry has been locked and its lock was lifted, as when review returns it: each autosave and checkpoint then needs a reason (ADR 0120). */
@@ -23553,6 +23794,21 @@ export interface components {
             user_id: string | null;
             /** Via */
             via: string;
+        };
+        /** NotebookEntityPin */
+        NotebookEntityPin: {
+            /** Entity Id */
+            entity_id: string;
+            /**
+             * Entity Revision
+             * @description Set by Iki.
+             */
+            entity_revision: number;
+            /**
+             * Entry Revision
+             * @description Set by Iki.
+             */
+            entry_revision?: number | null;
         };
         /** NotebookEntryFilters */
         NotebookEntryFilters: {
@@ -23742,8 +23998,15 @@ export interface components {
              */
             saved_at: string;
         };
-        /** NotebookImportedRecord */
-        NotebookImportedRecord: {
+        /** NotebookImportedEntity */
+        NotebookImportedEntity: {
+            /** Entity Id */
+            entity_id: string;
+            /**
+             * Entity Revision
+             * @description Set by Iki.
+             */
+            entity_revision: number;
             /**
              * Entry Revision
              * @description Set by Iki.
@@ -23751,13 +24014,6 @@ export interface components {
             entry_revision?: number | null;
             /** Hrid */
             hrid: string;
-            /** Record Id */
-            record_id: string;
-            /**
-             * Record Revision
-             * @description Set by Iki.
-             */
-            record_revision: number;
             /** Type */
             type: string;
         };
@@ -23802,12 +24058,12 @@ export interface components {
         /** NotebookOriginPin */
         NotebookOriginPin: {
             /**
-             * Record Id
+             * Entity Id
              * Format: uuid
              */
-            record_id: string;
-            /** Record Revision */
-            record_revision: number;
+            entity_id: string;
+            /** Entity Revision */
+            entity_revision: number;
         };
         /** NotebookProtocolCreatedOut */
         NotebookProtocolCreatedOut: {
@@ -23873,12 +24129,12 @@ export interface components {
         /** NotebookProtocolSelection */
         NotebookProtocolSelection: {
             /**
-             * Record Id
+             * Entity Id
              * Format: uuid
              */
-            record_id: string;
-            /** Record Revision */
-            record_revision: number;
+            entity_id: string;
+            /** Entity Revision */
+            entity_revision: number;
             /**
              * Selection
              * @constant
@@ -23917,21 +24173,6 @@ export interface components {
             /** @description `about:blank`. */
             type: string;
         };
-        /** NotebookRecordPin */
-        NotebookRecordPin: {
-            /**
-             * Entry Revision
-             * @description Set by Iki.
-             */
-            entry_revision?: number | null;
-            /** Record Id */
-            record_id: string;
-            /**
-             * Record Revision
-             * @description Set by Iki.
-             */
-            record_revision: number;
-        };
         /** NotebookReferenceFile */
         NotebookReferenceFile: {
             /**
@@ -23960,16 +24201,16 @@ export interface components {
              */
             block_id: string;
             /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "mention" | "record";
-            /**
-             * Record Id
+             * Entity Id
              * Format: uuid
              * @description The record, worker run or file it names.
              */
-            record_id: string;
+            entity_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "mention" | "entity";
             /** @description Null if the target cannot be opened by this caller. */
             target: components["schemas"]["NotebookReferenceTarget"] | null;
         };
@@ -24077,7 +24318,7 @@ export interface components {
         /** NotebookSavedBlock */
         NotebookSavedBlock: {
             /** Block */
-            block: components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"];
+            block: components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["EntityBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"];
             /**
              * Index
              * @description The zero-based position in the saved draft.
@@ -24091,7 +24332,7 @@ export interface components {
             /** Base Revision */
             base_revision: number;
             /** Body */
-            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
+            body: (components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["EntityBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"])[];
             /** Changes */
             changes: components["schemas"]["NotebookBlockChangeOut"][];
             /**
@@ -24864,15 +25105,15 @@ export interface components {
              * Used
              * @description What it used of the records the entry made, in the order they were made: at most 5.
              */
-            used: components["schemas"]["NotebookUsedRecordOut"][];
+            used: components["schemas"]["NotebookUsedEntityOut"][];
             /**
              * Used Count
              * @description How many of the records the entry made it used.
              */
             used_count: number;
         };
-        /** NotebookUsedRecordOut */
-        NotebookUsedRecordOut: {
+        /** NotebookUsedEntityOut */
+        NotebookUsedEntityOut: {
             /** Hrid */
             hrid: string;
             /**
@@ -24952,6 +25193,18 @@ export interface components {
              */
             name: string;
         };
+        /** NotificationEntityOut */
+        NotificationEntityOut: {
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Type */
+            type: string;
+        };
         /** NotificationOut */
         NotificationOut: {
             /** @description Who caused it, if anyone did. */
@@ -24979,6 +25232,11 @@ export interface components {
              */
             created_at: string;
             /**
+             * Entities
+             * @description The records it's about that you can read now, the first 20, with those whose change it tells of, such as each released result of a request.
+             */
+            entities: components["schemas"]["NotificationEntityOut"][];
+            /**
              * Id
              * Format: uuid
              */
@@ -25001,11 +25259,6 @@ export interface components {
             project: components["schemas"]["NotificationProject"] | null;
             /** Read At */
             read_at: string | null;
-            /**
-             * Records
-             * @description The records it's about that you can read now, the first 20, with those whose change it tells of, such as each released result of a request.
-             */
-            records: components["schemas"]["NotificationRecordOut"][];
             /** Title */
             title: string;
         };
@@ -25020,18 +25273,6 @@ export interface components {
             name: string;
             /** Slug */
             slug: string;
-        };
-        /** NotificationRecordOut */
-        NotificationRecordOut: {
-            /** Hrid */
-            hrid: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Type */
-            type: string;
         };
         /** ObservationEventOut */
         ObservationEventOut: {
@@ -25481,7 +25722,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "folder.record_added" | "folder.record_removed" | "folder.record_moved" | "folder.path_changed";
+            action: "folder.entity_added" | "folder.entity_removed" | "folder.entity_moved" | "folder.path_changed";
             /** Actor Email */
             actor_email: string;
             /** Actor Id */
@@ -25811,7 +26052,7 @@ export interface components {
              * @description A record its values, runs or ledgers name, or a record, file or run its notebooks name (ADR 0378).
              * @enum {string}
              */
-            kind: "record" | "file" | "run";
+            kind: "entity" | "file" | "run";
             /**
              * Name
              * @description A file's name, given when the exporter could read it.
@@ -26153,6 +26394,16 @@ export interface components {
              */
             next_cursor: string | null;
         };
+        /** Page[EntityExportOut] */
+        Page_EntityExportOut_: {
+            /** Items */
+            items: components["schemas"]["EntityExportOut"][];
+            /**
+             * Next Cursor
+             * @description Pass as cursor for the next page; null at the end.
+             */
+            next_cursor: string | null;
+        };
         /** Page[EntityOut] */
         Page_EntityOut_: {
             /** Items */
@@ -26263,10 +26514,10 @@ export interface components {
              */
             next_cursor: string | null;
         };
-        /** Page[HoldingRecordOut] */
-        Page_HoldingRecordOut_: {
+        /** Page[HoldingEntityOut] */
+        Page_HoldingEntityOut_: {
             /** Items */
-            items: components["schemas"]["HoldingRecordOut"][];
+            items: components["schemas"]["HoldingEntityOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -26453,10 +26704,10 @@ export interface components {
              */
             next_cursor: string | null;
         };
-        /** Page[NotebookImportedRecord] */
-        Page_NotebookImportedRecord_: {
+        /** Page[NotebookImportedEntity] */
+        Page_NotebookImportedEntity_: {
             /** Items */
-            items: components["schemas"]["NotebookImportedRecord"][];
+            items: components["schemas"]["NotebookImportedEntity"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -26777,16 +27028,6 @@ export interface components {
         Page_ReconciliationOut_: {
             /** Items */
             items: components["schemas"]["ReconciliationOut"][];
-            /**
-             * Next Cursor
-             * @description Pass as cursor for the next page; null at the end.
-             */
-            next_cursor: string | null;
-        };
-        /** Page[RecordExportOut] */
-        Page_RecordExportOut_: {
-            /** Items */
-            items: components["schemas"]["RecordExportOut"][];
             /**
              * Next Cursor
              * @description Pass as cursor for the next page; null at the end.
@@ -27708,6 +27949,11 @@ export interface components {
         /** PlacementChangeIn */
         PlacementChangeIn: {
             /**
+             * Entities
+             * @description Record IDs or HRIDs in this project.
+             */
+            entities: (string)[];
+            /**
              * From Folder
              * @description The source folder. Null adds a placement.
              */
@@ -27719,11 +27965,6 @@ export interface components {
              */
             only: boolean;
             /**
-             * Records
-             * @description Record IDs or HRIDs in this project.
-             */
-            records: (string)[];
-            /**
              * To Folder
              * @description The destination folder. Null removes a placement.
              */
@@ -27732,10 +27973,10 @@ export interface components {
         /** PlacementChangeOut */
         PlacementChangeOut: {
             /**
-             * Records
+             * Entities
              * @description The IDs of records whose placements changed.
              */
-            records: string[];
+            entities: string[];
         };
         /** @description A 400 problem that carries no more members: `bad_request`: The request couldn't be read.; `invalid_json`: The request body isn't valid JSON. */
         Plain400Problem: {
@@ -28084,6 +28325,7 @@ export interface components {
         };
         /** PlannedOut */
         PlannedOut: {
+            entity: components["schemas"]["StepOut"];
             /** @description Where it is now: null if nowhere. */
             from_place: components["schemas"]["EndOut"] | null;
             /**
@@ -28093,7 +28335,6 @@ export interface components {
             kind: "placed" | "moved" | "removed";
             /** Problems */
             problems: string[];
-            record: components["schemas"]["StepOut"];
             to: components["schemas"]["StepOut"] | null;
         };
         /** PluginCandidateIn */
@@ -28820,6 +29061,17 @@ export interface components {
              */
             totals: components["schemas"]["CostTotalOut"][];
         };
+        /** ProjectEntitiesOut */
+        ProjectEntitiesOut: {
+            /** Saved Searches */
+            saved_searches: components["schemas"]["SavedSearchOut"][];
+            /** Sent To */
+            sent_to: components["schemas"]["ProjectRef"][];
+            /** Types */
+            types: components["schemas"]["EntityTypeOut"][];
+            /** Views */
+            views: components["schemas"]["ComponentOut"][];
+        };
         /** ProjectFilters */
         ProjectFilters: {
             /** Archived */
@@ -29094,17 +29346,6 @@ export interface components {
              * @description The IANA time zone for future date decisions.
              */
             time_zone?: string | null;
-        };
-        /** ProjectRecordsOut */
-        ProjectRecordsOut: {
-            /** Saved Searches */
-            saved_searches: components["schemas"]["SavedSearchOut"][];
-            /** Sent To */
-            sent_to: components["schemas"]["ProjectRef"][];
-            /** Types */
-            types: components["schemas"]["EntityTypeOut"][];
-            /** Views */
-            views: components["schemas"]["ComponentOut"][];
         };
         /** ProjectRef */
         ProjectRef: {
@@ -29389,7 +29630,7 @@ export interface components {
              */
             before_step: string | null;
             /** Block */
-            block: components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["RecordBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"];
+            block: components["schemas"]["SectionBlock"] | components["schemas"]["ProseBlock"] | components["schemas"]["ChecklistBlock"] | components["schemas"]["ImageBlock"] | components["schemas"]["FileBlock"] | components["schemas"]["ProtocolStepBlock"] | components["schemas"]["PromptBlock"] | components["schemas"]["ResultTableBlock"] | components["schemas"]["MentionBlock"] | components["schemas"]["EntityBlock"] | components["schemas"]["WorkingTableBlock"] | components["schemas"]["WorkingValuesBlock"];
         };
         /** ProtocolRunDifference */
         ProtocolRunDifference: {
@@ -30707,223 +30948,6 @@ export interface components {
              */
             status: "open" | "completed" | "cancelled";
         };
-        /** RecordBlock */
-        RecordBlock: {
-            /**
-             * Block Id
-             * @description Returned by Iki. Preserve it for a kept block and omit it for a new one.
-             */
-            block_id?: string | null;
-            /**
-             * Entry Revision
-             * @description Set by Iki.
-             */
-            entry_revision?: number | null;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "record";
-            /** Record Id */
-            record_id: string;
-            /**
-             * Record Revision
-             * @description Set by Iki.
-             */
-            record_revision?: number | null;
-            /**
-             * Run Snapshot
-             * @description Set by Iki.
-             */
-            run_snapshot?: string | null;
-        };
-        /** RecordExportIn */
-        RecordExportIn: {
-            /**
-             * Entities
-             * @description The records, by UUID or HRID, in the file's order. Or give `search`.
-             */
-            entities?: string[];
-            /**
-             * Fields
-             * @description An SDF's data: the fields it carries, in order. Every one all its records' types can carry, if left out.
-             */
-            fields?: string[] | null;
-            /**
-             * Format
-             * @description A format every record's type exports, as its `exports` list them, of which many records make one file (`many: file`), or a ZIP of one file each (`many: zip`).
-             */
-            format: string;
-            /**
-             * Project
-             * @description For an HRID naming a registry entry's record in several projects: this project's (ADR 0115).
-             */
-            project?: string | null;
-            /** @description Every record this search finds, in its order, up to 10,000: a table's whole result. */
-            search?: components["schemas"]["ExportSearchIn"] | null;
-        };
-        /** RecordExportOut */
-        RecordExportOut: {
-            /**
-             * Count
-             * @description How many records it holds.
-             */
-            count: number;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Done
-             * @description How many of them are written so far.
-             */
-            done: number;
-            /**
-             * Error
-             * @description Why it failed, if it did.
-             */
-            error: string;
-            /**
-             * Expires At
-             * @description When its file is deleted. Files of records in a project under a legal hold are kept until the hold is released.
-             */
-            expires_at: string | null;
-            /**
-             * Fields
-             * @description The fields an SDF carries as data.
-             */
-            fields: string[];
-            /** File Name */
-            file_name: string;
-            /** Finished At */
-            finished_at: string | null;
-            /** Format */
-            format: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Notes
-             * @description What the file couldn't hold of each record, by HRID, as the file says it where the format has a place: GenBank's COMMENT, an SDF's IKI_NOTES. FASTA has none, so its notes are only here.
-             */
-            notes: {
-                [key: string]: string[];
-            };
-            /**
-             * Refused
-             * @description Records that couldn't be written, by HRID, and why: the export failed, so no file holds fewer records than were asked for.
-             */
-            refused: {
-                [key: string]: string;
-            };
-            /**
-             * Selection
-             * @description What was picked, in words.
-             */
-            selection: string;
-            /**
-             * Sha256
-             * @description The file's SHA-256, once it's ready.
-             */
-            sha256: string;
-            /**
-             * Size
-             * @description The file's size in bytes, once it's ready.
-             */
-            size: number | null;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "queued" | "writing" | "ready" | "failed" | "expired";
-            /**
-             * Writer
-             * @description Which code wrote it: Iki's `builtin` and `version`; or a plugin's writer's `plugin`, `writer`, `commit`, `module_sha256` and `abi` (ADR 0230).
-             */
-            writer: {
-                [key: string]: string;
-            };
-        };
-        /** RecordFilingOut */
-        RecordFilingOut: {
-            /** Placements */
-            placements: components["schemas"]["FolderMembership"][];
-            /**
-             * Projects
-             * @description Readable projects where the caller can file this record, owner first.
-             */
-            projects: components["schemas"]["ProjectRef"][];
-        };
-        /** RecordLineageOut */
-        RecordLineageOut: {
-            /** Edges */
-            edges: components["schemas"]["LineageReferenceOut"][];
-            /** Entities */
-            entities: components["schemas"]["GraphNodeOut"][];
-            /**
-             * Root
-             * Format: uuid
-             */
-            root: string;
-        };
-        /** RecordOverviewOut */
-        RecordOverviewOut: {
-            bundles: components["schemas"]["Page_BundleOriginOut_"];
-            /** Entry Records */
-            entry_records: components["schemas"]["EntryRecordOut"][];
-            makings: components["schemas"]["Page_MakingOut_"];
-            /** @description The first notebook entries you can read whose latest revision mentions it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`. */
-            mentioned_in: components["schemas"]["Page_NotebookMentionOut_"];
-            origins: components["schemas"]["Page_OriginOut_"];
-            projects: components["schemas"]["Page_EntityProjectOut_"];
-            /** Provenance */
-            provenance: {
-                [key: string]: components["schemas"]["RevisionOut"];
-            };
-            /** @description The first requests it went on that you can read, newest first: as `GET /entities/{ref}/request-lines`. */
-            sent_in: components["schemas"]["SentInPage"];
-            /** @description For a notebook entry, the first later entries you can read that used what it made: as `GET /notebook-entries/{ref}/used-by`. Null for other records. */
-            used_by?: components["schemas"]["Page_NotebookUsedByOut_"] | null;
-        };
-        /** RecordPageOut */
-        RecordPageOut: {
-            /** Apps */
-            apps: components["schemas"]["EntityAppOut"][];
-            /**
-             * Audit Count
-             * @description Revisions of this record and its registry entry.
-             */
-            audit_count: number;
-            /** Components */
-            components: components["schemas"]["ComponentTabOut"][];
-            filing: components["schemas"]["RecordFilingOut"];
-            /** @description The Overview's one-step rail preview. Null if the graph timed out. */
-            lineage_preview: components["schemas"]["RecordLineageOut"] | null;
-            /**
-             * Linked Count
-             * @description Readable links within one step, including those beyond the rail preview.
-             */
-            linked_count: number | null;
-            record: components["schemas"]["EntityOut"];
-            /** @description Who reviews each of its signed review stages: as `GET /entities/{ref}/review-assignments` answers. Null for a record with none. */
-            review_assignments: components["schemas"]["ReviewAssignmentsOut"] | null;
-            /** @description A reviewed record's type flow, drawn for the review flow it's pinned to in its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. Null for a record that isn't pinned to one. */
-            review_flow: components["schemas"]["TypeFlowOut"] | null;
-            signatures: components["schemas"]["SignaturesOut"];
-            type: components["schemas"]["EntityTypeOut"] | null;
-            watch: components["schemas"]["WatchOut"] | null;
-        };
-        /** RecordPageParams */
-        RecordPageParams: {
-            /**
-             * Project
-             * @description Whose record, when an entry's HRID names several.
-             */
-            project?: string | null;
-        };
         /** RefOut */
         RefOut: {
             /** Archived */
@@ -31625,7 +31649,7 @@ export interface components {
              * Sent
              * @description Links to what it sent the service with it, that you can read: the records its `sends` fields named, now or when they were sent.
              */
-            sent: components["schemas"]["SentRecordOut"][];
+            sent: components["schemas"]["SentEntityOut"][];
             /** @description The project serving it; null before it's sent. */
             service: components["schemas"]["ProjectRef"] | null;
             /** Submitted At */
@@ -33757,22 +33781,22 @@ export interface components {
              * @description The container to search for a box scan.
              */
             container?: string | null;
+            /**
+             * Entities
+             * @description Selected record UUIDs or HRIDs. Omit record to identify a tube across the selection (up to 500). With record, include the target.
+             */
+            entities?: string[] | null;
+            /**
+             * Entity
+             * @description The record whose identity is being confirmed.
+             */
+            entity?: string | null;
             mode?: components["schemas"]["ScanMode"];
             /**
              * Position
              * @description Only the usable occupant at this position.
              */
             position?: string | null;
-            /**
-             * Record
-             * @description The record whose identity is being confirmed.
-             */
-            record?: string | null;
-            /**
-             * Records
-             * @description Selected record UUIDs or HRIDs. Omit record to identify a tube across the selection (up to 500). With record, include the target.
-             */
-            records?: string[] | null;
             /**
              * Scope
              * @enum {string}
@@ -33941,10 +33965,10 @@ export interface components {
              */
             recent: components["schemas"]["SearchResultOut"][];
             /**
-             * Searched Records
+             * Searched Entities
              * @description Whether records, requests, runs and files were searched: text needs three characters, or the start of an HRID.
              */
-            searched_records: boolean;
+            searched_entities: boolean;
         };
         /** SearchEverythingParams */
         SearchEverythingParams: {
@@ -34158,6 +34182,26 @@ export interface components {
              */
             kind: "section";
         };
+        /**
+         * SentEntityOut
+         * @description A record link for a request's shipment. Open the record for its fields and actions.
+         */
+        SentEntityOut: {
+            /** Archived */
+            archived: boolean;
+            /** Hrid */
+            hrid: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            owner_project: components["schemas"]["ProjectRef"] | null;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+        };
         /** SentFromStepOut */
         SentFromStepOut: {
             /**
@@ -34271,26 +34315,6 @@ export interface components {
             refs?: {
                 [key: string]: components["schemas"]["RefOut"];
             };
-        };
-        /**
-         * SentRecordOut
-         * @description A record link for a request's shipment. Open the record for its fields and actions.
-         */
-        SentRecordOut: {
-            /** Archived */
-            archived: boolean;
-            /** Hrid */
-            hrid: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            owner_project: components["schemas"]["ProjectRef"] | null;
-            /** Title */
-            title: string;
-            /** Type */
-            type: string;
         };
         /** SequenceViewerOut */
         SequenceViewerOut: {
@@ -35249,7 +35273,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "document" | "key" | "signature" | "row" | "content" | "evidence" | "record" | "change" | "review";
+            name: "document" | "key" | "signature" | "row" | "content" | "evidence" | "entity" | "change" | "review";
             /** Ok */
             ok: boolean;
         };
@@ -35286,6 +35310,11 @@ export interface components {
              * @description The exact canonical JSON (iki/signature/v1) when the reader can identify the entry it names.
              */
             document: string | null;
+            /**
+             * Entity
+             * Format: uuid
+             */
+            entity: string;
             /**
              * Entry Revision
              * @description For a record of a registry entry: the entry's revision it signs.
@@ -35337,11 +35366,6 @@ export interface components {
             of: number;
             /** Reason */
             reason: string;
-            /**
-             * Record
-             * Format: uuid
-             */
-            record: string;
             /**
              * Revision
              * @description The revision of the record it signs.
@@ -35451,28 +35475,8 @@ export interface components {
              */
             signature: string;
         };
-        /**
-         * SignedOnOut
-         * @description Records a signature was given on (ADR 0333), as it names them.
-         */
-        SignedOnOut: {
-            /** Label */
-            label: string;
-            /** Name */
-            name: string;
-            /**
-             * Records
-             * @description Those you can open.
-             */
-            records: components["schemas"]["SignedOnRecordOut"][];
-            /**
-             * Unseen
-             * @description How many more it names, or counted, in projects you can't open.
-             */
-            unseen: number;
-        };
-        /** SignedOnRecordOut */
-        SignedOnRecordOut: {
+        /** SignedOnEntityOut */
+        SignedOnEntityOut: {
             /** Hrid */
             hrid: string;
             /**
@@ -35482,6 +35486,26 @@ export interface components {
             revision: number;
             /** Type */
             type: string;
+        };
+        /**
+         * SignedOnOut
+         * @description Records a signature was given on (ADR 0333), as it names them.
+         */
+        SignedOnOut: {
+            /**
+             * Entities
+             * @description Those you can open.
+             */
+            entities: components["schemas"]["SignedOnEntityOut"][];
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Unseen
+             * @description How many more it names, or counted, in projects you can't open.
+             */
+            unseen: number;
         };
         /** SignedReportExportOut */
         SignedReportExportOut: {
@@ -35580,6 +35604,11 @@ export interface components {
          */
         SigningOut: {
             /**
+             * Entity
+             * Format: uuid
+             */
+            entity: string;
+            /**
              * Expires At
              * Format: date-time
              */
@@ -35605,11 +35634,6 @@ export interface components {
              * @description Why it failed or was cancelled, for the person.
              */
             message: string;
-            /**
-             * Record
-             * Format: uuid
-             */
-            record: string;
             /**
              * Set
              * @description Its signature was the last, and set the state.
@@ -35853,30 +35877,6 @@ export interface components {
              */
             last: number | null;
         };
-        /** SplitIn */
-        SplitIn: {
-            /**
-             * Count
-             * @description How many aliquots.
-             */
-            count: number;
-            /** @description How much each holds. */
-            each: components["schemas"]["AmountIn"];
-            /**
-             * Reason
-             * @default
-             */
-            reason: string;
-            /**
-             * Values
-             * @description The aliquots' own values: one object for all, or a list, one each. An aliquot of its own type has the record's values, but not its unique ones or states.
-             */
-            values?: {
-                [key: string]: unknown;
-            }[] | {
-                [key: string]: unknown;
-            } | null;
-        };
         /** SpreadsheetCommitIn */
         SpreadsheetCommitIn: {
             /**
@@ -36063,6 +36063,14 @@ export interface components {
             /** Progress */
             progress: number;
         };
+        /** @description A record a change named that changed since it was read. */
+        StaleEntity: {
+            current_revision: number;
+            expected_revision: number;
+            hrid: string;
+            /** Format: uuid */
+            id: string;
+        };
         /** @description A receipt's or count's line that changed, at its revision now. */
         StaleLine: {
             /** Format: uuid */
@@ -36128,7 +36136,7 @@ export interface components {
             /** @description A sheet's rows whose records changed. */
             rows?: components["schemas"]["StaleRow"][];
             /** @description Each record or list option that changed since it was read. */
-            stale?: (components["schemas"]["StaleRecord"] | components["schemas"]["StaleOption"])[];
+            stale?: (components["schemas"]["StaleEntity"] | components["schemas"]["StaleOption"])[];
             /**
              * @description The HTTP status.
              * @enum {integer}
@@ -36138,14 +36146,6 @@ export interface components {
             title: string;
             /** @description `about:blank`. */
             type: string;
-        };
-        /** @description A record a change named that changed since it was read. */
-        StaleRecord: {
-            current_revision: number;
-            expected_revision: number;
-            hrid: string;
-            /** Format: uuid */
-            id: string;
         };
         /** @description A sheet's row whose record changed since the sheet was read. */
         StaleRow: {
@@ -36887,6 +36887,11 @@ export interface components {
              */
             amount: string;
             /**
+             * Entity
+             * @description What it was drawn from, or `unreadable` if you can't read it.
+             */
+            entity: string | "unreadable";
+            /**
              * Movement
              * Format: uuid
              * @description The draw in the record's ledger.
@@ -36894,11 +36899,6 @@ export interface components {
             movement: string;
             /** Purpose */
             purpose: string | null;
-            /**
-             * Record
-             * @description What it was drawn from, or `unreadable` if you can't read it.
-             */
-            record: string | "unreadable";
             /** Unit */
             unit: string;
             /**
@@ -38320,10 +38320,10 @@ export interface components {
         /** UsedByCountOut */
         UsedByCountOut: {
             /**
-             * Records
+             * Entities
              * @description Records you can read that hold it, at any revision.
              */
-            records: number;
+            entities: number;
             /**
              * Runs
              * @description Runs you can read that read or made it.
@@ -38661,10 +38661,10 @@ export interface components {
             hidden_run: boolean;
             /**
              * Kind
-             * @description How the entities are linked: `reference`, `run`, `file`, `aliquot`, `transfer`, or `used` for a material draw. A `record` step goes on to another project's record of the same registry entry (ADR 0115).
+             * @description How the entities are linked: `reference`, `run`, `file`, `aliquot`, `transfer`, or `used` for a material draw. An `entity` step goes on to another project's record of the same registry entry (ADR 0115).
              * @enum {string}
              */
-            kind: "reference" | "run" | "file" | "aliquot" | "transfer" | "used" | "record";
+            kind: "reference" | "run" | "file" | "aliquot" | "transfer" | "used" | "entity";
             /**
              * Revision
              * @description For a run's input: its revision the run read. Empty for a reference, which names what's there now.
@@ -39780,17 +39780,17 @@ export interface components {
             /** Unit */
             unit?: string | null;
         };
+        /** WorkingEntity */
+        WorkingEntity: {
+            /** Entity Id */
+            entity_id: string;
+        };
         /**
          * WorkingProblemKind
          * @description Stable preview problem kinds for the notebook editor.
          * @enum {string}
          */
-        WorkingProblemKind: "needs_input" | "missing_record_value" | "bad_formula" | "calculation_fault";
-        /** WorkingRecord */
-        WorkingRecord: {
-            /** Record Id */
-            record_id: string;
-        };
+        WorkingProblemKind: "needs_input" | "missing_entity_value" | "bad_formula" | "calculation_fault";
         /** WorkingRow */
         WorkingRow: {
             /**
@@ -39798,7 +39798,7 @@ export interface components {
              * @description Each column's cell by its name: a number, a record, or text in a text column.
              */
             cells: {
-                [key: string]: number | components["schemas"]["WorkingRecord"] | string | null;
+                [key: string]: number | components["schemas"]["WorkingEntity"] | string | null;
             };
             /**
              * Differences
@@ -39815,7 +39815,7 @@ export interface components {
             id: string;
             /** Pins */
             pins?: {
-                [key: string]: components["schemas"]["NotebookRecordPin"];
+                [key: string]: components["schemas"]["NotebookEntityPin"];
             } | null;
         };
         /** WorkingTable */
@@ -46324,7 +46324,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    split: {
+    create_aliquots: {
         parameters: {
             query?: never;
             header?: {
@@ -46338,7 +46338,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SplitIn"];
+                "application/json": components["schemas"]["AliquotsIn"];
             };
         };
         responses: {
@@ -47441,7 +47441,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    downstream: {
+    list_downstream: {
         parameters: {
             query?: {
                 /** @description Whose record, when an entry's ID or HRID names several (ADR 0115). */
@@ -47711,7 +47711,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    list_record_folders: {
+    list_entity_folders: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -48800,7 +48800,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    list_organization_events: {
+    list_entity_organization_events: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -48958,7 +48958,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    record_overview: {
+    entity_overview: {
         parameters: {
             query?: never;
             header?: never;
@@ -48975,7 +48975,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RecordOverviewOut"];
+                    "application/json": components["schemas"]["EntityOverviewOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -49030,7 +49030,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    record_page: {
+    entity_page: {
         parameters: {
             query?: {
                 /** @description Whose record, when an entry's HRID names several. */
@@ -49050,7 +49050,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RecordPageOut"];
+                    "application/json": components["schemas"]["EntityPageOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -50177,7 +50177,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    list_revisions: {
+    list_entity_revisions: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -50333,7 +50333,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    get_revision: {
+    get_entity_revision: {
         parameters: {
             query?: {
                 project?: string | null;
@@ -50958,7 +50958,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    upstream: {
+    list_upstream: {
         parameters: {
             query?: {
                 /** @description Whose record, when an entry's ID or HRID names several (ADR 0115). */
@@ -51291,7 +51291,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    list_record_exports: {
+    list_entity_exports: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -51311,7 +51311,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_RecordExportOut_"];
+                    "application/json": components["schemas"]["Page_EntityExportOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -51357,7 +51357,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    start_record_export: {
+    start_entity_export: {
         parameters: {
             query?: never;
             header?: {
@@ -51369,7 +51369,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RecordExportIn"];
+                "application/json": components["schemas"]["EntityExportIn"];
             };
         };
         responses: {
@@ -51381,7 +51381,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RecordExportOut"];
+                    "application/json": components["schemas"]["EntityExportOut"];
                 };
             };
             /** @description Accepted */
@@ -51392,7 +51392,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RecordExportOut"];
+                    "application/json": components["schemas"]["EntityExportOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -51449,7 +51449,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    get_record_export: {
+    get_entity_export: {
         parameters: {
             query?: never;
             header?: never;
@@ -51466,7 +51466,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RecordExportOut"];
+                    "application/json": components["schemas"]["EntityExportOut"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -51521,7 +51521,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    download_record_export: {
+    download_entity_export: {
         parameters: {
             query?: never;
             header?: never;
@@ -51591,7 +51591,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    record_export_content_url: {
+    entity_export_content_url: {
         parameters: {
             query?: never;
             header?: never;
@@ -52141,7 +52141,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    add_entry_record: {
+    add_entry_entity: {
         parameters: {
             query?: never;
             header?: {
@@ -52155,7 +52155,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EntryRecordIn"];
+                "application/json": components["schemas"]["EntryEntityIn"];
             };
         };
         responses: {
@@ -53175,7 +53175,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    file_records: {
+    list_file_entities: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -53197,7 +53197,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_HoldingRecordOut_"];
+                    "application/json": components["schemas"]["Page_HoldingEntityOut_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -54450,7 +54450,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    inspection_content_url: {
+    inspection_export_content_url: {
         parameters: {
             query?: never;
             header?: never;
@@ -58220,7 +58220,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    list_notebook_file_records: {
+    list_notebook_file_entities: {
         parameters: {
             query?: {
                 /** @description From the previous page's next_cursor. */
@@ -58245,7 +58245,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_NotebookImportedRecord_"];
+                    "application/json": components["schemas"]["Page_NotebookImportedEntity_"];
                 };
             };
             /** @description Not signed in, or the token isn't one Iki gave. */
@@ -60453,7 +60453,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                record_id: string;
+                entity_id: string;
             };
             cookie?: never;
         };
@@ -64540,6 +64540,78 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    project_entities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectEntitiesOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     get_file_collection: {
         parameters: {
             query?: never;
@@ -64623,7 +64695,7 @@ export interface operations {
                 /** @description Omit for the project's top level. */
                 folder?: string | null;
                 /** @description Only folders or only records. */
-                kind?: ("folder" | "record") | null;
+                kind?: ("folder" | "entity") | null;
                 /** @description Only records of these types and their subtypes. Repeat for several. */
                 type?: string[];
                 /** @description Match the named types without their subtypes. */
@@ -66918,78 +66990,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    project_records: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectRecordsOut"];
-                };
-            };
-            /** @description Not signed in, or the token isn't one Iki gave. */
-            401: {
-                headers: {
-                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem401"];
-                };
-            };
-            /** @description Signed in, but not allowed to: `code` says why. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem403"];
-                };
-            };
-            /** @description There's no such thing, or you can't see it. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem404"];
-                };
-            };
-            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem422"];
-                };
-            };
-            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
-            429: {
-                headers: {
-                    RateLimit: components["headers"]["RateLimit"];
-                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
-                    "Retry-After": components["headers"]["Retry-After"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem429"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     list_sent_from: {
         parameters: {
             query?: {
@@ -67223,7 +67223,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    save_sheet: {
+    save_entity_sheet: {
         parameters: {
             query?: never;
             header?: {
@@ -67337,7 +67337,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    check_sheet: {
+    check_entity_sheet: {
         parameters: {
             query?: never;
             header?: never;

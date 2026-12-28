@@ -145,7 +145,7 @@ def test_a_failure_to_audit_cannot_release_bytes(monkeypatch: pytest.MonkeyPatch
     def fail_audit(*args: object, **kwargs: object) -> None:
         raise RuntimeError("Audit unavailable")
 
-    monkeypatch.setattr(log, "record", fail_audit)
+    monkeypatch.setattr(log, "entity", fail_audit)
     with pytest.raises(RuntimeError, match="Audit unavailable"):
         scan_state.release(decision.decision_id, actor=by, reason="Verified fixture")
     assert scan_state.status_for(source) == decision

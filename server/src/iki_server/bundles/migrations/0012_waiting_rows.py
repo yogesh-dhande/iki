@@ -14,11 +14,11 @@ LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'UPDATE' AND OLD.state = 'waiting' AND (
         NEW.id, NEW.bundle_import_id, NEW.member, NEW.key, NEW.label, NEW.project,
-        NEW.records, NEW.line, NEW.decision, NEW.projects, NEW.entities, NEW.runs,
+        NEW.entity_hrids, NEW.line, NEW.decision, NEW.projects, NEW.entities, NEW.runs,
         NEW.files, NEW.who, NEW.created_at
     ) IS NOT DISTINCT FROM (
         OLD.id, OLD.bundle_import_id, OLD.member, OLD.key, OLD.label, OLD.project,
-        OLD.records, OLD.line, OLD.decision, OLD.projects, OLD.entities, OLD.runs,
+        OLD.entity_hrids, OLD.line, OLD.decision, OLD.projects, OLD.entities, OLD.runs,
         OLD.files, OLD.who, OLD.created_at
     ) THEN
         RETURN NEW;
@@ -128,7 +128,7 @@ class Migration(migrations.Migration):
                 ),
                 ("label", models.TextField()),
                 ("project", models.JSONField(blank=True, null=True)),
-                ("records", models.JSONField(blank=True, default=list)),
+                ("entity_hrids", models.JSONField(blank=True, default=list)),
                 ("line", models.JSONField()),
                 ("decision", models.JSONField(blank=True, default=dict)),
                 (

@@ -460,7 +460,7 @@ describe("a working table", () => {
     // Nothing in the table can fill the record's field: it isn't waiting on the row.
     const missing = "The referenced record has no value for concentration.";
     onEntry();
-    answerProblems([{ row: ROW_2, kind: "missing_record_value", detail: missing }]);
+    answerProblems([{ row: ROW_2, kind: "missing_entity_value", detail: missing }]);
     const { user } = await renderApp("/entities/NBK-000001/");
     const table = await grid();
     await user.click(cell(table, 1, "Per reaction"));
@@ -514,7 +514,7 @@ describe("a working table", () => {
     onEntry();
     answerProblems([
       // The kind decides, never the words: this detail once read as waiting.
-      { row: ROW_1, kind: "missing_record_value", detail: "Enter a number." },
+      { row: ROW_1, kind: "missing_entity_value", detail: "Enter a number." },
       { row: ROW_2, kind: "needs_input", detail: "Enter a number for Per reaction." },
     ]);
     const { user } = await renderApp("/entities/NBK-000001/");
@@ -651,7 +651,7 @@ describe("a working table", () => {
               },
             ]
           : [],
-        searched_records: Boolean(q),
+        searched_entities: Boolean(q),
         recent: [],
         projects_readable: 1,
       };
@@ -696,7 +696,7 @@ describe("a working table", () => {
           ],
         },
       ],
-      searched_records: true,
+      searched_entities: true,
       recent: [],
       projects_readable: 1,
     });
@@ -720,12 +720,12 @@ describe("a working table", () => {
         kind: "working_table",
         working_table: {
           columns: [{ name: "reagent", label: "Reagent" }],
-          rows: [{ id: ROW_1, cells: { reagent: { record_id: LYSATE_ID } } }],
+          rows: [{ id: ROW_1, cells: { reagent: { entity_id: LYSATE_ID } } }],
         },
       },
     ]);
     await waitFor(() => {
-      expect(savedTable()?.rows[0]?.cells["reagent"]).toEqual({ record_id: LYSATE_ID });
+      expect(savedTable()?.rows[0]?.cells["reagent"]).toEqual({ entity_id: LYSATE_ID });
     });
 
     // One it can't use is never put in.
@@ -766,8 +766,8 @@ describe("a working table", () => {
         rows: [
           {
             id: ROW_1,
-            cells: { sample: { record_id: LYSATE_ID }, total: 3 },
-            pins: { sample: { record_id: LYSATE_ID, record_revision: 3, entry_revision: null } },
+            cells: { sample: { entity_id: LYSATE_ID }, total: 3 },
+            pins: { sample: { entity_id: LYSATE_ID, entity_revision: 3, entry_revision: null } },
           },
         ],
       },
@@ -779,7 +779,7 @@ describe("a working table", () => {
         {
           block_id: TABLE,
           kind: "mention",
-          record_id: LYSATE_ID,
+          entity_id: LYSATE_ID,
           target: {
             id: LYSATE_ID,
             title: "HEK293 lysate",
@@ -909,7 +909,7 @@ function fileDetail(id: string, name: string): Schemas["FileDetailOut"] {
     acquired: null,
     facts: NO_FACTS,
     unused: false,
-    used_by: { records: 0, runs: 0 },
+    used_by: { entities: 0, runs: 0 },
     origin: null,
     read_groups: [],
     cleanup_after: null,
@@ -929,7 +929,7 @@ describe("a file block", () => {
       answer(`GET /api/v1/files/${id}/runs`, page([]));
       answer(`GET /api/v1/files/${id}/actions`, page([]));
     }
-    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/file-blocks/${FILE_BLOCK}/records`, page([]));
+    answer(`GET /api/v1/notebook-entries/${ENTRY_ID}/file-blocks/${FILE_BLOCK}/entities`, page([]));
     answer(
       `GET /api/v1/notebook-entries/${ENTRY_ID}/file-blocks/${FILE_BLOCK}/versions`,
       page([
@@ -1040,7 +1040,7 @@ describe("an entry's later uses", () => {
     onEntry([]);
     answer(`GET /api/v1/entities/${ENTRY_ID}/overview`, {
       bundles: [],
-      entry_records: [],
+      entry_entities: [],
       makings: [],
       mentioned_in: { items: [], next_cursor: null },
       origins: [],

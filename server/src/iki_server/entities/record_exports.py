@@ -46,7 +46,7 @@ from iki_server.core import fence, standby_drain
 from iki_server.core.postgresql import clock, cursors
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, exports, plugin_writers, registry, search
-from iki_server.entities.models import Entity, ProjectLink, RecordExport, RecordExportState
+from iki_server.entities.models import Entity, EntityExport, EntityExportState, ProjectLink
 from iki_server.entities.sequence_files import Written
 from iki_server.files import storage
 from iki_server.files.cleanup import Cleanup, expire_exports
@@ -116,7 +116,7 @@ def start(
     project: Project | None = None,
     data: Sequence[str] | None = None,
     described: str = "",
-) -> RecordExport:
+) -> EntityExport:
     """Asks for records as one ``file_format`` file: ``entities`` (by UUID, or HRID, in
     ``project`` where one names a record in several), or every one ``wanted`` finds, in its
     order. ``data`` names an SDF's fields. Raises :class:`Refused`, or a search's errors."""
@@ -140,14 +140,14 @@ def start(
     name = _file_name(pinned, chosen, list(projects))
     records = [[str(p.id), p.hrid, p.revision] for p in pinned]
     with transaction.atomic():
-        made = RecordExport(
+        made = EntityExport(
             requested_by=by,
             agent=audit.current_agent(),
             via=audit.current_via(),
             format=chosen.format,
             selection=selection,
             search=_search_of(wanted),
-            records=records,
+            entities=records,
             fields=fields,
             projects=[p.pk for p in projects],
             read_in=sorted(read_in),
@@ -179,16 +179,16 @@ def start(
     return made
 
 
-def _waiting() -> QuerySet[RecordExport]:
+def _waiting() -> QuerySet[EntityExport]:
     """Background exports a task is still to write, or is writing."""
-    return RecordExport.objects.filter(
-        state__in=(RecordExportState.QUEUED, RecordExportState.WRITING),
+    return EntityExport.objects.filter(
+        state__in=(EntityExportState.QUEUED, EntityExportState.WRITING),
         background=True,
         created_at__gte=clock.now() - WAITING_FOR,
     )
 
 
-def submit(made: RecordExport, projects: list[Project]) -> RecordExport | None:
+def submit(made: EntityExport, projects: list[Project]) -> EntityExport | None:
     """Inside the request transaction, reuse a recent pending request or save this one.
     A new background export and its task commit together with the request event."""
     if made.background and (previous := _room_for(made, projects)):
@@ -200,7 +200,7 @@ def submit(made: RecordExport, projects: list[Project]) -> RecordExport | None:
     return None
 
 
-def _room_for(made: RecordExport, projects: list[Project]) -> RecordExport | None:
+def _room_for(made: EntityExport, projects: list[Project]) -> EntityExport | None:
     """Refuses another background export past :data:`MOST_WAITING` of the person's, or past
     :data:`MOST_WAITING_IN_A_PROJECT` with records of one of ``projects``. Holds the
     person's and the projects' locks until the transaction ends, so two at once can't both
@@ -211,7 +211,7 @@ def _room_for(made: RecordExport, projects: list[Project]) -> RecordExport | Non
         for key in [f"user:{by.pk}", *(f"project:{p.pk}" for p in ordered)]:
             cursor.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                [f"iki_record_exports:{key}"],
+                [f"iki_entity_exports:{key}"],
             )
     waiting = _waiting()
     personal = waiting.filter(requested_by=by)
@@ -220,7 +220,7 @@ def _room_for(made: RecordExport, projects: list[Project]) -> RecordExport | Non
             Q(search__isnull=True) if made.search is None else Q(search=made.search),
             Q(limits__isnull=True) if made.limits is None else Q(limits=made.limits),
             format=made.format,
-            records=made.records,
+            entities=made.entities,
             fields=made.fields,
             agent=made.agent,
             via=made.via,
@@ -420,9 +420,9 @@ def write_record_export(context: TaskContext[Any, Any], export_id: str) -> str:
 
 
 def _attempt(export_id: str, *, last: bool) -> str:
-    made = RecordExport.objects.select_related("requested_by").defer("references").get(pk=export_id)
+    made = EntityExport.objects.select_related("requested_by").defer("references").get(pk=export_id)
     # Again if a runner stopped partway: the file is written afresh, to the same key.
-    if made.state not in (RecordExportState.QUEUED, RecordExportState.WRITING):
+    if made.state not in (EntityExportState.QUEUED, EntityExportState.WRITING):
         return str(made.state)
     # Redelivery after process loss. The store may already have aborted this ID.
     try:
@@ -447,7 +447,7 @@ def _attempt(export_id: str, *, last: bool) -> str:
     return _write(made, background=True, last=last)
 
 
-def _abort(made: RecordExport) -> None:
+def _abort(made: EntityExport) -> None:
     if upload := made.writer.get("upload"):
         key = storage.record_export_key(made.pk)
         storage.abort_multipart(key, upload)
@@ -459,7 +459,7 @@ def _abort(made: RecordExport) -> None:
         made.save(update_fields=["writer"])
 
 
-def upload(made: RecordExport, chunks: Iterable[bytes], media_type: str) -> tuple[str, int]:
+def upload(made: EntityExport, chunks: Iterable[bytes], media_type: str) -> tuple[str, int]:
     """Save the upload ID before the first read, independently of the selection snapshot."""
 
     def remember(upload_id: str) -> None:
@@ -521,8 +521,8 @@ def _zip_entry(gathered: exports.Gathered, taken: set[str]) -> zipfile.ZipInfo:
     return entry
 
 
-def _write(made: RecordExport, *, background: bool = False, last: bool = True) -> str:
-    made.state = RecordExportState.WRITING
+def _write(made: EntityExport, *, background: bool = False, last: bool = True) -> str:
+    made.state = EntityExportState.WRITING
     made.save(update_fields=["state"])
     by = made.requested_by
     chosen = exports.find_format(made.format)
@@ -562,7 +562,7 @@ def _write(made: RecordExport, *, background: bool = False, last: bool = True) -
         return failed(made, f"{error} No file was made: try again, or tell your administrator.")
     except plugin_writers.SandboxUnavailable as error:
         if not last:
-            made.state = RecordExportState.QUEUED
+            made.state = EntityExportState.QUEUED
             made.save(update_fields=["state"])
             raise Retry(str(error), after=RETRY_AFTER) from None
         return failed(made, f"{error} No file was made: export again.")
@@ -573,8 +573,8 @@ def _write(made: RecordExport, *, background: bool = False, last: bool = True) -
         failed(made, storage_failure(error))
         raise
     now = timezone.now()
-    made.state = RecordExportState.READY
-    made.done = len(made.records)
+    made.state = EntityExportState.READY
+    made.done = len(made.entities)
     made.sha256 = sha256
     made.size = size
     made.notes = notes
@@ -599,7 +599,7 @@ def _write(made: RecordExport, *, background: bool = False, last: bool = True) -
 
 
 def _written_out(
-    made: RecordExport,
+    made: EntityExport,
     by: User,
     chosen: exports.Format,
     spool: _Spool,
@@ -618,8 +618,8 @@ def _written_out(
             archive = zipfile.ZipFile(cast("IO[bytes]", _Appending(spool.add)), "w")
             taken: set[str] = set()
         else:
-            spool.add(exports.edges(file_writer, "begin", len(made.records)))
-        for done, (key, hrid, revision) in enumerate(made.records, start=1):
+            spool.add(exports.edges(file_writer, "begin", len(made.entities)))
+        for done, (key, hrid, revision) in enumerate(made.entities, start=1):
             gathered = _gathered(by, key, hrid, revision, chosen, made.fields, refused)
             if gathered is not None:
                 head = exports.edges(file_writer, "begin", 1) if each else b""
@@ -636,7 +636,7 @@ def _written_out(
                     else:
                         spool.add(written.content)
             if done % PROGRESS_EVERY == 0:
-                RecordExport.objects.filter(pk=made.pk).update(done=done)
+                EntityExport.objects.filter(pk=made.pk).update(done=done)
         if each:
             if not refused:
                 archive.close()
@@ -721,16 +721,16 @@ def _refusal(refused: dict[str, str]) -> str:
     )
 
 
-def failed(made: RecordExport, message: str, *, refused: dict[str, str] | None = None) -> str:
+def failed(made: EntityExport, message: str, *, refused: dict[str, str] | None = None) -> str:
     _mark_failed(made, message, refused=refused)
     _clean_failed(made)
     return str(made.state)
 
 
 def _mark_failed(
-    made: RecordExport, message: str, *, refused: dict[str, str] | None = None
+    made: EntityExport, message: str, *, refused: dict[str, str] | None = None
 ) -> None:
-    made.state = RecordExportState.FAILED
+    made.state = EntityExportState.FAILED
     made.error = message
     made.refused = refused or {}
     made.finished_at = timezone.now()
@@ -741,7 +741,7 @@ def _mark_failed(
         ActivityBatch.objects.filter(export=made).delete()
 
 
-def _clean_failed(made: RecordExport) -> None:
+def _clean_failed(made: EntityExport) -> None:
     """Keep the receipt for maintenance until all storage cleanup succeeds."""
     try:
         _abort(made)
@@ -754,24 +754,24 @@ def _clean_failed(made: RecordExport) -> None:
 # --- Downloading ---------------------------------------------------------------------------------
 
 
-def theirs(by: User) -> QuerySet[RecordExport]:
+def theirs(by: User) -> QuerySet[EntityExport]:
     """The exports ``by`` asked for whose records are all in projects they can read now, as
     a token given some projects reads them (ADR 0152)."""
     readable = list(access.readable_projects(by).values_list("pk", flat=True))
-    return RecordExport.objects.filter(requested_by=by, read_in__contained_by=readable).exclude(
+    return EntityExport.objects.filter(requested_by=by, read_in__contained_by=readable).exclude(
         format=ACTIVITY
     )
 
 
-def download_url(by: User, made: RecordExport) -> str:
+def download_url(by: User, made: EntityExport) -> str:
     """A short-lived URL for the file, for its requester while they can read all of it.
     Each one is in the audit log."""
-    if made.state != RecordExportState.READY:
+    if made.state != EntityExportState.READY:
         raise Refused(
             "It expired: its file was deleted. Export again."
-            if made.state == RecordExportState.EXPIRED
+            if made.state == EntityExportState.EXPIRED
             else "It failed: there's no file to download."
-            if made.state == RecordExportState.FAILED
+            if made.state == EntityExportState.FAILED
             else "It isn't ready yet."
         )
     if made.references is None or not access.all_references_readable(by, made.references):
@@ -797,8 +797,8 @@ def download_url(by: User, made: RecordExport) -> str:
             "sha256": made.sha256,
             "size": made.size,
             "projects": [str(p) for p in made.projects],
-            "count": len(made.records),
-            "records": [{"id": i, "hrid": h, "revision": r} for i, h, r in made.records],
+            "count": len(made.entities),
+            "records": [{"id": i, "hrid": h, "revision": r} for i, h, r in made.entities],
             # What the file couldn't hold of each record, as it says it where it can.
             "left_out": made.notes,
             "fields": made.fields,
@@ -826,12 +826,12 @@ def interrupted() -> int:
         - INTERRUPTED_AFTER,
     )
     ended = Q(background=True, writer__has_key="task") & ~active_task("writer")
-    stale = RecordExport.objects.filter(
+    stale = EntityExport.objects.filter(
         inline | ended,
-        state__in=(RecordExportState.QUEUED, RecordExportState.WRITING),
+        state__in=(EntityExportState.QUEUED, EntityExportState.WRITING),
     )
     ActivityBatch.objects.exclude(
-        export__state__in=(RecordExportState.QUEUED, RecordExportState.WRITING)
+        export__state__in=(EntityExportState.QUEUED, EntityExportState.WRITING)
     ).delete()
     count = 0
     for pk in stale.values_list("pk", flat=True):
@@ -844,8 +844,8 @@ def interrupted() -> int:
             count += 1
     # No running writer owns these attempts. A failed abort leaves its receipt
     # intact and cannot delay the state change of another interrupted request.
-    pending = RecordExport.objects.filter(
-        ~active_task("writer"), state=RecordExportState.FAILED, writer__has_key="upload"
+    pending = EntityExport.objects.filter(
+        ~active_task("writer"), state=EntityExportState.FAILED, writer__has_key="upload"
     )
     with cursors.rows(pending.only("id", "writer")) as failed_uploads:
         for made in failed_uploads:
@@ -855,8 +855,8 @@ def interrupted() -> int:
 
 def expire(*, cleanup: Cleanup | None = None) -> int:
     """Delete expired exports outside legal holds."""
-    due = RecordExport.objects.filter(
-        state=RecordExportState.READY, expires_at__lte=timezone.now()
+    due = EntityExport.objects.filter(
+        state=EntityExportState.READY, expires_at__lte=timezone.now()
     ).only("projects")
     return expire_exports(
         cleanup or Cleanup(),
@@ -864,5 +864,5 @@ def expire(*, cleanup: Cleanup | None = None) -> int:
         Q(projects__overlap=holds.on().values("project_id")),
         lambda made: made.projects,
         storage.record_export_key,
-        RecordExportState.EXPIRED,
+        EntityExportState.EXPIRED,
     )

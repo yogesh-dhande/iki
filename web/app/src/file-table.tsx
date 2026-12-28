@@ -451,7 +451,7 @@ function FileRowView({
       <td className="list-table-end">
         {file.unused ? (
           <Badge muted>Unused</Badge>
-        ) : file.used_by.records || file.used_by.runs ? (
+        ) : file.used_by.entities || file.used_by.runs ? (
           pick ? (
             usedByText(file.used_by)
           ) : (

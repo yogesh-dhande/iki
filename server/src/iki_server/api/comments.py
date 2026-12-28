@@ -65,7 +65,7 @@ class CommentIn(RequestBody):
 
 class CommentThreadIn(CommentIn):
     revision: int = Field(ge=1, le=2**31 - 1)
-    anchor: CommentAnchor = CommentAnchor.RECORD
+    anchor: CommentAnchor = CommentAnchor.ENTITY
     block_id: UUID | None = None
     row_id: UUID | None = None
 
@@ -75,7 +75,7 @@ class CommentThreadIn(CommentIn):
         if (
             shape
             != {
-                CommentAnchor.RECORD: (False, False),
+                CommentAnchor.ENTITY: (False, False),
                 CommentAnchor.SECTION: (True, False),
                 CommentAnchor.OBSERVATION: (True, True),
             }[self.anchor]
@@ -106,7 +106,7 @@ class CommentThreadCan(Schema):
 
 class CommentThreadOut(Schema):
     id: UUID
-    record: UUID
+    entity: UUID
     revision: int
     anchor: CommentAnchor
     block_id: UUID | None
@@ -229,7 +229,7 @@ def _threads_out(user: User, threads: list[CommentThread]) -> list[dict[str, Any
     return [
         {
             "id": thread.pk,
-            "record": entity.pk,
+            "entity": entity.pk,
             "revision": thread.pin.number,
             "anchor": thread.anchor,
             "block_id": thread.block_id,
@@ -541,7 +541,7 @@ class CommentSearchParams(PageParams):
 
 
 class CommentSearchOut(CommentMessageOut):
-    record: UUID
+    entity: UUID
     revision: int
 
 
@@ -600,7 +600,7 @@ def search_comments(request: HttpRequest, params: Query[CommentSearchParams]) ->
         "items": [
             {
                 **_message_out(message),
-                "record": message.thread.pin.entity_id,
+                "entity": message.thread.pin.entity_id,
                 "revision": message.thread.pin.number,
             }
             for message in result["items"]

@@ -98,7 +98,7 @@ def test_queued_bundle_and_inspection_exports_still_finish() -> None:
     )
     assert bundle.status_code == 202, bundle.content
     bundle_url = f"/bundles/{bundle.json()['id']}"
-    _, inspection_url = start_inspection(world, [{"record": str(first.pk), "revision": 1}])
+    _, inspection_url = start_inspection(world, [{"entity": str(first.pk), "revision": 1}])
     assert run_tasks() == 2
     assert api.get(bundle_url).json()["state"] == "ready"
     assert api.get(bundle_url + "/content").status_code == 302

@@ -252,7 +252,7 @@ class ImportFiles(Schema):
 
 class OutsideRef(Schema):
     id: UUID
-    kind: Literal["record", "file", "run"] = Field(
+    kind: Literal["entity", "file", "run"] = Field(
         description="A record its values, runs or ledgers name, or a record, file or run its "
         "notebooks name (ADR 0378)."
     )
@@ -300,7 +300,7 @@ class ImportWaitingRow(Schema):
         description="The project it waits for, as it is where the bundle is from: its rows "
         "are added when that project's bundle is imported here."
     )
-    records: list[str] = Field(
+    entities: list[str] = Field(
         description="Or the records it waits for, by HRID, when it's records it names."
     )
     state: Literal["waiting", "completed", "abandoned"] = Field(

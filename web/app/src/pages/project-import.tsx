@@ -707,7 +707,7 @@ function Waiting({ waiting: w, done }: { waiting: Schemas["ImportWaiting"]; done
                     {row.project.name} (<code>{row.project.slug}</code>)
                   </>
                 ) : (
-                  row.records.join(", ")
+                  row.entities.join(", ")
                 )}
                 {row.why ? <span className="muted">. {row.why}</span> : null}
               </>

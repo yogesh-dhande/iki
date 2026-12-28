@@ -103,7 +103,7 @@ def folder_change(operation: str) -> Build:
                 }
             case "place":
                 return f"{base}/folder-placements", {
-                    "records": [str(_entity(w).pk)],
+                    "entities": [str(_entity(w).pk)],
                     "from_folder": None,
                     "to_folder": str(folder.pk),
                 }
@@ -311,15 +311,15 @@ def record_export(suffix: str = "") -> Build:
     """The viewer's export of a plasmid, written: only they see it."""
 
     def build(w: World) -> tuple[Any, ...]:
-        from iki_server.entities.models import RecordExport
+        from iki_server.entities.models import EntityExport
 
         found = _entity(w)
-        made = RecordExport.objects.create(
+        made = EntityExport.objects.create(
             requested_by=w.users["viewer"],
             via="web",
             format="fasta",
             selection=found.hrid,
-            records=[[str(found.pk), found.hrid, found.revision]],
+            entities=[[str(found.pk), found.hrid, found.revision]],
             projects=[w.project.pk],
             read_in=[w.project.pk],
             references=[found.pk],
@@ -799,8 +799,8 @@ def capture_request(operation: str) -> Build:
             edit=edit,
             reason="",
         )
-        record_id = saved["rows"][0]["record"]["id"]
-        return f"/entities/{record_id}/notebook-source", None
+        entity_id = saved["rows"][0]["entity"]["id"]
+        return f"/entities/{entity_id}/notebook-source", None
 
     return build
 
@@ -962,7 +962,7 @@ def inspection_request(kind: str) -> Build:
     def build(w: World) -> tuple[str, Any]:
         return f"/projects/{w.project.pk}/inspection-exports", {
             "kind": kind,
-            "records": [{"record": str(_entity(w).pk)}],
+            "entities": [{"entity": str(_entity(w).pk)}],
             "reason": "Inspector request",
         }
 
@@ -978,7 +978,7 @@ def inspection_export(suffix: str = "") -> Build:
             w.users["viewer"],
             w.project,
             kind="copy",
-            records=[inspection.Pick(str(_entity(w).pk))],
+            entities=[inspection.Pick(str(_entity(w).pk))],
             linked=False,
             reason="Inspector request",
         )
@@ -1398,7 +1398,7 @@ def stored(suffix: str = "", body: Any = None) -> Build:
 
 def storage_moves(w: World) -> tuple[Any, ...]:
     box, tube = _box(w), _tube(w)
-    items = [{"record": str(tube.pk), "to": str(box.pk), "position": "A1"}]
+    items = [{"entity": str(tube.pk), "to": str(box.pk), "position": "A1"}]
     return "/storage/moves", {"moves": items, "reason": "Put away"}
 
 
@@ -1409,22 +1409,22 @@ def storage_scan_preview(w: World) -> tuple[Any, ...]:
 
 def storage_check_out(w: World) -> tuple[Any, ...]:
     tube = _tube(w, into=_box(w))
-    return "/storage/check-out", {"records": [str(tube.pk)], "reason": "Thawing"}
+    return "/storage/check-out", {"entities": [str(tube.pk)], "reason": "Thawing"}
 
 
 def storage_check_in(w: World) -> tuple[Any, ...]:
     tube = _tube(w, into=_box(w), out=True)
-    return "/storage/check-in", {"check_ins": [{"record": str(tube.pk)}], "reason": "Done"}
+    return "/storage/check-in", {"check_ins": [{"entity": str(tube.pk)}], "reason": "Done"}
 
 
 def storage_hand_over(w: World) -> tuple[Any, ...]:
     tube = _tube(w, into=_box(w), out=True)
-    body = {"record": str(tube.pk), "to": str(w.users["admin"].pk), "reason": "Bench 4"}
+    body = {"entity": str(tube.pk), "to": str(w.users["admin"].pk), "reason": "Bench 4"}
     return "/storage/hand-over", body
 
 
 def storage_labels(w: World) -> tuple[Any, ...]:
-    return "/storage/labels", {"records": [str(_tube(w).pk)], "size": "cryo", "format": "zpl"}
+    return "/storage/labels", {"entities": [str(_tube(w).pk)], "size": "cryo", "format": "zpl"}
 
 
 def stock_lots(w: World) -> tuple[str, None]:
@@ -1962,8 +1962,8 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ("GET", "/projects/{project_id}/overview", project("/overview"), visible(200, org_admin=403)),
     (
         "GET",
-        "/projects/{project_id}/records-page",
-        project("/records-page"),
+        "/projects/{project_id}/entities-page",
+        project("/entities-page"),
         visible(200, org_admin=403),
     ),
     ("GET", "/projects/{project_id}/costs", project("/costs"), visible(200)),
@@ -2879,7 +2879,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ),
     ("GET", "/files/{file_id}", file(), readers(200)),
     ("GET", "/files/{file_id}/samples", file("/samples"), readers(200)),
-    ("GET", "/files/{file_id}/records", file("/records"), readers(200)),
+    ("GET", "/files/{file_id}/entities", file("/entities"), readers(200)),
     ("GET", "/files/{file_id}/runs", file("/runs"), readers(200)),
     ("GET", "/files/{file_id}/actions", file_actions, visible(200, org_admin=403)),
     ("GET", "/files/{file_id}/content", file("/content"), readers(302)),
@@ -3360,8 +3360,8 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ),
     (
         "POST",
-        "/entries/{ref}/records",
-        entry("/records", body=lambda w, e: {"project": str(w.project.pk)}),
+        "/entries/{ref}/entities",
+        entry("/entities", body=lambda w, e: {"project": str(w.project.pk)}),
         # The project has its record already: it's returned as it is.
         readers_of_entries(403, **dict.fromkeys(ENTITY_EDITORS, 200)),
     ),
@@ -3550,7 +3550,7 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ),
     # Project notebook drafts and edit snapshots are private to the owning project.
     ("GET", "/notebook-entries/{ref}/references", notebook("/references"), readers(200)),
-    ("GET", "/notebook-references/{record_id}/mentioned-in", notebook_mentions, readers(200)),
+    ("GET", "/notebook-references/{entity_id}/mentioned-in", notebook_mentions, readers(200)),
     ("GET", "/notebook-entries/{ref}/used-by", notebook("/used-by"), readers(200)),
     ("GET", "/notebook-entries/{ref}/amendments", notebook("/amendments"), readers(200)),
     (
@@ -3586,8 +3586,8 @@ CASES: list[tuple[str, str, Build, dict[str, int]]] = [
     ),
     (
         "GET",
-        "/notebook-entries/{ref}/file-blocks/{block_id}/records",
-        notebook_file("records"),
+        "/notebook-entries/{ref}/file-blocks/{block_id}/entities",
+        notebook_file("entities"),
         readers(200),
     ),
     (
@@ -3777,7 +3777,7 @@ def comment_thread(suffix: str = "", body: Any = None) -> Build:
         thread = open_thread(
             record.revisions.get(number=record.revision),
             w.users["editor"],
-            anchor=CommentAnchor.RECORD,
+            anchor=CommentAnchor.ENTITY,
             block_id=None,
             row_id=None,
             body="Review question",
@@ -3799,7 +3799,7 @@ def comment_notification_reply(w: World) -> tuple[str, Any]:
     thread = open_thread(
         record.revisions.get(number=record.revision),
         w.users["editor"],
-        anchor=CommentAnchor.RECORD,
+        anchor=CommentAnchor.ENTITY,
         block_id=None,
         row_id=None,
         body="Mention for review",
@@ -4139,6 +4139,6 @@ def test_programs_can_identify_the_grant_for_each_operation() -> None:
         "/api/v1/entities/{ref}/overview",
         "/api/v1/projects/{project_id}/page",
         "/api/v1/projects/{project_id}/overview",
-        "/api/v1/projects/{project_id}/records-page",
+        "/api/v1/projects/{project_id}/entities-page",
         "/api/v1/runs/{ref}/page",
     }

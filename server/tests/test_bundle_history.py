@@ -64,7 +64,7 @@ def discussed(world: World, prep: Entity) -> tuple[CommentThread, CommentMessage
     author = world.users["editor"]
     pin = Revision.objects.get(entity=prep, number=1)
     thread = comments.open_thread(
-        pin, maria, anchor=CommentAnchor.RECORD, block_id=None, row_id=None, body=QUESTION
+        pin, maria, anchor=CommentAnchor.ENTITY, block_id=None, row_id=None, body=QUESTION
     )
     answer = comments.reply(thread, author, ANSWER)
     comments.mention(answer, author, [maria.pk])
@@ -124,7 +124,7 @@ def asked(world: World) -> list[Any]:
     prep = plasmid(world)
     pin = Revision.objects.get(entity=prep, number=1)
     thread = comments.open_thread(
-        pin, reviewer(), anchor=CommentAnchor.RECORD, block_id=None, row_id=None, body=QUESTION
+        pin, reviewer(), anchor=CommentAnchor.ENTITY, block_id=None, row_id=None, body=QUESTION
     )
     return [prep, thread, comments.reply(thread, world.users["editor"], ANSWER)]
 
@@ -322,7 +322,7 @@ def test_a_whole_project_carries_every_event_recorded_in_it(world: World, tmp_pa
     prep = plasmid(world)
     pin = Revision.objects.get(entity=prep, number=1)
     thread = comments.open_thread(
-        pin, admin, anchor=CommentAnchor.RECORD, block_id=None, row_id=None, body=QUESTION
+        pin, admin, anchor=CommentAnchor.ENTITY, block_id=None, row_id=None, body=QUESTION
     )
     with audit.using(audit.Context(via="web", client_ip="203.0.113.7")):
         changed = audit.record(

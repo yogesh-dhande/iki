@@ -13,7 +13,7 @@ import { everyPage, iki } from "./api";
 import { ENTITIES } from "./entities";
 
 export type FolderItem = Schemas["FolderItem"];
-export type FolderRecord = Schemas["FolderRecord"];
+export type FolderEntity = Schemas["FolderEntity"];
 export type FolderCrumb = Schemas["FolderCrumb"];
 export type FolderFound = Schemas["FolderFound"];
 export type FolderMembership = Schemas["FolderMembership"];
@@ -177,9 +177,9 @@ export async function changePlacements(
   return unwrap(
     await iki.POST("/api/v1/projects/{project_id}/folder-placements", {
       params: { path: { project_id: projectId } },
-      body: { records: [...records], from_folder: from, to_folder: to, only },
+      body: { entities: [...records], from_folder: from, to_folder: to, only },
     }),
-  ).records;
+  ).entities;
 }
 
 /** Folders into another, or to the top level (`parent` null), all together or none. */

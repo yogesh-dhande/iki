@@ -153,7 +153,7 @@ def _template(world: World) -> tuple[uuid.UUID, list[uuid.UUID]]:
     checkpoint(editor, url, response(save(editor, url, draft, blocks)))
     rows = NotebookCaptureRow.objects.filter(capture__entity_id=entry["id"])
     order = {row["id"]: i for i, row in enumerate(table["rows"])}
-    results = [r.record_id for r in sorted(rows, key=lambda r: order[str(r.row_id)])]
+    results = [r.entity_id for r in sorted(rows, key=lambda r: order[str(r.row_id)])]
     return uuid.UUID(entry["id"]), results
 
 
@@ -227,7 +227,7 @@ def fill(
     entry_own = {"id": ENTRY, "entity_id": ENTRY, "hrid": "'NBX-' || lpad(n::text, 7, '0')"}
     capture = "md5(t.capture_id::text || '/' || n)::uuid"
     record = (
-        "CASE t.record_id "
+        "CASE t.result_id "
         + " ".join(
             f"WHEN '{result}'::uuid THEN {result_expr(r)}" for r, result in enumerate(results)
         )

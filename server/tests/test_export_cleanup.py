@@ -23,7 +23,7 @@ from real_server import server_env
 from iki_server.bundles import exports
 from iki_server.bundles.models import BundleExport
 from iki_server.entities import record_exports
-from iki_server.entities.models import RecordExport
+from iki_server.entities.models import EntityExport
 from iki_server.files import gcs, storage
 from iki_server.files.cleanup import Cleanup
 from iki_server.org import holds
@@ -47,7 +47,7 @@ def kind(request: pytest.FixtureRequest) -> str:
 
 def ready(
     world: World, kind: str, *, reverse: bool = False
-) -> tuple[BundleExport | RecordExport, str]:
+) -> tuple[BundleExport | EntityExport, str]:
     by = world.users["admin"]
     past = timezone.now() - timedelta(minutes=1)
     if kind == "bundle":
@@ -66,13 +66,13 @@ def ready(
         storage.put_empty(key)
         return bundle, key
     projects = [world.archived.pk, world.project.pk]
-    records = RecordExport.objects.create(
+    records = EntityExport.objects.create(
         requested_by=by,
         via="web",
         format="csv",
         name="Records.csv",
         selection="All",
-        records=[],
+        entities=[],
         projects=projects[::-1] if reverse else projects,
         state="ready",
         sha256="a" * 64,

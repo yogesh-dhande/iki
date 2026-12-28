@@ -31,7 +31,7 @@ from test_problems import answers_as_documented
 
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import access, exports, plugin_writers, record_exports, services
-from iki_server.entities.models import ProjectLink, RecordExport
+from iki_server.entities.models import EntityExport, ProjectLink
 from iki_server.org import holds
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
@@ -240,7 +240,7 @@ def test_records_of_types_that_dont_share_a_format_are_refused(world: World) -> 
     response = ask(api_as(world), {"format": "fasta", "entities": [alpha.hrid, linear.hrid]})
     assert response.status_code == 422, response.content
     assert "Proteins" in response.json()["errors"][0]["detail"]
-    assert not RecordExport.objects.exists()
+    assert not EntityExport.objects.exists()
 
 
 # --- A table's search, as GenBank -----------------------------------------------------------------
@@ -314,7 +314,7 @@ def test_a_search_sorted_by_several_fields_is_exported_in_the_tables_order(
     asked = AuditEvent.objects.get(action="entities.export_requested")
     assert [r["hrid"] for r in asked.data["records"]] == shown
     assert asked.data["search"]["then"] == [{"field": "name", "descending": True}]
-    made = RecordExport.objects.get(pk=response.json()["id"])
+    made = EntityExport.objects.get(pk=response.json()["id"])
     assert made.search is not None and made.search["then"] == asked.data["search"]["then"]
 
 
@@ -428,7 +428,7 @@ def test_a_person_and_a_project_have_a_few_exports_waiting_at_once(
     assert said["detail"].startswith("You have 3 exports waiting to be written.")
     assert refused["Retry-After"] == "60"
     answers_as_documented(refused, "post", "/entity-exports")
-    assert RecordExport.objects.filter(requested_by=world.users["viewer"]).count() == 3
+    assert EntityExport.objects.filter(requested_by=world.users["viewer"]).count() == 3
     # Someone else's are their own; but the project's records are in four at most.
     editor = api_as(world, "editor")
     assert ask(editor, body).status_code == 202
@@ -438,7 +438,7 @@ def test_a_person_and_a_project_have_a_few_exports_waiting_at_once(
     assert run_tasks() == 4
     assert ask(viewer, body).status_code == 202
     # One its task gave up on long ago doesn't count.
-    RecordExport.objects.filter(state="queued").update(
+    EntityExport.objects.filter(state="queued").update(
         created_at=timezone.now() - timedelta(days=2)
     )
     for different in others:
@@ -491,7 +491,7 @@ def test_a_file_is_kept_a_week_unless_a_project_is_held(world: World) -> None:
     api = api_as(world)
     kept = ask(api, {"format": "protein-fasta", "entities": [alpha.hrid]}).json()
     expired = ask(api, {"format": "protein-fasta", "entities": [alpha.hrid]}).json()
-    RecordExport.objects.filter(pk__in=[kept["id"], expired["id"]]).update(
+    EntityExport.objects.filter(pk__in=[kept["id"], expired["id"]]).update(
         expires_at=timezone.now() - timedelta(minutes=1)
     )
     hold = holds.place(world.users["org_admin"], world.project, "Smith v. Example Bio")
@@ -515,7 +515,7 @@ def test_an_inline_export_whose_write_was_interrupted_is_failed_by_maintenance(
     alpha = protein(world, HBA)
     api = api_as(world)
 
-    def killed(made: RecordExport, **_: Any) -> str:
+    def killed(made: EntityExport, **_: Any) -> str:
         made.state = "writing"
         made.save(update_fields=["state"])
         raise SystemExit  # the web process stops partway
@@ -524,7 +524,7 @@ def test_an_inline_export_whose_write_was_interrupted_is_failed_by_maintenance(
         patched.setattr(record_exports, "_write", killed)
         with pytest.raises(SystemExit):
             record_exports.start(world.users["viewer"], "protein-fasta", entities=[alpha.hrid])
-    stuck = RecordExport.objects.get()
+    stuck = EntityExport.objects.get()
     assert (stuck.state, stuck.background) == ("writing", False)
     monkeypatch.setattr(record_exports, "INLINE", 0)
     queued = ask(api, {"format": "protein-fasta", "entities": [alpha.hrid]}).json()
@@ -532,7 +532,7 @@ def test_an_inline_export_whose_write_was_interrupted_is_failed_by_maintenance(
     call_command("maintain", stdout=io.StringIO())
     # Not yet: it may still be being written.
     assert api.get(f"/entity-exports/{stuck.pk}").json()["state"] == "writing"
-    RecordExport.objects.update(
+    EntityExport.objects.update(
         created_at=timezone.now()
         - timedelta(seconds=plugin_writers.inline_deadline())
         - record_exports.INTERRUPTED_AFTER
@@ -645,7 +645,7 @@ def test_a_file_whose_references_its_requester_cant_read_now_isnt_downloaded(
     api = api_as(world)
     made = ask(api, {"format": "sdf", "entities": [aspirin.hrid], "fields": ["supplier"]}).json()
     # What it read, the record it refers to among them: as its entry, which a ref names.
-    read = {str(r) for r in RecordExport.objects.get(pk=made["id"]).references or []}
+    read = {str(r) for r in EntityExport.objects.get(pk=made["id"]).references or []}
     assert {str(supplier.pk), str(supplier.entry_id)} & read
     # As if the record it names had moved out of the requester's reach.
     with patch.object(access, "all_references_readable", return_value=False):
@@ -703,7 +703,7 @@ def test_a_token_given_some_projects_exports_only_what_they_hold(
     assert response.status_code == (202 if background else 201), response.content
     if background:
         assert run_tasks() == 1
-    made = RecordExport.objects.get(pk=response.json()["id"])
+    made = EntityExport.objects.get(pk=response.json()["id"])
     assert made.state == "ready", made.error
     read = {str(r) for r in made.references or []}
     assert not {str(supplier.pk), str(supplier.entry_id)} & read

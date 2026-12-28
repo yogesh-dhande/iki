@@ -468,7 +468,7 @@ export function ResultTableView({
         <tbody>
           {table.rows.length ? (
             table.rows.map((row) => {
-              const record = made.get(row.id)?.record;
+              const record = made.get(row.id)?.entity;
               return (
                 <tr key={row.id}>
                   {table.columns.map((column, index) => (
@@ -815,7 +815,7 @@ export function ResultTableInput({
           </thead>
           <tbody>
             {table.rows.map((row, r) => {
-              const record = made.get(row.id)?.record;
+              const record = made.get(row.id)?.entity;
               const done = locked.has(row.id);
               const found = problems.get(row.id);
               const number = r + 1;

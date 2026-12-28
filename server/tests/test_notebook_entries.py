@@ -623,7 +623,7 @@ def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) 
     assert body[2]["steps"] == [{"text": "Weigh", "checked": False}]
     ids = {b["block_id"] for b in entry["values"]["body"] + updated["values"]["body"]}
     assert not ids.intersection(b["block_id"] for b in body)
-    assert duplicate["values"]["started_from"] == [{"record_id": entry["id"], "record_revision": 1}]
+    assert duplicate["values"]["started_from"] == [{"entity_id": entry["id"], "entity_revision": 1}]
     assert duplicate["values"]["review"] == "recorded"
     assert duplicate["pinned"][0]["revision"] == 1
     assert response(editor.get(f"/entities/{duplicate['id']}/signatures"))["signatures"] == []
@@ -786,12 +786,12 @@ def test_regulated_qc_pins_new_evidence_after_a_return(world: World) -> None:
         title="Inspection",
         protocol_id="SOP-7",
         protocol_revision="2",
-        body=[{"kind": "record", "record_id": result["id"]}],
+        body=[{"kind": "entity", "entity_id": result["id"]}],
     )
     url = draft_path(entry)
     original = checkpoint(author, url, response(author.get(url + "/draft")), "submit")
     submitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
-    assert submitted is not None and original["body"][0]["record_revision"] == 1
+    assert submitted is not None and original["body"][0]["entity_revision"] == 1
     signed(
         world, "admin", entry["id"], "recorded", field="review", reason="Use the revised readings"
     )
@@ -812,7 +812,7 @@ def test_regulated_qc_pins_new_evidence_after_a_return(world: World) -> None:
             headers=seen(returned["revision"]),
         )
     )
-    assert current["body"][0]["record_revision"] == 2
+    assert current["body"][0]["entity_revision"] == 2
     again = signed(world, "editor", entry["id"], "submitted", field="review").signature
     assert again is not None
     assert json.loads(submitted.content)["values"]["body"][0]["record_revision"] == 1
@@ -836,7 +836,7 @@ def test_a_returned_entry_with_a_pinned_record_block_saves_each_correction(
         title="PKA activity, plate 3",
         protocol_id="SOP-KIN-004",
         protocol_revision="3",
-        body=[prose("Read at 30 min."), {"kind": "record", "record_id": plate["id"]}],
+        body=[prose("Read at 30 min."), {"kind": "entity", "entity_id": plate["id"]}],
     )
     url = draft_path(entry)
     submitted = checkpoint(author, url, response(author.get(url + "/draft")), "submit")
@@ -852,19 +852,19 @@ def test_a_returned_entry_with_a_pinned_record_block_saves_each_correction(
     )
     returned = response(author.get(url + "/draft"))
     held = returned["body"][1]
-    assert (held["record_revision"], returned["needs_signing_checkpoint"]) == (1, True)
+    assert (held["entity_revision"], returned["needs_signing_checkpoint"]) == (1, True)
 
     why = "Added the ATP concentration"
     first = response(
         save(author, url, returned, [prose("Read at 30 min. ATP 100 µM."), held], reason=why)
     )
-    assert first["body"][1]["record_revision"] is None
+    assert first["body"][1]["entity_revision"] is None
     # The editor's copy still says revision 1, as this browser read it after the return.
     second = response(
         save(author, url, first, [prose("Read at 30 min. ATP 100 µM, fresh."), held], reason=why)
     )
     assert second["edit"] == first["edit"] + 1
-    assert second["body"][1]["record_revision"] is None
+    assert second["body"][1]["entity_revision"] is None
     with pytest.raises(Refused, match="Save a notebook checkpoint"):
         begin(world, "editor", entry["id"], "submitted", field="review")
 
@@ -875,7 +875,7 @@ def test_a_returned_entry_with_a_pinned_record_block_saves_each_correction(
             headers=seen(second["revision"]),
         )
     )
-    assert again["body"][1]["record_revision"] == 1
+    assert again["body"][1]["entity_revision"] == 1
     assert again["needs_signing_checkpoint"] is False
     resubmitted = signed(world, "editor", entry["id"], "submitted", field="review").signature
     assert resubmitted is not None

@@ -448,9 +448,9 @@ def test_entry_copy_runs_the_current_protocol_and_generic_actions_cannot_forge_a
         ),
         201,
     )
-    assert copied["values"]["started_from"][0]["record_id"] == entry["id"]
+    assert copied["values"]["started_from"][0]["entity_id"] == entry["id"]
     pin = copied["protocol_start"]
-    assert pin["record_id"] == newer and pin["selection"] == "current_effective"
+    assert pin["entity_id"] == newer and pin["selection"] == "current_effective"
     assert copied["values"]["protocol_version"] == [pin]
     run = response(api(world).get(run_url(copied)))
     assert run["protocol"]["id"] == newer

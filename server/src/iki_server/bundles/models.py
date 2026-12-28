@@ -98,7 +98,7 @@ class InspectionBatch(models.Model):
     export = models.ForeignKey(
         BundleExport, on_delete=models.CASCADE, related_name="+", db_index=False
     )
-    record_id = models.UUIDField()
+    entity_id = models.UUIDField()
     kind = models.CharField(max_length=12)
     ids = ArrayField(models.UUIDField(), size=EVIDENCE_BATCH)
 
@@ -106,7 +106,7 @@ class InspectionBatch(models.Model):
         db_table = "iki_inspection_batch"
         db_table_comment = "Frozen inspection evidence until the export is written."
         indexes: ClassVar[list[models.Index]] = [
-            models.Index(fields=["export", "record_id", "kind"], name="iki_inspection_evidence"),
+            models.Index(fields=["export", "entity_id", "kind"], name="iki_inspection_evidence"),
         ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(
@@ -599,7 +599,7 @@ class WaitingRow(models.Model):
     #: is where the bundle is from) and the records it waits for, by HRID.
     label = models.TextField()
     project = models.JSONField(null=True, blank=True)
-    records = models.JSONField(default=list, blank=True)
+    entity_hrids = models.JSONField(default=list, blank=True)
     #: The line (or the part of it) the member writes, as the bundle carried it, and the rest
     #: of the plan's decision for it.
     line = models.JSONField()

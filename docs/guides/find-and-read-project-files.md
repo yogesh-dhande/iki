@@ -28,7 +28,7 @@ and grant `read` for the project. [Connect an MCP client](../../server/README.md
 3. If the question needs the CSV's measurements, check `file.scan`
    in the `get_file` result. A pending scan can be polled with `get_file`.
    A quarantined file needs review by a Quarantine Admin. When
-   `file.scan.usable` is true, call `get_file_download_link` with the same ID.
+   `file.scan.usable` is true, call `get_file_content_url` with the same ID.
    Fetch the returned
    `url` without an Authorization header and verify the bytes against
    `sha256` before parsing the CSV. Request a fresh link if it expires.

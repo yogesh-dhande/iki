@@ -16,7 +16,7 @@ import { changePlacements, pathText, type FolderMembership } from "../folders";
 import { ProblemAlert, RadioField, useMessages } from "../ui";
 import { FolderIcon, FolderPicker } from "./folder-dialogs";
 
-type RecordFiling = Schemas["RecordFilingOut"];
+type RecordFiling = Schemas["EntityFilingOut"];
 
 /** The folders it's in, under its title: each a link, and removable by its Editors. */
 export function RecordFolders({ entity, filing }: { entity: Entity; filing: RecordFiling }) {

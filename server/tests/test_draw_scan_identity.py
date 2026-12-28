@@ -55,7 +55,7 @@ def test_a_shared_vendor_label_cannot_debit_the_selected_tube() -> None:
 
     label = api.post(
         "/storage/labels",
-        {"records": [first["id"]], "size": "cryo", "format": "print", "preview": True},
+        {"entities": [first["id"]], "size": "cryo", "format": "print", "preview": True},
     )
     assert label.status_code == 200, label.content
     printed = label.json()["labels"][0]["code"]

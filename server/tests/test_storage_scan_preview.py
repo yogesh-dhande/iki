@@ -129,7 +129,7 @@ def test_confirmation_checks_the_target_against_all_source_occupants(world: Worl
     target = tube(api, world.project, "MY-LABEL")
     other = tube(api, world.project, target["hrid"])
     moved(api, (target, cryo, "A1"), (other, cryo, "A2"))
-    body = {"scope": "confirmation", "record": target["id"]}
+    body = {"scope": "confirmation", "entity": target["id"]}
     result = preview(api, **body, code=target["hrid"])
     assert result["status"] == "ambiguous"
     assert {c["id"] for c in result["candidates"]} == {target["id"], other["id"]}
@@ -150,11 +150,11 @@ def test_confirmation_checks_the_target_against_all_source_occupants(world: Worl
     moved(api, (other, other_box, "A1"))
     assert preview(api, **body, code=target["hrid"])["status"] == "one"
     assert (
-        preview(api, **body, code=target["hrid"], records=[target["id"], other["id"]])["status"]
+        preview(api, **body, code=target["hrid"], entities=[target["id"], other["id"]])["status"]
         == "ambiguous"
     )
     problem(
-        api.post(PREVIEW, {**body, "code": "MY-LABEL", "records": [other["id"]]}),
+        api.post(PREVIEW, {**body, "code": "MY-LABEL", "entities": [other["id"]]}),
         422,
         "validation_failed",
     )
@@ -176,7 +176,7 @@ def test_one_scan_identifies_a_record_in_the_selection_and_checks_its_sources(wo
     second = tube(api, world.project, "SECOND")
     # A third tube in the other source box carries the first tube's printed HRID as vendor text.
     peer = tube(api, world.project, first["hrid"])
-    selection = {"scope": "confirmation", "records": [first["id"], second["hrid"]]}
+    selection = {"scope": "confirmation", "entities": [first["id"], second["hrid"]]}
     unplaced = preview(api, **selection, code=first["hrid"])
     assert unplaced["status"] == "ambiguous"
     assert {c["id"] for c in unplaced["candidates"]} == {first["id"], peer["id"]}
@@ -190,7 +190,7 @@ def test_one_scan_identifies_a_record_in_the_selection_and_checks_its_sources(wo
     assert ambiguous["status"] == "ambiguous"
     assert {c["id"] for c in ambiguous["candidates"]} == {first["id"], peer["id"]}
     assert (
-        preview(api, scope="confirmation", records=[first["id"], peer["id"]], code=first["hrid"])
+        preview(api, scope="confirmation", entities=[first["id"], peer["id"]], code=first["hrid"])
         == ambiguous
     )
     problem(
@@ -207,7 +207,7 @@ def test_one_scan_identifies_a_record_in_the_selection_and_checks_its_sources(wo
     assert "candidates" not in outside
     assert [model.objects.count() for model in (AuditEvent, Event, ObservationEvent)] == before
 
-    checked_out = api.post("/storage/check-out", {"records": [second["id"]]})
+    checked_out = api.post("/storage/check-out", {"entities": [second["id"]]})
     assert checked_out.status_code == 200, checked_out.content
     back = preview(api, **selection, code="SECOND")
     assert back["status"] == "one" and back["candidates"][0]["id"] == second["id"]
@@ -224,15 +224,15 @@ def test_batch_confirmation_returns_one_neutral_refusal_for_concealed_evidence(
     hidden = tube(Api(other.browser("editor")), other.project, "PRIVATE")
     moved(api, (target, source, "A1"))
     Place.objects.create(entity_id=hidden["id"], container_id=source["id"], row=1, column=2)
-    selection = {"scope": "confirmation", "records": [target["id"]]}
+    selection = {"scope": "confirmation", "entities": [target["id"]]}
     for data in (
         {"code": "VISIBLE"},
         {"code": "PRIVATE"},
         {"code": "NO-LABEL"},
         {"code": hidden["hrid"], "mode": "iki_id"},
         {"code": "TUB-999999999", "mode": "iki_id"},
-        {"code": "VISIBLE", "records": [target["id"], hidden["id"]]},
-        {"code": "VISIBLE", "records": [target["id"], str(uuid4())]},
+        {"code": "VISIBLE", "entities": [target["id"], hidden["id"]]},
+        {"code": "VISIBLE", "entities": [target["id"], str(uuid4())]},
     ):
         error = problem(api.post(PREVIEW, {**selection, **data}), 409, "scan_unavailable")
         assert "candidates" not in error
@@ -253,16 +253,18 @@ def test_a_rack_selection_resolves_in_one_request_without_per_record_queries(wor
     ids = [record["id"] for record in records]
     query = {"scope": "confirmation", "code": "RACK-95"}
     with CaptureQueriesContext(connection) as single:
-        expected = preview(api, **query, records=ids[-1:])
+        expected = preview(api, **query, entities=ids[-1:])
     with CaptureQueriesContext(connection) as rack:
-        result = preview(api, **query, records=ids)
+        result = preview(api, **query, entities=ids)
     assert result == expected
     assert result["status"] == "one" and result["candidates"][0]["id"] == ids[-1]
     assert result["candidates"][0]["position"] == "H12"
     assert len(rack) <= len(single) + 2
-    assert preview(api, **query, records=[ids[-1]] * 500) == expected
+    assert preview(api, **query, entities=[ids[-1]] * 500) == expected
     for size in (0, 501):
-        problem(api.post(PREVIEW, {**query, "records": [ids[-1]] * size}), 422, "validation_failed")
+        problem(
+            api.post(PREVIEW, {**query, "entities": [ids[-1]] * size}), 422, "validation_failed"
+        )
 
 
 def test_confirming_a_readable_tube_kept_in_a_private_box_needs_independent_evidence(
@@ -272,7 +274,7 @@ def test_confirming_a_readable_tube_kept_in_a_private_box_needs_independent_evid
     request, (record,) = sent_with_tubes(lab, 1)
     receive(lab, request, put={record["id"]: (cryo, "A1")})
     reader = lab.api("editor")
-    body = {"scope": "confirmation", "record": record["id"]}
+    body = {"scope": "confirmation", "entity": record["id"]}
     for code in ("RC000", "OTHER-LABEL"):
         failure = reader.post(PREVIEW, {**body, "code": code})
         problem(failure, 409, "scan_unavailable")

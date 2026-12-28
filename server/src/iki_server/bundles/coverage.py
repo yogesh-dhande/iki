@@ -43,7 +43,7 @@ ROOTS = (
     "iki_runs.ActionRun",
     "iki_org.Project",
     # Its projects are UUIDs in an array, so follow its children explicitly.
-    "iki_entities.RecordExport",
+    "iki_entities.EntityExport",
 )
 
 CARRIED: dict[str, str] = {
@@ -164,7 +164,7 @@ DEPLOYMENT: dict[str, str] = {
     "iki_org.LabRoleGrant": "with its membership",
     "iki_org.LegalHold": "the target's admins place their own holds",
     "iki_notifications.Notification": "what was said to someone here",
-    "iki_notifications.NotificationRecord": "with its notification",
+    "iki_notifications.NotificationEntity": "with its notification",
     "iki_notifications.NotificationSetting": "a person's settings here",
     "iki_notifications.Watch": "a person's watches here",
     "iki_webhooks.Webhook": "where this deployment sends events",

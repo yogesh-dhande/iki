@@ -508,7 +508,7 @@ def save(
                 ]
             )
         audit.record(
-            "records.sheet_saved",
+            "entities.sheet_saved",
             actor=user,
             project=project,
             data={

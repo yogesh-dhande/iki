@@ -598,7 +598,7 @@ async def test_comment_stream_checks_target_access_before_each_invalidation(worl
         await sync_to_async(comments.open_thread)(
             pin,
             world.users["editor"],
-            anchor=CommentAnchor.RECORD,
+            anchor=CommentAnchor.ENTITY,
             block_id=None,
             row_id=None,
             body="Private body",
@@ -610,7 +610,7 @@ async def test_comment_stream_checks_target_access_before_each_invalidation(worl
         await sync_to_async(comments.open_thread)(
             pin,
             world.users["editor"],
-            anchor=CommentAnchor.RECORD,
+            anchor=CommentAnchor.ENTITY,
             block_id=None,
             row_id=None,
             body="Another private body",

@@ -9,14 +9,14 @@ from django.db.models import QuerySet, Value
 from iki_server.audit import activity
 from iki_server.audit.models import ACTIVITY_BATCH, ActivityBatch, AuditEvent
 from iki_server.core.snapshots import snapshot
-from iki_server.entities.models import RecordExport, Revision
+from iki_server.entities.models import EntityExport, Revision
 
 
 class MissingRowError(Exception):
     """An attempt must reselect the log if even one selected row is missing."""
 
 
-def pin(made: RecordExport, events: QuerySet[AuditEvent], changes: QuerySet[Revision]) -> int:
+def pin(made: EntityExport, events: QuerySet[AuditEvent], changes: QuerySet[Revision]) -> int:
     """Number both sources together in the page's order, newest first, within PostgreSQL."""
     selected = (
         events.order_by()
@@ -45,7 +45,7 @@ def pin(made: RecordExport, events: QuerySet[AuditEvent], changes: QuerySet[Revi
         return int(cursor.rowcount)
 
 
-def read(made: RecordExport, pages: int) -> Iterator[AuditEvent]:
+def read(made: EntityExport, pages: int) -> Iterator[AuditEvent]:
     """Read details and current labels for one page, closing its cursors before yielding."""
     for position in range(pages):
         with snapshot():

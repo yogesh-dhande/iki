@@ -49,7 +49,7 @@ class Verified:
     """One signature, and each check made of it."""
 
     id: str
-    record: str
+    entity: str
     hrid: str
     manifestation: str
     status: str
@@ -62,7 +62,7 @@ class Verified:
     def stored(self) -> dict[str, Any]:
         return {
             "id": self.id,
-            "record": self.record,
+            "entity": self.entity,
             "hrid": self.hrid,
             "manifestation": self.manifestation,
             "status": self.status,
@@ -73,7 +73,7 @@ class Verified:
     def read(cls, row: Mapping[str, Any]) -> Verified:
         return cls(
             id=row["id"],
-            record=row["record"],
+            entity=row["entity"],
             hrid=row["hrid"],
             manifestation=row["manifestation"],
             status=row["status"],
@@ -271,7 +271,7 @@ def _one(
     checks.append(proof.check_content(document, line["content"]))
     status = "pending"
     if record is None:
-        checks.append(proof.Check("record", False, "The bundle doesn't hold its record."))
+        checks.append(proof.Check("entity", False, "The bundle doesn't hold its record."))
     else:
         checks.append(_history_check(line, record, files, trusted, entries or {}))
         carried = _carried(line, record, document, trusted)
@@ -283,7 +283,7 @@ def _one(
     hrid = str(signed_record.get("hrid", ""))
     return Verified(
         id=line["id"],
-        record=line["record"],
+        entity=line["record"],
         hrid=record.get("hrid", hrid) if record else hrid,
         manifestation=proof.manifestation(document),
         status=status,
@@ -327,7 +327,7 @@ def _history_check(
         signed = proof.migrated(_parsed(line["content"]), since)
     except proof.Unexplained as unexplained:
         return proof.Check(
-            "record",
+            "entity",
             False,
             f"The bundle's history of revision {revision} can't be said to be what was "
             f"signed: {unexplained}",
@@ -354,7 +354,7 @@ def _history_check(
     wrong_files = sorted(k for k, sha in signed_files.items() if k in named and files.get(k) != sha)
     if changed or wrong_files:
         return proof.Check(
-            "record",
+            "entity",
             False,
             f"The bundle's history of revision {revision} isn't what was signed: "
             + ", ".join([f"`{c}`" for c in changed] + [f"file {f}" for f in wrong_files])
@@ -368,7 +368,7 @@ def _history_check(
             said[:-1] + f"; its entry's values signed are its revision {line['entry_revision']}'s, "
             "as its history came with the bundle."
         )
-    return proof.Check("record", True, said)
+    return proof.Check("entity", True, said)
 
 
 def _entry_signed(

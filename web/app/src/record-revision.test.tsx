@@ -202,7 +202,7 @@ function onEntry(): void {
     refs: {},
     files: {},
     superseded: null,
-    records: [],
+    entities: [],
     holders: null,
     add_to: [],
     can: { curate: false },

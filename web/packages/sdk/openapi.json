@@ -602,6 +602,54 @@
         "title": "AlignmentViewerOut",
         "type": "object"
       },
+      "AliquotsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "How many aliquots.",
+            "maximum": 200,
+            "minimum": 1,
+            "title": "Count",
+            "type": "integer"
+          },
+          "each": {
+            "$ref": "#/components/schemas/AmountIn",
+            "description": "How much each holds."
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The aliquots' own values: one object for all, or a list, one each. An aliquot of its own type has the record's values, but not its unique ones or states.",
+            "title": "Values"
+          }
+        },
+        "required": [
+          "count",
+          "each"
+        ],
+        "title": "AliquotsIn",
+        "type": "object"
+      },
       "AliquotsOut": {
         "properties": {
           "aliquots": {
@@ -3892,6 +3940,11 @@
       "CheckInItemIn": {
         "additionalProperties": false,
         "properties": {
+          "entity": {
+            "maxLength": 64,
+            "title": "Entity",
+            "type": "string"
+          },
           "position": {
             "anyOf": [
               {
@@ -3903,11 +3956,6 @@
               }
             ],
             "title": "Position"
-          },
-          "record": {
-            "maxLength": 64,
-            "title": "Record",
-            "type": "string"
           },
           "to": {
             "anyOf": [
@@ -3943,7 +3991,7 @@
           }
         },
         "required": [
-          "record"
+          "entity"
         ],
         "title": "CheckInItemIn",
         "type": "object"
@@ -3951,20 +3999,20 @@
       "CheckOutIn": {
         "additionalProperties": false,
         "properties": {
-          "reason": {
-            "default": "",
-            "maxLength": 2000,
-            "title": "Reason",
-            "type": "string"
-          },
-          "records": {
+          "entities": {
             "items": {
               "type": "string"
             },
             "maxItems": 1536,
             "minItems": 1,
-            "title": "Records",
+            "title": "Entities",
             "type": "array"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
           },
           "to": {
             "anyOf": [
@@ -3981,7 +4029,7 @@
           }
         },
         "required": [
-          "records"
+          "entities"
         ],
         "title": "CheckOutIn",
         "type": "object"
@@ -4314,14 +4362,7 @@
             "description": "What went wrong, for people.",
             "type": "string"
           },
-          "errors": {
-            "description": "What's wrong, and where: a body field or a parameter.",
-            "items": {
-              "$ref": "#/components/schemas/ProblemError"
-            },
-            "type": "array"
-          },
-          "records": {
+          "entities": {
             "items": {
               "properties": {
                 "entity": {
@@ -4357,6 +4398,13 @@
             },
             "type": "array"
           },
+          "errors": {
+            "description": "What's wrong, and where: a body field or a parameter.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
           "request_id": {
             "description": "The request's ID, which helps an administrator find it.",
             "type": "string"
@@ -4383,7 +4431,7 @@
           "status",
           "code",
           "detail",
-          "records"
+          "entities"
         ],
         "type": "object"
       },
@@ -4892,6 +4940,16 @@
             "title": "Created At",
             "type": "string"
           },
+          "entity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedEntityOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "entity_id": {
             "anyOf": [
               {
@@ -4903,16 +4961,6 @@
               }
             ],
             "title": "Entity Id"
-          },
-          "record": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LinkedRecordOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "run": {
             "anyOf": [
@@ -5080,6 +5128,17 @@
             "title": "Complete",
             "type": "boolean"
           },
+          "entity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedEntityOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record it would link to."
+          },
           "entity_id": {
             "anyOf": [
               {
@@ -5101,17 +5160,6 @@
             "format": "date-time",
             "title": "Modified At",
             "type": "string"
-          },
-          "record": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LinkedRecordOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The record it would link to."
           },
           "relative_path": {
             "title": "Relative Path",
@@ -6017,7 +6065,7 @@
       },
       "CommentAnchor": {
         "enum": [
-          "record",
+          "entity",
           "section",
           "observation"
         ],
@@ -6560,6 +6608,11 @@
             ],
             "title": "Deleted At"
           },
+          "entity": {
+            "format": "uuid",
+            "title": "Entity",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -6572,11 +6625,6 @@
             },
             "title": "Mentions",
             "type": "array"
-          },
-          "record": {
-            "format": "uuid",
-            "title": "Record",
-            "type": "string"
           },
           "revision": {
             "title": "Revision",
@@ -6610,7 +6658,7 @@
           "created_at",
           "deleted_at",
           "version",
-          "record",
+          "entity",
           "revision"
         ],
         "title": "CommentSearchOut",
@@ -6688,7 +6736,7 @@
                 "$ref": "#/components/schemas/CommentAnchor"
               }
             ],
-            "default": "record"
+            "default": "entity"
           },
           "block_id": {
             "anyOf": [
@@ -6787,6 +6835,11 @@
             "title": "Current Revision",
             "type": "integer"
           },
+          "entity": {
+            "format": "uuid",
+            "title": "Entity",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -6806,11 +6859,6 @@
                 "type": "null"
               }
             ]
-          },
-          "record": {
-            "format": "uuid",
-            "title": "Record",
-            "type": "string"
           },
           "resolved_at": {
             "anyOf": [
@@ -6867,7 +6915,7 @@
         },
         "required": [
           "id",
-          "record",
+          "entity",
           "revision",
           "anchor",
           "block_id",
@@ -9222,21 +9270,21 @@
       },
       "CustodyOut": {
         "properties": {
+          "entities": {
+            "items": {
+              "$ref": "#/components/schemas/StepOut"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
           "operation": {
             "format": "uuid",
             "title": "Operation",
             "type": "string"
-          },
-          "records": {
-            "items": {
-              "$ref": "#/components/schemas/StepOut"
-            },
-            "title": "Records",
-            "type": "array"
           }
         },
         "required": [
-          "records",
+          "entities",
           "operation"
         ],
         "title": "CustodyOut",
@@ -10366,6 +10414,91 @@
         "title": "EntityAppOut",
         "type": "object"
       },
+      "EntityBlock": {
+        "additionalProperties": false,
+        "properties": {
+          "block_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Returned by Iki. Preserve it for a kept block and omit it for a new one.",
+            "title": "Block Id"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "entity_revision": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by Iki.",
+            "title": "Entity Revision"
+          },
+          "entry_revision": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by Iki.",
+            "title": "Entry Revision"
+          },
+          "kind": {
+            "const": "entity",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_snapshot": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by Iki.",
+            "title": "Run Snapshot"
+          }
+        },
+        "required": [
+          "kind",
+          "entity_id"
+        ],
+        "title": "EntityBlock",
+        "type": "object"
+      },
       "EntityCan": {
         "properties": {
           "archive_reason_required": {
@@ -10488,6 +10621,249 @@
           "sign"
         ],
         "title": "EntityCan",
+        "type": "object"
+      },
+      "EntityExportIn": {
+        "additionalProperties": false,
+        "properties": {
+          "entities": {
+            "description": "The records, by UUID or HRID, in the file's order. Or give `search`.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "title": "Entities",
+            "type": "array"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An SDF's data: the fields it carries, in order. Every one all its records' types can carry, if left out.",
+            "title": "Fields"
+          },
+          "format": {
+            "description": "A format every record's type exports, as its `exports` list them, of which many records make one file (`many: file`), or a ZIP of one file each (`many: zip`).",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9._/-]*$",
+            "title": "Format",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an HRID naming a registry entry's record in several projects: this project's (ADR 0115).",
+            "title": "Project"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportSearchIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every record this search finds, in its order, up to 10,000: a table's whole result."
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "title": "EntityExportIn",
+        "type": "object"
+      },
+      "EntityExportOut": {
+        "properties": {
+          "count": {
+            "description": "How many records it holds.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "done": {
+            "description": "How many of them are written so far.",
+            "title": "Done",
+            "type": "integer"
+          },
+          "error": {
+            "description": "Why it failed, if it did.",
+            "title": "Error",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its file is deleted. Files of records in a project under a legal hold are kept until the hold is released.",
+            "title": "Expires At"
+          },
+          "fields": {
+            "description": "The fields an SDF carries as data.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "notes": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "What the file couldn't hold of each record, by HRID, as the file says it where the format has a place: GenBank's COMMENT, an SDF's IKI_NOTES. FASTA has none, so its notes are only here.",
+            "title": "Notes",
+            "type": "object"
+          },
+          "refused": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Records that couldn't be written, by HRID, and why: the export failed, so no file holds fewer records than were asked for.",
+            "title": "Refused",
+            "type": "object"
+          },
+          "selection": {
+            "description": "What was picked, in words.",
+            "title": "Selection",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The file's SHA-256, once it's ready.",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The file's size in bytes, once it's ready.",
+            "title": "Size"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "writing",
+              "ready",
+              "failed",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "writer": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Which code wrote it: Iki's `builtin` and `version`; or a plugin's writer's `plugin`, `writer`, `commit`, `module_sha256` and `abi` (ADR 0230).",
+            "title": "Writer",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "format",
+          "selection",
+          "count",
+          "done",
+          "file_name",
+          "size",
+          "sha256",
+          "fields",
+          "notes",
+          "refused",
+          "error",
+          "writer",
+          "created_at",
+          "finished_at",
+          "expires_at"
+        ],
+        "title": "EntityExportOut",
+        "type": "object"
+      },
+      "EntityFilingOut": {
+        "properties": {
+          "placements": {
+            "items": {
+              "$ref": "#/components/schemas/FolderMembership"
+            },
+            "title": "Placements",
+            "type": "array"
+          },
+          "projects": {
+            "description": "Readable projects where the caller can file this record, owner first.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectRef"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "placements",
+          "projects"
+        ],
+        "title": "EntityFilingOut",
         "type": "object"
       },
       "EntityFilters": {
@@ -10687,6 +11063,36 @@
           "project"
         ],
         "title": "EntityIn",
+        "type": "object"
+      },
+      "EntityLineageOut": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/LineageReferenceOut"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "entities": {
+            "items": {
+              "$ref": "#/components/schemas/GraphNodeOut"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "root": {
+            "format": "uuid",
+            "title": "Root",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root",
+          "entities",
+          "edges"
+        ],
+        "title": "EntityLineageOut",
         "type": "object"
       },
       "EntityOut": {
@@ -10960,6 +11366,199 @@
           "can"
         ],
         "title": "EntityOut",
+        "type": "object"
+      },
+      "EntityOverviewOut": {
+        "properties": {
+          "bundles": {
+            "$ref": "#/components/schemas/Page_BundleOriginOut_"
+          },
+          "entry_entities": {
+            "items": {
+              "$ref": "#/components/schemas/EntryEntityOut"
+            },
+            "title": "Entry Entities",
+            "type": "array"
+          },
+          "makings": {
+            "$ref": "#/components/schemas/Page_MakingOut_"
+          },
+          "mentioned_in": {
+            "$ref": "#/components/schemas/Page_NotebookMentionOut_",
+            "description": "The first notebook entries you can read whose latest revision mentions it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`."
+          },
+          "origins": {
+            "$ref": "#/components/schemas/Page_OriginOut_"
+          },
+          "projects": {
+            "$ref": "#/components/schemas/Page_EntityProjectOut_"
+          },
+          "provenance": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RevisionOut"
+            },
+            "title": "Provenance",
+            "type": "object"
+          },
+          "sent_in": {
+            "$ref": "#/components/schemas/SentInPage",
+            "description": "The first requests it went on that you can read, newest first: as `GET /entities/{ref}/request-lines`."
+          },
+          "used_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page_NotebookUsedByOut_"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a notebook entry, the first later entries you can read that used what it made: as `GET /notebook-entries/{ref}/used-by`. Null for other records."
+          }
+        },
+        "required": [
+          "provenance",
+          "projects",
+          "origins",
+          "makings",
+          "bundles",
+          "entry_entities",
+          "mentioned_in",
+          "sent_in"
+        ],
+        "title": "EntityOverviewOut",
+        "type": "object"
+      },
+      "EntityPageOut": {
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/EntityAppOut"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
+          "audit_count": {
+            "description": "Revisions of this record and its registry entry.",
+            "title": "Audit Count",
+            "type": "integer"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentTabOut"
+            },
+            "title": "Components",
+            "type": "array"
+          },
+          "entity": {
+            "$ref": "#/components/schemas/EntityOut"
+          },
+          "filing": {
+            "$ref": "#/components/schemas/EntityFilingOut"
+          },
+          "lineage_preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntityLineageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Overview's one-step rail preview. Null if the graph timed out."
+          },
+          "linked_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Readable links within one step, including those beyond the rail preview.",
+            "title": "Linked Count"
+          },
+          "review_assignments": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewAssignmentsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who reviews each of its signed review stages: as `GET /entities/{ref}/review-assignments` answers. Null for a record with none."
+          },
+          "review_flow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TypeFlowOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A reviewed record's type flow, drawn for the review flow it's pinned to in its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. Null for a record that isn't pinned to one."
+          },
+          "signatures": {
+            "$ref": "#/components/schemas/SignaturesOut"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntityTypeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WatchOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entity",
+          "type",
+          "watch",
+          "apps",
+          "components",
+          "linked_count",
+          "audit_count",
+          "lineage_preview",
+          "signatures",
+          "filing",
+          "review_flow",
+          "review_assignments"
+        ],
+        "title": "EntityPageOut",
+        "type": "object"
+      },
+      "EntityPageParams": {
+        "properties": {
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose record, when an entry's HRID names several.",
+            "title": "Project"
+          }
+        },
+        "title": "EntityPageParams",
         "type": "object"
       },
       "EntityPatch": {
@@ -11654,10 +12253,57 @@
         "title": "EntryCan",
         "type": "object"
       },
+      "EntryEntityIn": {
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "description": "The project to add it to. It needs you as an Editor.",
+            "format": "uuid",
+            "title": "Project",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "The record's own values, as creating it takes.",
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "title": "EntryEntityIn",
+        "type": "object"
+      },
+      "EntryEntityOut": {
+        "properties": {
+          "id": {
+            "description": "Your record of it: GET /entities/{id}.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRef"
+          }
+        },
+        "required": [
+          "id",
+          "project"
+        ],
+        "title": "EntryEntityOut",
+        "type": "object"
+      },
       "EntryOut": {
         "properties": {
           "add_to": {
-            "description": "The projects you could add a record of it to (POST /entries/{ref}/records): those you edit in its registry that haven't one, where a project you read it in may share with them (ADR 0067).",
+            "description": "The projects you could add a record of it to (POST /entries/{ref}/entities): those you edit in its registry that haven't one, where a project you read it in may share with them (ADR 0067).",
             "items": {
               "$ref": "#/components/schemas/ProjectRef"
             },
@@ -11671,6 +12317,14 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "entities": {
+            "description": "The records of it in projects you can read: yours, and those shared with them.",
+            "items": {
+              "$ref": "#/components/schemas/EntryEntityOut"
+            },
+            "title": "Entities",
+            "type": "array"
           },
           "files": {
             "additionalProperties": {
@@ -11699,14 +12353,6 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
-          },
-          "records": {
-            "description": "The records of it in projects you can read: yours, and those shared with them.",
-            "items": {
-              "$ref": "#/components/schemas/EntryRecordOut"
-            },
-            "title": "Records",
-            "type": "array"
           },
           "refs": {
             "additionalProperties": {
@@ -11755,7 +12401,7 @@
           "refs",
           "files",
           "superseded",
-          "records",
+          "entities",
           "holders",
           "add_to",
           "can"
@@ -11785,53 +12431,6 @@
           "reason"
         ],
         "title": "EntryPatch",
-        "type": "object"
-      },
-      "EntryRecordIn": {
-        "additionalProperties": false,
-        "properties": {
-          "project": {
-            "description": "The project to add it to. It needs you as an Editor.",
-            "format": "uuid",
-            "title": "Project",
-            "type": "string"
-          },
-          "reason": {
-            "default": "",
-            "maxLength": 2000,
-            "title": "Reason",
-            "type": "string"
-          },
-          "values": {
-            "additionalProperties": true,
-            "description": "The record's own values, as creating it takes.",
-            "title": "Values",
-            "type": "object"
-          }
-        },
-        "required": [
-          "project"
-        ],
-        "title": "EntryRecordIn",
-        "type": "object"
-      },
-      "EntryRecordOut": {
-        "properties": {
-          "id": {
-            "description": "Your record of it: GET /entities/{id}.",
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "project": {
-            "$ref": "#/components/schemas/ProjectRef"
-          }
-        },
-        "required": [
-          "id",
-          "project"
-        ],
-        "title": "EntryRecordOut",
         "type": "object"
       },
       "EntryRefOut": {
@@ -12350,52 +12949,7 @@
         "title": "EventsOut",
         "type": "object"
       },
-      "EvidenceOut": {
-        "description": "Records a state is set on (ADR 0333), such as the certificate of analysis a lot is\nreleased on: each signature names each of them you can open, at its revision, with the\nSHA-256 of its content then, and counts the others.",
-        "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "records": {
-            "description": "Those you can open, oldest first.",
-            "items": {
-              "$ref": "#/components/schemas/EvidenceRecordOut"
-            },
-            "title": "Records",
-            "type": "array"
-          },
-          "unseen": {
-            "description": "How many more it found, in projects you can't open.",
-            "title": "Unseen",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "name",
-          "label",
-          "records",
-          "unseen"
-        ],
-        "title": "EvidenceOut",
-        "type": "object"
-      },
-      "EvidenceRecordOut": {
+      "EvidenceEntityOut": {
         "description": "A record a signature is given on (ADR 0333), at the revision it covers.",
         "properties": {
           "entry_revision": {
@@ -12459,7 +13013,52 @@
           "revision",
           "final"
         ],
-        "title": "EvidenceRecordOut",
+        "title": "EvidenceEntityOut",
+        "type": "object"
+      },
+      "EvidenceOut": {
+        "description": "Records a state is set on (ADR 0333), such as the certificate of analysis a lot is\nreleased on: each signature names each of them you can open, at its revision, with the\nSHA-256 of its content then, and counts the others.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "entities": {
+            "description": "Those you can open, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceEntityOut"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unseen": {
+            "description": "How many more it found, in projects you can't open.",
+            "title": "Unseen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "entities",
+          "unseen"
+        ],
+        "title": "EvidenceOut",
         "type": "object"
       },
       "ExportCounts": {
@@ -13581,11 +14180,11 @@
             "title": "File",
             "type": "string"
           },
-          "file_records": {
+          "file_entities": {
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/NotebookRecordPin"
+                  "$ref": "#/components/schemas/NotebookEntityPin"
                 },
                 "maxItems": 10000,
                 "type": "array"
@@ -13595,7 +14194,7 @@
               }
             ],
             "description": "Import results pinned by Iki.",
-            "title": "File Records"
+            "title": "File Entities"
           },
           "kind": {
             "const": "file",
@@ -15119,7 +15718,7 @@
                   "$ref": "#/components/schemas/FolderItem"
                 },
                 {
-                  "$ref": "#/components/schemas/FolderRecord"
+                  "$ref": "#/components/schemas/FolderEntity"
                 }
               ]
             },
@@ -15185,7 +15784,7 @@
               {
                 "enum": [
                   "folder",
-                  "record"
+                  "entity"
                 ],
                 "type": "string"
               },
@@ -15246,6 +15845,97 @@
           "name"
         ],
         "title": "FolderCrumb",
+        "type": "object"
+      },
+      "FolderEntity": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "entity",
+            "title": "Kind",
+            "type": "string"
+          },
+          "locked": {
+            "description": "Whether a state locks its values.",
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "hrid",
+          "title",
+          "type",
+          "archived",
+          "locked",
+          "updated_at"
+        ],
+        "title": "FolderEntity",
+        "type": "object"
+      },
+      "FolderEntityParams": {
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From the previous page's next_cursor.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "description": "Items per page.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Disambiguate a record's ID as on its page.",
+            "title": "Project"
+          }
+        },
+        "title": "FolderEntityParams",
         "type": "object"
       },
       "FolderFound": {
@@ -15513,97 +16203,6 @@
           "position"
         ],
         "title": "FolderOut",
-        "type": "object"
-      },
-      "FolderRecord": {
-        "properties": {
-          "archived": {
-            "title": "Archived",
-            "type": "boolean"
-          },
-          "hrid": {
-            "title": "Hrid",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "const": "record",
-            "title": "Kind",
-            "type": "string"
-          },
-          "locked": {
-            "description": "Whether a state locks its values.",
-            "title": "Locked",
-            "type": "boolean"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "type": {
-            "title": "Type",
-            "type": "string"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "hrid",
-          "title",
-          "type",
-          "archived",
-          "locked",
-          "updated_at"
-        ],
-        "title": "FolderRecord",
-        "type": "object"
-      },
-      "FolderRecordParams": {
-        "properties": {
-          "cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "From the previous page's next_cursor.",
-            "title": "Cursor"
-          },
-          "limit": {
-            "default": 50,
-            "description": "Items per page.",
-            "maximum": 100,
-            "minimum": 1,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "project": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Disambiguate a record's ID as on its page.",
-            "title": "Project"
-          }
-        },
-        "title": "FolderRecordParams",
         "type": "object"
       },
       "FolderRenameIn": {
@@ -15964,7 +16563,7 @@
               "aliquot",
               "transfer",
               "used",
-              "record"
+              "entity"
             ],
             "title": "Kind",
             "type": "string"
@@ -16497,15 +17096,15 @@
       "HandOverIn": {
         "additionalProperties": false,
         "properties": {
+          "entity": {
+            "maxLength": 64,
+            "title": "Entity",
+            "type": "string"
+          },
           "reason": {
             "default": "",
             "maxLength": 2000,
             "title": "Reason",
-            "type": "string"
-          },
-          "record": {
-            "maxLength": 64,
-            "title": "Record",
             "type": "string"
           },
           "to": {
@@ -16515,7 +17114,7 @@
           }
         },
         "required": [
-          "record",
+          "entity",
           "to"
         ],
         "title": "HandOverIn",
@@ -17641,7 +18240,7 @@
         "title": "HoldRuleOut",
         "type": "object"
       },
-      "HoldingRecordOut": {
+      "HoldingEntityOut": {
         "properties": {
           "hrid": {
             "title": "Hrid",
@@ -17682,7 +18281,7 @@
           "revision",
           "spans"
         ],
-        "title": "HoldingRecordOut",
+        "title": "HoldingEntityOut",
         "type": "object"
       },
       "HookActor": {
@@ -18262,6 +18861,24 @@
         "title": "HookEntityEvent",
         "type": "object"
       },
+      "HookEntityRef": {
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid"
+        ],
+        "title": "HookEntityRef",
+        "type": "object"
+      },
       "HookEntry": {
         "properties": {
           "hrid": {
@@ -18328,7 +18945,7 @@
           "replacement": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/HookRecordRef"
+                "$ref": "#/components/schemas/HookEntityRef"
               },
               {
                 "type": "null"
@@ -19183,24 +19800,6 @@
         "title": "HookReconciliation",
         "type": "object"
       },
-      "HookRecordRef": {
-        "properties": {
-          "hrid": {
-            "title": "Hrid",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "hrid"
-        ],
-        "title": "HookRecordRef",
-        "type": "object"
-      },
       "HookRemoval": {
         "properties": {
           "actor": {
@@ -19374,7 +19973,7 @@
             "$ref": "#/components/schemas/HookProject"
           },
           "request": {
-            "$ref": "#/components/schemas/HookRecordRef"
+            "$ref": "#/components/schemas/HookEntityRef"
           },
           "service": {
             "$ref": "#/components/schemas/HookNamedProject"
@@ -20248,7 +20847,7 @@
       },
       "IdentityBasis": {
         "enum": [
-          "record_link",
+          "entity_link",
           "iki_id",
           "position",
           "choice",
@@ -21604,6 +22203,14 @@
             "description": "When it was completed or replaced.",
             "title": "Ended At"
           },
+          "entities": {
+            "description": "Or the records it waits for, by HRID, when it's records it names.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
           "label": {
             "description": "What waits, in words.",
             "title": "Label",
@@ -21624,14 +22231,6 @@
               }
             ],
             "description": "The project it waits for, as it is where the bundle is from: its rows are added when that project's bundle is imported here."
-          },
-          "records": {
-            "description": "Or the records it waits for, by HRID, when it's records it names.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Records",
-            "type": "array"
           },
           "state": {
             "default": "waiting",
@@ -21655,7 +22254,7 @@
           "member",
           "label",
           "project",
-          "records"
+          "entities"
         ],
         "title": "ImportWaitingRow",
         "type": "object"
@@ -22211,7 +22810,7 @@
           "contents": {
             "description": "Each record revision a ready export holds that you can still read.",
             "items": {
-              "$ref": "#/components/schemas/InspectionRecordOut"
+              "$ref": "#/components/schemas/InspectionEntityOut"
             },
             "title": "Contents",
             "type": "array"
@@ -22297,7 +22896,7 @@
           "selected": {
             "description": "The records the request picked that you can still read, at the revisions it froze.",
             "items": {
-              "$ref": "#/components/schemas/InspectionRecordOut"
+              "$ref": "#/components/schemas/InspectionEntityOut"
             },
             "title": "Selected",
             "type": "array"
@@ -22369,9 +22968,67 @@
         "title": "InspectionDetailOut",
         "type": "object"
       },
+      "InspectionEntityOut": {
+        "properties": {
+          "entry_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its registry entry's frozen revision.",
+            "title": "Entry Revision"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision frozen in the export.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Its title now. The copy shows the frozen revision.",
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "title",
+          "type",
+          "revision",
+          "entry_revision"
+        ],
+        "title": "InspectionEntityOut",
+        "type": "object"
+      },
       "InspectionIn": {
         "additionalProperties": false,
         "properties": {
+          "entities": {
+            "items": {
+              "$ref": "#/components/schemas/InspectionPickIn"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Entities",
+            "type": "array"
+          },
           "kind": {
             "enum": [
               "copy",
@@ -22392,20 +23049,11 @@
             "minLength": 1,
             "title": "Reason",
             "type": "string"
-          },
-          "records": {
-            "items": {
-              "$ref": "#/components/schemas/InspectionPickIn"
-            },
-            "maxItems": 1000,
-            "minItems": 1,
-            "title": "Records",
-            "type": "array"
           }
         },
         "required": [
           "kind",
-          "records",
+          "entities",
           "reason"
         ],
         "title": "InspectionIn",
@@ -22494,7 +23142,7 @@
           "selected": {
             "description": "The records the request picked that you can still read, at the revisions it froze.",
             "items": {
-              "$ref": "#/components/schemas/InspectionRecordOut"
+              "$ref": "#/components/schemas/InspectionEntityOut"
             },
             "title": "Selected",
             "type": "array"
@@ -22562,11 +23210,11 @@
       "InspectionPickIn": {
         "additionalProperties": false,
         "properties": {
-          "record": {
+          "entity": {
             "description": "A record UUID or HRID.",
             "maxLength": 100,
             "minLength": 1,
-            "title": "Record",
+            "title": "Entity",
             "type": "string"
           },
           "revision": {
@@ -22584,64 +23232,19 @@
           }
         },
         "required": [
-          "record"
+          "entity"
         ],
         "title": "InspectionPickIn",
-        "type": "object"
-      },
-      "InspectionRecordOut": {
-        "properties": {
-          "entry_revision": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Its registry entry's frozen revision.",
-            "title": "Entry Revision"
-          },
-          "hrid": {
-            "title": "Hrid",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "revision": {
-            "description": "The revision frozen in the export.",
-            "title": "Revision",
-            "type": "integer"
-          },
-          "title": {
-            "description": "Its title now. The copy shows the frozen revision.",
-            "title": "Title",
-            "type": "string"
-          },
-          "type": {
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "hrid",
-          "title",
-          "type",
-          "revision",
-          "entry_revision"
-        ],
-        "title": "InspectionRecordOut",
         "type": "object"
       },
       "InspectionResult": {
         "properties": {
           "copies": {
             "title": "Copies",
+            "type": "integer"
+          },
+          "entities": {
+            "title": "Entities",
             "type": "integer"
           },
           "omissions": {
@@ -22652,10 +23255,6 @@
             "title": "Omissions",
             "type": "object"
           },
-          "records": {
-            "title": "Records",
-            "type": "integer"
-          },
           "withheld": {
             "description": "Withheld records or selections, without identifiers.",
             "title": "Withheld",
@@ -22663,7 +23262,7 @@
           }
         },
         "required": [
-          "records",
+          "entities",
           "copies",
           "withheld",
           "omissions"
@@ -23634,6 +24233,15 @@
             "title": "Dpi",
             "type": "integer"
           },
+          "entities": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1536,
+            "minItems": 1,
+            "title": "Entities",
+            "type": "array"
+          },
           "format": {
             "description": "`print`: for the browser to print; `zpl`: ZPL II for a Zebra printer.",
             "enum": [
@@ -23654,15 +24262,6 @@
             "title": "Preview",
             "type": "boolean"
           },
-          "records": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 1536,
-            "minItems": 1,
-            "title": "Records",
-            "type": "array"
-          },
           "size": {
             "description": "One of `GET /storage/labels`' sizes.",
             "maxLength": 32,
@@ -23680,7 +24279,7 @@
           }
         },
         "required": [
-          "records",
+          "entities",
           "size",
           "format"
         ],
@@ -24010,7 +24609,7 @@
         "title": "LinesOut",
         "type": "object"
       },
-      "LinkedRecordOut": {
+      "LinkedEntityOut": {
         "description": "A record a collected file is (or would be) linked to.",
         "properties": {
           "hrid": {
@@ -24032,7 +24631,7 @@
           "hrid",
           "type"
         ],
-        "title": "LinkedRecordOut",
+        "title": "LinkedEntityOut",
         "type": "object"
       },
       "LinkedRunOut": {
@@ -24947,12 +25546,7 @@
             "description": "Returned by Iki. Preserve it for a kept block and omit it for a new one.",
             "title": "Block Id"
           },
-          "kind": {
-            "const": "mention",
-            "title": "Kind",
-            "type": "string"
-          },
-          "record_id": {
+          "entity_id": {
             "anyOf": [
               {
                 "format": "uuid",
@@ -24965,12 +25559,17 @@
                 "type": "string"
               }
             ],
-            "title": "Record Id"
+            "title": "Entity Id"
+          },
+          "kind": {
+            "const": "mention",
+            "title": "Kind",
+            "type": "string"
           }
         },
         "required": [
           "kind",
-          "record_id"
+          "entity_id"
         ],
         "title": "MentionBlock",
         "type": "object"
@@ -25492,6 +26091,12 @@
       "MoveItemIn": {
         "additionalProperties": false,
         "properties": {
+          "entity": {
+            "description": "By ID or HRID.",
+            "maxLength": 64,
+            "title": "Entity",
+            "type": "string"
+          },
           "position": {
             "anyOf": [
               {
@@ -25504,12 +26109,6 @@
             ],
             "description": "Its position there, such as A1 or 17; null for the container's next free one, in its order.",
             "title": "Position"
-          },
-          "record": {
-            "description": "By ID or HRID.",
-            "maxLength": 64,
-            "title": "Record",
-            "type": "string"
           },
           "to": {
             "anyOf": [
@@ -25545,7 +26144,7 @@
           }
         },
         "required": [
-          "record",
+          "entity",
           "to"
         ],
         "title": "MoveItemIn",
@@ -26639,12 +27238,12 @@
               "discriminator": {
                 "mapping": {
                   "checklist": "#/components/schemas/ChecklistBlock",
+                  "entity": "#/components/schemas/EntityBlock",
                   "file": "#/components/schemas/FileBlock",
                   "image": "#/components/schemas/ImageBlock",
                   "mention": "#/components/schemas/MentionBlock",
                   "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
-                  "record": "#/components/schemas/RecordBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
                   "table": "#/components/schemas/ResultTableBlock",
@@ -26682,7 +27281,7 @@
                   "$ref": "#/components/schemas/MentionBlock"
                 },
                 {
-                  "$ref": "#/components/schemas/RecordBlock"
+                  "$ref": "#/components/schemas/EntityBlock"
                 },
                 {
                   "$ref": "#/components/schemas/WorkingTableBlock"
@@ -26750,12 +27349,12 @@
               "discriminator": {
                 "mapping": {
                   "checklist": "#/components/schemas/ChecklistBlock",
+                  "entity": "#/components/schemas/EntityBlock",
                   "file": "#/components/schemas/FileBlock",
                   "image": "#/components/schemas/ImageBlock",
                   "mention": "#/components/schemas/MentionBlock",
                   "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
-                  "record": "#/components/schemas/RecordBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
                   "table": "#/components/schemas/ResultTableBlock",
@@ -26793,7 +27392,7 @@
                   "$ref": "#/components/schemas/MentionBlock"
                 },
                 {
-                  "$ref": "#/components/schemas/RecordBlock"
+                  "$ref": "#/components/schemas/EntityBlock"
                 },
                 {
                   "$ref": "#/components/schemas/WorkingTableBlock"
@@ -27050,6 +27649,17 @@
       },
       "NotebookCaptureRowOut": {
         "properties": {
+          "entity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotebookCapturedEntity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The submitted result and its pin, if readable."
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -27061,17 +27671,6 @@
             },
             "title": "Problems",
             "type": "array"
-          },
-          "record": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NotebookCapturedRecord"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The submitted result and its pin, if readable."
           },
           "status": {
             "enum": [
@@ -27087,7 +27686,7 @@
         "required": [
           "id",
           "status",
-          "record",
+          "entity",
           "problems"
         ],
         "title": "NotebookCaptureRowOut",
@@ -27176,7 +27775,7 @@
         "title": "NotebookCaptureSubmitIn",
         "type": "object"
       },
-      "NotebookCapturedRecord": {
+      "NotebookCapturedEntity": {
         "properties": {
           "entry_revision": {
             "anyOf": [
@@ -27217,7 +27816,7 @@
           "entry_revision",
           "source_edit"
         ],
-        "title": "NotebookCapturedRecord",
+        "title": "NotebookCapturedEntity",
         "type": "object"
       },
       "NotebookCheckpointIn": {
@@ -27335,12 +27934,12 @@
               "discriminator": {
                 "mapping": {
                   "checklist": "#/components/schemas/ChecklistBlock",
+                  "entity": "#/components/schemas/EntityBlock",
                   "file": "#/components/schemas/FileBlock",
                   "image": "#/components/schemas/ImageBlock",
                   "mention": "#/components/schemas/MentionBlock",
                   "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
-                  "record": "#/components/schemas/RecordBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
                   "table": "#/components/schemas/ResultTableBlock",
@@ -27378,7 +27977,7 @@
                   "$ref": "#/components/schemas/MentionBlock"
                 },
                 {
-                  "$ref": "#/components/schemas/RecordBlock"
+                  "$ref": "#/components/schemas/EntityBlock"
                 },
                 {
                   "$ref": "#/components/schemas/WorkingTableBlock"
@@ -27502,12 +28101,12 @@
               "discriminator": {
                 "mapping": {
                   "checklist": "#/components/schemas/ChecklistBlock",
+                  "entity": "#/components/schemas/EntityBlock",
                   "file": "#/components/schemas/FileBlock",
                   "image": "#/components/schemas/ImageBlock",
                   "mention": "#/components/schemas/MentionBlock",
                   "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
-                  "record": "#/components/schemas/RecordBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
                   "table": "#/components/schemas/ResultTableBlock",
@@ -27545,7 +28144,7 @@
                   "$ref": "#/components/schemas/MentionBlock"
                 },
                 {
-                  "$ref": "#/components/schemas/RecordBlock"
+                  "$ref": "#/components/schemas/EntityBlock"
                 },
                 {
                   "$ref": "#/components/schemas/WorkingTableBlock"
@@ -27723,6 +28322,53 @@
           "reason"
         ],
         "title": "NotebookEditOut",
+        "type": "object"
+      },
+      "NotebookEntityPin": {
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "entity_revision": {
+            "description": "Set by Iki.",
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Entity Revision",
+            "type": "integer"
+          },
+          "entry_revision": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by Iki.",
+            "title": "Entry Revision"
+          }
+        },
+        "required": [
+          "entity_id",
+          "entity_revision"
+        ],
+        "title": "NotebookEntityPin",
         "type": "object"
       },
       "NotebookEntryFilters": {
@@ -28118,9 +28764,31 @@
         "title": "NotebookFileVersion",
         "type": "object"
       },
-      "NotebookImportedRecord": {
+      "NotebookImportedEntity": {
         "additionalProperties": false,
         "properties": {
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "description": "Record HRID.",
+                "maxLength": 64,
+                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                "type": "string"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "entity_revision": {
+            "description": "Set by Iki.",
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Entity Revision",
+            "type": "integer"
+          },
           "entry_revision": {
             "anyOf": [
               {
@@ -28139,40 +28807,18 @@
             "title": "Hrid",
             "type": "string"
           },
-          "record_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "description": "Record HRID.",
-                "maxLength": 64,
-                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
-                "type": "string"
-              }
-            ],
-            "title": "Record Id"
-          },
-          "record_revision": {
-            "description": "Set by Iki.",
-            "maximum": 2147483647,
-            "minimum": 1,
-            "title": "Record Revision",
-            "type": "integer"
-          },
           "type": {
             "title": "Type",
             "type": "string"
           }
         },
         "required": [
-          "record_id",
-          "record_revision",
+          "entity_id",
+          "entity_revision",
           "hrid",
           "type"
         ],
-        "title": "NotebookImportedRecord",
+        "title": "NotebookImportedEntity",
         "type": "object"
       },
       "NotebookLiftOut": {
@@ -28269,19 +28915,19 @@
       },
       "NotebookOriginPin": {
         "properties": {
-          "record_id": {
+          "entity_id": {
             "format": "uuid",
-            "title": "Record Id",
+            "title": "Entity Id",
             "type": "string"
           },
-          "record_revision": {
-            "title": "Record Revision",
+          "entity_revision": {
+            "title": "Entity Revision",
             "type": "integer"
           }
         },
         "required": [
-          "record_id",
-          "record_revision"
+          "entity_id",
+          "entity_revision"
         ],
         "title": "NotebookOriginPin",
         "type": "object"
@@ -28455,13 +29101,13 @@
       },
       "NotebookProtocolSelection": {
         "properties": {
-          "record_id": {
+          "entity_id": {
             "format": "uuid",
-            "title": "Record Id",
+            "title": "Entity Id",
             "type": "string"
           },
-          "record_revision": {
-            "title": "Record Revision",
+          "entity_revision": {
+            "title": "Entity Revision",
             "type": "integer"
           },
           "selection": {
@@ -28471,8 +29117,8 @@
           }
         },
         "required": [
-          "record_id",
-          "record_revision",
+          "entity_id",
+          "entity_revision",
           "selection"
         ],
         "title": "NotebookProtocolSelection",
@@ -28561,53 +29207,6 @@
         ],
         "type": "object"
       },
-      "NotebookRecordPin": {
-        "additionalProperties": false,
-        "properties": {
-          "entry_revision": {
-            "anyOf": [
-              {
-                "maximum": 2147483647,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Set by Iki.",
-            "title": "Entry Revision"
-          },
-          "record_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "description": "Record HRID.",
-                "maxLength": 64,
-                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
-                "type": "string"
-              }
-            ],
-            "title": "Record Id"
-          },
-          "record_revision": {
-            "description": "Set by Iki.",
-            "maximum": 2147483647,
-            "minimum": 1,
-            "title": "Record Revision",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "record_id",
-          "record_revision"
-        ],
-        "title": "NotebookRecordPin",
-        "type": "object"
-      },
       "NotebookReferenceFile": {
         "properties": {
           "artifact": {
@@ -28650,18 +29249,18 @@
             "title": "Block Id",
             "type": "string"
           },
+          "entity_id": {
+            "description": "The record, worker run or file it names.",
+            "format": "uuid",
+            "title": "Entity Id",
+            "type": "string"
+          },
           "kind": {
             "enum": [
               "mention",
-              "record"
+              "entity"
             ],
             "title": "Kind",
-            "type": "string"
-          },
-          "record_id": {
-            "description": "The record, worker run or file it names.",
-            "format": "uuid",
-            "title": "Record Id",
             "type": "string"
           },
           "target": {
@@ -28679,7 +29278,7 @@
         "required": [
           "block_id",
           "kind",
-          "record_id",
+          "entity_id",
           "target"
         ],
         "title": "NotebookReferenceOut",
@@ -29014,12 +29613,12 @@
             "discriminator": {
               "mapping": {
                 "checklist": "#/components/schemas/ChecklistBlock",
+                "entity": "#/components/schemas/EntityBlock",
                 "file": "#/components/schemas/FileBlock",
                 "image": "#/components/schemas/ImageBlock",
                 "mention": "#/components/schemas/MentionBlock",
                 "prompt": "#/components/schemas/PromptBlock",
                 "prose": "#/components/schemas/ProseBlock",
-                "record": "#/components/schemas/RecordBlock",
                 "section": "#/components/schemas/SectionBlock",
                 "step": "#/components/schemas/ProtocolStepBlock",
                 "table": "#/components/schemas/ResultTableBlock",
@@ -29057,7 +29656,7 @@
                 "$ref": "#/components/schemas/MentionBlock"
               },
               {
-                "$ref": "#/components/schemas/RecordBlock"
+                "$ref": "#/components/schemas/EntityBlock"
               },
               {
                 "$ref": "#/components/schemas/WorkingTableBlock"
@@ -29104,12 +29703,12 @@
               "discriminator": {
                 "mapping": {
                   "checklist": "#/components/schemas/ChecklistBlock",
+                  "entity": "#/components/schemas/EntityBlock",
                   "file": "#/components/schemas/FileBlock",
                   "image": "#/components/schemas/ImageBlock",
                   "mention": "#/components/schemas/MentionBlock",
                   "prompt": "#/components/schemas/PromptBlock",
                   "prose": "#/components/schemas/ProseBlock",
-                  "record": "#/components/schemas/RecordBlock",
                   "section": "#/components/schemas/SectionBlock",
                   "step": "#/components/schemas/ProtocolStepBlock",
                   "table": "#/components/schemas/ResultTableBlock",
@@ -29147,7 +29746,7 @@
                   "$ref": "#/components/schemas/MentionBlock"
                 },
                 {
-                  "$ref": "#/components/schemas/RecordBlock"
+                  "$ref": "#/components/schemas/EntityBlock"
                 },
                 {
                   "$ref": "#/components/schemas/WorkingTableBlock"
@@ -31176,7 +31775,7 @@
           "used": {
             "description": "What it used of the records the entry made, in the order they were made: at most 5.",
             "items": {
-              "$ref": "#/components/schemas/NotebookUsedRecordOut"
+              "$ref": "#/components/schemas/NotebookUsedEntityOut"
             },
             "title": "Used",
             "type": "array"
@@ -31198,7 +31797,7 @@
         "title": "NotebookUsedByOut",
         "type": "object"
       },
-      "NotebookUsedRecordOut": {
+      "NotebookUsedEntityOut": {
         "properties": {
           "hrid": {
             "title": "Hrid",
@@ -31219,7 +31818,7 @@
           "hrid",
           "title"
         ],
-        "title": "NotebookUsedRecordOut",
+        "title": "NotebookUsedEntityOut",
         "type": "object"
       },
       "NotebookVersionFile": {
@@ -31391,6 +31990,30 @@
         "title": "NotificationAgent",
         "type": "object"
       },
+      "NotificationEntityOut": {
+        "properties": {
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "type"
+        ],
+        "title": "NotificationEntityOut",
+        "type": "object"
+      },
       "NotificationOut": {
         "properties": {
           "actor": {
@@ -31443,6 +32066,14 @@
             "title": "Created At",
             "type": "string"
           },
+          "entities": {
+            "description": "The records it's about that you can read now, the first 20, with those whose change it tells of, such as each released result of a request.",
+            "items": {
+              "$ref": "#/components/schemas/NotificationEntityOut"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -31485,14 +32116,6 @@
             ],
             "title": "Read At"
           },
-          "records": {
-            "description": "The records it's about that you can read now, the first 20, with those whose change it tells of, such as each released result of a request.",
-            "items": {
-              "$ref": "#/components/schemas/NotificationRecordOut"
-            },
-            "title": "Records",
-            "type": "array"
-          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -31509,7 +32132,7 @@
           "actor",
           "agent",
           "count",
-          "records",
+          "entities",
           "created_at",
           "read_at"
         ],
@@ -31538,30 +32161,6 @@
           "slug"
         ],
         "title": "NotificationProject",
-        "type": "object"
-      },
-      "NotificationRecordOut": {
-        "properties": {
-          "hrid": {
-            "title": "Hrid",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "type": {
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "hrid",
-          "type"
-        ],
-        "title": "NotificationRecordOut",
         "type": "object"
       },
       "ObservationEventOut": {
@@ -32579,9 +33178,9 @@
         "properties": {
           "action": {
             "enum": [
-              "folder.record_added",
-              "folder.record_removed",
-              "folder.record_moved",
+              "folder.entity_added",
+              "folder.entity_removed",
+              "folder.entity_moved",
               "folder.path_changed"
             ],
             "title": "Action",
@@ -33291,7 +33890,7 @@
           "kind": {
             "description": "A record its values, runs or ledgers name, or a record, file or run its notebooks name (ADR 0378).",
             "enum": [
-              "record",
+              "entity",
               "file",
               "run"
             ],
@@ -34222,6 +34821,35 @@
         "title": "Page[EntityAppOut]",
         "type": "object"
       },
+      "Page_EntityExportOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EntityExportOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as cursor for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[EntityExportOut]",
+        "type": "object"
+      },
       "Page_EntityOut_": {
         "properties": {
           "items": {
@@ -34541,11 +35169,11 @@
         "title": "Page[FormatOut]",
         "type": "object"
       },
-      "Page_HoldingRecordOut_": {
+      "Page_HoldingEntityOut_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/HoldingRecordOut"
+              "$ref": "#/components/schemas/HoldingEntityOut"
             },
             "title": "Items",
             "type": "array"
@@ -34567,7 +35195,7 @@
           "items",
           "next_cursor"
         ],
-        "title": "Page[HoldingRecordOut]",
+        "title": "Page[HoldingEntityOut]",
         "type": "object"
       },
       "Page_ImportEntityOut_": {
@@ -35092,11 +35720,11 @@
         "title": "Page[NotebookFileVersion]",
         "type": "object"
       },
-      "Page_NotebookImportedRecord_": {
+      "Page_NotebookImportedEntity_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/NotebookImportedRecord"
+              "$ref": "#/components/schemas/NotebookImportedEntity"
             },
             "title": "Items",
             "type": "array"
@@ -35118,7 +35746,7 @@
           "items",
           "next_cursor"
         ],
-        "title": "Page[NotebookImportedRecord]",
+        "title": "Page[NotebookImportedEntity]",
         "type": "object"
       },
       "Page_NotebookMentionOut_": {
@@ -36047,35 +36675,6 @@
           "next_cursor"
         ],
         "title": "Page[ReconciliationOut]",
-        "type": "object"
-      },
-      "Page_RecordExportOut_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/RecordExportOut"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Pass as cursor for the next page; null at the end.",
-            "title": "Next Cursor"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "title": "Page[RecordExportOut]",
         "type": "object"
       },
       "Page_RegistrationLocationOut_": {
@@ -38436,6 +39035,27 @@
       "PlacementChangeIn": {
         "additionalProperties": false,
         "properties": {
+          "entities": {
+            "description": "Record IDs or HRIDs in this project.",
+            "items": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "description": "Record HRID.",
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
+                  "type": "string"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Entities",
+            "type": "array"
+          },
           "from_folder": {
             "anyOf": [
               {
@@ -38455,27 +39075,6 @@
             "title": "Only",
             "type": "boolean"
           },
-          "records": {
-            "description": "Record IDs or HRIDs in this project.",
-            "items": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "description": "Record HRID.",
-                  "maxLength": 64,
-                  "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
-                  "type": "string"
-                }
-              ]
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Records",
-            "type": "array"
-          },
           "to_folder": {
             "anyOf": [
               {
@@ -38491,7 +39090,7 @@
           }
         },
         "required": [
-          "records",
+          "entities",
           "from_folder",
           "to_folder"
         ],
@@ -38500,18 +39099,18 @@
       },
       "PlacementChangeOut": {
         "properties": {
-          "records": {
+          "entities": {
             "description": "The IDs of records whose placements changed.",
             "items": {
               "format": "uuid",
               "type": "string"
             },
-            "title": "Records",
+            "title": "Entities",
             "type": "array"
           }
         },
         "required": [
-          "records"
+          "entities"
         ],
         "title": "PlacementChangeOut",
         "type": "object"
@@ -39304,6 +39903,9 @@
       },
       "PlannedOut": {
         "properties": {
+          "entity": {
+            "$ref": "#/components/schemas/StepOut"
+          },
           "from_place": {
             "anyOf": [
               {
@@ -39331,9 +39933,6 @@
             "title": "Problems",
             "type": "array"
           },
-          "record": {
-            "$ref": "#/components/schemas/StepOut"
-          },
           "to": {
             "anyOf": [
               {
@@ -39346,7 +39945,7 @@
           }
         },
         "required": [
-          "record",
+          "entity",
           "to",
           "from_place",
           "kind",
@@ -41494,6 +42093,46 @@
         "title": "ProjectCostSummaryOut",
         "type": "object"
       },
+      "ProjectEntitiesOut": {
+        "properties": {
+          "saved_searches": {
+            "items": {
+              "$ref": "#/components/schemas/SavedSearchOut"
+            },
+            "title": "Saved Searches",
+            "type": "array"
+          },
+          "sent_to": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectRef"
+            },
+            "title": "Sent To",
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/EntityTypeOut"
+            },
+            "title": "Types",
+            "type": "array"
+          },
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentOut"
+            },
+            "title": "Views",
+            "type": "array"
+          }
+        },
+        "required": [
+          "types",
+          "views",
+          "saved_searches",
+          "sent_to"
+        ],
+        "title": "ProjectEntitiesOut",
+        "type": "object"
+      },
       "ProjectFilters": {
         "properties": {
           "archived": {
@@ -42196,46 +42835,6 @@
         "title": "ProjectPatch",
         "type": "object"
       },
-      "ProjectRecordsOut": {
-        "properties": {
-          "saved_searches": {
-            "items": {
-              "$ref": "#/components/schemas/SavedSearchOut"
-            },
-            "title": "Saved Searches",
-            "type": "array"
-          },
-          "sent_to": {
-            "items": {
-              "$ref": "#/components/schemas/ProjectRef"
-            },
-            "title": "Sent To",
-            "type": "array"
-          },
-          "types": {
-            "items": {
-              "$ref": "#/components/schemas/EntityTypeOut"
-            },
-            "title": "Types",
-            "type": "array"
-          },
-          "views": {
-            "items": {
-              "$ref": "#/components/schemas/ComponentOut"
-            },
-            "title": "Views",
-            "type": "array"
-          }
-        },
-        "required": [
-          "types",
-          "views",
-          "saved_searches",
-          "sent_to"
-        ],
-        "title": "ProjectRecordsOut",
-        "type": "object"
-      },
       "ProjectRef": {
         "properties": {
           "id": {
@@ -42907,12 +43506,12 @@
             "discriminator": {
               "mapping": {
                 "checklist": "#/components/schemas/ChecklistBlock",
+                "entity": "#/components/schemas/EntityBlock",
                 "file": "#/components/schemas/FileBlock",
                 "image": "#/components/schemas/ImageBlock",
                 "mention": "#/components/schemas/MentionBlock",
                 "prompt": "#/components/schemas/PromptBlock",
                 "prose": "#/components/schemas/ProseBlock",
-                "record": "#/components/schemas/RecordBlock",
                 "section": "#/components/schemas/SectionBlock",
                 "step": "#/components/schemas/ProtocolStepBlock",
                 "table": "#/components/schemas/ResultTableBlock",
@@ -42950,7 +43549,7 @@
                 "$ref": "#/components/schemas/MentionBlock"
               },
               {
-                "$ref": "#/components/schemas/RecordBlock"
+                "$ref": "#/components/schemas/EntityBlock"
               },
               {
                 "$ref": "#/components/schemas/WorkingTableBlock"
@@ -46277,557 +46876,6 @@
         "title": "ReconciliationOut",
         "type": "object"
       },
-      "RecordBlock": {
-        "additionalProperties": false,
-        "properties": {
-          "block_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Returned by Iki. Preserve it for a kept block and omit it for a new one.",
-            "title": "Block Id"
-          },
-          "entry_revision": {
-            "anyOf": [
-              {
-                "maximum": 2147483647,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Set by Iki.",
-            "title": "Entry Revision"
-          },
-          "kind": {
-            "const": "record",
-            "title": "Kind",
-            "type": "string"
-          },
-          "record_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "description": "Record HRID.",
-                "maxLength": 64,
-                "pattern": "^[a-zA-Z0-9]{2,8}-[0-9]{3,}$",
-                "type": "string"
-              }
-            ],
-            "title": "Record Id"
-          },
-          "record_revision": {
-            "anyOf": [
-              {
-                "maximum": 2147483647,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Set by Iki.",
-            "title": "Record Revision"
-          },
-          "run_snapshot": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-f]{64}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Set by Iki.",
-            "title": "Run Snapshot"
-          }
-        },
-        "required": [
-          "kind",
-          "record_id"
-        ],
-        "title": "RecordBlock",
-        "type": "object"
-      },
-      "RecordExportIn": {
-        "additionalProperties": false,
-        "properties": {
-          "entities": {
-            "description": "The records, by UUID or HRID, in the file's order. Or give `search`.",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 10000,
-            "title": "Entities",
-            "type": "array"
-          },
-          "fields": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 500,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "An SDF's data: the fields it carries, in order. Every one all its records' types can carry, if left out.",
-            "title": "Fields"
-          },
-          "format": {
-            "description": "A format every record's type exports, as its `exports` list them, of which many records make one file (`many: file`), or a ZIP of one file each (`many: zip`).",
-            "maxLength": 200,
-            "minLength": 1,
-            "pattern": "^[a-z0-9][a-z0-9._/-]*$",
-            "title": "Format",
-            "type": "string"
-          },
-          "project": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "For an HRID naming a registry entry's record in several projects: this project's (ADR 0115).",
-            "title": "Project"
-          },
-          "search": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ExportSearchIn"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Every record this search finds, in its order, up to 10,000: a table's whole result."
-          }
-        },
-        "required": [
-          "format"
-        ],
-        "title": "RecordExportIn",
-        "type": "object"
-      },
-      "RecordExportOut": {
-        "properties": {
-          "count": {
-            "description": "How many records it holds.",
-            "title": "Count",
-            "type": "integer"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "done": {
-            "description": "How many of them are written so far.",
-            "title": "Done",
-            "type": "integer"
-          },
-          "error": {
-            "description": "Why it failed, if it did.",
-            "title": "Error",
-            "type": "string"
-          },
-          "expires_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When its file is deleted. Files of records in a project under a legal hold are kept until the hold is released.",
-            "title": "Expires At"
-          },
-          "fields": {
-            "description": "The fields an SDF carries as data.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Fields",
-            "type": "array"
-          },
-          "file_name": {
-            "title": "File Name",
-            "type": "string"
-          },
-          "finished_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
-          },
-          "format": {
-            "title": "Format",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "notes": {
-            "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "description": "What the file couldn't hold of each record, by HRID, as the file says it where the format has a place: GenBank's COMMENT, an SDF's IKI_NOTES. FASTA has none, so its notes are only here.",
-            "title": "Notes",
-            "type": "object"
-          },
-          "refused": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Records that couldn't be written, by HRID, and why: the export failed, so no file holds fewer records than were asked for.",
-            "title": "Refused",
-            "type": "object"
-          },
-          "selection": {
-            "description": "What was picked, in words.",
-            "title": "Selection",
-            "type": "string"
-          },
-          "sha256": {
-            "description": "The file's SHA-256, once it's ready.",
-            "title": "Sha256",
-            "type": "string"
-          },
-          "size": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The file's size in bytes, once it's ready.",
-            "title": "Size"
-          },
-          "state": {
-            "enum": [
-              "queued",
-              "writing",
-              "ready",
-              "failed",
-              "expired"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "writer": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Which code wrote it: Iki's `builtin` and `version`; or a plugin's writer's `plugin`, `writer`, `commit`, `module_sha256` and `abi` (ADR 0230).",
-            "title": "Writer",
-            "type": "object"
-          }
-        },
-        "required": [
-          "id",
-          "state",
-          "format",
-          "selection",
-          "count",
-          "done",
-          "file_name",
-          "size",
-          "sha256",
-          "fields",
-          "notes",
-          "refused",
-          "error",
-          "writer",
-          "created_at",
-          "finished_at",
-          "expires_at"
-        ],
-        "title": "RecordExportOut",
-        "type": "object"
-      },
-      "RecordFilingOut": {
-        "properties": {
-          "placements": {
-            "items": {
-              "$ref": "#/components/schemas/FolderMembership"
-            },
-            "title": "Placements",
-            "type": "array"
-          },
-          "projects": {
-            "description": "Readable projects where the caller can file this record, owner first.",
-            "items": {
-              "$ref": "#/components/schemas/ProjectRef"
-            },
-            "title": "Projects",
-            "type": "array"
-          }
-        },
-        "required": [
-          "placements",
-          "projects"
-        ],
-        "title": "RecordFilingOut",
-        "type": "object"
-      },
-      "RecordLineageOut": {
-        "properties": {
-          "edges": {
-            "items": {
-              "$ref": "#/components/schemas/LineageReferenceOut"
-            },
-            "title": "Edges",
-            "type": "array"
-          },
-          "entities": {
-            "items": {
-              "$ref": "#/components/schemas/GraphNodeOut"
-            },
-            "title": "Entities",
-            "type": "array"
-          },
-          "root": {
-            "format": "uuid",
-            "title": "Root",
-            "type": "string"
-          }
-        },
-        "required": [
-          "root",
-          "entities",
-          "edges"
-        ],
-        "title": "RecordLineageOut",
-        "type": "object"
-      },
-      "RecordOverviewOut": {
-        "properties": {
-          "bundles": {
-            "$ref": "#/components/schemas/Page_BundleOriginOut_"
-          },
-          "entry_records": {
-            "items": {
-              "$ref": "#/components/schemas/EntryRecordOut"
-            },
-            "title": "Entry Records",
-            "type": "array"
-          },
-          "makings": {
-            "$ref": "#/components/schemas/Page_MakingOut_"
-          },
-          "mentioned_in": {
-            "$ref": "#/components/schemas/Page_NotebookMentionOut_",
-            "description": "The first notebook entries you can read whose latest revision mentions it, or shows it as a record block: as `GET /notebook-references/{id}/mentioned-in`."
-          },
-          "origins": {
-            "$ref": "#/components/schemas/Page_OriginOut_"
-          },
-          "projects": {
-            "$ref": "#/components/schemas/Page_EntityProjectOut_"
-          },
-          "provenance": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/RevisionOut"
-            },
-            "title": "Provenance",
-            "type": "object"
-          },
-          "sent_in": {
-            "$ref": "#/components/schemas/SentInPage",
-            "description": "The first requests it went on that you can read, newest first: as `GET /entities/{ref}/request-lines`."
-          },
-          "used_by": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Page_NotebookUsedByOut_"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "For a notebook entry, the first later entries you can read that used what it made: as `GET /notebook-entries/{ref}/used-by`. Null for other records."
-          }
-        },
-        "required": [
-          "provenance",
-          "projects",
-          "origins",
-          "makings",
-          "bundles",
-          "entry_records",
-          "mentioned_in",
-          "sent_in"
-        ],
-        "title": "RecordOverviewOut",
-        "type": "object"
-      },
-      "RecordPageOut": {
-        "properties": {
-          "apps": {
-            "items": {
-              "$ref": "#/components/schemas/EntityAppOut"
-            },
-            "title": "Apps",
-            "type": "array"
-          },
-          "audit_count": {
-            "description": "Revisions of this record and its registry entry.",
-            "title": "Audit Count",
-            "type": "integer"
-          },
-          "components": {
-            "items": {
-              "$ref": "#/components/schemas/ComponentTabOut"
-            },
-            "title": "Components",
-            "type": "array"
-          },
-          "filing": {
-            "$ref": "#/components/schemas/RecordFilingOut"
-          },
-          "lineage_preview": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RecordLineageOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The Overview's one-step rail preview. Null if the graph timed out."
-          },
-          "linked_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Readable links within one step, including those beyond the rail preview.",
-            "title": "Linked Count"
-          },
-          "record": {
-            "$ref": "#/components/schemas/EntityOut"
-          },
-          "review_assignments": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReviewAssignmentsOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Who reviews each of its signed review stages: as `GET /entities/{ref}/review-assignments` answers. Null for a record with none."
-          },
-          "review_flow": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TypeFlowOut"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A reviewed record's type flow, drawn for the review flow it's pinned to in its project: as `GET /entity-types/{name}/flow?project=&procedure=&flow=` answers. Null for a record that isn't pinned to one."
-          },
-          "signatures": {
-            "$ref": "#/components/schemas/SignaturesOut"
-          },
-          "type": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EntityTypeOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "watch": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WatchOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "record",
-          "type",
-          "watch",
-          "apps",
-          "components",
-          "linked_count",
-          "audit_count",
-          "lineage_preview",
-          "signatures",
-          "filing",
-          "review_flow",
-          "review_assignments"
-        ],
-        "title": "RecordPageOut",
-        "type": "object"
-      },
-      "RecordPageParams": {
-        "properties": {
-          "project": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Whose record, when an entry's HRID names several.",
-            "title": "Project"
-          }
-        },
-        "title": "RecordPageParams",
-        "type": "object"
-      },
       "RefOut": {
         "properties": {
           "archived": {
@@ -48237,7 +48285,7 @@
           "sent": {
             "description": "Links to what it sent the service with it, that you can read: the records its `sends` fields named, now or when they were sent.",
             "items": {
-              "$ref": "#/components/schemas/SentRecordOut"
+              "$ref": "#/components/schemas/SentEntityOut"
             },
             "title": "Sent",
             "type": "array"
@@ -53298,6 +53346,39 @@
             "description": "The container to search for a box scan.",
             "title": "Container"
           },
+          "entities": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 1536,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Selected record UUIDs or HRIDs. Omit record to identify a tube across the selection (up to 500). With record, include the target.",
+            "title": "Entities"
+          },
+          "entity": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record whose identity is being confirmed.",
+            "title": "Entity"
+          },
           "mode": {
             "allOf": [
               {
@@ -53318,39 +53399,6 @@
             ],
             "description": "Only the usable occupant at this position.",
             "title": "Position"
-          },
-          "record": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The record whose identity is being confirmed.",
-            "title": "Record"
-          },
-          "records": {
-            "anyOf": [
-              {
-                "items": {
-                  "maxLength": 64,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "maxItems": 1536,
-                "minItems": 1,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Selected record UUIDs or HRIDs. Omit record to identify a tube across the selection (up to 500). With record, include the target.",
-            "title": "Records"
           },
           "scope": {
             "enum": [
@@ -53704,16 +53752,16 @@
             "title": "Recent",
             "type": "array"
           },
-          "searched_records": {
+          "searched_entities": {
             "description": "Whether records, requests, runs and files were searched: text needs three characters, or the start of an HRID.",
-            "title": "Searched Records",
+            "title": "Searched Entities",
             "type": "boolean"
           }
         },
         "required": [
           "q",
           "groups",
-          "searched_records",
+          "searched_entities",
           "recent",
           "projects_readable"
         ],
@@ -54210,6 +54258,52 @@
         "title": "SectionBlock",
         "type": "object"
       },
+      "SentEntityOut": {
+        "description": "A record link for a request's shipment. Open the record for its fields and actions.",
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "hrid": {
+            "title": "Hrid",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "owner_project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "title",
+          "type",
+          "archived",
+          "owner_project"
+        ],
+        "title": "SentEntityOut",
+        "type": "object"
+      },
       "SentFromStepOut": {
         "properties": {
           "block_id": {
@@ -54420,52 +54514,6 @@
           "next_cursor"
         ],
         "title": "SentInPage",
-        "type": "object"
-      },
-      "SentRecordOut": {
-        "description": "A record link for a request's shipment. Open the record for its fields and actions.",
-        "properties": {
-          "archived": {
-            "title": "Archived",
-            "type": "boolean"
-          },
-          "hrid": {
-            "title": "Hrid",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "owner_project": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProjectRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "type": {
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "hrid",
-          "title",
-          "type",
-          "archived",
-          "owner_project"
-        ],
-        "title": "SentRecordOut",
         "type": "object"
       },
       "SequenceViewerOut": {
@@ -56803,7 +56851,7 @@
               "row",
               "content",
               "evidence",
-              "record",
+              "entity",
               "change",
               "review"
             ],
@@ -56880,6 +56928,11 @@
             "description": "The exact canonical JSON (iki/signature/v1) when the reader can identify the entry it names.",
             "title": "Document"
           },
+          "entity": {
+            "format": "uuid",
+            "title": "Entity",
+            "type": "string"
+          },
           "entry_revision": {
             "anyOf": [
               {
@@ -56955,11 +57008,6 @@
             "title": "Reason",
             "type": "string"
           },
-          "record": {
-            "format": "uuid",
-            "title": "Record",
-            "type": "string"
-          },
           "revision": {
             "description": "The revision of the record it signs.",
             "title": "Revision",
@@ -57030,7 +57078,7 @@
         "required": [
           "id",
           "manifestation",
-          "record",
+          "entity",
           "hrid",
           "revision",
           "entry_revision",
@@ -57195,41 +57243,7 @@
         "title": "SignedManifestOut",
         "type": "object"
       },
-      "SignedOnOut": {
-        "description": "Records a signature was given on (ADR 0333), as it names them.",
-        "properties": {
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "records": {
-            "description": "Those you can open.",
-            "items": {
-              "$ref": "#/components/schemas/SignedOnRecordOut"
-            },
-            "title": "Records",
-            "type": "array"
-          },
-          "unseen": {
-            "description": "How many more it names, or counted, in projects you can't open.",
-            "title": "Unseen",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "name",
-          "label",
-          "records",
-          "unseen"
-        ],
-        "title": "SignedOnOut",
-        "type": "object"
-      },
-      "SignedOnRecordOut": {
+      "SignedOnEntityOut": {
         "properties": {
           "hrid": {
             "title": "Hrid",
@@ -57250,7 +57264,41 @@
           "type",
           "revision"
         ],
-        "title": "SignedOnRecordOut",
+        "title": "SignedOnEntityOut",
+        "type": "object"
+      },
+      "SignedOnOut": {
+        "description": "Records a signature was given on (ADR 0333), as it names them.",
+        "properties": {
+          "entities": {
+            "description": "Those you can open.",
+            "items": {
+              "$ref": "#/components/schemas/SignedOnEntityOut"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unseen": {
+            "description": "How many more it names, or counted, in projects you can't open.",
+            "title": "Unseen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "entities",
+          "unseen"
+        ],
+        "title": "SignedOnOut",
         "type": "object"
       },
       "SignedReportExportOut": {
@@ -57424,6 +57472,11 @@
       "SigningOut": {
         "description": "An attempt to sign: started, then signed or failed once the identity provider\nanswers (ADR 0124).",
         "properties": {
+          "entity": {
+            "format": "uuid",
+            "title": "Entity",
+            "type": "string"
+          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
@@ -57454,11 +57507,6 @@
           "message": {
             "description": "Why it failed or was cancelled, for the person.",
             "title": "Message",
-            "type": "string"
-          },
-          "record": {
-            "format": "uuid",
-            "title": "Record",
             "type": "string"
           },
           "set": {
@@ -57519,7 +57567,7 @@
           "id",
           "status",
           "message",
-          "record",
+          "entity",
           "hrid",
           "field",
           "field_label",
@@ -58010,54 +58058,6 @@
         "title": "SpanOut",
         "type": "object"
       },
-      "SplitIn": {
-        "additionalProperties": false,
-        "properties": {
-          "count": {
-            "description": "How many aliquots.",
-            "maximum": 200,
-            "minimum": 1,
-            "title": "Count",
-            "type": "integer"
-          },
-          "each": {
-            "$ref": "#/components/schemas/AmountIn",
-            "description": "How much each holds."
-          },
-          "reason": {
-            "default": "",
-            "maxLength": 2000,
-            "title": "Reason",
-            "type": "string"
-          },
-          "values": {
-            "anyOf": [
-              {
-                "items": {
-                  "additionalProperties": true,
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The aliquots' own values: one object for all, or a list, one each. An aliquot of its own type has the record's values, but not its unique ones or states.",
-            "title": "Values"
-          }
-        },
-        "required": [
-          "count",
-          "each"
-        ],
-        "title": "SplitIn",
-        "type": "object"
-      },
       "SpreadsheetCommitIn": {
         "additionalProperties": false,
         "properties": {
@@ -58509,6 +58509,31 @@
         "title": "SpreadsheetPreviewOut",
         "type": "object"
       },
+      "StaleEntity": {
+        "description": "A record a change named that changed since it was read.",
+        "properties": {
+          "current_revision": {
+            "type": "integer"
+          },
+          "expected_revision": {
+            "type": "integer"
+          },
+          "hrid": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hrid",
+          "expected_revision",
+          "current_revision"
+        ],
+        "type": "object"
+      },
       "StaleLine": {
         "description": "A receipt's or count's line that changed, at its revision now.",
         "properties": {
@@ -58690,7 +58715,7 @@
             "items": {
               "anyOf": [
                 {
-                  "$ref": "#/components/schemas/StaleRecord"
+                  "$ref": "#/components/schemas/StaleEntity"
                 },
                 {
                   "$ref": "#/components/schemas/StaleOption"
@@ -58721,31 +58746,6 @@
           "status",
           "code",
           "detail"
-        ],
-        "type": "object"
-      },
-      "StaleRecord": {
-        "description": "A record a change named that changed since it was read.",
-        "properties": {
-          "current_revision": {
-            "type": "integer"
-          },
-          "expected_revision": {
-            "type": "integer"
-          },
-          "hrid": {
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "hrid",
-          "expected_revision",
-          "current_revision"
         ],
         "type": "object"
       },
@@ -60215,6 +60215,20 @@
             "title": "Amount",
             "type": "string"
           },
+          "entity": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "const": "unreadable",
+                "type": "string"
+              }
+            ],
+            "description": "What it was drawn from, or `unreadable` if you can't read it.",
+            "title": "Entity"
+          },
           "movement": {
             "description": "The draw in the record's ledger.",
             "format": "uuid",
@@ -60232,20 +60246,6 @@
             ],
             "title": "Purpose"
           },
-          "record": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "const": "unreadable",
-                "type": "string"
-              }
-            ],
-            "description": "What it was drawn from, or `unreadable` if you can't read it.",
-            "title": "Record"
-          },
           "unit": {
             "title": "Unit",
             "type": "string"
@@ -60258,7 +60258,7 @@
         },
         "required": [
           "movement",
-          "record",
+          "entity",
           "amount",
           "unit",
           "unit_symbol",
@@ -63412,9 +63412,9 @@
       },
       "UsedByCountOut": {
         "properties": {
-          "records": {
+          "entities": {
             "description": "Records you can read that hold it, at any revision.",
-            "title": "Records",
+            "title": "Entities",
             "type": "integer"
           },
           "runs": {
@@ -63424,7 +63424,7 @@
           }
         },
         "required": [
-          "records",
+          "entities",
           "runs"
         ],
         "title": "UsedByCountOut",
@@ -64155,7 +64155,7 @@
             "type": "boolean"
           },
           "kind": {
-            "description": "How the entities are linked: `reference`, `run`, `file`, `aliquot`, `transfer`, or `used` for a material draw. A `record` step goes on to another project's record of the same registry entry (ADR 0115).",
+            "description": "How the entities are linked: `reference`, `run`, `file`, `aliquot`, `transfer`, or `used` for a material draw. An `entity` step goes on to another project's record of the same registry entry (ADR 0115).",
             "enum": [
               "reference",
               "run",
@@ -64163,7 +64163,7 @@
               "aliquot",
               "transfer",
               "used",
-              "record"
+              "entity"
             ],
             "title": "Kind",
             "type": "string"
@@ -66767,21 +66767,10 @@
         "title": "WorkingColumn",
         "type": "object"
       },
-      "WorkingProblemKind": {
-        "description": "Stable preview problem kinds for the notebook editor.",
-        "enum": [
-          "needs_input",
-          "missing_record_value",
-          "bad_formula",
-          "calculation_fault"
-        ],
-        "title": "WorkingProblemKind",
-        "type": "string"
-      },
-      "WorkingRecord": {
+      "WorkingEntity": {
         "additionalProperties": false,
         "properties": {
-          "record_id": {
+          "entity_id": {
             "anyOf": [
               {
                 "format": "uuid",
@@ -66794,14 +66783,25 @@
                 "type": "string"
               }
             ],
-            "title": "Record Id"
+            "title": "Entity Id"
           }
         },
         "required": [
-          "record_id"
+          "entity_id"
         ],
-        "title": "WorkingRecord",
+        "title": "WorkingEntity",
         "type": "object"
+      },
+      "WorkingProblemKind": {
+        "description": "Stable preview problem kinds for the notebook editor.",
+        "enum": [
+          "needs_input",
+          "missing_entity_value",
+          "bad_formula",
+          "calculation_fault"
+        ],
+        "title": "WorkingProblemKind",
+        "type": "string"
       },
       "WorkingRow": {
         "additionalProperties": false,
@@ -66819,7 +66819,7 @@
                     "type": "number"
                   },
                   {
-                    "$ref": "#/components/schemas/WorkingRecord"
+                    "$ref": "#/components/schemas/WorkingEntity"
                   },
                   {
                     "maxLength": 200,
@@ -66872,7 +66872,7 @@
                 "maxProperties": 50,
                 "patternProperties": {
                   "^[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_][ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789]{0,63}$": {
-                    "$ref": "#/components/schemas/NotebookRecordPin"
+                    "$ref": "#/components/schemas/NotebookEntityPin"
                   }
                 },
                 "type": "object"
@@ -78507,7 +78507,7 @@
     "/api/v1/entities/{ref}/aliquots": {
       "post": {
         "description": "Makes ``count`` new records in its project, each holding ``each`` of its amount and\nsplit from it (an edge of the graph), and takes exactly that much from it: nothing is\nmade or lost. All of them, or none.",
-        "operationId": "split",
+        "operationId": "create_aliquots",
         "parameters": [
           {
             "in": "path",
@@ -78533,7 +78533,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SplitIn"
+                "$ref": "#/components/schemas/AliquotsIn"
               }
             }
           },
@@ -80642,7 +80642,7 @@
     "/api/v1/entities/{ref}/downstream": {
       "get": {
         "description": "Everything that depends on it that you can read: what refers to it, what runs made\nfrom it, what was made from its files, and what depends on those, nearest first: what a\nrecall, a consent withdrawal or a correction affects. Each result says how it was\nreached.",
-        "operationId": "downstream",
+        "operationId": "list_downstream",
         "parameters": [
           {
             "in": "path",
@@ -81292,7 +81292,7 @@
     "/api/v1/entities/{ref}/folders": {
       "get": {
         "description": "One path for each placement in the caller's readable projects. The project query\nparameter resolves a record with an ambiguous HRID, and all its readable paths are returned.",
-        "operationId": "list_record_folders",
+        "operationId": "list_entity_folders",
         "parameters": [
           {
             "in": "path",
@@ -83339,7 +83339,7 @@
     "/api/v1/entities/{ref}/organization-events": {
       "get": {
         "description": "Folder placement and path changes, newest first, for the record's audit trail.\nOnly events from projects whose folders the caller can read are shown.",
-        "operationId": "list_organization_events",
+        "operationId": "list_entity_organization_events",
         "parameters": [
           {
             "in": "path",
@@ -83665,7 +83665,7 @@
     "/api/v1/entities/{ref}/overview": {
       "get": {
         "description": "The first page of each of the Overview's source lists, with their cursors.\nThe full collections can be read separately.",
-        "operationId": "record_overview",
+        "operationId": "entity_overview",
         "parameters": [
           {
             "in": "path",
@@ -83682,7 +83682,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecordOverviewOut"
+                  "$ref": "#/components/schemas/EntityOverviewOut"
                 }
               }
             },
@@ -83770,7 +83770,7 @@
         ],
         "summary": "The sources and project details shown on a record's Overview tab",
         "tags": [
-          "record pages"
+          "entity pages"
         ],
         "x-iki-internal": true
       }
@@ -83778,7 +83778,7 @@
     "/api/v1/entities/{ref}/page": {
       "get": {
         "description": "The current record with its permissions, type, watch state, and tab labels and\ncounts. Audit history, full lineage and the contents of other tabs are separate reads.",
-        "operationId": "record_page",
+        "operationId": "entity_page",
         "parameters": [
           {
             "in": "path",
@@ -83814,7 +83814,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecordPageOut"
+                  "$ref": "#/components/schemas/EntityPageOut"
                 }
               }
             },
@@ -83902,7 +83902,7 @@
         ],
         "summary": "The record and what its page header shows",
         "tags": [
-          "record pages"
+          "entity pages"
         ],
         "x-iki-internal": true
       }
@@ -85821,7 +85821,7 @@
     "/api/v1/entities/{ref}/revisions": {
       "get": {
         "description": "Newest first: who changed what, how, when and why. ``project`` says whose record of a\nregistry entry, as for reading it. ``person`` and ``field`` narrow it to the revisions\na person made, or that set a field, as its audit trail's filters do (ADR 0176).",
-        "operationId": "list_revisions",
+        "operationId": "list_entity_revisions",
         "parameters": [
           {
             "in": "path",
@@ -86145,7 +86145,7 @@
     "/api/v1/entities/{ref}/revisions/{number}": {
       "get": {
         "description": "``project`` says whose record of a registry entry, as for reading it: a view pins\nits own project's record (ADR 0115). ``entry_revision`` reads a registered record's\nregistry fields as a pin recorded them, such as a captured notebook result's;\notherwise, as its entry was while the revision was the record's latest.",
-        "operationId": "get_revision",
+        "operationId": "get_entity_revision",
         "parameters": [
           {
             "in": "path",
@@ -87308,7 +87308,7 @@
     "/api/v1/entities/{ref}/upstream": {
       "get": {
         "description": "Everything it depends on that you can read: what its references name, what the runs\nthat made it were given (and the files they read), its registry entry, and what those\ndepend on in turn, nearest first. Each result says how it was reached.",
-        "operationId": "upstream",
+        "operationId": "list_upstream",
         "parameters": [
           {
             "in": "path",
@@ -88020,7 +88020,7 @@
     "/api/v1/entity-exports": {
       "get": {
         "description": "Newest first: each file of records you asked for, ready to download again until it\nexpires a week after it's written.",
-        "operationId": "list_record_exports",
+        "operationId": "list_entity_exports",
         "parameters": [
           {
             "description": "From the previous page's next_cursor.",
@@ -88060,7 +88060,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_RecordExportOut_"
+                  "$ref": "#/components/schemas/Page_EntityExportOut_"
                 }
               }
             },
@@ -88143,7 +88143,7 @@
       },
       "post": {
         "description": "Records you can read as one file of a format each of their types exports (ADR 0229):\nthose picked, in order, or every one a search finds, up to 10,000. Each is written at\nthe revision it has now, read in one snapshot, so editing one afterwards doesn't change\nthe file. Up to 100 are written at once (201, ready to download); more in the\nbackground (202): read the export until it's ready. You may have three waiting in\nthe background at once, and a project's records ten: past that, it's refused (429)\nuntil one is written. A record the format can't be written for fails it, naming each\nsuch record, so no file holds fewer than asked for. Asking and each download are in\nthe audit log.",
-        "operationId": "start_record_export",
+        "operationId": "start_entity_export",
         "parameters": [
           {
             "description": "Choose one key per submission. Retry the same request for 24 hours to read the result again. Different input gives 422 idempotency_key_reused. A request still running gives 409 in_progress.",
@@ -88160,7 +88160,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RecordExportIn"
+                "$ref": "#/components/schemas/EntityExportIn"
               }
             }
           },
@@ -88171,7 +88171,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecordExportOut"
+                  "$ref": "#/components/schemas/EntityExportOut"
                 }
               }
             },
@@ -88189,7 +88189,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecordExportOut"
+                  "$ref": "#/components/schemas/EntityExportOut"
                 }
               }
             },
@@ -88301,7 +88301,7 @@
     "/api/v1/entity-exports/{export_id}": {
       "get": {
         "description": "How far it's got (``done`` of ``count``), and once it's ready, its file.",
-        "operationId": "get_record_export",
+        "operationId": "get_entity_export",
         "parameters": [
           {
             "in": "path",
@@ -88319,7 +88319,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecordExportOut"
+                  "$ref": "#/components/schemas/EntityExportOut"
                 }
               }
             },
@@ -88414,7 +88414,7 @@
     "/api/v1/entity-exports/{export_id}/content": {
       "get": {
         "description": "Redirects to the file, for a few minutes, while you can still read every record it\nholds and what they refer to. Each download is in the audit log.",
-        "operationId": "download_record_export",
+        "operationId": "download_entity_export",
         "parameters": [
           {
             "in": "path",
@@ -88520,7 +88520,7 @@
     "/api/v1/entity-exports/{export_id}/content-url": {
       "get": {
         "description": "The signed URL ``/content`` redirects to, for a client that fetches it without its\nIki token, such as an agent. Each one issued is in the audit log, as a download.",
-        "operationId": "record_export_content_url",
+        "operationId": "entity_export_content_url",
         "parameters": [
           {
             "in": "path",
@@ -89454,10 +89454,10 @@
         ]
       }
     },
-    "/api/v1/entries/{ref}/records": {
+    "/api/v1/entries/{ref}/entities": {
       "post": {
         "description": "As registering its identity in the project: the project gets its own record of the\nentry (201), or keeps the one it has (200, ``reused``). You must read the entry through\na project that allows sharing, in the same registry.",
-        "operationId": "add_entry_record",
+        "operationId": "add_entry_entity",
         "parameters": [
           {
             "in": "path",
@@ -89483,7 +89483,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EntryRecordIn"
+                "$ref": "#/components/schemas/EntryEntityIn"
               }
             }
           },
@@ -91695,10 +91695,10 @@
         ]
       }
     },
-    "/api/v1/files/{file_id}/records": {
+    "/api/v1/files/{file_id}/entities": {
       "get": {
         "description": "Every record you can read that holds the file in a file field, at any revision,\nwith the revisions that hold it (ADR 0177). Oldest first.",
-        "operationId": "file_records",
+        "operationId": "list_file_entities",
         "parameters": [
           {
             "in": "path",
@@ -91748,7 +91748,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_HoldingRecordOut_"
+                  "$ref": "#/components/schemas/Page_HoldingEntityOut_"
                 }
               }
             },
@@ -93929,7 +93929,7 @@
     "/api/v1/inspection-exports/{export_id}/content-url": {
       "get": {
         "description": "Get a short-lived signed link to use without sending an Iki token.",
-        "operationId": "inspection_content_url",
+        "operationId": "inspection_export_content_url",
         "parameters": [
           {
             "in": "path",
@@ -94033,7 +94033,7 @@
             "SessionAuth": []
           }
         ],
-        "summary": "Inspection Content Url",
+        "summary": "Inspection Export Content Url",
         "tags": [
           "inspection"
         ]
@@ -100844,10 +100844,10 @@
         ]
       }
     },
-    "/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/records": {
+    "/api/v1/notebook-entries/{ref}/file-blocks/{block_id}/entities": {
       "get": {
         "description": "Read live import results for an open draft or the pins from a numbered revision.",
-        "operationId": "list_notebook_file_records",
+        "operationId": "list_notebook_file_entities",
         "parameters": [
           {
             "in": "path",
@@ -100933,7 +100933,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_NotebookImportedRecord_"
+                  "$ref": "#/components/schemas/Page_NotebookImportedEntity_"
                 }
               }
             },
@@ -104879,18 +104879,18 @@
         ]
       }
     },
-    "/api/v1/notebook-references/{record_id}/mentioned-in": {
+    "/api/v1/notebook-references/{entity_id}/mentioned-in": {
       "get": {
         "description": "List readable entries whose latest checkpoint mentions or embeds this target.",
         "operationId": "list_notebook_mentions",
         "parameters": [
           {
             "in": "path",
-            "name": "record_id",
+            "name": "entity_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Record Id",
+              "title": "Entity Id",
               "type": "string"
             }
           },
@@ -112336,6 +112336,119 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/entities-page": {
+      "get": {
+        "operationId": "project_entities",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEntitiesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem401"
+                }
+              }
+            },
+            "description": "Not signed in, or the token isn't one Iki gave.",
+            "headers": {
+              "WWW-Authenticate": {
+                "$ref": "#/components/headers/WWW-Authenticate"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem403"
+                }
+              }
+            },
+            "description": "Signed in, but not allowed to: `code` says why."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem404"
+                }
+              }
+            },
+            "description": "There's no such thing, or you can't see it."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem422"
+                }
+              }
+            },
+            "description": "Some fields or parameters are invalid: `errors` says which, and why."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem429"
+                }
+              }
+            },
+            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "OAuth2": [
+              "read"
+            ]
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "The filters and views on a project's Entities tab",
+        "tags": [
+          "project pages"
+        ],
+        "x-iki-internal": true
+      }
+    },
     "/api/v1/projects/{project_id}/files/{file_id}/collection": {
       "get": {
         "operationId": "get_file_collection",
@@ -112535,7 +112648,7 @@
                 {
                   "enum": [
                     "folder",
-                    "record"
+                    "entity"
                   ],
                   "type": "string"
                 },
@@ -116668,119 +116781,6 @@
         ]
       }
     },
-    "/api/v1/projects/{project_id}/records-page": {
-      "get": {
-        "operationId": "project_records",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectRecordsOut"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem401"
-                }
-              }
-            },
-            "description": "Not signed in, or the token isn't one Iki gave.",
-            "headers": {
-              "WWW-Authenticate": {
-                "$ref": "#/components/headers/WWW-Authenticate"
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem403"
-                }
-              }
-            },
-            "description": "Signed in, but not allowed to: `code` says why."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem404"
-                }
-              }
-            },
-            "description": "There's no such thing, or you can't see it."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem422"
-                }
-              }
-            },
-            "description": "Some fields or parameters are invalid: `errors` says which, and why."
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem429"
-                }
-              }
-            },
-            "description": "Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds.",
-            "headers": {
-              "RateLimit": {
-                "$ref": "#/components/headers/RateLimit"
-              },
-              "RateLimit-Policy": {
-                "$ref": "#/components/headers/RateLimit-Policy"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/Retry-After"
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "OAuth2": [
-              "read"
-            ]
-          },
-          {
-            "SessionAuth": []
-          }
-        ],
-        "summary": "The filters and views on a project's Entities tab",
-        "tags": [
-          "project pages"
-        ],
-        "x-iki-internal": true
-      }
-    },
     "/api/v1/projects/{project_id}/sent-from": {
       "get": {
         "description": "Each project that has sent this one a request (ADR 0132), by name: what its queue's\nrequests' `asking_project` says, which its `owner_project` condition finds. Its members\ncan read them, though they can't see those projects; nothing else of theirs shows.",
@@ -117233,8 +117233,8 @@
     },
     "/api/v1/projects/{project_id}/sheet-edits": {
       "post": {
-        "description": "Makes the changes reviewed (ADR 0228, 0207): each record's, from the revision read,\nas a revision with the reason; each new record, with its starting amount, at the\nexact position its check found. All of them are made, or none. If a record changed\nsince its revision, or another placement took one of those positions since the check,\nnothing is (412, ``stale``: the records in ``rows``, the positions in ``places``);\nif any row has a problem, nothing is (422, each problem at\n``#/rows/<n>/values/<field>``, ``…/location``, ``…/amount`` or the row). The audit\ntrail records them as one change, ``records.sheet_saved``.",
-        "operationId": "save_sheet",
+        "description": "Makes the changes reviewed (ADR 0228, 0207): each record's, from the revision read,\nas a revision with the reason; each new record, with its starting amount, at the\nexact position its check found. All of them are made, or none. If a record changed\nsince its revision, or another placement took one of those positions since the check,\nnothing is (412, ``stale``: the records in ``rows``, the positions in ``places``);\nif any row has a problem, nothing is (422, each problem at\n``#/rows/<n>/values/<field>``, ``…/location``, ``…/amount`` or the row). The audit\ntrail records them as one change, ``entities.sheet_saved``.",
+        "operationId": "save_entity_sheet",
         "parameters": [
           {
             "in": "path",
@@ -117429,7 +117429,7 @@
     "/api/v1/projects/{project_id}/sheet-edits/check": {
       "post": {
         "description": "Reads each row's cells as the type's fields read a spreadsheet's (ADR 0178), and\nfinds what saving them would do by making the changes, then undoing them: so a cell\nis held to every rule an edit is. Nothing is saved, and no HRID is spent. Needs Editor\nin the project, and in each record's own.",
-        "operationId": "check_sheet",
+        "operationId": "check_entity_sheet",
         "parameters": [
           {
             "in": "path",

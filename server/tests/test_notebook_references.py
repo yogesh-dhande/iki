@@ -40,8 +40,37 @@ def world() -> World:
     return world
 
 
-def ref(kind: str, record_id: str) -> dict[str, str]:
-    return {"kind": kind, "record_id": record_id}
+def ref(kind: str, entity_id: str) -> dict[str, str]:
+    return {"kind": kind, "entity_id": entity_id}
+
+
+def test_the_entry_schema_and_revisions_use_the_draft_names(world: World) -> None:
+    author = Api(world.browser("editor"))
+    target = make(world, title="Raw data")
+    entry = make(world, title="Calculations", body=[ref("entity", target["id"])])
+    metadata = response(author.get(f"/entity-types/{entry['type']}"))
+    body = next(f for f in metadata["fields"] if f["name"] == "body")
+    fields = {f["name"]: f for f in body["row"]["fields"]}
+    assert {"entity_id", "entity_revision", "file_entities"} <= fields.keys()
+    assert "entity" in fields["kind"]["values"]
+    schema = json.dumps(metadata["values_schema"]["properties"]["body"])
+    assert '"entity_id"' in schema and '"record_id"' not in schema
+    revision = response(author.get(f"/entities/{entry['id']}/revisions/1"))
+    draft = response(author.get(draft_path(entry) + "/draft"))
+    for doc in (entry["values"], revision["values"], draft):
+        block = doc["body"][0]
+        assert block["kind"] == "entity"
+        assert block["entity_id"] == target["id"] and "record_id" not in block
+    assert revision["changes"]["body"]["after"] == revision["values"]["body"]
+    for bad in (
+        {"kind": "record", "record_id": target["id"]},
+        {"kind": "entity", "record_id": target["id"]},
+    ):
+        problem(
+            author.patch(f"/entities/{entry['id']}", {"values": {"body": [bad]}}, headers=seen(1)),
+            422,
+            "validation_failed",
+        )
 
 
 def test_reference_pages_follow_document_order_and_bind_the_cursor_to_the_document(
@@ -53,7 +82,7 @@ def test_reference_pages_follow_document_order_and_bind_the_cursor_to_the_docume
     entry = make(
         world,
         title="Analysis",
-        body=[ref("mention", second["hrid"]), ref("record", first["hrid"])],
+        body=[ref("mention", second["hrid"]), ref("entity", first["hrid"])],
     )
     url = draft_path(entry) + "/references"
     page = response(author.get(url, limit=1))
@@ -76,19 +105,19 @@ def test_record_is_live_until_signing_checkpoint_then_signature_covers_the_pin(
         title="Assay run",
         body=[{"kind": "file", "file": str(file.pk), "caption": "Readings"}],
     )
-    entry = make(world, title="Analysis", body=[ref("record", target["id"])])
+    entry = make(world, title="Analysis", body=[ref("entity", target["id"])])
     url = draft_path(entry)
     target_url = f"/entities/{target['id']}"
     initial = response(author.get(url + "/draft"))
     block = initial["body"][0]
-    assert block["record_revision"] is None
+    assert block["entity_revision"] is None
     invalid = author.get(url + "/references", draft=True, revision=1)
     assert problem(invalid, 422, "validation_failed")["errors"] == [
         {"parameter": "revision", "detail": "Omit the revision when requesting the draft."}
     ]
     # Pins are Iki's to set: one a client sends is ignored, never stored.
-    forged = response(save(author, url, initial, [{**block, "record_revision": 1}]))
-    assert forged["body"][0]["record_revision"] is None
+    forged = response(save(author, url, initial, [{**block, "entity_revision": 1}]))
+    assert forged["body"][0]["entity_revision"] is None
     initial = forged
     with pytest.raises(Refused, match="Save a notebook checkpoint"):
         begin(world, "editor", entry["id"], "signed", field="review")
@@ -101,7 +130,7 @@ def test_record_is_live_until_signing_checkpoint_then_signature_covers_the_pin(
 
     frozen = checkpoint(author, url, initial, "sign")
     assert frozen["revision"] == 2
-    assert frozen["body"][0]["record_revision"] == 2
+    assert frozen["body"][0]["entity_revision"] == 2
     assert checkpoint(author, url, frozen, "sign") == frozen
     response(author.patch(target_url, {"values": {"title": "Later assay"}}, headers=seen(2)))
     signature = signed(world, "editor", entry["id"], "signed", field="review").signature
@@ -127,7 +156,7 @@ def test_a_signing_checkpoint_pins_record_blocks_when_nothing_else_is_pending(
     through with nothing pending, and signing is open right after it (QC3-005)."""
     author = Api(world.browser("editor"))
     target = make(world, title="ABL1-A lysate, 1.25 mg/mL")
-    entry = make(world, title="Western blot of ABL1", body=[ref("record", target["id"])])
+    entry = make(world, title="Western blot of ABL1", body=[ref("entity", target["id"])])
     url = draft_path(entry)
     first = response(author.get(url + "/draft"))
     assert first["needs_signing_checkpoint"] is True
@@ -141,14 +170,14 @@ def test_a_signing_checkpoint_pins_record_blocks_when_nothing_else_is_pending(
     )
     made = checkpoint(author, url, saved)
     assert made["pending"] is False
-    assert made["body"][0]["record_revision"] is None
+    assert made["body"][0]["entity_revision"] is None
     assert made["needs_signing_checkpoint"] is True
     with pytest.raises(Refused, match="Save a notebook checkpoint"):
         begin(world, "editor", entry["id"], "signed", field="review")
 
     pinned = checkpoint(author, url, made, "sign")
     assert pinned["revision"] == made["revision"] + 1
-    assert pinned["body"][0]["record_revision"] == 1
+    assert pinned["body"][0]["entity_revision"] == 1
     assert pinned["needs_signing_checkpoint"] is False
     assert response(author.get(url + "/draft"))["needs_signing_checkpoint"] is False
     assert signed(world, "editor", entry["id"], "signed", field="review").signature is not None
@@ -172,10 +201,10 @@ def test_a_new_entry_ignores_pins_its_creator_sends(world: World) -> None:
     entry = make(
         world,
         title="Western blot of ABL1",
-        body=[{**ref("record", target["id"]), "record_revision": 1, "entry_revision": 1}],
+        body=[{**ref("entity", target["id"]), "entity_revision": 1, "entry_revision": 1}],
     )
     (block,) = response(author.get(draft_path(entry) + "/draft"))["body"]
-    assert (block["record_revision"], block.get("entry_revision")) == (None, None)
+    assert (block["entity_revision"], block.get("entry_revision")) == (None, None)
 
 
 def test_mentions_require_both_records_and_only_backlink_the_checkpoint(world: World) -> None:
@@ -194,7 +223,11 @@ def test_mentions_require_both_records_and_only_backlink_the_checkpoint(world: W
     url = draft_path(entry)
     backlinks = f"/notebook-references/{target['id']}/mentioned-in"
     initial = response(author.get(url + "/draft"))
-    problem(save(reader, url, initial, [ref("mention", target["id"])]), 403, "forbidden")
+    problem(
+        save(reader, url, initial, [ref("mention", target["id"])]),
+        403,
+        "forbidden",
+    )
     saved = response(save(author, url, initial, [ref("mention", target["id"])]))
     assert author.every(backlinks) == []
     assert author.every(url + "/references") == []
@@ -207,7 +240,7 @@ def test_mentions_require_both_records_and_only_backlink_the_checkpoint(world: W
     assert hidden == {
         "block_id": current["body"][0]["block_id"],
         "kind": "mention",
-        "record_id": target["id"],
+        "entity_id": target["id"],
         "target": None,
     }
     problem(reader.get(backlinks), 404, "not_found")
@@ -224,10 +257,10 @@ def test_file_record_pins_an_immutable_file_without_granting_access(world: World
         project=other.project, user=world.users["editor"], role=ProjectRole.VIEWER
     )
     author, reader = Api(world.browser("editor")), Api(world.browser("viewer"))
-    entry = make(world, title="File evidence", body=[ref("record", str(file.pk))])
+    entry = make(world, title="File evidence", body=[ref("entity", str(file.pk))])
     url = draft_path(entry)
     pinned = checkpoint(author, url, response(author.get(url + "/draft")), "sign")
-    assert pinned["body"][0]["record_revision"] == 1
+    assert pinned["body"][0]["entity_revision"] == 1
     (shown,) = author.every(url + "/references")
     assert shown["target"]["files"][0]["id"] == str(file.pk)
     assert shown["target"]["pinned"] and not shown["target"]["newer_version_available"]
@@ -250,7 +283,7 @@ def test_running_action_can_be_pinned_before_it_finishes(world: World) -> None:
         expires_at=upload.expires_at,
     )
     author = Api(world.browser("editor"))
-    entry = make(world, title="Worker evidence", body=[ref("record", run["id"])])
+    entry = make(world, title="Worker evidence", body=[ref("entity", run["id"])])
     url = draft_path(entry)
     (live,) = author.every(url + "/references")
     assert live["target"]["values"][0]["value"] == RunStatus.QUEUED
@@ -278,11 +311,11 @@ def test_registered_target_pins_both_revisions(world: World) -> None:
 
     author = Api(world.browser("editor"))
     target = protein(author, world.project)
-    notebook = make(world, title="Registry evidence", body=[ref("record", target["id"])])
+    notebook = make(world, title="Registry evidence", body=[ref("entity", target["id"])])
     url = draft_path(notebook)
     pinned = checkpoint(author, url, response(author.get(url + "/draft")), "sign")
     block = pinned["body"][0]
-    assert (block["record_revision"], block["entry_revision"]) == (1, 1)
+    assert (block["entity_revision"], block["entry_revision"]) == (1, 1)
 
     curator = registrar(world)
     registry = f"/entries/{target['hrid']}"
@@ -297,14 +330,14 @@ def test_registered_target_pins_both_revisions(world: World) -> None:
     assert resolved["target"]["entry_revision"] == 1
     assert resolved["target"]["newer_version_available"]
     again = checkpoint(author, url, pinned, "sign")
-    assert again["body"][0]["record_revision"] == 1
+    assert again["body"][0]["entity_revision"] == 1
     assert again["body"][0]["entry_revision"] == 2
 
 
 def test_edit_after_signing_checkpoint_requires_reviewing_a_new_checkpoint(world: World) -> None:
     author = Api(world.browser("editor"))
     target = make(world, title="Reading")
-    entry = make(world, title="Assessment", body=[ref("record", target["id"])])
+    entry = make(world, title="Assessment", body=[ref("entity", target["id"])])
     url = draft_path(entry)
     pinned = checkpoint(author, url, response(author.get(url + "/draft")), "sign")
     response(
@@ -329,7 +362,7 @@ def test_refreshing_evidence_keeps_the_entrys_pinned_review_flow(world: World) -
     choose(world, "research")
     author = Api(world.browser("editor"))
     target = make(world, title="Inspection reading")
-    entry = make(world, title="Inspection", body=[ref("record", target["id"])])
+    entry = make(world, title="Inspection", body=[ref("entity", target["id"])])
     url = draft_path(entry)
 
     choose(world, "author_signed")
@@ -359,17 +392,17 @@ def test_text_mentions_resolve_in_reading_order_and_backlink_the_checkpoint(
         title="Lysis",
         body=[
             said("Lysed ", {"mention": lysate["hrid"]}, " in ", {"mention": buffer["id"]}, "."),
-            ref("record", reading["id"]),
+            ref("entity", reading["id"]),
             said("Kept ", {"mention": lysate["id"]}, " on ice."),
         ],
     )
     url = draft_path(entry)
     body = response(author.get(url + "/draft"))["body"]
     found = author.every(url + "/references")
-    assert [(item["block_id"], item["kind"], item["record_id"]) for item in found] == [
+    assert [(item["block_id"], item["kind"], item["entity_id"]) for item in found] == [
         (body[0]["block_id"], "mention", lysate["id"]),
         (body[0]["block_id"], "mention", buffer["id"]),
-        (body[1]["block_id"], "record", reading["id"]),
+        (body[1]["block_id"], "entity", reading["id"]),
         (body[2]["block_id"], "mention", lysate["id"]),
     ]
     assert [item["target"]["title"] for item in found] == [
@@ -416,7 +449,7 @@ def test_a_mention_in_text_needs_a_target_its_writer_can_read(world: World) -> N
     )
     saved = response(save(author, url, initial, [said("Used ", {"mention": target["id"]})]))
     (hidden,) = reader.every(url + "/references", draft=True)
-    assert hidden["record_id"] == target["id"] and hidden["target"] is None
+    assert hidden["entity_id"] == target["id"] and hidden["target"] is None
 
     # Losing access keeps the mention the document already has, wherever its text goes.
     membership.delete()
@@ -505,9 +538,9 @@ def test_a_working_tables_records_resolve_as_its_mentions(world: World) -> None:
     made = proteins(world)
     first, second = made["ABL1"], made["EGFR"]
     rows = [
-        {"id": str(uuid4()), "cells": {"stock": {"record_id": second["id"]}, "volume": 10}},
-        {"id": str(uuid4()), "cells": {"stock": {"record_id": first["id"]}, "volume": 20}},
-        {"id": str(uuid4()), "cells": {"stock": {"record_id": second["id"]}, "volume": 30}},
+        {"id": str(uuid4()), "cells": {"stock": {"entity_id": second["id"]}, "volume": 10}},
+        {"id": str(uuid4()), "cells": {"stock": {"entity_id": first["id"]}, "volume": 20}},
+        {"id": str(uuid4()), "cells": {"stock": {"entity_id": second["id"]}, "volume": 30}},
     ]
     table = {
         "kind": "working_table",
@@ -519,12 +552,12 @@ def test_a_working_tables_records_resolve_as_its_mentions(world: World) -> None:
             "rows": rows,
         },
     }
-    entry = make(world, title="Dilutions", body=[ref("record", first["id"]), table])
+    entry = make(world, title="Dilutions", body=[ref("entity", first["id"]), table])
     body = response(author.get(draft_path(entry) + "/draft"))["body"]
     found = author.every(draft_path(entry) + "/references", draft=True)
     # The record block, then the table's records, once each, in the order its rows name them.
-    assert [(item["kind"], item["block_id"], item["record_id"]) for item in found] == [
-        ("record", body[0]["block_id"], first["id"]),
+    assert [(item["kind"], item["block_id"], item["entity_id"]) for item in found] == [
+        ("entity", body[0]["block_id"], first["id"]),
         ("mention", body[1]["block_id"], second["id"]),
         ("mention", body[1]["block_id"], first["id"]),
     ]

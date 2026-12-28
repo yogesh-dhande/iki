@@ -992,7 +992,7 @@ function OpenReceipt({ receipt: initial, request }: { receipt: Receipt; request:
         return [
           {
             key: before.line,
-            about: names.get(before.line) ?? item.record.hrid,
+            about: names.get(before.line) ?? item.entity.hrid,
             body: item.problems.length
               ? item.problems.join(" ")
               : `Previously ${before.position}, now ${item.to?.position ?? "unavailable"}`,

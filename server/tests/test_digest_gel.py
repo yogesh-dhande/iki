@@ -155,7 +155,7 @@ def _result_records(
         if path.endswith("/page"):
             response = route.fetch()
             header = response.json()
-            header.update(record=record, type=types[record["type"]])
+            header.update(entity=record, type=types[record["type"]])
             route.fulfill(response=response, json=header)
         else:
             route.fulfill(json=record)

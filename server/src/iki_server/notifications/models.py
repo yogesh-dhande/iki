@@ -18,7 +18,7 @@ class Notification(models.Model):
 
     The title and body are written when the notification is created, so they
     say what was true then, as an email would. One about records (ADR 0129) says which:
-    ``entity`` while it's about one, and its ``records`` as more are told of together.
+    ``entity`` while it's about one, and its ``entities`` as more are told of together.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
@@ -95,17 +95,19 @@ class Notification(models.Model):
         return f"{self.kind} for {self.recipient_id}: {self.title}"
 
 
-class NotificationRecord(models.Model):
+class NotificationEntity(models.Model):
     """A record a notification is about (ADR 0129)."""
 
-    notification = models.ForeignKey(Notification, on_delete=models.CASCADE, related_name="records")
+    notification = models.ForeignKey(
+        Notification, on_delete=models.CASCADE, related_name="entities"
+    )
     entity = models.ForeignKey("iki_entities.Entity", on_delete=models.CASCADE, related_name="+")
 
     class Meta:
-        db_table = "iki_notification_record"
+        db_table = "iki_notification_entity"
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(
-                fields=["notification", "entity"], name="iki_notification_record_once"
+                fields=["notification", "entity"], name="iki_notification_entity_once"
             ),
         ]
 

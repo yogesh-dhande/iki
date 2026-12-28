@@ -383,9 +383,9 @@ def _visible_result(name: str, size: int, target: Targets, got: Any) -> None:
     elif name == "GET /notebook-entries/{ref}/draft":
         assert len(got["body"]) == (4 if size == 10 else 200), got.keys()
     elif name == "GET /entities/{ref}/page":
-        assert got["record"]["id"] == str(target.tube), got.keys()
+        assert got["entity"]["id"] == str(target.tube), got.keys()
     elif name == "GET /entities/{ref}/page (assay plate)":
-        assert len(got["record"]["values"]["assignments"]) == min(size, 384)
+        assert len(got["entity"]["values"]["assignments"]) == min(size, 384)
     else:
         assert len(got["items"]) == min(size, PAGE_SIZE), (
             f"expected {min(size, PAGE_SIZE)} items, measured {len(got['items'])}"

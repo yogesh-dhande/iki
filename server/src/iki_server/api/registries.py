@@ -418,7 +418,7 @@ def list_registry_entries(
 # --- Entries -------------------------------------------------------------------------------------
 
 
-class EntryRecordOut(Schema):
+class EntryEntityOut(Schema):
     id: UUID = Field(description="Your record of it: GET /entities/{id}.")
     project: ProjectRef
 
@@ -464,7 +464,7 @@ class EntryOut(Schema):
     refs: dict[str, RefOut]
     files: dict[str, FileRef]
     superseded: EntrySupersededOut | None
-    records: list[EntryRecordOut] = Field(
+    entities: list[EntryEntityOut] = Field(
         description="The records of it in projects you can read: yours, and those shared with them."
     )
     holders: int | None = Field(
@@ -472,7 +472,7 @@ class EntryOut(Schema):
     )
     add_to: list[ProjectRef] = Field(
         description="The projects you could add a record of it to (POST "
-        "/entries/{ref}/records): those you edit in its registry that haven't one, where a "
+        "/entries/{ref}/entities): those you edit in its registry that haven't one, where a "
         "project you read it in may share with them (ADR 0067)."
     )
     can: EntryCan
@@ -490,7 +490,7 @@ def _entry(user: User, ref: str) -> tuple[Entity, bool]:
     if found is None:
         # A record's ID or HRID names its entry too.
         record = access.visible(user).filter(key, entry__isnull=False).first()
-        found = base.filter(records=record).first() if record is not None else None
+        found = base.filter(entities=record).first() if record is not None else None
     if found is None:
         raise Problem(404, "No such registry entry, or you can’t read it.")
     assert found.registry is not None  # noqa: S101 - entries have one
@@ -573,7 +573,7 @@ def _entry_out(user: User, entry: Entity, curates: bool) -> dict[str, Any]:
         "refs": {str(i): r for i, r in refs.items()},
         "files": {str(i): f for i, f in files.items()},
         "superseded": superseded,
-        "records": entry_records(user, entry.pk),
+        "entities": entry_entities(user, entry.pk),
         "holders": entries.holders(entry).count() if curates else None,
         "add_to": _addable(user, entry),
         "can": {
@@ -588,7 +588,7 @@ def _entry_out(user: User, entry: Entity, curates: bool) -> dict[str, Any]:
     }
 
 
-def entry_records(user: User, entry_id: UUID) -> list[dict[str, Any]]:
+def entry_entities(user: User, entry_id: UUID) -> list[dict[str, Any]]:
     readable = {p.pk: p for p in access.readable_projects(user)}
     return [
         {
@@ -889,7 +889,7 @@ def get_entry_revision(request: HttpRequest, ref: str, number: int) -> dict[str,
     }
 
 
-class EntryRecordIn(RequestBody):
+class EntryEntityIn(RequestBody):
     project: UUID = Field(description="The project to add it to. It needs you as an Editor.")
     values: dict[str, Any] = Field(
         default_factory=dict, description="The record's own values, as creating it takes."
@@ -898,12 +898,12 @@ class EntryRecordIn(RequestBody):
 
 
 @router.post(
-    "/entries/{ref}/records",
+    "/entries/{ref}/entities",
     response={201: CreatedOut, 200: CreatedOut},
     summary="Add a record of a registry entry to a project",
 )
-def add_entry_record(
-    request: HttpRequest, ref: str, payload: EntryRecordIn, response: HttpResponse
+def add_entry_entity(
+    request: HttpRequest, ref: str, payload: EntryEntityIn, response: HttpResponse
 ) -> Any:  # noqa: ANN401
     """As registering its identity in the project: the project gets its own record of the
     entry (201), or keeps the one it has (200, ``reused``). You must read the entry through

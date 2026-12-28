@@ -154,7 +154,7 @@ def test_another_projects_record_stays_unreadable(world: World, rival: Project) 
     assert [e["id"] for e in found] == [theirs["id"]]
     # The entry lists only the records the reader can read.
     entry = outsider.get(f"/entries/{mine['hrid']}").json()
-    assert [r["id"] for r in entry["records"]] == [theirs["id"]]
+    assert [r["id"] for r in entry["entities"]] == [theirs["id"]]
     assert entry["holders"] is None
 
 
@@ -178,7 +178,7 @@ def test_an_entrys_id_alone_grants_nothing(world: World, rival: Project) -> None
         {"sequence": "MKV", "source": entry["id"]},
     )
     problem(made, 422, "validation_failed")
-    added = outsider.post(f"/entries/{entry['id']}/records", {"project": str(rival.pk)})
+    added = outsider.post(f"/entries/{entry['id']}/entities", {"project": str(rival.pk)})
     problem(added, 404, "not_found")
     # The Org Admin reads no project's data by their role, nor the registry's entries.
     problem(api_as(world, "org_admin").get(f"/entries/{entry['id']}"), 404, "not_found")
@@ -1298,7 +1298,7 @@ def test_an_entry_says_where_you_could_add_a_record_of_it(world: World) -> None:
     )
     made = create(editor, world.project, {"sequence": SEQUENCE}).json()
     entry = editor.get(f"/entries/{made['hrid']}").json()
-    assert entry["records"] == [
+    assert entry["entities"] == [
         {
             "id": made["id"],
             "project": {
@@ -1309,7 +1309,7 @@ def test_an_entry_says_where_you_could_add_a_record_of_it(world: World) -> None:
         }
     ]
     assert [p["name"] for p in entry["add_to"]] == ["Second Screen"]
-    added = editor.post(f"/entries/{made['entry']['id']}/records", {"project": str(second.pk)})
+    added = editor.post(f"/entries/{made['entry']['id']}/entities", {"project": str(second.pk)})
     assert added.status_code == 201, added.content
     assert added.json()["hrid"] == made["hrid"]
     assert editor.get(f"/entries/{made['hrid']}").json()["add_to"] == []

@@ -10,7 +10,7 @@ An edge runs from the entity that depends (``node``) to the one it depends on (`
   input's references included, ADR 0105), or updated ``node`` and read ``on`` beside it.
 - **file**: a run made or updated ``node`` from a file param, which ``on`` held, or which
   a run that read ``on`` wrote.
-- **record**: ``node`` is a project's record of the registry entry ``on``, or the entry
+- **entity**: ``node`` is a project's record of the registry entry ``on``, or the entry
   of the record ``on`` (ADR 0115): both ways, since a record and its entry are one thing.
 
 Runs' edges are as they happened. Triggers in ``iki_graph``'s migration keep them from
@@ -31,7 +31,7 @@ class EdgeKind(models.TextChoices):
     REFERENCE = "reference", "Reference"
     RUN = "run", "Run"
     FILE = "file", "File read by a run"
-    RECORD = "record", "Record of an entry"
+    ENTITY = "entity", "Record of an entry"
     #: Split from a record's amount (ADR 0139): an aliquot depends on what it was split from.
     ALIQUOT = "aliquot", "Aliquot of"
     #: Some of its amount came from another record.

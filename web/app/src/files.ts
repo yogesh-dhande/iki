@@ -11,7 +11,7 @@ import type { FileSearch } from "./files-search";
 
 export type FileRow = Schemas["FileRowOut"];
 export type FileDetail = Schemas["FileDetailOut"];
-export type HoldingRecord = Schemas["HoldingRecordOut"];
+export type HoldingRecord = Schemas["HoldingEntityOut"];
 export type UsingRun = Schemas["UsingRunOut"];
 export type FileSort = NonNullable<Schemas["FileFilters"]["sort"]>;
 export type FileFacts = Schemas["FileFactsOut"];
@@ -152,7 +152,7 @@ export function fileRecordsQuery(id: string) {
     queryKey: [...FILES, "records", id],
     queryFn: async ({ pageParam, signal }) =>
       unwrap(
-        await iki.GET("/api/v1/files/{file_id}/records", {
+        await iki.GET("/api/v1/files/{file_id}/entities", {
           params: { path: { file_id: id }, query: pageParam ? { cursor: pageParam } : {} },
           signal,
         }),
@@ -315,9 +315,9 @@ export function readGroupColumns(
 }
 
 /** "2 records · 1 run", "Not used", for a file's Used by. */
-export function usedByText(used: { records: number; runs: number }): string {
+export function usedByText(used: { entities: number; runs: number }): string {
   const parts = [
-    used.records ? `${String(used.records)} ${used.records === 1 ? "record" : "records"}` : "",
+    used.entities ? `${String(used.entities)} ${used.entities === 1 ? "record" : "records"}` : "",
     used.runs ? `${String(used.runs)} ${used.runs === 1 ? "run" : "runs"}` : "",
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : "Not used";

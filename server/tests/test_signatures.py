@@ -475,8 +475,8 @@ def test_uninstalled_record_type_cannot_be_verified(
     for result in (verification, body["signatures"][0]["verification"]):
         assert result["current"] == current
         assert result["valid"] is False
-        [record] = [check for check in result["checks"] if check["name"] == "record"]
-        assert record == {"name": "record", "ok": False, "detail": current["detail"]}
+        [record] = [check for check in result["checks"] if check["name"] == "entity"]
+        assert record == {"name": "entity", "ok": False, "detail": current["detail"]}
 
     with pytest.raises(CommandError, match="couldn’t be checked") as error:
         call_command("verify_records")
@@ -677,7 +677,7 @@ def test_a_signature_names_the_records_its_state_is_set_on(lab: World) -> None:
         "name": "samples",
         "label": "Retained samples",
         "description": None,
-        "records": [
+        "entities": [
             {
                 "id": str(retained.pk),
                 "hrid": retained.hrid,
@@ -723,7 +723,7 @@ def test_a_signature_names_the_records_its_state_is_set_on(lab: World) -> None:
         {
             "name": "samples",
             "label": "Retained samples",
-            "records": [
+            "entities": [
                 {"hrid": e.hrid, "type": SAMPLE, "revision": 1} for e in (retained, another)
             ],
             "unseen": 0,
@@ -1383,8 +1383,8 @@ def test_changing_signed_history_in_sql_is_found(lab: World) -> None:
             ["LOT B", table.pk],
         )
     failed = _failed(made["id"], lab)
-    assert list(failed) == ["record"]
-    assert "`label` changed" in failed["record"]
+    assert list(failed) == ["entity"]
+    assert "`label` changed" in failed["entity"]
 
 
 def test_moving_a_signature_to_another_record_is_found(lab: World) -> None:

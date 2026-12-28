@@ -51,7 +51,7 @@ class NotificationAgent(Schema):
         return str(agent.client_name)
 
 
-class NotificationRecordOut(Schema):
+class NotificationEntityOut(Schema):
     id: UUID
     hrid: str
     type: str
@@ -81,7 +81,7 @@ class NotificationOut(Schema):
     count: int = Field(
         description="How many records it's about, once several are told of together."
     )
-    records: list[NotificationRecordOut] = Field(
+    entities: list[NotificationEntityOut] = Field(
         description="The records it's about that you can read now, the first 20, with those "
         "whose change it tells of, such as each released result of a request."
     )
@@ -300,7 +300,7 @@ def _out(user: Any, notifications: list[Notification]) -> list[dict[str, Any]]: 
                 "actor": n.actor,
                 "agent": n.agent,
                 "count": n.count,
-                "records": [
+                "entities": [
                     {"id": e.pk, "hrid": e.hrid, "type": e.type} for e in records.get(n.pk, [])
                 ],
                 "created_at": n.created_at,

@@ -249,7 +249,7 @@ of the two. Each move is audited as `entity.moved`.
 **Sharing data is sharing a record.** Linking a record into another
 project (ADR 0035) lets that project read the record's data, governed by
 the sharing setting of ADR 0067, which now governs records. Adding an
-entry to a project (`POST /entries/{id}/records`) gives the project a new,
+entry to a project (`POST /entries/{id}/entities`) gives the project a new,
 empty record of its own: the identity goes, none of the source project's
 data. It needs the entry to be readable through a project that allows
 sharing, and both projects in one registry. A reference from one registry

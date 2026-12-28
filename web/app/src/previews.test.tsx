@@ -105,7 +105,7 @@ function detail(overrides: Partial<Detail> = {}): Detail {
     scan: CLEAN_SCAN,
     acquired: null,
     unused: false,
-    used_by: { records: 0, runs: 0 },
+    used_by: { entities: 0, runs: 0 },
     origin: { kind: "upload", run: null, uri: null, version: null },
     facts: NO_FACTS,
     read_groups: [],
@@ -120,7 +120,7 @@ async function onFile(bytes: Uint8Array<ArrayBuffer>, overrides: Partial<Detail>
   const file = detail({ size: bytes.byteLength, sha256: sha, ...overrides });
   answer(`GET /api/v1/files/${ID}`, file);
   answer(`GET /api/v1/files/${ID}/samples`, page([]));
-  answer(`GET /api/v1/files/${ID}/records`, page([]));
+  answer(`GET /api/v1/files/${ID}/entities`, page([]));
   answer(`GET /api/v1/files/${ID}/runs`, page([]));
   answer(`GET /api/v1/files/${ID}/content-url`, {
     url: STORE,

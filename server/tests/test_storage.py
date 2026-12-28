@@ -58,7 +58,7 @@ def moves(
         "/storage/moves",
         {
             "moves": [
-                {"record": r["id"], "to": t["id"] if t else None, "position": p}
+                {"entity": r["id"], "to": t["id"] if t else None, "position": p}
                 for r, t, p in items
             ],
             "reason": reason,
@@ -363,7 +363,7 @@ def test_a_bulk_move_makes_the_plan_its_preview_showed(world: World) -> None:
     assert refused.json()["code"] == "moves_plan_changed"
     now = refused.json()["moves"]
     # The same one move, to another well: nothing moved, and what it would do now is said.
-    assert [(i["record"]["hrid"], i["to"]["position"]) for i in now["moves"]] == [
+    assert [(i["entity"]["hrid"], i["to"]["position"]) for i in now["moves"]] == [
         (mine["hrid"], "A2")
     ]
     assert now["plan"] != shown["plan"] and now["done"] is False
@@ -443,7 +443,7 @@ def test_a_checked_out_tube_keeps_its_position_until_its_checked_in(world: World
     cryo = box(api, world.project, rows=1, columns=2)
     a, b = tube(api, world.project, "CO1"), tube(api, world.project, "CO2")
     moved(api, (a, cryo, "A1"))
-    out = api.post("/storage/check-out", {"records": [a["id"]], "reason": "Thawing for SEC"})
+    out = api.post("/storage/check-out", {"entities": [a["id"]], "reason": "Thawing for SEC"})
     assert out.status_code == 200, out.content
     where = api.get(f"/entities/{a['id']}/location").json()
     assert where["custodian"]["email"] == "editor@example.com" and where["position"] == "A1"
@@ -454,11 +454,11 @@ def test_a_checked_out_tube_keeps_its_position_until_its_checked_in(world: World
     # Handed to the admin, then checked back in where it was.
     handed = api.post(
         "/storage/hand-over",
-        {"record": a["id"], "to": str(world.users["admin"].pk), "reason": "Bench 4"},
+        {"entity": a["id"], "to": str(world.users["admin"].pk), "reason": "Bench 4"},
     )
     assert handed.status_code == 200, handed.content
     assert api.every("/storage/checked-out") == []
-    back = api.post("/storage/check-in", {"check_ins": [{"record": a["id"]}], "reason": "Done"})
+    back = api.post("/storage/check-in", {"check_ins": [{"entity": a["id"]}], "reason": "Done"})
     assert back.status_code == 200, back.content
     where = api.get(f"/entities/{a['id']}/location").json()
     assert where["custodian"] is None and where["position"] == "A1"
@@ -480,9 +480,9 @@ def test_a_tube_named_twice_in_a_check_out_is_one_handoff_refused(world: World, 
         AuditEvent.objects.count(),
         list(Place.objects.order_by("pk").values()),
     )
-    out = api.post("/storage/check-out", {"records": [a["id"], b["id"], again], "reason": "SEC"})
+    out = api.post("/storage/check-out", {"entities": [a["id"], b["id"], again], "reason": "SEC"})
     assert out.status_code == 422, out.content
-    assert errors(out) == {"#/records/2": f"{a['hrid']} is named twice."}
+    assert errors(out) == {"#/entities/2": f"{a['hrid']} is named twice."}
     assert (
         Event.objects.count(),
         AuditEvent.objects.count(),
@@ -964,7 +964,7 @@ def test_a_rescan_cannot_apply_a_move_for_a_tube_now_missing(world: World) -> No
     missing = tube(api, world.project, "RC-A")
     companion = tube(api, world.project, "RC-B")
     moved(api, (missing, cryo, "A2"), (companion, cryo, "A1"))
-    checkout = api.post("/storage/check-out", {"records": [companion["id"]], "reason": "Assay"})
+    checkout = api.post("/storage/check-out", {"entities": [companion["id"]], "reason": "Assay"})
     assert checkout.status_code == 200, checkout.content
     started = api.post(f"/storage/containers/{cryo['id']}/reconciliations")
     assert started.status_code == 201, started.content
@@ -1489,7 +1489,7 @@ def test_labels_are_zpl_with_the_printers_own_barcodes_and_are_audited(world: Wo
     assert [s["key"] for s in sizes["sizes"]] == ["cryo", "standard", "box"]
     answer = api.post(
         "/storage/labels",
-        {"records": [t["id"], cryo["id"]], "size": "standard", "format": "zpl", "dpi": 300},
+        {"entities": [t["id"], cryo["id"]], "size": "standard", "format": "zpl", "dpi": 300},
     )
     assert answer.status_code == 200, answer.content
     body = answer.json()
@@ -1509,7 +1509,7 @@ def test_labels_are_zpl_with_the_printers_own_barcodes_and_are_audited(world: Wo
 
     vendor = api.post(
         "/storage/labels",
-        {"records": [t["id"]], "size": "standard", "format": "zpl", "include_vendor_code": True},
+        {"entities": [t["id"]], "size": "standard", "format": "zpl", "include_vendor_code": True},
     )
     assert vendor.status_code == 200, vendor.content
     both = vendor.json()
@@ -1521,7 +1521,7 @@ def test_labels_are_zpl_with_the_printers_own_barcodes_and_are_audited(world: Wo
     assert prepared.latest("occurred_at").data["vendor_code"] == "LB-0042"
     cryo_label = api.post(
         "/storage/labels",
-        {"records": [t["id"]], "size": "cryo", "format": "zpl", "symbology": "qr"},
+        {"entities": [t["id"]], "size": "cryo", "format": "zpl", "symbology": "qr"},
     ).json()["zpl"]
     assert (
         "^BQN" in cryo_label
@@ -1537,7 +1537,7 @@ def test_labels_are_zpl_with_the_printers_own_barcodes_and_are_audited(world: Wo
                 refused = api.post(
                     "/storage/labels",
                     {
-                        "records": records,
+                        "entities": records,
                         "size": size,
                         "format": how,
                         "preview": preview,
@@ -1549,7 +1549,7 @@ def test_labels_are_zpl_with_the_printers_own_barcodes_and_are_audited(world: Wo
     previewed = api.post(
         "/storage/labels",
         {
-            "records": [t["id"]],
+            "entities": [t["id"]],
             "size": "box",
             "format": "print",
             "preview": True,
@@ -1560,7 +1560,7 @@ def test_labels_are_zpl_with_the_printers_own_barcodes_and_are_audited(world: Wo
     assert prepared.count() == 3
     assert labels.code128_modules("LB-0042") < labels.code128_modules("LB-0042-LONGER-CODE")
     assert errors(
-        api.post("/storage/labels", {"records": [t["id"]], "size": "a4", "format": "print"})
+        api.post("/storage/labels", {"entities": [t["id"]], "size": "a4", "format": "print"})
     )
 
 

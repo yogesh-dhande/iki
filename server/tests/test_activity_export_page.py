@@ -15,7 +15,7 @@ from iki_server.accounts.models import User
 from iki_server.audit import exports, log
 from iki_server.core.postgresql import clock
 from iki_server.entities import record_exports
-from iki_server.entities.models import RecordExport
+from iki_server.entities.models import EntityExport
 from iki_server.org import holds
 from iki_server.tasks.runner import Runner
 
@@ -45,15 +45,15 @@ def auditor(world: World) -> Browser:
     return browser
 
 
-def made(by: User, **values: Any) -> RecordExport:
-    return RecordExport.objects.create(
+def made(by: User, **values: Any) -> EntityExport:
+    return EntityExport.objects.create(
         **{
             "requested_by": by,
             "via": "web",
             "format": record_exports.ACTIVITY,
             "selection": "Organization audit log",
             "search": {"tz": "America/Los_Angeles"},
-            "records": [],
+            "entities": [],
             "name": "Organization audit log.csv",
             "created_at": ASKED,
             "background": True,
@@ -104,7 +104,7 @@ def test_a_ready_file_says_what_it_holds_and_until_when(world: World, auditor: B
     )
     assert f'href="/admin/audit/exports/{file.pk}/download/"' in shown
     assert "data-refresh" not in shown
-    RecordExport.objects.update(done=1, size=900, search={"action": "project.created", "tz": "UTC"})
+    EntityExport.objects.update(done=1, size=900, search={"action": "project.created", "tz": "UTC"})
     assert (
         "1 row, 900 bytes. It covers activity up to 21 Dec 2026, 17:00 UTC that matches the "
         "filters below."
@@ -202,7 +202,7 @@ def test_filters_that_cant_be_read_are_named_beside_the_problem(auditor: Browser
         # It would ask with the same filters again.
         assert "Export as CSV" not in said
     assert post(auditor, PATH + "?since=yesterday").status_code == 400
-    assert not RecordExport.objects.exists()
+    assert not EntityExport.objects.exists()
 
 
 def test_without_file_storage_the_page_says_who_can_set_it_up(
@@ -232,7 +232,7 @@ def test_a_file_with_comments_no_longer_readable_can_be_made_without_them(
     world: World, auditor: Browser
 ) -> None:
     file = made(world.users["auditor"], **READY)
-    RecordExport.objects.update(references=[file.pk])  # no record of theirs
+    EntityExport.objects.update(references=[file.pk])  # no record of theirs
     refused = auditor.get(f"/admin/audit/exports/{file.pk}/download/")
     assert refused.status_code == 409
     assert words(state_of(refused)) == (

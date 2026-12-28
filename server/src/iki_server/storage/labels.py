@@ -94,7 +94,7 @@ def labels_of(
             vendor = shown.get(found.barcode) if found and found.barcode else None
             issue = _vendor_issue(vendor, size, dpi)
             if issue:
-                raise storage.Wrong({f"records/{index}": [f"{e.hrid}: {issue}"]})
+                raise storage.Wrong({f"entities/{index}": [f"{e.hrid}: {issue}"]})
         out.append(
             Label(e, record_code(e.pk), e.hrid, "" if title == e.hrid else title, line, vendor)
         )

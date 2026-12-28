@@ -41,7 +41,7 @@ router = Router(tags=["graph"])
 
 #: What a walk may be narrowed to: a record's edge to its entry is always followed.
 FollowedName = Literal["reference", "run", "file", "aliquot", "transfer", "used"]
-EdgeKindName = Literal[FollowedName, "record"]
+EdgeKindName = Literal[FollowedName, "entity"]
 Direction = Literal["upstream", "downstream"]
 
 #: The most rows a CSV has: past this, narrow it.
@@ -106,7 +106,7 @@ class WalkFileOut(Schema):
 class WalkStepOut(Schema):
     kind: EdgeKindName = Field(
         description="How the entities are linked: `reference`, `run`, `file`, `aliquot`, "
-        "`transfer`, or `used` for a material draw. A `record` step goes on to another "
+        "`transfer`, or `used` for a material draw. An `entity` step goes on to another "
         "project's record of the same registry entry (ADR 0115)."
     )
     field: str = Field(
@@ -252,14 +252,14 @@ def _folded(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """A path as people follow it: a record and its registry entry are one thing (ADR
     0115), so the step between them goes. A reference to an entry reaches the record it's
     of; a step on from a record's entry starts at the record; a step from the entry to
-    another project's record of it says that, as a ``record`` step."""
+    another project's record of it says that, as an ``entity`` step."""
     out: list[dict[str, Any]] = []
     for step in steps:
-        if out and out[-1]["entity"]["entry"] and step["kind"] == "record":
+        if out and out[-1]["entity"]["entry"] and step["kind"] == "entity":
             out[-1] = {**out[-1], "entity": step["entity"]}
         else:
             out.append(step)
-    return [s for s in out if not (s["kind"] == "record" and s["entity"]["entry"])]
+    return [s for s in out if not (s["kind"] == "entity" and s["entity"]["entry"])]
 
 
 def _items(
@@ -316,7 +316,7 @@ def _page(request: HttpRequest, ref: str, params: WalkPageParams, direction: str
 
 
 @router.get("/entities/{ref}/upstream", response=WalkOut, summary="What it was derived from")
-def upstream(request: HttpRequest, ref: str, params: Query[WalkPageParams]) -> dict[str, Any]:
+def list_upstream(request: HttpRequest, ref: str, params: Query[WalkPageParams]) -> dict[str, Any]:
     """Everything it depends on that you can read: what its references name, what the runs
     that made it were given (and the files they read), its registry entry, and what those
     depend on in turn, nearest first. Each result says how it was reached."""
@@ -324,7 +324,9 @@ def upstream(request: HttpRequest, ref: str, params: Query[WalkPageParams]) -> d
 
 
 @router.get("/entities/{ref}/downstream", response=WalkOut, summary="What was derived from it")
-def downstream(request: HttpRequest, ref: str, params: Query[WalkPageParams]) -> dict[str, Any]:
+def list_downstream(
+    request: HttpRequest, ref: str, params: Query[WalkPageParams]
+) -> dict[str, Any]:
     """Everything that depends on it that you can read: what refers to it, what runs made
     from it, what was made from its files, and what depends on those, nearest first: what a
     recall, a consent withdrawal or a correction affects. Each result says how it was
@@ -339,7 +341,7 @@ _VERBS = {
     "reference": "refers to",
     "run": "was made from",
     "file": "was made from a file of",
-    "record": "is a record of",
+    "entity": "is a record of",
 }
 
 
@@ -531,13 +533,13 @@ def record_graph(
     entry = {pk for pk, e in out.entities.items() if e["entry"]}
     records: dict[Any, set[Any]] = {}
     for node, on, kind, *_ in drawn.edges:
-        if kind == "record" and on in entry and node not in entry:
+        if kind == "entity" and on in entry and node not in entry:
             records.setdefault(on, set()).add(node)
     alias = {e: next(iter(rs)) for e, rs in records.items() if len(rs) == 1}
     seen: set[tuple[Any, ...]] = set()
     edges = []
     for node, on, kind, name, run, file, revision in drawn.edges:
-        if kind == "record" and (on not in entry or on in alias):
+        if kind == "entity" and (on not in entry or on in alias):
             continue  # each record's line to its entry once, from the record; or none
         node, on = alias.get(node, node), alias.get(on, on)
         key = (node, on, kind, name, run, file)

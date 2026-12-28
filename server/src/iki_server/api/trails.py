@@ -192,7 +192,7 @@ class OrganizationEventOut(Schema):
     response=Page[OrganizationEventOut],
     summary="List a record's organization events",
 )
-def list_organization_events(
+def list_entity_organization_events(
     request: HttpRequest, ref: str, params: Query[OrganizationEventParams]
 ) -> dict[str, Any]:
     """Folder placement and path changes, newest first, for the record's audit trail.

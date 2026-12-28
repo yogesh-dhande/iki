@@ -83,7 +83,8 @@ def test_an_intact_entry_history_checks_out(world: World, tmp_path: Path) -> Non
     assert said.startswith(f"The bundle checks out, signed by {SOURCE}'s key.")
     assert body is not None and body["valid"]
     [signature] = body["signatures"]
-    [record] = [c for c in signature["checks"] if c["name"] == "record"]
+    assert signature["entity"] and "record" not in signature
+    [record] = [c for c in signature["checks"] if c["name"] == "entity"]
     assert record["ok"]
     assert record["detail"].endswith(
         "; its entry's values signed are its revision 2's, as its history came with the bundle."
@@ -104,7 +105,8 @@ def test_an_altered_entry_history_fails_offline(world: World, tmp_path: Path) ->
     assert "FAIL" in said and "`pubchem_cid`" in said
     assert body is not None and not body["valid"]
     [signature] = body["signatures"]
-    [record] = [c for c in signature["checks"] if c["name"] == "record"]
+    assert signature["entity"] and "record" not in signature
+    [record] = [c for c in signature["checks"] if c["name"] == "entity"]
     assert not record["ok"]
     assert record["detail"] == (
         "The bundle's history of revision 1 isn't what was signed: `pubchem_cid` changed."

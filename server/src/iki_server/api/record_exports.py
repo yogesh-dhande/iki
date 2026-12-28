@@ -18,7 +18,7 @@ from iki_server.api.problems import Problem
 from iki_server.api.schemas import Page
 from iki_server.entities import record_exports as exporting
 from iki_server.entities import registry, search
-from iki_server.entities.models import RecordExport
+from iki_server.entities.models import EntityExport
 from iki_server.files import storage
 from iki_server.org.services import Refused
 from iki_server.searches.schema import Condition, Sort, order
@@ -44,7 +44,7 @@ class ExportSearchIn(RequestBody):
     sort: Sort = Field(default_factory=list)
 
 
-class RecordExportIn(RequestBody):
+class EntityExportIn(RequestBody):
     format: ManyFormat = Field(
         description="A format every record's type exports, as its `exports` list them, of "
         "which many records make one file (`many: file`), or a ZIP of one file each (`many: "
@@ -73,7 +73,7 @@ class RecordExportIn(RequestBody):
     )
 
 
-class RecordExportOut(Schema):
+class EntityExportOut(Schema):
     id: UUID
     state: Literal["queued", "writing", "ready", "failed", "expired"]
     format: str
@@ -106,13 +106,13 @@ class RecordExportOut(Schema):
     )
 
     @staticmethod
-    def resolve_writer(made: RecordExport) -> dict[str, str]:
+    def resolve_writer(made: EntityExport) -> dict[str, str]:
         # Pending exports hold private task and multipart IDs until the file is ready.
         return {k: v for k, v in made.writer.items() if k not in {"task", "upload"}}
 
     @staticmethod
-    def resolve_count(made: RecordExport) -> int:
-        return len(made.records)
+    def resolve_count(made: EntityExport) -> int:
+        return len(made.entities)
 
 
 def _refused(error: Refused) -> Problem:
@@ -122,7 +122,7 @@ def _refused(error: Refused) -> Problem:
     return Problem(422, str(error), errors=where)
 
 
-def _mine(request: HttpRequest, export_id: UUID) -> RecordExport:
+def _mine(request: HttpRequest, export_id: UUID) -> EntityExport:
     made = exporting.theirs(caller(request)).filter(pk=export_id).first()
     if made is None:
         raise Problem(404, "No such export, or it isn't yours.")
@@ -144,10 +144,10 @@ def _described(wanted: search.Search, place: Any) -> str:  # noqa: ANN401 - a Pr
 
 @router.post(
     "/entity-exports",
-    response={201: RecordExportOut, 202: RecordExportOut},
+    response={201: EntityExportOut, 202: EntityExportOut},
     summary="Export records as one file, such as FASTA or SDF",
 )
-def start_record_export(request: HttpRequest, payload: RecordExportIn) -> Status[Any]:
+def start_entity_export(request: HttpRequest, payload: EntityExportIn) -> Status[Any]:
     """Records you can read as one file of a format each of their types exports (ADR 0229):
     those picked, in order, or every one a search finds, up to 10,000. Each is written at
     the revision it has now, read in one snapshot, so editing one afterwards doesn't change
@@ -201,16 +201,16 @@ def start_record_export(request: HttpRequest, payload: RecordExportIn) -> Status
     return Status(201 if made.state != "queued" else 202, made)
 
 
-@router.get("/entity-exports", response=Page[RecordExportOut], summary="Your exports of records")
-def list_record_exports(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
+@router.get("/entity-exports", response=Page[EntityExportOut], summary="Your exports of records")
+def list_entity_exports(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
     """Newest first: each file of records you asked for, ready to download again until it
     expires a week after it's written."""
     found = exporting.theirs(caller(request))
     return page(found, params, newest_first=True)
 
 
-@router.get("/entity-exports/{export_id}", response=RecordExportOut, summary="An export of records")
-def get_record_export(request: HttpRequest, export_id: UUID) -> RecordExport:
+@router.get("/entity-exports/{export_id}", response=EntityExportOut, summary="An export of records")
+def get_entity_export(request: HttpRequest, export_id: UUID) -> EntityExport:
     """How far it's got (``done`` of ``count``), and once it's ready, its file."""
     return _mine(request, export_id)
 
@@ -220,7 +220,7 @@ def get_record_export(request: HttpRequest, export_id: UUID) -> RecordExport:
     response={302: None},
     summary="Download an export of records",
 )
-def download_record_export(request: HttpRequest, export_id: UUID) -> HttpResponse:
+def download_entity_export(request: HttpRequest, export_id: UUID) -> HttpResponse:
     """Redirects to the file, for a few minutes, while you can still read every record it
     holds and what they refer to. Each download is in the audit log."""
     response = HttpResponse(status=302)
@@ -234,7 +234,7 @@ def download_record_export(request: HttpRequest, export_id: UUID) -> HttpRespons
     response=ContentUrlOut,
     summary="A link to an export of records",
 )
-def record_export_content_url(
+def entity_export_content_url(
     request: HttpRequest, export_id: UUID, response: HttpResponse
 ) -> ContentUrlOut:
     """The signed URL ``/content`` redirects to, for a client that fetches it without its

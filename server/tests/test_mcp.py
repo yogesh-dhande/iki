@@ -187,7 +187,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "control_collection_rule",
         "list_collection_preview",
         "list_collection_acquisitions",
-        "get_file_download_link",
+        "get_file_content_url",
         "list_entity_types",
         "describe_entity_type",
         "describe_entity_type_flow",
@@ -195,14 +195,14 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "lookup_entities",
         "export_entities",
         "get_entity_export",
-        "get_entity_export_download_link",
+        "get_entity_export_content_url",
         "export_inspection",
         "list_inspection_exports",
         "get_inspection_export",
-        "get_inspection_export_download_link",
+        "get_inspection_export_content_url",
         "get_entity",
         "get_registry_entry",
-        "get_entity_history",
+        "list_entity_revisions",
         "get_entity_revision",
         "list_comment_threads",
         "get_comment_thread",
@@ -222,8 +222,8 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "move_folders",
         "change_folder_placements",
         "delete_folder",
-        "list_record_folders",
-        "list_record_organization_events",
+        "list_entity_folders",
+        "list_entity_organization_events",
         "list_notebook_entries",
         "get_notebook_draft",
         "get_notebook_amendments",
@@ -235,7 +235,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "preview_notebook_working_tables",
         "attach_notebook_file",
         "list_file_actions",
-        "list_notebook_file_records",
+        "list_notebook_file_entities",
         "list_notebook_file_versions",
         "list_notebook_file_sources",
         "list_notebook_template_starters",
@@ -274,16 +274,16 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "start_notebook_from_template",
         "get_signatures",
         "verify_signature",
-        "get_lineage",
-        "get_impact",
+        "list_upstream",
+        "list_downstream",
         "create_entity",
         "update_entity",
         "set_entity_archived",
         "set_entity_state",
         "hold_entity",
         "lift_entity_hold",
-        "check_record_sheet",
-        "save_record_sheet",
+        "check_entity_sheet",
+        "save_entity_sheet",
         "list_services",
         "submit_request",
         "get_request",
@@ -334,7 +334,7 @@ async def test_it_introduces_itself_and_its_tools(world: World) -> None:
         "set_entity_state",
         "hold_entity",
         "lift_entity_hold",
-        "save_record_sheet",
+        "save_entity_sheet",
         "create_folder",
         "rename_folder",
         "move_folders",
@@ -423,13 +423,13 @@ async def test_a_client_lists_the_default_areas_and_reaches_the_rest(world: Worl
     every = _names(await rpc(token, "tools/list", address="/mcp?areas=all"))
     area = {name: catalogue.entries()[name].area for name in every}
     default = _names(await rpc(token, "tools/list"))
-    assert default == [n for n in every if area[n] in {"records", "runs"}]
+    assert default == [n for n in every if area[n] in {"entities", "runs"}]
     assert {"list_tool_areas", "search_entities", "run_action"} <= set(default)
     assert len(default) < len(every) / 3
     notebooks = _names(await rpc(token, "tools/list", address="/mcp?areas=notebooks,review"))
-    assert notebooks == [n for n in every if area[n] in {"records", "runs", "notebooks", "review"}]
+    assert notebooks == [n for n in every if area[n] in {"entities", "runs", "notebooks", "review"}]
     listing = (await rpc(token, "tools/list")).json()["result"]["tools"][0]
-    assert listing["_meta"] == {"org.ikisci/area": "records"}
+    assert listing["_meta"] == {"org.ikisci/area": "entities"}
 
     unknown = await rpc(token, "tools/list", address="/mcp?areas=notebook")
     assert unknown.status_code == 400
@@ -438,13 +438,17 @@ async def test_a_client_lists_the_default_areas_and_reaches_the_rest(world: Worl
     found = await tool(token, "list_tool_areas")
     assert "ask the person to add it" in note(found)
     areas = data(found)
-    assert areas["listed"] == ["records", "runs"]
+    assert areas["listed"] == ["entities", "runs"]
     assert areas["address"] == "https://testserver/mcp"
     assert areas["every_area"] == "https://testserver/mcp?areas=all"
     review = next(a for a in areas["areas"] if a["name"] == "review")
     assert review["listed"] is False
     assert review["address"] == "https://testserver/mcp?areas=review"
-    assert {"name": "get_signatures", "title": "Get a record's signatures"} in review["tools"]
+    assert {
+        "name": "get_signatures",
+        "title": "Get a record's signatures",
+        "operations": ["list_signatures"],
+    } in review["tools"]
     # Unlisted here, it answers all the same: areas choose what's listed, not what's allowed.
     assert data(await tool(token, "list_my_review_assignments"))["items"] == []
 
@@ -453,7 +457,7 @@ async def test_a_deprecated_tool_says_so_where_clients_read_it(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rows = dict(catalogue.entries())
-    rows["whoami"] = catalogue.Entry("whoami", "records", catalogue.Deprecation("1.2", "get_me"))
+    rows["whoami"] = catalogue.Entry("whoami", "entities", catalogue.Deprecation("1.2", "get_me"))
     monkeypatch.setattr(catalogue, "entries", lambda: rows)
     expected = {
         "deprecated_in": "1.2",
@@ -471,7 +475,12 @@ async def test_a_deprecated_tool_says_so_where_clients_read_it(
     assert note(answered).startswith("Deprecated in Iki 1.2: use get_me instead.")
     assert data(answered)["email"] == "editor@example.com"
     areas = data(await tool(token, "list_tool_areas"))["areas"]
-    assert {"name": "whoami", "title": "Who am I", "deprecation": expected} in areas[0]["tools"]
+    assert {
+        "name": "whoami",
+        "title": "Who am I",
+        "operations": [],
+        "deprecation": expected,
+    } in areas[0]["tools"]
 
 
 @pytest.mark.parametrize(
@@ -657,15 +666,15 @@ async def test_tools_answer_as_the_api_does(world: World) -> None:
     assert entity["provenance"]["sequence"]["user"]["email"] == "editor@example.com"
     assert entity["origins"] == []  # made by hand, not imported
     assert entity["makings"] == []  # by hand: no run made it, and no source says how
-    history = data(await tool(token, "get_entity_history", ref=abl["hrid"]))
+    history = data(await tool(token, "list_entity_revisions", ref=abl["hrid"]))
     assert [r["number"] for r in history["items"]] == [2, 1]  # created, then tagged
-    lineage = data(await tool(token, "get_lineage", ref=abl["hrid"], depth=2))
+    lineage = data(await tool(token, "list_upstream", ref=abl["hrid"], depth=2))
     assert (lineage["root"]["id"], lineage["direction"], lineage["depth"]) == (
         abl["id"],
         "upstream",
         2,
     )
-    impact = data(await tool(token, "get_impact", ref=abl["hrid"], edges=["run"]))
+    impact = data(await tool(token, "list_downstream", ref=abl["hrid"], edges=["run"]))
     assert (impact["direction"], impact["items"], impact["hidden"]) == ("downstream", [], 0)
 
     actions = data(await tool(token, "list_actions", takes=["acme/protein.Protein"]))
@@ -787,7 +796,7 @@ async def test_notebook_working_and_file_tools_share_the_draft_contract(world: W
     sources = data(
         await tool(
             token,
-            "list_notebook_file_records",
+            "list_notebook_file_entities",
             ref=ref,
             draft=True,
             block_id=attached["body"][0]["block_id"],
@@ -906,7 +915,7 @@ async def test_notebook_reference_tools_resolve_targets_and_backlinks(world: Wor
             world,
             title="Assay report",
             entry_kind="experiment",
-            body=[{"kind": "mention", "record_id": target["id"]}],
+            body=[{"kind": "mention", "entity_id": target["id"]}],
         )
         return str(notebook["id"]), str(target["id"])
 
@@ -914,7 +923,7 @@ async def test_notebook_reference_tools_resolve_targets_and_backlinks(world: Wor
     token = await token_for(world, scope="read")
     found = data(await tool(token, "get_notebook_references", ref=entry))
     assert found["items"][0]["target"]["title"] == "Assay readings"
-    backlinks = data(await tool(token, "list_notebook_mentions", record_id=target))
+    backlinks = data(await tool(token, "list_notebook_mentions", entity_id=target))
     assert [item["id"] for item in backlinks["items"]] == [entry]
 
     experiments = data(
@@ -976,7 +985,7 @@ async def test_notebook_capture_tools_check_submit_and_trace_a_saved_row(world: 
         await tool(
             token,
             "get_notebook_result_source",
-            ref=submitted["rows"][0]["record"]["id"],
+            ref=submitted["rows"][0]["entity"]["id"],
         )
     )
     assert (source["block_id"], source["row_id"]) == (block, table["rows"][0]["id"])
@@ -1258,7 +1267,7 @@ async def test_agents_check_and_save_many_records_as_a_sheet(world: World) -> No
     checked = data(
         await tool(
             token,
-            "check_record_sheet",
+            "check_entity_sheet",
             project=project,
             type="acme/protein.Sample",
             rows=rows,
@@ -1272,7 +1281,7 @@ async def test_agents_check_and_save_many_records_as_a_sheet(world: World) -> No
     saved = data(
         await tool(
             token,
-            "save_record_sheet",
+            "save_entity_sheet",
             project=project,
             type="acme/protein.Sample",
             rows=checked,
@@ -1280,14 +1289,14 @@ async def test_agents_check_and_save_many_records_as_a_sheet(world: World) -> No
         )
     )
     assert (saved["edited"], saved["created"]) == (1, 1)
-    history = data(await tool(token, "get_entity_history", ref=made["hrid"]))["items"]
+    history = data(await tool(token, "list_entity_revisions", ref=made["hrid"]))["items"]
     assert history[0]["reason"] == "Purity from the SEC export"
     assert history[0]["agent"] is not None
     # Checked against a revision that's moved on, it saves nothing.
     again = error(
         await tool(
             token,
-            "save_record_sheet",
+            "save_entity_sheet",
             project=project,
             type="acme/protein.Sample",
             rows=checked[:1],
@@ -1341,7 +1350,7 @@ async def test_agents_create_and_change_entities_on_the_record(world: World) -> 
 
     # Its history says each change was made through MCP, by the person, through which app,
     # with why.
-    history = data(await tool(token, "get_entity_history", ref=ref))["items"]
+    history = data(await tool(token, "list_entity_revisions", ref=ref))["items"]
     assert {r["client"].split(" (")[0] for r in history} == {"Notebook"}
     assert [(r["kind"], r["via"], r["user"]["email"], r["reason"]) for r in history] == [
         ("archived", "mcp", "editor@example.com", "Dup"),
@@ -1560,7 +1569,7 @@ async def test_agents_set_records_states(world: World) -> None:
         )
     )
     assert (moved["values"]["status"], moved["revision"]) == ("in_testing", 2)
-    (latest, _) = data(await tool(token, "get_entity_history", ref=made["hrid"]))["items"]
+    (latest, _) = data(await tool(token, "list_entity_revisions", ref=made["hrid"]))["items"]
     assert (latest["kind"], latest["via"], latest["state"]["to"]["name"]) == (
         "state_changed",
         "mcp",
@@ -1657,7 +1666,7 @@ async def test_an_agent_can_discover_and_make_a_reasoned_correction(world: World
         )
     )
     assert saved["values"]["status"] == "in_testing" and saved["values"]["purity"] == 97
-    revisions = data(await tool(token, "get_entity_history", ref=ref))["items"]
+    revisions = data(await tool(token, "list_entity_revisions", ref=ref))["items"]
     returned = next(
         r
         for r in revisions
@@ -2285,28 +2294,28 @@ async def test_project_folders_use_the_same_placements_and_audit_events(world: W
         )["folders"][0]["parent_id"]
         == second["id"]
     )
-    add = {"records": [ref], "from_folder": None, "to_folder": first["id"]}
+    add = {"entities": [ref], "from_folder": None, "to_folder": first["id"]}
     assert "403" in error(
         await tool(viewer, "change_folder_placements", project=project, change=add)
     )
     assert data(await tool(editor, "change_folder_placements", project=project, change=add)) == {
-        "records": [ref]
+        "entities": [ref]
     }
     shown = data(await tool(viewer, "list_folder_contents", project=project, folder=first["id"]))
     assert [item["id"] for item in shown["items"]] == [ref]
     assert [crumb["name"] for crumb in shown["breadcrumb"]] == ["Results", "Methods and protocols"]
-    paths = data(await tool(viewer, "list_record_folders", ref=ref))
+    paths = data(await tool(viewer, "list_entity_folders", ref=ref))
     assert paths["items"][0]["breadcrumb"] == shown["breadcrumb"]
-    events = data(await tool(viewer, "list_record_organization_events", ref=ref))
+    events = data(await tool(viewer, "list_entity_organization_events", ref=ref))
     assert [(event["action"], event["via"]) for event in events["items"]] == [
-        ("folder.record_added", "mcp")
+        ("folder.entity_added", "mcp")
     ]
     assert data(
         await tool(
             editor, "delete_folder", project=project, folder=second["id"], mode="remove_tree"
         )
     ) == {"deleted": second["id"]}
-    assert data(await tool(viewer, "list_record_folders", ref=ref))["items"] == []
+    assert data(await tool(viewer, "list_entity_folders", ref=ref))["items"] == []
 
 
 async def test_backup_health_requires_an_org_admin_with_read_and_admin_scopes(world: World) -> None:
@@ -2586,7 +2595,7 @@ async def test_an_agent_passes_the_operators_reason_for_a_project_correction(wor
     assert "reason" in refused
     reason = "Confirm the vial label"
     data(await tool(token, "update_entity", **change, reason=reason))
-    history = data(await tool(token, "get_entity_history", ref=ref))["items"]
+    history = data(await tool(token, "list_entity_revisions", ref=ref))["items"]
     assert (history[0]["reason"], history[0]["via"]) == (reason, "mcp")
 
 

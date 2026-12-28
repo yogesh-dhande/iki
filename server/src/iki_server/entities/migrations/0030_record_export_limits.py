@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.AddField(
-            model_name="recordexport",
+            model_name="entityexport",
             name="limits",
             field=models.JSONField(blank=True, null=True),
         ),

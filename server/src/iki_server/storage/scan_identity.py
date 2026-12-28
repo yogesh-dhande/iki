@@ -20,10 +20,10 @@ from iki_server.storage.codes import PREFIX, has_iki_prefix
 from iki_server.storage.models import Place
 
 type ScanMode = Literal["label", "iki_id"]
-type IdentityBasis = Literal["record_link", "iki_id", "position", "choice", "label"]
+type IdentityBasis = Literal["entity_link", "iki_id", "position", "choice", "label"]
 type EvidenceBasis = Literal[
     "record_code",
-    "record_link",
+    "entity_link",
     "iki_id",
     "vendor",
     "hrid",
@@ -195,10 +195,10 @@ class ScanIndex:
         basis: IdentityBasis = "label"
         if record_id is not None:
             ids.add(record_id)
-            basis = "record_link"
+            basis = "entity_link"
         elif link_hrid is not None:
             ids.update(self._hrids.get(link_hrid, ()))
-            basis = "record_link"
+            basis = "entity_link"
         elif mode == "iki_id" or not explicit:
             if (hrid := _hrid(text)) is not None:
                 ids.update(self._hrids.get(hrid, ()))
@@ -248,7 +248,7 @@ class ScanIndex:
         if _COMPACT.fullmatch(text):
             return "record_code"
         if _LINK.fullmatch(text):
-            return "record_link"
+            return "entity_link"
         vendor = record.pk in self._vendors.get(text, ())
         if record.hrid == _hrid(text):
             return "hrid_and_vendor" if vendor else "hrid"

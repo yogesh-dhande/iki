@@ -65,8 +65,8 @@ export function mentionedInQuery(recordId: string) {
     queryFn: ({ signal }) =>
       everyPage(async (page) =>
         unwrap(
-          await iki.GET("/api/v1/notebook-references/{record_id}/mentioned-in", {
-            params: { path: { record_id: recordId }, query: page },
+          await iki.GET("/api/v1/notebook-references/{entity_id}/mentioned-in", {
+            params: { path: { entity_id: recordId }, query: page },
             signal,
           }),
         ),
@@ -132,10 +132,10 @@ export function referencesOf(
   const targets = new Map<string, Target | null>();
   const blocks = new Map<string, Target | null>();
   for (const ref of found) {
-    if (ref.kind === "record") blocks.set(ref.block_id, ref.target);
+    if (ref.kind === "entity") blocks.set(ref.block_id, ref.target);
     // A mention shows its target as it is now; a record block's may be pinned.
-    if (ref.kind === "mention" || !targets.has(ref.record_id)) {
-      targets.set(ref.record_id, ref.target);
+    if (ref.kind === "mention" || !targets.has(ref.entity_id)) {
+      targets.set(ref.entity_id, ref.target);
     }
   }
   return { targets, blocks, picked, loading };
@@ -159,7 +159,7 @@ export function hasReferences(
   return body.some(
     (b) =>
       b.kind === "mention" ||
-      b.kind === "record" ||
+      b.kind === "entity" ||
       (b.kind === "prose" && (b.prose ?? []).some((s) => s.mention)) ||
       // A working table's records resolve as its mentions do.
       (b.kind === "working_table" &&

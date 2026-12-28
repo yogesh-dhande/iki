@@ -107,7 +107,7 @@ const WRITTEN: Schemas["EntityTypeOut"] = {
   ],
 };
 
-function made(overrides: Partial<Schemas["RecordExportOut"]> = {}): Schemas["RecordExportOut"] {
+function made(overrides: Partial<Schemas["EntityExportOut"]> = {}): Schemas["EntityExportOut"] {
   return {
     id: EXPORT_ID,
     state: "ready",

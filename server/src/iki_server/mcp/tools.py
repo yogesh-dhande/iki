@@ -46,7 +46,7 @@ from iki_server.api.notebooks import (
     NotebookFileAttach,
     NotebookStartFromIn,
     NotebookWorkingPreview,
-    stored,
+    supplied,
 )
 from iki_server.api.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from iki_server.api.preconditions import etag
@@ -205,21 +205,24 @@ def _selection(
 
 
 async def _walk(
-    direction: str,
-    ref: str,
+    where: str,
     depth: int,
     edges: Sequence[str] | None,
     types: Sequence[str] | None,
+    archived: bool | None,
+    project: UUID | None,
     limit: int,
     cursor: str | None,
 ) -> Any:  # noqa: ANN401 - JSON
     return await call(
         "GET",
-        path(f"/entities/{{ref}}/{direction}", ref=ref),
+        where,
         query={
             "depth": depth,
             "edges": list(edges or []),
             "type": list(types or []),
+            "archived": archived,
+            "project": str(project) if project else None,
             "limit": limit,
             "cursor": cursor,
         },
@@ -445,13 +448,17 @@ def build() -> catalogue.Server:
     @server.tool(annotations=READ, title="List tool areas")
     async def list_tool_areas() -> CallToolResult:
         """The areas Iki's tools come in, such as notebooks, review or inventory (ADR 0398):
-        what each is for, its tools, and whether this connection lists them. To use an area
-        it doesn't list, ask the person to connect their client to the address given."""
+        its tools, the REST operations each can call, and whether this connection lists them.
+        To use another area, ask the person to connect to the address given."""
         listed = server.listed()
         by_area: dict[str, list[dict[str, Any]]] = {name: [] for name in catalogue.areas()}
         for listing in await server.every_tool():
             entry = catalogue.entries()[listing.name]
-            item: dict[str, Any] = {"name": listing.name, "title": listing.title}
+            item: dict[str, Any] = {
+                "name": listing.name,
+                "title": listing.title,
+                "operations": entry.operations,
+            }
             if entry.deprecation is not None:
                 item["deprecation"] = catalogue.notice(entry.deprecation)
             by_area[entry.area].append(item)
@@ -935,8 +942,8 @@ def build() -> catalogue.Server:
         samples_cursor: Annotated[
             str | None, Field(description="The previous samples.next_cursor.")
         ] = None,
-        records_cursor: Annotated[
-            str | None, Field(description="The previous records.next_cursor.")
+        entities_cursor: Annotated[
+            str | None, Field(description="The previous entities.next_cursor.")
         ] = None,
         runs_cursor: Annotated[
             str | None, Field(description="The previous runs.next_cursor.")
@@ -949,18 +956,18 @@ def build() -> catalogue.Server:
         lists the samples it belongs to, each with the run it came through (null when the
         sample holds it). The records page gives the revisions that held it. The runs page
         lists the runs that read or made it. Each has its own next_cursor. file.scan gives
-        the malware scan status. When file.scan.usable is true, get_file_download_link can
+        the malware scan status. When file.scan.usable is true, get_file_content_url can
         issue a link to the bytes."""
         where = path("/files/{id}", id=str(file_id))
         file = await call("GET", where)
         samples = await call(
             "GET", f"{where}/samples", query={"limit": limit, "cursor": samples_cursor}
         )
-        records = await call(
-            "GET", f"{where}/records", query={"limit": limit, "cursor": records_cursor}
+        entities = await call(
+            "GET", f"{where}/entities", query={"limit": limit, "cursor": entities_cursor}
         )
         runs = await call("GET", f"{where}/runs", query={"limit": limit, "cursor": runs_cursor})
-        return answer({"file": file, "samples": samples, "records": records, "runs": runs})
+        return answer({"file": file, "samples": samples, "entities": entities, "runs": runs})
 
     @server.tool(annotations=READ, title="Read the worker fleet limit")
     async def get_worker_fleet() -> CallToolResult:
@@ -1119,7 +1126,7 @@ def build() -> catalogue.Server:
         return answer(await call("GET", where, query={"cursor": cursor, "limit": limit}))
 
     @server.tool(annotations=READ, title="Get a file download link")
-    async def get_file_download_link(file_id: FileId) -> CallToolResult:
+    async def get_file_content_url(file_id: FileId) -> CallToolResult:
         """Get a signed URL for the file's bytes, its expiry (five minutes) and the SHA-256
         to check after download. Anyone holding the URL can read the bytes until it expires.
         Use it without sending an Iki token. A held file returns its scan problem. Issuing
@@ -1334,7 +1341,7 @@ def build() -> catalogue.Server:
         """Export entities with a built-in format or an installed writer, up to
         10,000, each at the revision it has now. Up to 100 are written straight away; more
         in the background: get_entity_export says how far it's got. Once its state is
-        ready, get_entity_export_download_link gives the file. A record the format can't be
+        ready, get_entity_export_content_url gives the file. A record the format can't be
         written for fails it, and `refused` says which and why; `notes` says what the
         file couldn't hold of each record. Asking is audited."""
         body: dict[str, Any] = {"format": format, "fields": fields}
@@ -1362,7 +1369,7 @@ def build() -> catalogue.Server:
         return answer(await call("GET", path("/entity-exports/{id}", id=str(export_id))))
 
     @server.tool(annotations=READ, title="Get an export's download link")
-    async def get_entity_export_download_link(export_id: ExportId) -> CallToolResult:
+    async def get_entity_export_content_url(export_id: ExportId) -> CallToolResult:
         """A signed URL for a ready export's file, its expiry (five minutes) and the
         SHA-256 to check after download. Anyone holding the URL can read the bytes until it
         expires. Use it without sending an Iki token. Each link is audited as a download."""
@@ -1374,7 +1381,7 @@ def build() -> catalogue.Server:
     async def export_inspection(
         project: UUID,
         kind: Literal["copy", "pack"],
-        records: Annotated[
+        entities: Annotated[
             list[InspectionPickIn], Field(min_length=1, max_length=MAX_INSPECTION_RECORDS)
         ],
         reason: Reason,
@@ -1390,7 +1397,7 @@ def build() -> catalogue.Server:
                 path("/projects/{id}/inspection-exports", id=str(project)),
                 body={
                     "kind": kind,
-                    "records": [record.model_dump(exclude_none=True) for record in records],
+                    "entities": [item.model_dump(exclude_none=True) for item in entities],
                     "reason": reason,
                     "linked": linked,
                 },
@@ -1417,7 +1424,7 @@ def build() -> catalogue.Server:
         return answer(await call("GET", path("/inspection-exports/{id}", id=str(export_id))))
 
     @server.tool(annotations=READ, title="Get an inspection export's download link")
-    async def get_inspection_export_download_link(export_id: UUID) -> CallToolResult:
+    async def get_inspection_export_content_url(export_id: UUID) -> CallToolResult:
         """Get a short-lived download link for your ready export. Use it without an Iki token."""
         return answer(
             await call("GET", path("/inspection-exports/{id}/content-url", id=str(export_id)))
@@ -1482,15 +1489,26 @@ def build() -> catalogue.Server:
         return answer(await call("GET", path("/entries/{ref}", ref=ref)))
 
     @server.tool(annotations=READ, title="Get an entity's history")
-    async def get_entity_history(
-        ref: Ref, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+    async def list_entity_revisions(
+        ref: Ref,
+        person: UUID | None = None,
+        field: Annotated[str | None, Field(max_length=63)] = None,
+        project: UUID | None = None,
+        limit: Limit = DEFAULT_LIMIT,
+        cursor: Cursor = None,
     ) -> CallToolResult:
         """Its revisions, newest first: who changed it, how, when and why."""
         return answer(
             await call(
                 "GET",
                 path("/entities/{ref}/revisions", ref=ref),
-                query={"limit": limit, "cursor": cursor},
+                query={
+                    "person": str(person) if person else None,
+                    "field": field,
+                    "project": str(project) if project else None,
+                    "limit": limit,
+                    "cursor": cursor,
+                },
             )
         )
 
@@ -1727,7 +1745,7 @@ def build() -> catalogue.Server:
         project: UUID,
         folder: UUID | None = None,
         kind: FolderItemKind | None = None,
-        types: Types = None,
+        type: Types = None,
         exact_type: bool = False,
         sort: FolderSort = "position",
         limit: Limit = DEFAULT_LIMIT,
@@ -1743,7 +1761,7 @@ def build() -> catalogue.Server:
                 query={
                     "folder": str(folder) if folder else None,
                     "kind": kind,
-                    "type": types,
+                    "type": type,
                     "exact_type": exact_type,
                     "sort": sort,
                     "limit": limit,
@@ -1821,7 +1839,7 @@ def build() -> catalogue.Server:
         return answer({"deleted": str(folder)})
 
     @server.tool(annotations=READ, title="List a record's folder breadcrumbs")
-    async def list_record_folders(
+    async def list_entity_folders(
         ref: Ref, project: UUID | None = None, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
     ) -> CallToolResult:
         """List each placement with its path from a project root. The optional project
@@ -1840,7 +1858,7 @@ def build() -> catalogue.Server:
         )
 
     @server.tool(annotations=READ, title="List a record's organization events")
-    async def list_record_organization_events(
+    async def list_entity_organization_events(
         ref: Ref,
         project: UUID | None = None,
         person: UUID | None = None,
@@ -1867,7 +1885,7 @@ def build() -> catalogue.Server:
     async def list_notebook_entries(
         project: UUID,
         entry_kind: Literal["note", "experiment"] | None = None,
-        query: Annotated[str, Field(max_length=200)] = "",
+        q: Annotated[str, Field(max_length=200)] = "",
         archived: bool = False,
         limit: Limit = DEFAULT_LIMIT,
         cursor: Cursor = None,
@@ -1879,7 +1897,7 @@ def build() -> catalogue.Server:
                 path("/projects/{project_id}/notebook/entries", project_id=str(project)),
                 query={
                     "entry_kind": entry_kind,
-                    "q": query,
+                    "q": q,
                     "archived": archived,
                     "limit": limit,
                     "cursor": cursor,
@@ -1912,7 +1930,7 @@ def build() -> catalogue.Server:
                 "POST",
                 path("/notebook-entries/{ref}/amendments", ref=ref),
                 if_match=f'"{revision}"',
-                body=stored(addendum),
+                body=supplied(addendum),
                 idempotency_key=idempotency_key,
             )
         )
@@ -1929,7 +1947,7 @@ def build() -> catalogue.Server:
                 "PUT",
                 path("/notebook-entries/{ref}/draft", ref=ref),
                 if_match=f'"{revision}"',
-                body=stored(draft),
+                body=supplied(draft),
             )
         )
 
@@ -1958,13 +1976,13 @@ def build() -> catalogue.Server:
 
     @server.tool(annotations=READ, title="Find notebook entries mentioning a record")
     async def list_notebook_mentions(
-        record_id: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
+        entity_id: UUID, limit: Limit = DEFAULT_LIMIT, cursor: Cursor = None
     ) -> CallToolResult:
         """List the readable notebook entries that mention or embed a readable record or file."""
         return answer(
             await call(
                 "GET",
-                path("/notebook-references/{record_id}/mentioned-in", record_id=str(record_id)),
+                path("/notebook-references/{entity_id}/mentioned-in", entity_id=str(entity_id)),
                 query={"limit": limit, "cursor": cursor},
             )
         )
@@ -2031,7 +2049,7 @@ def build() -> catalogue.Server:
         )
 
     @server.tool(annotations=READ, title="Read results imported from a notebook file")
-    async def list_notebook_file_records(
+    async def list_notebook_file_entities(
         ref: Ref,
         block_id: UUID,
         revision: Revision | None = None,
@@ -2044,7 +2062,7 @@ def build() -> catalogue.Server:
             await call(
                 "GET",
                 path(
-                    "/notebook-entries/{ref}/file-blocks/{block_id}/records",
+                    "/notebook-entries/{ref}/file-blocks/{block_id}/entities",
                     ref=ref,
                     block_id=str(block_id),
                 ),
@@ -2631,11 +2649,13 @@ def build() -> catalogue.Server:
         )
 
     @server.tool(annotations=READ, title="What it was derived from")
-    async def get_lineage(
+    async def list_upstream(
         ref: Ref,
         depth: Depth = queries.DEFAULT_DEPTH,
         edges: Edges = None,
-        types: Types = None,
+        type: Types = None,
+        archived: bool | None = None,
+        project: UUID | None = None,
         limit: Limit = DEFAULT_LIMIT,
         cursor: Cursor = None,
     ) -> CallToolResult:
@@ -2643,14 +2663,27 @@ def build() -> catalogue.Server:
         what its references name, what the runs that made it were given, the files they
         read, and on. Each result's path says how it was reached. `hidden` counts the trails
         that lead to entities they can't read: say so, and that someone who can should look."""
-        return answer(await _walk("upstream", ref, depth, edges, types, limit, cursor))
+        return answer(
+            await _walk(
+                path("/entities/{ref}/upstream", ref=ref),
+                depth,
+                edges,
+                type,
+                archived,
+                project,
+                limit,
+                cursor,
+            )
+        )
 
     @server.tool(annotations=READ, title="What was derived from it")
-    async def get_impact(
+    async def list_downstream(
         ref: Ref,
         depth: Depth = queries.DEFAULT_DEPTH,
         edges: Edges = None,
-        types: Types = None,
+        type: Types = None,
+        archived: bool | None = None,
+        project: UUID | None = None,
         limit: Limit = DEFAULT_LIMIT,
         cursor: Cursor = None,
     ) -> CallToolResult:
@@ -2659,7 +2692,18 @@ def build() -> catalogue.Server:
         correction or a donor's consent withdrawal affects. Each result's path says why it's
         there. Only what they can read is in it, so say it covers what they can read. To
         combine it with other conditions, use search_entities with the `downstream` field."""
-        return answer(await _walk("downstream", ref, depth, edges, types, limit, cursor))
+        return answer(
+            await _walk(
+                path("/entities/{ref}/downstream", ref=ref),
+                depth,
+                edges,
+                type,
+                archived,
+                project,
+                limit,
+                cursor,
+            )
+        )
 
     @server.tool(annotations=ADD, title="Create an entity")
     async def create_entity(
@@ -2859,7 +2903,7 @@ def build() -> catalogue.Server:
         )
 
     @server.tool(annotations=READ, title="Check many records' changes, as a sheet's")
-    async def check_record_sheet(
+    async def check_entity_sheet(
         project: Annotated[UUID, Field(description="The project whose records these are.")],
         type: Annotated[str, Field(description="Their type, such as acme/protein.Sample.")],
         rows: Annotated[
@@ -2874,7 +2918,7 @@ def build() -> catalogue.Server:
         """What saving many records' changes at once would do, changing nothing (ADR 0228):
         each row a record's, at the revision you read, or a new one's, with its cells as a
         spreadsheet's text, read as an import reads them. Each row comes back with what it
-        would do (`kind`), its `values` as read, which save_record_sheet takes, and its
+        would do (`kind`), its `values` as read, which save_entity_sheet takes, and its
         `problems`, each at its cell. A cell that reads two ways (03/04/2027, 1,234) is a
         problem until `locale` says how; never guess it. Show the person the changes and
         problems before saving."""
@@ -2889,7 +2933,7 @@ def build() -> catalogue.Server:
         )
 
     @server.tool(annotations=CHANGE, title="Save many records' changes, all or none")
-    async def save_record_sheet(
+    async def save_entity_sheet(
         project: Annotated[UUID, Field(description="The project whose records these are.")],
         type: Annotated[str, Field(description="Their type, such as acme/protein.Sample.")],
         rows: Annotated[
@@ -2897,7 +2941,7 @@ def build() -> catalogue.Server:
             Field(
                 min_length=1,
                 max_length=1000,
-                description="The rows check_record_sheet returned, as it returned them: each "
+                description="The rows check_entity_sheet returned, as it returned them: each "
                 "row's key, entity and revision, values, and a new one's location (its "
                 "container and the exact position the check found) and amount.",
             ),
@@ -2906,7 +2950,7 @@ def build() -> catalogue.Server:
         hold_reason: HoldReason = "",
         idempotency_key: IdempotencyKey | None = None,
     ) -> CallToolResult:
-        """Saves what check_record_sheet checked, each change a revision with the reason,
+        """Saves what check_entity_sheet checked, each change a revision with the reason,
         every row or none. Each new record goes at the position the check found, never
         another. A record changed since its revision, or a position another placement took
         since the check, refuses it all (412, `rows` and `places` say which): check again
@@ -3103,7 +3147,7 @@ def build() -> catalogue.Server:
     ) -> CallToolResult:
         """Splits a record with an amount into `count` new aliquot records, each holding
         `each` of it, and takes exactly that much from it: all of them, or none. Each
-        aliquot depends on it (an `aliquot` edge), so get_impact finds them."""
+        aliquot depends on it (an `aliquot` edge), so list_downstream finds them."""
         body: dict[str, Any] = {
             "count": count,
             "each": each.model_dump(mode="json"),

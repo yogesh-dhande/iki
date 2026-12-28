@@ -378,7 +378,7 @@ def signed(record: Entity, signer: User) -> Signature:
 
 
 def record_check(signature: Signature) -> proof.Check:
-    (check,) = [c for c in signature_services.verify(signature) if c.name == "record"]
+    (check,) = [c for c in signature_services.verify(signature) if c.name == "entity"]
     return check
 
 

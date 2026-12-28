@@ -22,7 +22,7 @@ POSTS = (
     "/entities/{ref}/signatures",
     "/entities/{ref}/submit",
     "/entity-exports",
-    "/entries/{ref}/records",
+    "/entries/{ref}/entities",
     "/entries/{ref}/supersede",
     "/imports/{import_id}/apply",
     "/imports/{import_id}/complete",

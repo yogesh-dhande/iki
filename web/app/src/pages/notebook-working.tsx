@@ -139,7 +139,7 @@ const FILL_IN_RECORD = "Fill it in on the record, or choose a different record."
 function problemNote(problems: readonly WorkingCellProblem[], fix = false): string {
   const shown = waiting(problems) ? problems : problems.filter((p) => p.kind !== "needs_input");
   const said = shown.map((p) =>
-    fix && p.kind === "missing_record_value" ? `${p.detail} ${FILL_IN_RECORD}` : p.detail,
+    fix && p.kind === "missing_entity_value" ? `${p.detail} ${FILL_IN_RECORD}` : p.detail,
   );
   return [...new Set(said)].join(" ");
 }
@@ -675,7 +675,7 @@ export function WorkingTableInput({
         for (const each of rows) {
           const cell = each.cells[name];
           if (!isRecord(cell)) continue;
-          const type = refs.targets.get(cell.record_id)?.type;
+          const type = refs.targets.get(cell.entity_id)?.type;
           const fields = types?.find((t) => t.name === type)?.fields ?? [];
           for (const f of fields) {
             if (["int", "float", "quantity", "decimal"].includes(f.type) && !seen.has(f.name)) {
@@ -742,7 +742,7 @@ export function WorkingTableInput({
       const known =
         [...refs.targets.entries()].find(([, t]) => named(t)) ??
         [...refs.picked.entries()].find(([, t]) => named(t));
-      if (known) return { cell: { record_id: known[0] }, held: undefined };
+      if (known) return { cell: { entity_id: known[0] }, held: undefined };
     }
     if (columnKind(col) === "text") {
       const label = textOf(text);
@@ -801,7 +801,7 @@ export function WorkingTableInput({
                 kind: "working_table",
                 working_table: {
                   columns: [{ name: col.name, label: col.label }],
-                  rows: [{ id: target.id, cells: { [col.name]: { record_id: choice.id } } }],
+                  rows: [{ id: target.id, cells: { [col.name]: { entity_id: choice.id } } }],
                 },
               },
             ],
@@ -825,7 +825,7 @@ export function WorkingTableInput({
         ...table,
         rows: rows.map((each, i) =>
           i === rowIndex
-            ? { ...each, cells: { ...each.cells, [col.name]: { record_id: choice.id } } }
+            ? { ...each, cells: { ...each.cells, [col.name]: { entity_id: choice.id } } }
             : each,
         ),
       },
@@ -1719,12 +1719,12 @@ export function WorkingTableInput({
                       ) : held !== undefined ? (
                         <span className="nb-working-held">{held}</span>
                       ) : isRecord(value) ? (
-                        <span className="nb-working-record" title={recordTitle(value.record_id)}>
-                          {recordTitle(value.record_id)}
+                        <span className="nb-working-record" title={recordTitle(value.entity_id)}>
+                          {recordTitle(value.entity_id)}
                           {pin ? (
                             <span className="nb-working-pin">
                               {" "}
-                              · revision {pin.record_revision}
+                              · revision {pin.entity_revision}
                             </span>
                           ) : null}
                         </span>
@@ -2609,11 +2609,11 @@ export function WorkingTableView({ table }: { table: WorkingTable }): ReactNode 
                     <td key={column.name}>
                       {isRecord(value) ? (
                         <>
-                          {name(value.record_id)}
+                          {name(value.entity_id)}
                           {pin ? (
                             <span className="nb-working-pin">
                               {" "}
-                              · revision {pin.record_revision}
+                              · revision {pin.entity_revision}
                             </span>
                           ) : null}
                         </>

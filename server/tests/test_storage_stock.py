@@ -94,7 +94,7 @@ def test_a_box_says_what_each_tube_holds_and_how_much_is_left(world: World, stoc
     # A scan finds it with the same, and so does what's checked out.
     (match,) = api.get("/storage/scan", code="ADH1-1").json()["matches"]
     assert (match["material"]["hrid"], match["amount"]["display"]) == (adh1["hrid"], "400 μL")
-    out = api.post("/storage/check-out", {"records": [full["id"]], "reason": "To the bench"})
+    out = api.post("/storage/check-out", {"entities": [full["id"]], "reason": "To the bench"})
     assert out.status_code == 200, out.content
     (held,) = api.every("/storage/checked-out")
     assert (held["material"]["hrid"], held["amount"]["value"]) == (adh1["hrid"], "0.4")

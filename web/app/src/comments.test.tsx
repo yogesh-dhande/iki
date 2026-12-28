@@ -49,9 +49,9 @@ const PEOPLE = "/api/v1/entities/PRT-000001/comment-people";
 function thread(overrides: Partial<CommentThread> = {}): CommentThread {
   return {
     id: T1,
-    record: PROTEIN_ID,
+    entity: PROTEIN_ID,
     revision: 2,
-    anchor: "record",
+    anchor: "entity",
     block_id: null,
     row_id: null,
     original_position: null,
@@ -168,7 +168,7 @@ describe("what a comment says", () => {
       },
     ];
     expect(anchorChoices(body).map((c) => [c.key, c.label])).toEqual([
-      ["record", "The whole record"],
+      ["entity", "The whole record"],
       ["b1", "Section “Purity”"],
       ["b2", "Result table “acme/protein.PurityCheck”"],
       ["b2:r1", "Result table “acme/protein.PurityCheck”, Row 1: 97.1, Lot 4"],
@@ -181,16 +181,16 @@ describe("what a comment says", () => {
 
   it("reads a revision's blocks as a draft has them, without the parts they haven't", () => {
     const body = bodyOf({
-      body: [{ block_id: "b1", kind: "record", record_id: PROTEIN_ID, caption: null }],
+      body: [{ block_id: "b1", kind: "entity", entity_id: PROTEIN_ID, caption: null }],
     });
-    expect(body).toEqual([{ block_id: "b1", kind: "record", record_id: PROTEIN_ID }]);
+    expect(body).toEqual([{ block_id: "b1", kind: "entity", entity_id: PROTEIN_ID }]);
     expect(anchorChoices(body).map((c) => c.label)).toEqual(["The whole record", "Record"]);
   });
 
   it("reads a revision's body once, however many of its blocks ask for themselves", () => {
     const values = {
       body: [
-        { block_id: "b1", kind: "record", record_id: PROTEIN_ID, caption: null },
+        { block_id: "b1", kind: "entity", entity_id: PROTEIN_ID, caption: null },
         { block_id: "b2", kind: "heading", text: "Purity", level: 2 },
       ],
     };
@@ -198,8 +198,8 @@ describe("what a comment says", () => {
     expect(blockOf(values, "b2")).toBe(bodyOf(values)[1]);
     expect(blockOf(values, "b1")).toEqual({
       block_id: "b1",
-      kind: "record",
-      record_id: PROTEIN_ID,
+      kind: "entity",
+      entity_id: PROTEIN_ID,
     });
     expect(blockOf(values, "b3")).toBeUndefined();
     expect(blockOf(undefined, "b1")).toBeUndefined();
@@ -269,7 +269,7 @@ describe("a record's discussion", () => {
     });
     expect(made(nth(calls("POST", THREADS), 0))).toEqual({
       revision: 2,
-      anchor: "record",
+      anchor: "entity",
       body: "Could @Maurice Wilkins rerun the gel?",
       mentions: [MAURICE.id],
     });
@@ -698,7 +698,7 @@ describe("a mention's notification", () => {
       title: "You were mentioned in a comment",
       path: `/entities/${PROTEIN_ID}?comment_thread=${T1}`,
       comment_thread: T1,
-      records: [{ id: PROTEIN_ID, hrid: "PRT-000001", type: "iki/protein.Protein" }],
+      entities: [{ id: PROTEIN_ID, hrid: "PRT-000001", type: "iki/protein.Protein" }],
     });
     answer("GET /api/v1/notifications", page([note]));
     answer(`POST /api/v1/notifications/${note.id}/reply`, message({ id: "r", author: ROSALIND }));
@@ -762,7 +762,7 @@ describe("a record's audit trail", () => {
             thread: T1,
             message: M1,
             version: 2,
-            anchor: "record" as const,
+            anchor: "entity" as const,
             block: null,
             row: null,
             body: "Is the weight from the mature chain?",
@@ -780,7 +780,7 @@ describe("a record's audit trail", () => {
             thread: T1,
             message: null,
             version: 2,
-            anchor: "record" as const,
+            anchor: "entity" as const,
             block: null,
             row: null,
             body: null,

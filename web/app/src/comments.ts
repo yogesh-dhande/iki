@@ -287,7 +287,7 @@ export function rowLabel(block: ResultTableBlock, rowId: string): string {
 /** Every place in a revision's document a thread can be on: the record itself, each block,
  * and each observation in its result tables. */
 export function anchorChoices(body: readonly ServerBlock[]): AnchorChoice[] {
-  const choices: AnchorChoice[] = [{ key: "record", anchor: "record", label: "The whole record" }];
+  const choices: AnchorChoice[] = [{ key: "entity", anchor: "entity", label: "The whole record" }];
   for (const block of body) {
     if (!block.block_id) continue;
     choices.push({
@@ -317,7 +317,7 @@ export function anchorKey(at: {
   block_id?: string | null;
   row_id?: string | null;
 }) {
-  if (at.anchor === "record" || !at.block_id) return "record";
+  if (at.anchor === "entity" || !at.block_id) return "entity";
   return at.anchor === "observation" && at.row_id ? `${at.block_id}:${at.row_id}` : at.block_id;
 }
 
@@ -362,7 +362,7 @@ export function blockOf(
 
 /** What a thread is on, in a sentence, as its pinned revision's document has it. */
 export function anchorLabel(thread: CommentThread, pinned: readonly ServerBlock[] | undefined) {
-  if (thread.anchor === "record" || !thread.block_id) return "On the record";
+  if (thread.anchor === "entity" || !thread.block_id) return "On the record";
   const block = pinned?.find((b) => b.block_id === thread.block_id);
   if (!block) return thread.anchor === "observation" ? "On an observation" : "On a block";
   if (thread.anchor === "observation" && thread.row_id && block.kind === "table") {

@@ -83,7 +83,7 @@ class Evidence:
 
     def summary(self) -> dict[str, Any]:
         return {
-            "records": len(self.records),
+            "entities": len(self.records),
             "copies": sum(len(record.copies) for record in self.records),
             "withheld": self.withheld,
             "omissions": self.notes,
@@ -149,6 +149,9 @@ class Evidence:
         }
         self._check_size(copies, sizes)
         project = made.project
+        # The signed bundle manifest names this count in its own schema.
+        inspection = self.summary()
+        inspection["records"] = inspection.pop("entities")
         manifest = {
             "apiVersion": "iki/v1",
             "kind": "Bundle",
@@ -186,7 +189,7 @@ class Evidence:
                 "signatures": len(signature_lines),
                 "types": len(types),
             },
-            "inspection": self.summary(),
+            "inspection": inspection,
             "members": members,
         }
         export._archive(out, work, paths, manifest, signing, blobs=blobs, copies=pdfs)
@@ -253,7 +256,7 @@ def collect(
         evidence.notes["comment_events_limit"] = 1
     discussion: dict[str, list[dict[str, Any]]] = {}
     if comment_ids:
-        records = {pin.record for pin in pins}
+        records = {pin.entity for pin in pins}
         events = comments.audit_events(user, records).filter(pk__in=comment_ids)
         # And those an import brought, from where the record was discussed before it moved
         # here (ADR 0378), each with the deployment it happened at.
@@ -275,7 +278,7 @@ def collect(
             discussion.setdefault(target, []).append(out)
     by_record: dict[UUID, list[Pin]] = {}
     for pin in pins:
-        by_record.setdefault(UUID(pin.record), []).append(pin)
+        by_record.setdefault(UUID(pin.entity), []).append(pin)
     readable = access.visible(user).in_bulk(by_record)
     people: set[UUID] = set()
     omitted: set[UUID] = set()
@@ -468,7 +471,7 @@ def _record(
     try:
         for signature in signed:
             dependencies["ref"].update(signatures.signed_references(signature))
-            dependencies["ref"].update(pin.record for pin in signed_pins(signature.document))
+            dependencies["ref"].update(pin.entity for pin in signed_pins(signature.document))
             signed_content = proof.migrated(
                 json.loads(signature.content), signatures.since(signature, entity)
             )

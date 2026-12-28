@@ -22,7 +22,7 @@ export type LineageRun = Schemas["GraphRunOut"];
 export type LineageEdge = Schemas["GraphEdgeOut"];
 
 export type Direction = "upstream" | "downstream";
-export type EdgeKind = Exclude<WalkStep["kind"], "record">;
+export type EdgeKind = Exclude<WalkStep["kind"], "entity">;
 const PAGE = 50;
 
 /** What a walk is narrowed to. */
@@ -129,7 +129,7 @@ export function stepWords(step: WalkStep, prev: string, direction: Direction): s
       return `Some of ${dependency} was moved into ${dependent}`;
     case "used":
       return `${dependent} used material drawn from ${dependency}`;
-    case "record":
+    case "entity":
       return `${step.entity.hrid} is the same entity, in ${step.entity.project?.name ?? "another project"}`;
   }
 }

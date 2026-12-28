@@ -178,7 +178,7 @@ for signature in iki.signatures.list("SAM-000012", verify=True)["items"]:
     print(signature["manifestation"], signature["verification"]["valid"])
 # What you were told (ADR 0129), how you're told of each kind, and what you watch.
 for n in client.notifications.list(unread=True):
-    print(n["title"], [r["hrid"] for r in n["records"]])
+    print(n["title"], [r["hrid"] for r in n["entities"]])
 client.notifications.choose({"iki/samples.ReviewedSample.in_review": "in_app"})
 client.notifications.choose({"iki/samples.ReviewedSample.in_review": "off"}, project="stability")
 client.notifications.watch("SAM-000013")  # or "muted", or "default"
@@ -192,7 +192,7 @@ iki.entities.submit(asked["hrid"], core["project"], revision=asked["revision"], 
 iki.entities.request(asked["hrid"])["results"]  # what the core released back
 queue = {"field": "sent_to", "op": "eq", "value": core["project"]["id"]}  # the core's queue
 
-iki.entities.history("PRT-000123")  # who changed what, when, how and why
+iki.entities.revisions("PRT-000123")  # who changed what, when, how and why
 iki.entities.provenance("PRT-000123")  # where each value came from
 iki.entities.origins("DNA-000042")  # the database record or file it was imported from
 
@@ -340,7 +340,7 @@ first = iki.files.list(**filters, sort="name").first()
 if first is not None:
     file = iki.files.get(first["id"])
     print(file["name"], file["size"], file["sha256"], file["used_by"])
-    for record in file["records"]["items"]:
+    for record in file["entities"]["items"]:
         print(record["hrid"], record["spans"])
     for run in file["runs"]["items"]:
         print(run["hrid"], run["roles"])
@@ -366,7 +366,7 @@ file was added: `instrument`, `manufacturer`, `serial`, `instrument_name`, `oper
 (`stated_in`, such as `FCS keyword $CYT`). A SAM or BAM file's `read_groups` are its
 `@RG` lines' standard tags, such as `ID`, `SM` and `LB`. For a registration,
 `origin["uri"]` and `origin["version"]` identify the object. Each page has
-its own `next_cursor`. Pass these to `get(file_id, records_cursor=...,
+its own `next_cursor`. Pass these to `get(file_id, entities_cursor=...,
 runs_cursor=...)` to continue the corresponding page. Set `limit` to
 size each page. An unreadable or unknown file raises `iki.NotFound`.
 

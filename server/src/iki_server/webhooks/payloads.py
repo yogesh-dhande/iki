@@ -126,11 +126,11 @@ class HookLabRole(HookProjectEvent):
     lab_role: HookLabel
 
 
-class HookRecordRef(HookId):
+class HookEntityRef(HookId):
     hrid: str
 
 
-class HookEntity(HookRecordRef):
+class HookEntity(HookEntityRef):
     type: str
     revision: int
     owner_project: HookId
@@ -138,7 +138,7 @@ class HookEntity(HookRecordRef):
     entry: HookId | None
 
 
-class HookEntry(HookRecordRef):
+class HookEntry(HookEntityRef):
     type: str
     revision: int
     registry: HookId
@@ -160,7 +160,7 @@ class HookEntryEvent(HookData):
 
     entry: HookEntry
     revision: HookEntryRevision
-    replacement: HookRecordRef | None = None
+    replacement: HookEntityRef | None = None
 
 
 class HookEntityEvent(HookData):
@@ -256,7 +256,7 @@ class HookStorage(HookMovement):
     operation: str | None = None
 
 
-class HookRun(HookRecordRef):
+class HookRun(HookEntityRef):
     action: str
 
 
@@ -267,7 +267,7 @@ class HookRunEnded(HookData):
     error_code: str | None
 
 
-class HookWorkflowRun(HookRecordRef):
+class HookWorkflowRun(HookEntityRef):
     workflow: str
 
 
@@ -321,7 +321,7 @@ class HookRequest(HookLink):
 
 class HookResult(HookLink):
     service: HookNamedProject
-    request: HookRecordRef
+    request: HookEntityRef
 
 
 class HookReceipt(HookLink):

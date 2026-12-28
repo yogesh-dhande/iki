@@ -241,7 +241,7 @@ def test_offline_verification_finds_changed_history(world: World, tmp_path: Path
         h["values"]["label"] = "LOT Z"
     found = offline._one(line, keys, record, {})
     assert not found.valid
-    assert [c.name for c in found.checks if not c.ok] == ["record"]
+    assert [c.name for c in found.checks if not c.ok] == ["entity"]
     # Or a signature moved onto another revision, or with its content swapped.
     moved = {**line, "revision": 2}
     assert "row" in [c.name for c in offline._one(moved, keys, record, {}).checks if not c.ok]
@@ -272,18 +272,18 @@ def test_offline_verification_reads_history_through_the_migrations_since(
         h["values"]["title"] = h["values"].pop("label")
     renamed = {"kind": "rename", "plugin": "acme/protein", "at": "2026-11-18"}
     renamed |= {"from": "label", "to": "title"}
-    assert [c.name for c in offline._one(line, keys, record, {}).checks if not c.ok] == ["record"]
+    assert [c.name for c in offline._one(line, keys, record, {}).checks if not c.ok] == ["entity"]
     vouched = vouching(line, [renamed])
     keys[vouched["since"]["key"]] = "test"
     found = offline._one(vouched, keys, record, {})
     assert found.valid, found.checks
-    [check] = [c for c in found.checks if c.name == "record"]
+    [check] = [c for c in found.checks if c.name == "entity"]
     assert check.detail.endswith("read through what was done to it since: `label` renamed `title`.")
     # Changed after it: caught.
     for h in record["history"]:
         h["values"]["title"] = "LOT Z"
     found = offline._one(vouched, keys, record, {})
-    assert [c.name for c in found.checks if not c.ok] == ["record"]
+    assert [c.name for c in found.checks if not c.ok] == ["entity"]
     # A conversion of what was signed with no unit doesn't follow from it.
     converted: dict[str, Any] = {"kind": "convert", "plugin": "acme/protein", "at": "2026-11-18"}
     converted |= {"field": "label", "from_unit": "g", "to_unit": "mg", "scale": 1e3, "offset": 0.0}
@@ -328,7 +328,7 @@ def test_what_was_done_since_is_vouched_for_by_a_key_the_reader_trusts(
     vouched = vouching(line, forged)
 
     def record_check(line: dict[str, Any], keys: dict[str, str]) -> proof.Check:
-        return next(c for c in offline._one(line, keys, record, {}).checks if c.name == "record")
+        return next(c for c in offline._one(line, keys, record, {}).checks if c.name == "entity")
 
     # Signed by a key the reader doesn't trust: the signature itself still checks out, and
     # the record check fails, saying whose key vouched.
@@ -366,11 +366,11 @@ def test_offline_verification_finds_signed_fields_the_bundles_history_lacks(
         del h["values"]["yield_mg"]
     found = offline._one(line, keys, one, {})
     assert [(c.name, c.detail) for c in found.checks if not c.ok] == [
-        ("record", "The bundle's history of revision 1 isn't what was signed: `yield_mg` changed.")
+        ("entity", "The bundle's history of revision 1 isn't what was signed: `yield_mg` changed.")
     ]
     found = offline._one(line, keys, {**record, "history": []}, {})
     [check] = [c for c in found.checks if not c.ok]
-    assert check.name == "record" and "`label`" in check.detail and "`yield_mg`" in check.detail
+    assert check.name == "entity" and "`label`" in check.detail and "`yield_mg`" in check.detail
 
 
 def test_the_bundle_command_reports_json(world: World, tmp_path: Path) -> None:
@@ -486,7 +486,7 @@ def test_inspection_preserves_a_source_clock_ahead_of_the_request(
     assert done["state"] == "applied", done
     (row,) = entities_of(admin, done)
     record = Entity.objects.get(hrid=row["hrid_here"])
-    data, ready_copy = download(*start(world, [{"record": str(record.pk)}]))
+    data, ready_copy = download(*start(world, [{"entity": str(record.pk)}]))
     assert datetime.fromisoformat(ready_copy["frozen_at"]) < ahead
     archive = tmp_path / "inspection.tar.gz"
     archive.write_bytes(data)
@@ -696,7 +696,7 @@ def test_an_imported_signature_verifies_naming_people_and_entries_as_they_are_he
     ]
     [shown] = [s for s in standing(world, str(entity.pk), "admin") if s["status"] == "carried"]
     assert shown["verification"]["valid"], shown["verification"]
-    [check] = [c for c in shown["verification"]["checks"] if c["name"] == "record"]
+    [check] = [c for c in shown["verification"]["checks"] if c["name"] == "entity"]
     assert check["detail"].endswith(
         "read through what was done to it since: `inputs`, `made_by` and `protein` naming "
         "people and registry entries as test does."
@@ -724,7 +724,7 @@ def test_an_imported_signature_verifies_naming_people_and_entries_as_they_are_he
         [check] = [
             c
             for c in signature_services.verify(Signature.objects.get(pk=kept.pk))
-            if c.name == "record"
+            if c.name == "entity"
         ]
         assert not check.ok and why in check.detail, check.detail
     _tamper(kept, kept.read_through)

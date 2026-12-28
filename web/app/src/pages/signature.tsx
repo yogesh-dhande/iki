@@ -70,7 +70,7 @@ function SignatureOn({
   const title = `${name} on ${entity.hrid}`;
   usePageTitle(title);
   // Another record's signature isn't this record's, whatever its address says.
-  if (signature && signature.record !== entity.id) return <NotFound />;
+  if (signature && signature.entity !== entity.id) return <NotFound />;
   const search = recordSearch(entity);
   return (
     <>
@@ -217,8 +217,8 @@ function SignedOn({ each }: { each: Schemas["SignedOnOut"] }) {
     <>
       <dt>On its {each.label.toLowerCase()}</dt>
       <dd>
-        {each.records.length
-          ? each.records.map((r, i) => (
+        {each.entities.length
+          ? each.entities.map((r, i) => (
               <span key={r.hrid}>
                 {i ? ", " : ""}
                 <Link

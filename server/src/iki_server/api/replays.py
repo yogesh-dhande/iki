@@ -289,7 +289,7 @@ CREATIONS = {
     "approve_workflow_step": WORKFLOW,
     "approve_setup": Creation("setup", lambda r: setups.get_setup(r.request, str(r.id))),
     "create_collection": ENTITY,
-    "add_entry_record": ENTITY,
+    "add_entry_entity": ENTITY,
     "start_notebook_amendment": ENTITY,
     "create_notebook_protocol_version": ENTITY,
     "create_notebook_protocol": Creation(
@@ -318,8 +318,8 @@ CREATIONS = {
     "start_workflow": WORKFLOW,
     "rerun_workflow_run": WORKFLOW,
     "start_export": Creation("bundle_export", lambda r: bundles.get_export(r.request, r.id)),
-    "start_record_export": Creation(
-        "record_export", lambda r: record_exports.get_record_export(r.request, r.id)
+    "start_entity_export": Creation(
+        "entity_export", lambda r: record_exports.get_entity_export(r.request, r.id)
     ),
     "start_inspection": Creation(
         "inspection", lambda r: inspection.get_inspection(r.request, r.id)
@@ -335,7 +335,7 @@ CREATIONS = {
     "preview_import": SPREADSHEET,
     "commit_import": SPREADSHEET,
     "save_mapping": Creation("mapping", _mapping),
-    "save_sheet": Creation(
+    "save_entity_sheet": Creation(
         "entity",
         _sheet,
         lambda out: [
@@ -345,7 +345,7 @@ CREATIONS = {
     "draw": MOVEMENT,
     "transfer": MOVEMENT,
     "adjust": MOVEMENT,
-    "split": MOVEMENT,
+    "create_aliquots": MOVEMENT,
     "open_comment_thread": Creation(
         "thread", lambda r: comments.get_comment_thread(r.request, r.id, r.response)
     ),

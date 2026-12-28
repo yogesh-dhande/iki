@@ -73,11 +73,11 @@ export function eventText(event: OrganizationEvent): string {
   const before = pathText(event.before);
   const after = pathText(event.after);
   switch (event.action) {
-    case "folder.record_added":
+    case "folder.entity_added":
       return `Added to ${after}`;
-    case "folder.record_removed":
+    case "folder.entity_removed":
       return `Removed from ${before}`;
-    case "folder.record_moved":
+    case "folder.entity_moved":
       return `Moved from ${before} to ${after}`;
     case "folder.path_changed":
       return `Folder ${before} is now ${after}`;

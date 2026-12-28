@@ -21,7 +21,7 @@ from iki_server.core import standby_drain
 from iki_server.core.postgresql import clock
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, record_exports
-from iki_server.entities.models import RecordExport, RecordExportState, Revision
+from iki_server.entities.models import EntityExport, EntityExportState, Revision
 from iki_server.files import storage
 from iki_server.org import holds, permissions
 from iki_server.org.models import Project, Team
@@ -39,7 +39,7 @@ def _utc(at: datetime) -> str:
     return at.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-def filters_of(made: RecordExport) -> QueryDict:
+def filters_of(made: EntityExport) -> QueryDict:
     query = QueryDict(mutable=True)
     query.update(made.search or {})
     return query
@@ -55,7 +55,7 @@ def _selection(
     )
 
 
-def start(by: User, form: FilterForm) -> RecordExport:
+def start(by: User, form: FilterForm) -> EntityExport:
     """Use the request's database clock and resolved calendar days even after queueing."""
     filters = {
         key: str(value.pk if isinstance(value, Project | Team) else value)
@@ -71,7 +71,7 @@ def start(by: User, form: FilterForm) -> RecordExport:
         left -= len(list(source.order_by().values_list("pk", flat=True)[: left + 1]))
         if left < 0:
             break
-    made = RecordExport(
+    made = EntityExport(
         requested_by=by,
         agent=log.current_agent(),
         via=log.current_via(),
@@ -79,7 +79,7 @@ def start(by: User, form: FilterForm) -> RecordExport:
         selection="Organization audit log",
         created_at=through,
         search=filters,
-        records=[],
+        entities=[],
         background=left < 0,
         name=f"Organization audit log recorded through {_utc(through).replace(':', '-')}.csv",
     )
@@ -97,15 +97,15 @@ def start(by: User, form: FilterForm) -> RecordExport:
     return made
 
 
-def _auditor(made: RecordExport) -> User:
+def _auditor(made: EntityExport) -> User:
     by = User.objects.get(pk=made.requested_by_id)
     if not by.is_active or not permissions.can(by, Action.AUDIT_READ):
         raise Refused("You need the Auditor role to export the audit log.")
     return by
 
 
-def _check_discussion(by: User, made: RecordExport) -> None:
-    source = RecordExport.objects.filter(pk=made.pk)
+def _check_discussion(by: User, made: EntityExport) -> None:
+    source = EntityExport.objects.filter(pk=made.pk)
     targets = source.values_list(Func("references", function="unnest", output_field=UUIDField()))
     visible = access.visible(by).filter(pk__in=targets).values("pk")
     if (
@@ -116,7 +116,7 @@ def _check_discussion(by: User, made: RecordExport) -> None:
         raise Refused("The CSV includes discussion you can no longer read. Ask for a new copy.")
 
 
-def _pin(made: RecordExport) -> tuple[int, str]:
+def _pin(made: EntityExport) -> tuple[int, str]:
     with snapshot(writable=True):
         at = _utc(clock.now())
         by = _auditor(made)
@@ -133,15 +133,15 @@ def _pin(made: RecordExport) -> tuple[int, str]:
             .values_list(Cast("target_id", UUIDField()), flat=True)
             .distinct()
         )
-        RecordExport.objects.filter(pk=made.pk).update(references=ArraySubquery(targets))
+        EntityExport.objects.filter(pk=made.pk).update(references=ArraySubquery(targets))
         return pages, at
 
 
-def write(made: RecordExport, *, last: bool) -> str:
+def write(made: EntityExport, *, last: bool) -> str:
     """A fresh selection per attempt. A completed file is private until the final check."""
     selected = ActivityBatch.objects.filter(export=made)
     selected.delete()
-    made.state = RecordExportState.WRITING
+    made.state = EntityExportState.WRITING
     made.save(update_fields=["state"])
     made.done = 0
     projects: set[UUID] = set()
@@ -168,7 +168,7 @@ def write(made: RecordExport, *, last: bool) -> str:
             by = _auditor(made)
             _check_discussion(by, made)
             made.projects = sorted(projects)
-            made.state = RecordExportState.READY
+            made.state = EntityExportState.READY
             made.writer = {"snapshot": snapshot_at}
             made.finished_at = clock.now()
             made.expires_at = made.finished_at + record_exports.KEPT
@@ -218,14 +218,14 @@ def write(made: RecordExport, *, last: bool) -> str:
         )
     # Rolling back publication restores the upload receipt in PostgreSQL,
     # but Django keeps the attempted ready state on the Python instance.
-    if made.state == RecordExportState.READY:
+    if made.state == EntityExportState.READY:
         made.refresh_from_db(fields=["state", "writer"])
-        if made.state == RecordExportState.READY:
+        if made.state == EntityExportState.READY:
             return str(made.state)
     return record_exports.failed(made, message)
 
 
-def _details(made: RecordExport) -> dict[str, object]:
+def _details(made: EntityExport) -> dict[str, object]:
     return {
         "file": made.name,
         "filters": made.search,
@@ -237,18 +237,18 @@ def _details(made: RecordExport) -> dict[str, object]:
     }
 
 
-def kept(by: User, *, but: RecordExport | None = None) -> list[RecordExport]:
+def kept(by: User, *, but: EntityExport | None = None) -> list[EntityExport]:
     """The files ``by`` can still download, and those asked for in the last week that are
     being prepared or failed, newest first: how they find one again."""
     since = clock.now() - record_exports.KEPT
     found = (
-        RecordExport.objects.defer("references")
+        EntityExport.objects.defer("references")
         .filter(
-            Q(state=RecordExportState.READY) | Q(created_at__gte=since),
+            Q(state=EntityExportState.READY) | Q(created_at__gte=since),
             requested_by=by,
             format=record_exports.ACTIVITY,
         )
-        .exclude(state=RecordExportState.EXPIRED)
+        .exclude(state=EntityExportState.EXPIRED)
         .order_by("-created_at")
     )
     if but is not None:
@@ -256,19 +256,19 @@ def kept(by: User, *, but: RecordExport | None = None) -> list[RecordExport]:
     return list(found[:LISTED])
 
 
-def held_past_expiry(made: RecordExport) -> bool:
+def held_past_expiry(made: EntityExport) -> bool:
     return (
-        made.state == RecordExportState.READY
+        made.state == EntityExportState.READY
         and made.expires_at is not None
         and made.expires_at <= clock.now()
         and holds.on().filter(project_id__in=made.projects).exists()
     )
 
 
-def download_url(made: RecordExport) -> str:
+def download_url(made: EntityExport) -> str:
     """Issue the requester a short-lived URL after rechecking access to discussion."""
     by = made.requested_by
-    if made.state != RecordExportState.READY:
+    if made.state != EntityExportState.READY:
         raise Refused("The CSV is not available for download.")
     _check_discussion(by, made)
     link = storage.download_url(

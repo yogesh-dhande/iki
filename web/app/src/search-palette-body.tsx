@@ -236,7 +236,7 @@ export function Palette({
     ...counts.map((g) => ({ kind: g.kind, label: g.label, n: g.total ?? 0, shown: shownTotal(g) })),
   ].filter((p) => p.kind === null || p.n > 0 || p.kind === kind);
   const listbox = `${id}-results`;
-  const short = q !== "" && current && !data.searched_records && q.length < MIN_TEXT;
+  const short = q !== "" && current && !data.searched_entities && q.length < MIN_TEXT;
   // A kind whose search ran out of time (ADR 0176) isn't one that matched nothing.
   const ranOut = fresh && ranOutOfTime(data);
   const nothing = q !== "" && current && !answer.isFetching && rows.length === 0 && !ranOut;

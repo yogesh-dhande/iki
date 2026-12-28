@@ -201,7 +201,7 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
     }),
   );
   return {
-    record,
+    entity: record,
     type: types?.items.find((type) => type.name === record.type) ?? null,
     watch: watch ?? null,
     apps: apps?.items ?? [],
@@ -235,18 +235,18 @@ async function recordPageFixture(call: Sent, path: string): Promise<unknown> {
         ),
       ),
     },
-  } satisfies Schemas["RecordPageOut"];
+  } satisfies Schemas["EntityPageOut"];
 }
 
 async function recordOverviewFixture(
   call: Sent,
   id: string,
-): Promise<Schemas["RecordOverviewOut"]> {
+): Promise<Schemas["EntityOverviewOut"]> {
   const record = recordsById.get(id);
   const ref = record?.entry ? record.id : (record?.hrid ?? id);
   const lookup = (suffix: string) =>
     fixture({ ...call, path: `/api/v1/entities/${ref}/${suffix}` });
-  type Overview = Schemas["RecordOverviewOut"];
+  type Overview = Schemas["EntityOverviewOut"];
   const collection = async <K extends "projects" | "origins" | "makings" | "bundles">(
     suffix: K,
   ): Promise<Overview[K]> => {
@@ -260,14 +260,14 @@ async function recordOverviewFixture(
         Schemas["EntryOut"] | undefined)
     : undefined;
   const provenance = (await lookup("provenance")) as
-    Schemas["RecordOverviewOut"]["provenance"] | Response | undefined;
+    Schemas["EntityOverviewOut"]["provenance"] | Response | undefined;
   return {
     provenance: provenance && !(provenance instanceof Response) ? provenance : {},
     projects: await collection("projects"),
     origins: await collection("origins"),
     makings: await collection("makings"),
     bundles: await collection("bundles"),
-    entry_records: entry?.records ?? [],
+    entry_entities: entry?.entities ?? [],
     // As the record's own list answers, where a test gives one.
     mentioned_in: await (async () => {
       const found = (await fixture({
@@ -388,7 +388,7 @@ async function projectOverviewFixture(
 async function projectRecordsFixture(
   call: Sent,
   id: string,
-): Promise<Schemas["ProjectRecordsOut"]> {
+): Promise<Schemas["ProjectEntitiesOut"]> {
   const get = resourceFixture(call);
   const [types, views, searches, services] = await Promise.all([
     get<{ items: Schemas["EntityTypeOut"][] }>("/api/v1/entity-types"),
@@ -436,7 +436,7 @@ const composedFixtures = [
   [/^\/api\/v1\/entities\/([^/]+)\/overview$/, recordOverviewFixture],
   [/^\/api\/v1\/projects\/([^/]+)\/page$/, projectPageFixture],
   [/^\/api\/v1\/projects\/([^/]+)\/overview$/, projectOverviewFixture],
-  [/^\/api\/v1\/projects\/([^/]+)\/records-page$/, projectRecordsFixture],
+  [/^\/api\/v1\/projects\/([^/]+)\/entities-page$/, projectRecordsFixture],
   [/^\/api\/v1\/projects\/([^/]+)\/notification-policy$/, () => page([])],
   [/^\/api\/v1\/runs\/([^/]+)\/page$/, runPageFixture],
   // The zones pickers offer, and the one new projects start in (DA-S-5), unless a test
@@ -657,7 +657,7 @@ export function notification(
     agent: null,
     kind_label: "Added to a project",
     count: 1,
-    records: [],
+    entities: [],
     created_at: new Date(Date.now() - 5 * 60_000).toISOString(),
     read_at: null,
     ...overrides,

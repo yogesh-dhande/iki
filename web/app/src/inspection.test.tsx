@@ -96,7 +96,7 @@ describe("asking for an inspection export from a record", () => {
     expect(calls("POST")[0]?.body).toEqual({
       kind: "copy",
       linked: false,
-      records: [{ record: PROTEIN_ID, revision: 2 }],
+      entities: [{ entity: PROTEIN_ID, revision: 2 }],
       reason: "FDA inspection, request 4",
     });
     expect(
@@ -127,7 +127,7 @@ describe("an inspection export's page", () => {
         finished_at: "2026-12-04T17:05:30Z",
         expires_at: "2026-12-11T17:05:30Z",
         result: {
-          records: 3,
+          entities: 3,
           copies: 4,
           withheld: 2,
           omissions: {
@@ -211,7 +211,7 @@ describe("an inspection export's page", () => {
         state: "ready",
         sha256: "a".repeat(64),
         size: 9_120,
-        result: { records: 1, copies: 1, withheld: 0, omissions: {} },
+        result: { entities: 1, copies: 1, withheld: 0, omissions: {} },
       }),
     );
     await renderApp(PAGE);
@@ -262,7 +262,7 @@ describe("the Inspection tab", () => {
     expect(calls("POST", `/api/v1/projects/${KINASE.id}/inspection-exports`)[0]?.body).toEqual({
       kind: "pack",
       linked: true,
-      records: [{ record: LOT }],
+      entities: [{ entity: LOT }],
       reason: "Lot release evidence",
     });
     expect(
@@ -279,7 +279,7 @@ describe("the Inspection tab", () => {
         inspection({
           state: "ready",
           sha256: "b".repeat(64),
-          result: { records: 1, copies: 1, withheld: 0, omissions: { mentions_unreadable: 1 } },
+          result: { entities: 1, copies: 1, withheld: 0, omissions: { mentions_unreadable: 1 } },
         }),
       ]),
     );

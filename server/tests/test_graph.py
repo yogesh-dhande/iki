@@ -198,8 +198,8 @@ def test_only_the_triggers_write_edges(world: World) -> None:
 def test_records_and_their_entries_are_one_thing(world: World) -> None:
     abl1 = protein(api_as(world), world.project, "abl1")
     entry = entry_of(abl1)
-    assert edges(abl1) == [("record", "", str(entry))]
-    assert ("record", "", abl1["id"]) in edges(entry)
+    assert edges(abl1) == [("entity", "", str(entry))]
+    assert ("entity", "", abl1["id"]) in edges(entry)
 
 
 def test_downstream_and_upstream_through_references_and_runs(world: World) -> None:
@@ -219,12 +219,12 @@ def test_downstream_and_upstream_through_references_and_runs(world: World) -> No
     # The sample refers to the protein's entry, which is the protein: one step, as the
     # record and its entry are one thing.
     assert down["depths"] == {s1["hrid"]: 1, made["hrid"]: 1}
-    assert [step.kind for step in down["paths"][_id(s1)]] == ["record", "reference"]
+    assert [step.kind for step in down["paths"][_id(s1)]] == ["entity", "reference"]
 
     up = walk(world, s1["id"], "upstream")
     assert up["hrids"] == [abl1["hrid"]]
     assert up["depths"] == {abl1["hrid"]: 1}
-    assert [s.kind for s in up["paths"][_id(abl1)]] == ["reference", "record"]
+    assert [s.kind for s in up["paths"][_id(abl1)]] == ["reference", "entity"]
     assert up["beyond"] is False
 
     # Only samples; only runs; and no further than asked.
@@ -467,7 +467,7 @@ def test_the_graph_goes_as_far_as_asked_and_stops_when_too_big(
         "run": {"id": r1["id"], "hrid": r1["hrid"], "action": r1["action"]},
     } in whole["runs"]
     # Each record and its entry are drawn as one.
-    assert not [e for e in whole["edges"] if e["kind"] == "record"]
+    assert not [e for e in whole["edges"] if e["kind"] == "entity"]
     assert not [e for e in whole["entities"] if e["entry"]]
     assert (whole["earlier"], whole["later"], whole["capped"]) == (False, False, False)
 
@@ -491,7 +491,7 @@ def test_the_record_header_counts_links_beyond_its_rail_preview(world: World) ->
 
     path = f"/entities/{record['hrid']}/page"
     found = get(world, path, project=world.project.pk)
-    assert found["record"]["id"] == record["id"]
+    assert found["entity"]["id"] == record["id"]
     assert found["type"]["name"] == PROTEIN
     assert found["audit_count"] == record["revision"] + record["entry"]["revision"]
     assert found["linked_count"] == 10
@@ -569,7 +569,7 @@ def test_search_finds_what_is_up_or_downstream_with_any_other_condition(world: W
         ("PRT-999999", "#/where/value"),
         ({"entity": "PRT-000001", "depth": 0}, "#/where/value/depth"),
         ({"entity": "PRT-000001", "depth": 31}, "#/where/value/depth"),
-        ({"entity": "PRT-000001", "edges": ["record"]}, "#/where/value/edges"),
+        ({"entity": "PRT-000001", "edges": ["entity"]}, "#/where/value/edges"),
         ({"entity": "PRT-000001", "far": 1}, "#/where/value/far"),
         ({"depth": 2}, "#/where/value/entity"),
     ],
@@ -607,7 +607,7 @@ def test_an_identity_is_one_thing_in_every_project_you_read(world: World, other:
     assert [s["kind"] for s in by[referring["hrid"]]["path"]] == ["reference"]
     [via, step] = by[made["hrid"]]["path"]
     assert (via["kind"], via["entity"]["id"], via["entity"]["project"]["name"]) == (
-        "record",
+        "entity",
         theirs["id"],
         other.name,
     )
@@ -616,7 +616,7 @@ def test_an_identity_is_one_thing_in_every_project_you_read(world: World, other:
     drawn = get(world, f"/entities/{ours['id']}/graph")
     entries = [e for e in drawn["entities"] if e["entry"]]
     assert [e["id"] for e in entries] == [str(entry_of(ours))]
-    joins = {(e["node"], e["on"]) for e in drawn["edges"] if e["kind"] == "record"}
+    joins = {(e["node"], e["on"]) for e in drawn["edges"] if e["kind"] == "entity"}
     assert joins == {(ours["id"], entries[0]["id"]), (theirs["id"], entries[0]["id"])}
     # The viewer reads only ours: nothing of the other project's is there for them.
     seen = get(world, f"/entities/{ours['hrid']}/downstream", "viewer")

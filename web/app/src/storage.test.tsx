@@ -366,7 +366,7 @@ describe("a container's page", () => {
         done: !body.preview,
         operation: body.preview ? null : "00000000-0000-7000-8000-000000000099",
         moves: [11, 12].map((n, i) => ({
-          record: {
+          entity: {
             id: occupant(n, 1, 1).id ?? "",
             hrid: `TUBE-0000${String(n)}`,
             title: "",
@@ -434,8 +434,8 @@ describe("a container's page", () => {
     expect(resolved()).toEqual([{ scope: "destination", code: "BOX-000015" }]);
     expect(sent[1]).toEqual({
       moves: [
-        { record: occupant(11, 1, 1).id, to: "BOX-000015", position: "C1" },
-        { record: occupant(12, 1, 2).id, to: "BOX-000015", position: "C3" },
+        { entity: occupant(11, 1, 1).id, to: "BOX-000015", position: "C1" },
+        { entity: occupant(12, 1, 2).id, to: "BOX-000015", position: "C3" },
       ],
       reason: "Consolidating",
       confirmations: {},
@@ -478,8 +478,8 @@ describe("moving tubes whose type asks for each to be confirmed", () => {
       return { status: "one", candidates: [SPARE] };
     }
     // One question for the whole selection, never for one record of it.
-    expect(body.record ?? null).toBeNull();
-    const among = [first, second].filter((o) => body.records?.includes(o.id ?? ""));
+    expect(body.entity ?? null).toBeNull();
+    const among = [first, second].filter((o) => body.entities?.includes(o.id ?? ""));
     const found = (them: typeof among) => ({
       status: them.length === 1 ? "one" : them.length ? "ambiguous" : "none",
       candidates: them.map((o) => candidateOf(o)),
@@ -498,7 +498,7 @@ describe("moving tubes whose type asks for each to be confirmed", () => {
       operation: body.preview ? null : "00000000-0000-7000-8000-000000000099",
       plan: body.preview ? "e5".repeat(32) : null,
       moves: [first, second].map((o, i) => ({
-        record: {
+        entity: {
           id: o.id ?? "",
           hrid: o.ref?.hrid ?? "",
           title: "",
@@ -557,7 +557,7 @@ describe("moving tubes whose type asks for each to be confirmed", () => {
     expect(list).toHaveTextContent("TUBE-000012 not scanned yet");
     // One question, with the whole selection.
     expect(resolved().filter((b) => b.scope === "confirmation")).toEqual([
-      { scope: "confirmation", code: "SHARED-42", mode: "label", records: [first.id, second.id] },
+      { scope: "confirmation", code: "SHARED-42", mode: "label", entities: [first.id, second.id] },
     ]);
 
     // The Iki ID typed from the second tube: matched only against Iki IDs.
@@ -571,7 +571,7 @@ describe("moving tubes whose type asks for each to be confirmed", () => {
       scope: "confirmation",
       code: "TUBE-000012",
       mode: "iki_id",
-      records: [first.id, second.id],
+      entities: [first.id, second.id],
     });
 
     // The first, by its own Iki label; then the same again ticks nothing more.
@@ -655,7 +655,7 @@ describe("moving tubes whose type asks for each to be confirmed", () => {
       scope: "confirmation",
       code: "SOLO-7",
       mode: "label",
-      records: [first.id, second.id],
+      entities: [first.id, second.id],
     });
     await user.type(within(dialog).getByRole("textbox", { name: "Iki ID" }), "TUBE-000011{Enter}");
     await waitFor(() => {
@@ -849,8 +849,8 @@ describe("moving tubes whose type asks for each to be confirmed", () => {
     expect(table).toHaveTextContent("BOX-000016, A1");
     expect(calls("POST", "/api/v1/storage/moves").at(-1)?.body).toMatchObject({
       moves: [
-        { record: first.id, to: "RACK-SHELF", to_choice: OTHER.id },
-        { record: second.id, to: "RACK-SHELF", to_choice: OTHER.id },
+        { entity: first.id, to: "RACK-SHELF", to_choice: OTHER.id },
+        { entity: second.id, to: "RACK-SHELF", to_choice: OTHER.id },
       ],
       preview: true,
     });

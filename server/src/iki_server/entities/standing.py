@@ -68,7 +68,7 @@ log = structlog.get_logger(__name__)
 
 LAPSED = kinds.register(
     kinds.Kind(
-        "records.guard_lapsed",
+        "entities.guard_lapsed",
         "A condition on a record's state is no longer met",
         "A record you may set to its state is in it, and a record referring to it was "
         "made or revised since, so a condition on that state is no longer met: such as "

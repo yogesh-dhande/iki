@@ -539,7 +539,7 @@ _waits_, the same way for every member.
 
 - **Planned.** The member's plan section has `waiting` (`count`, and the
   first 100, each with a `label`, the `project` it waits for by its source
-  ID, slug and name, or else the `records` it names by HRID). The plan
+  ID, slug and name, or else the `entities` it names by HRID). The plan
   gathers them into one list, `waiting`, shown on the import page under
   "Waiting for other projects". The row's decision says what it waits for:
   the projects (by source ID), records, runs and files (by ID).

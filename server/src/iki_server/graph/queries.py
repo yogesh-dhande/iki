@@ -13,7 +13,7 @@ Each walk is a recursive CTE over ``iki_graph_edge``, as the caller can read it:
   they can read may reach an entity they can't, as its references show; that's a dead
   end, counted but never named, and never walked through (GitHub's dependency graph shows
   only the dependents you can see, ADR 0066 shows an input you can't read as one).
-- A record and its registry entry are one thing (ADR 0115): ``record`` edges go both
+- A record and its registry entry are one thing (ADR 0115): ``entity`` edges go both
   ways, but only to records the caller can read, so how many projects hold an entry
   never shows.
 - Each node is walked once per depth it's reached at, so diamonds and cycles cost no more
@@ -70,7 +70,7 @@ __all__ = [
 DIRECTIONS = ("upstream", "downstream")
 #: The kinds of edge a walk may be narrowed to. A record's edge to its entry is always
 #: followed: they're one thing.
-KINDS: tuple[str, ...] = tuple(k for k in EdgeKind.values if k != EdgeKind.RECORD)
+KINDS: tuple[str, ...] = tuple(k for k in EdgeKind.values if k != EdgeKind.ENTITY)
 #: How far a walk goes, at most and when it isn't said.
 MAX_DEPTH = 30
 DEFAULT_DEPTH = 10
@@ -159,11 +159,11 @@ class Query:
     @property
     def followed(self) -> str:
         """SQL: the edge ``e`` is one this walk follows: of its kinds, or a record's."""
-        return f"(e.kind = ANY({_texts(self.kinds)}) OR e.kind = 'record')"
+        return f"(e.kind = ANY({_texts(self.kinds)}) OR e.kind = 'entity')"
 
 
 #: An edge's cost: a record and its entry are one thing, so going between them is free.
-_COST = "(CASE WHEN e.kind = 'record' THEN 0 ELSE 1 END)"
+_COST = "(CASE WHEN e.kind = 'entity' THEN 0 ELSE 1 END)"
 
 
 def walk(q: Query, r: Reader) -> str:
@@ -174,10 +174,10 @@ def walk(q: Query, r: Reader) -> str:
     d = int(q.depth)
     # A record edge costs nothing, so it may be taken at the last depth too.
     allowed = (
-        f"w.open AND {q.followed} AND (CASE WHEN e.kind = 'record' THEN w.rec < 2 "
+        f"w.open AND {q.followed} AND (CASE WHEN e.kind = 'entity' THEN w.rec < 2 "
         f"ELSE w.depth < {d} END)"
     )
-    rec = "(CASE WHEN e.kind = 'record' THEN w.rec + 1 ELSE 0 END)"
+    rec = "(CASE WHEN e.kind = 'entity' THEN w.rec + 1 ELSE 0 END)"
     if q.down:
         step = (
             f"SELECT e.node_id, w.depth + {_COST}, {rec}, true FROM walk w JOIN iki_graph_edge "
@@ -187,7 +187,7 @@ def walk(q: Query, r: Reader) -> str:
         far = r.readable("e.on_id")
         step = (
             f"SELECT e.on_id, w.depth + {_COST}, {rec}, {far} FROM walk w JOIN iki_graph_edge "
-            f"e ON e.node_id = w.node WHERE {allowed} AND (e.kind <> 'record' OR {far})"
+            f"e ON e.node_id = w.node WHERE {allowed} AND (e.kind <> 'entity' OR {far})"
         )
     return (
         "WITH RECURSIVE walk(node, depth, rec, open) AS "
@@ -217,11 +217,11 @@ def condition(user: Any, direction: str, value: Any, *, is_set: bool | None = No
     upstream, any, as what an entity depends on is its own data."""
     if is_set is not None:
         if direction == "downstream":
-            ids = "SELECT e.on_id FROM iki_graph_edge e WHERE e.kind <> 'record' AND " + reader(
+            ids = "SELECT e.on_id FROM iki_graph_edge e WHERE e.kind <> 'entity' AND " + reader(
                 user
             ).readable("e.node_id")
         else:
-            ids = "SELECT e.node_id FROM iki_graph_edge e WHERE e.kind <> 'record'"
+            ids = "SELECT e.node_id FROM iki_graph_edge e WHERE e.kind <> 'entity'"
         # A record's entry's edges are the record's too.
         found = Q(pk__in=RawSQL(ids, ())) | Q(entry_id__in=RawSQL(ids, ()))
         return found if is_set else ~found
@@ -310,7 +310,7 @@ class Reach:
             self._rows(
                 "SELECT count(*) FROM iki_reach r JOIN iki_graph_edge e ON e.node_id = r.node "
                 "JOIN iki_reach h ON h.node = e.on_id AND NOT h.open WHERE r.open AND "
-                f"r.depth < {int(q.depth)} AND {q.followed} AND e.kind <> 'record'"
+                f"r.depth < {int(q.depth)} AND {q.followed} AND e.kind <> 'entity'"
             )[0][0]
         )
 
@@ -369,7 +369,7 @@ class Reach:
                 f"e.file_id, e.revision FROM iki_reach r JOIN iki_graph_edge e ON {near} = "
                 f"r.node JOIN iki_reach p ON p.node = {far} AND p.open AND (p.depth, p.rec) < "
                 f"(r.depth, r.rec) AND p.depth + {_COST} <= r.depth WHERE r.node = ANY(%s::uuid[]) "
-                f"AND {q.followed} ORDER BY r.node, p.depth DESC, p.rec, e.kind = 'record', e.id",
+                f"AND {q.followed} ORDER BY r.node, p.depth DESC, p.rec, e.kind = 'entity', e.id",
                 [uuid_array(todo)],
             )
             for node, prev, kind, name, run, file, revision in rows:
@@ -553,7 +553,7 @@ def graph(
             cursor.execute(
                 "SELECT e.node_id, e.on_id, e.kind, e.field, e.run_id, e.file_id, e.revision FROM "
                 "iki_graph_edge e WHERE e.node_id = ANY(%s) AND e.on_id = ANY(%s) AND "
-                f"(e.kind = ANY({_texts(kinds)}) OR e.kind = 'record') ORDER BY e.id LIMIT %s",
+                f"(e.kind = ANY({_texts(kinds)}) OR e.kind = 'entity') ORDER BY e.id LIMIT %s",
                 [ids, ids, max_edges + 1],
             )
             rows = list(cursor.fetchall())

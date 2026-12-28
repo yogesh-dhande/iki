@@ -215,7 +215,7 @@ class FileOut(Schema):
 
 
 class UsedByCountOut(Schema):
-    records: int = Field(description="Records you can read that hold it, at any revision.")
+    entities: int = Field(description="Records you can read that hold it, at any revision.")
     runs: int = Field(description="Runs you can read that read or made it.")
 
 
@@ -304,7 +304,7 @@ class SpanOut(Schema):
     fields: list[str] = Field(description="The fields that held it.")
 
 
-class HoldingRecordOut(Schema):
+class HoldingEntityOut(Schema):
     id: UUID
     hrid: str
     title: str
@@ -1095,7 +1095,7 @@ def _rows_out(me: User, files: list[File]) -> list[dict[str, Any]]:
     return [
         {
             **out,
-            "used_by": {"records": counts[f.pk][0], "runs": counts[f.pk][1]},
+            "used_by": {"entities": counts[f.pk][0], "runs": counts[f.pk][1]},
             "unused": f.pk in deadlines,
             "cleanup_after": deadlines.get(f.pk),
         }
@@ -1294,11 +1294,13 @@ def file_samples(request: HttpRequest, file_id: UUID, params: Query[PageParams])
 
 
 @router.get(
-    "/files/{file_id}/records",
-    response=Page[HoldingRecordOut],
+    "/files/{file_id}/entities",
+    response=Page[HoldingEntityOut],
     summary="The records that hold a file",
 )
-def file_records(request: HttpRequest, file_id: UUID, params: Query[PageParams]) -> dict[str, Any]:
+def list_file_entities(
+    request: HttpRequest, file_id: UUID, params: Query[PageParams]
+) -> dict[str, Any]:
     """Every record you can read that holds the file in a file field, at any revision,
     with the revisions that hold it (ADR 0177). Oldest first."""
     me = caller(request)

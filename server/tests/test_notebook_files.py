@@ -184,9 +184,9 @@ def test_file_search_history_backlink_and_signature_keep_the_original(world: Wor
     initial = response(api.get(url + "/draft"))
     with_file = response(attach(api, url, initial, str(original.pk), caption="Raw detector trace"))
     block_id = with_file["body"][0]["block_id"]
-    records = url + f"/file-blocks/{block_id}/records"
+    records = url + f"/file-blocks/{block_id}/entities"
     result = api.every(records, draft=True)
-    assert [row["record_id"] for row in result] == [record["id"]]
+    assert [row["entity_id"] for row in result] == [record["id"]]
     project = str(world.project.pk)
     search = f"/projects/{project}/notebook/entries"
     assert api.every(search, q="detector trace") == []
@@ -203,7 +203,7 @@ def test_file_search_history_backlink_and_signature_keep_the_original(world: Wor
     )
 
     frozen = checkpoint(api, url, with_file, "submit")
-    assert frozen["body"][0]["file_records"][0]["record_revision"] == 1
+    assert frozen["body"][0]["file_entities"][0]["entity_revision"] == 1
     assert len(api.every("/entities", project=project, q=original.name)) == 1
     newer = response(attach(api, url, frozen, str(replacement.pk), block_id=block_id))
     assert api.every(records, draft=True) == []

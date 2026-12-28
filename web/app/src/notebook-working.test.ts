@@ -50,7 +50,7 @@ const SAMPLE = "00000000-0000-7000-8000-00000000d001";
 /** A sample's row: 50 μg/mL from stock, 10 μL calculated, 10.5 μL taken. */
 const FIRST: WorkingTable["rows"][number] = {
   id: ROW_A,
-  cells: { sample: { record_id: SAMPLE }, final: 50, stock_volume: 10, taken: 10.5 },
+  cells: { sample: { entity_id: SAMPLE }, final: 50, stock_volume: 10, taken: 10.5 },
 };
 
 /** A dilution series: stock and final concentration, the volume to take, and what was. */
@@ -346,7 +346,7 @@ describe("what holds a table back from saving", () => {
     ],
     [
       "a record in a column with a unit",
-      { ...DILUTION, rows: [{ id: ROW_A, cells: { final: { record_id: SAMPLE } } }] },
+      { ...DILUTION, rows: [{ id: ROW_A, cells: { final: { entity_id: SAMPLE } } }] },
       "Final concentration, row 1: enter a number, not a record.",
     ],
   ])("is %s", async (_, table, message) => {
@@ -466,7 +466,7 @@ describe("between the editor and Iki", () => {
           {
             ...FIRST,
             differences: { taken: 0.5 },
-            pins: { sample: { record_id: SAMPLE, record_revision: 3 } },
+            pins: { sample: { entity_id: SAMPLE, entity_revision: 3 } },
           },
         ],
       },
@@ -509,7 +509,7 @@ describe("between the editor and Iki", () => {
     });
     const table = sent.blocks[1];
     expect(table?.kind === "working_table" && table.working_table.rows[0]?.cells).toEqual({
-      sample: { record_id: SAMPLE },
+      sample: { entity_id: SAMPLE },
       final: 50,
       taken: 10.5,
     });
@@ -549,7 +549,7 @@ describe("between the editor and Iki", () => {
     const pinned = {
       ...DILUTION,
       rows: [
-        { ...FIRST, pins: { sample: { record_id: SAMPLE, record_revision: 2 } } },
+        { ...FIRST, pins: { sample: { entity_id: SAMPLE, entity_revision: 2 } } },
         { id: ROW_B, cells: { final: 25, stock_volume: 99 } },
       ],
     };
@@ -568,7 +568,7 @@ describe("between the editor and Iki", () => {
       id: ROW_A,
       cells: { ...FIRST.cells, stock_volume: 12 },
       differences: { taken: -1.5 },
-      pins: { sample: { record_id: SAMPLE, record_revision: 2 } },
+      pins: { sample: { entity_id: SAMPLE, entity_revision: 2 } },
     });
     expect(table.rows[1]).toEqual({ id: ROW_B, cells: { final: 25 } });
   });

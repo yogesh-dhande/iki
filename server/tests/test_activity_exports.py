@@ -14,7 +14,7 @@ from iki_server.audit import log
 from iki_server.audit.models import AuditEvent
 from iki_server.core.postgresql import clock
 from iki_server.entities import record_exports
-from iki_server.entities.models import RecordExport
+from iki_server.entities.models import EntityExport
 from iki_server.org import holds
 from iki_server.org.models import OrgRole, OrgRoleAssignment
 from iki_server.tasks.runner import Runner
@@ -36,13 +36,13 @@ def test_pending_csvs_share_the_limit_and_reuse_a_recent_request(
     assert second != first
     assert auditor.get(first).context["activity_export"].state == "queued"
     assert auditor.get(first + "download/").status_code == 409
-    RecordExport.objects.update(created_at=clock.now() - timedelta(seconds=61))
+    EntityExport.objects.update(created_at=clock.now() - timedelta(seconds=61))
     third = ask(auditor)
     assert third != first and ask(auditor) == third
     assert post(auditor, PATH + "?tz=UTC").status_code == 429
     assert AuditEvent.objects.filter(action="audit.export_requested").count() == 3
     assert Runner(queues=["default"]).run_ready() == 3
-    assert RecordExport.objects.filter(state="ready").count() == 3
+    assert EntityExport.objects.filter(state="ready").count() == 3
     assert ask(auditor) != third
 
 
@@ -63,7 +63,7 @@ def test_activity_files_require_the_requesting_auditor(monkeypatch: pytest.Monke
     assert auditor.get(ready).status_code == 403
     assert auditor.get(ready + "download/").status_code == 403
     assert Runner(queues=["default"]).run_ready() == 1
-    failed = RecordExport.objects.get(background=True)
+    failed = EntityExport.objects.get(background=True)
     assert failed.state == "failed" and "Auditor" in failed.error
     assert str(failed.pk) in pending
 
@@ -83,7 +83,7 @@ def test_only_projects_in_the_file_hold_it_past_expiry() -> None:
     assert made.expires_at == made.finished_at + timedelta(days=7)
     hold = holds.place(by, world.archived, "Keep these records.")
     assert not auditor.get(second).context["export_held"]
-    RecordExport.objects.update(expires_at=clock.now() - timedelta(seconds=1))
+    EntityExport.objects.update(expires_at=clock.now() - timedelta(seconds=1))
     assert record_exports.expire() == 1
     assert auditor.get(first).context["activity_export"].state == "expired"
     assert auditor.get(first + "download/").status_code == 409
@@ -177,7 +177,7 @@ def test_a_writer_committing_between_the_snapshot_and_the_csv_reads_is_excluded(
     late = AuditEvent.objects.get(action="project.updated")
     changes = Revision.objects.filter(entity__owner_project=world.project)
     assert changes.exists()
-    cutoff = RecordExport.objects.get().created_at
+    cutoff = EntityExport.objects.get().created_at
     assert late.occurred_at <= cutoff and not changes.filter(created_at__gt=cutoff).exists()
     rows = list(csv.DictReader(StringIO(download(auditor, url).decode())))
     assert {r["Event ID"] for r in rows} == {str(early.pk)}
@@ -247,7 +247,7 @@ def test_an_ended_attempt_releases_its_pins_and_unfinished_transfer(
     event = log.record("project.created", project=world.project)
     monkeypatch.setattr(record_exports, "INLINE", 0)
     ask(auditor)
-    made = RecordExport.objects.get()
+    made = EntityExport.objects.get()
     task = TaskRecord.objects.get(pk=made.writer["task"])
     key = storage.record_export_key(made.pk)
     upload = storage.start_multipart(key)
@@ -285,7 +285,7 @@ def test_redelivery_aborts_the_previous_attempt_before_starting_another(
     event = log.record("project.created", project=world.project)
     monkeypatch.setattr(record_exports, "INLINE", 0)
     url = ask(auditor)
-    made = RecordExport.objects.get()
+    made = EntityExport.objects.get()
     key = storage.record_export_key(made.pk)
     previous = storage.start_multipart(key)
     storage.upload_part(key, previous, 1, b"old")
@@ -332,7 +332,7 @@ def test_a_slow_writer_holds_no_transaction_and_maintenance_leaves_it_alone(
 
     def inspect(upload_id: str) -> None:
         try:
-            assert RecordExport.objects.get().writer["upload"] == upload_id
+            assert EntityExport.objects.get().writer["upload"] == upload_id
             assert ActivityBatch.objects.get().events == [event.pk]
             assert record_exports.interrupted() == 0
         finally:
@@ -369,7 +369,7 @@ def test_permission_lost_during_upload_keeps_the_file_private(
 
     monkeypatch.setattr(storage, "upload_part", revoke)
     assert Runner(queues=["default"]).run_ready() == 1
-    made = RecordExport.objects.get()
+    made = EntityExport.objects.get()
     assert made.state == "failed" and "Auditor" in made.error
     assert not ActivityBatch.objects.exists()
     assert not storage.exists(storage.record_export_key(made.pk))
@@ -390,7 +390,7 @@ def test_a_missing_row_forces_a_fresh_attempt(monkeypatch: pytest.MonkeyPatch) -
     url = ask(auditor, action=event.action)
     original = export_batches.read
 
-    def missing(made: RecordExport, pages: int) -> Iterator[AuditEvent]:
+    def missing(made: EntityExport, pages: int) -> Iterator[AuditEvent]:
         ActivityBatch.objects.filter(export=made).update(events=[uuid4()])
         yield from original(made, pages)
 
@@ -399,7 +399,7 @@ def test_a_missing_row_forces_a_fresh_attempt(monkeypatch: pytest.MonkeyPatch) -
         assert Runner(queues=["default"]).run_ready() == 1
     assert not ActivityBatch.objects.exists()
     assert not AuditEvent.objects.filter(action="audit.export_ready").exists()
-    task = TaskRecord.objects.get(pk=RecordExport.objects.get().writer["task"])
+    task = TaskRecord.objects.get(pk=EntityExport.objects.get().writer["task"])
     assert task.attempts == 1 and task.errors
     task.run_after = clock.now()
     task.save(update_fields=["run_after"])
@@ -478,7 +478,7 @@ def test_failed_writes_free_their_places_before_the_store_recovers(
     first = ask(auditor)
     ask(auditor, action="project.created")
     TaskRecord.objects.filter(
-        pk__in=[made.writer["task"] for made in RecordExport.objects.all()]
+        pk__in=[made.writer["task"] for made in EntityExport.objects.all()]
     ).update(
         attempts=record_exports.ATTEMPTS - 1,
         worker_ids=["previous"] * (record_exports.ATTEMPTS - 1),
@@ -491,7 +491,7 @@ def test_failed_writes_free_their_places_before_the_store_recovers(
     blocked: set[str] = set()
 
     def unavailable(key: str, multipart_id: str) -> None:
-        made = RecordExport.objects.get(writer__upload=multipart_id)
+        made = EntityExport.objects.get(writer__upload=multipart_id)
         assert made.state == "failed"
         assert not ActivityBatch.objects.filter(export=made).exists()
         blocked.add(multipart_id)
@@ -502,7 +502,7 @@ def test_failed_writes_free_their_places_before_the_store_recovers(
         patch.setattr(storage, "abort_multipart", unavailable)
         assert Runner(queues=["default"]).run_ready() == 2
         assert len(blocked) == 2
-        assert RecordExport.objects.filter(state="failed", writer__has_key="upload").count() == 2
+        assert EntityExport.objects.filter(state="failed", writer__has_key="upload").count() == 2
         page = auditor.get(first)
         assert "The file store did not respond in time." in page.text
         assert ask(auditor) != first
@@ -522,9 +522,9 @@ def test_failed_writes_free_their_places_before_the_store_recovers(
         patch.setattr(storage, "abort_multipart", recovering)
         record_exports.interrupted()
     assert set(attempted) == blocked
-    assert RecordExport.objects.get(writer__has_key="upload").writer["upload"] == attempted[0]
+    assert EntityExport.objects.get(writer__has_key="upload").writer["upload"] == attempted[0]
     record_exports.interrupted()
-    assert not RecordExport.objects.filter(writer__has_key="upload").exists()
+    assert not EntityExport.objects.filter(writer__has_key="upload").exists()
     assert (
         not storage.client()
         .list_multipart_uploads(Bucket=storage.bucket(), Prefix=storage.record_export_key(""))

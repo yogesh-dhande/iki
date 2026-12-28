@@ -64,7 +64,7 @@ class Migration(migrations.Migration):
                     ),
                 ),
                 (
-                    "record",
+                    "entity",
                     models.ForeignKey(
                         on_delete=django.db.models.deletion.CASCADE,
                         related_name="+",
@@ -86,7 +86,7 @@ class Migration(migrations.Migration):
                         fields=["scalar", "term"],
                         name="iki_notebook_value_term",
                     ),
-                    models.Index(fields=["record"], name="iki_notebook_value_record"),
+                    models.Index(fields=["entity"], name="iki_notebook_value_entity"),
                     models.Index(
                         condition=models.Q(("entry__isnull", False)),
                         fields=["entry"],

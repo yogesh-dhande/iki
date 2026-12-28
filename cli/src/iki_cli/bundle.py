@@ -402,7 +402,7 @@ def _as_json(bundle: Any, verdict: Verdict) -> dict[str, Any]:  # noqa: ANN401
 def _signature(v: Any) -> dict[str, Any]:  # noqa: ANN401 - an offline.Verified
     return {
         "id": v.id,
-        "record": v.record,
+        "entity": v.entity,
         "hrid": v.hrid,
         "manifestation": v.manifestation,
         "status": v.status,

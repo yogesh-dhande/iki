@@ -79,7 +79,7 @@ class SignatureAuthenticationOut(Schema):
 
 class SignatureCheckOut(Schema):
     name: Literal[
-        "document", "key", "signature", "row", "content", "evidence", "record", "change", "review"
+        "document", "key", "signature", "row", "content", "evidence", "entity", "change", "review"
     ]
     ok: bool
     detail: str
@@ -103,7 +103,7 @@ class SignatureVerificationOut(Schema):
     verified_at: datetime
 
 
-class SignedOnRecordOut(Schema):
+class SignedOnEntityOut(Schema):
     hrid: str
     type: str
     revision: int = Field(description="The revision of it the signature names.")
@@ -114,7 +114,7 @@ class SignedOnOut(Schema):
 
     name: str
     label: str
-    records: list[SignedOnRecordOut] = Field(description="Those you can open.")
+    entities: list[SignedOnEntityOut] = Field(description="Those you can open.")
     unseen: int = Field(
         description="How many more it names, or counted, in projects you can't open."
     )
@@ -129,7 +129,7 @@ class SignatureOut(Schema):
         "and what it means. “Approved by Ada Lovelace on 2026-11-18 at 14:03:22 UTC. "
         "Meaning: QA approval.”"
     )
-    record: UUID
+    entity: UUID
     hrid: str
     revision: int = Field(description="The revision of the record it signs.")
     entry_revision: int | None = Field(
@@ -231,7 +231,7 @@ class SigningOut(Schema):
     id: UUID
     status: Literal["started", "signed", "failed", "cancelled"]
     message: str = Field(description="Why it failed or was cancelled, for the person.")
-    record: UUID
+    entity: UUID
     hrid: str
     field: str = Field(description="The state field it signs for setting.")
     field_label: str
@@ -386,7 +386,7 @@ def _out(
         item: dict[str, Any] = {
             "id": s.pk,
             "manifestation": services.manifestation(document) if document else "",
-            "record": s.entity_id,
+            "entity": s.entity_id,
             "hrid": s.entity.hrid,
             "revision": s.revision,
             "entry_revision": s.entry_revision,
@@ -457,7 +457,7 @@ def _signed_on(document: dict[str, Any], readable: set[UUID]) -> list[dict[str, 
             {
                 "name": name,
                 "label": each.get("label", name),
-                "records": [
+                "entities": [
                     {"hrid": r["hrid"], "type": r["type"], "revision": r["revision"]} for r in shown
                 ],
                 "unseen": int(each.get("unseen") or 0) + len(records) - len(shown),
@@ -661,7 +661,7 @@ def _signing_out(signing: Signing) -> dict[str, Any]:
         "id": signing.pk,
         "status": signing.status,
         "message": signing.message,
-        "record": entity.pk,
+        "entity": entity.pk,
         "hrid": entity.hrid,
         "field": signing.field,
         "field_label": f.label if f is not None else signing.field,

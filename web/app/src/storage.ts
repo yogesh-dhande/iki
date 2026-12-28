@@ -531,7 +531,7 @@ export function candidatePlace(c: ScanCandidate): string {
 
 /** How a count's scan identified its tube. */
 export const IDENTITY_BASES: Record<Schemas["IdentityBasis"], string> = {
-  record_link: "by its Iki label or record link",
+  entity_link: "by its Iki label or record link",
   iki_id: "by its Iki ID, typed",
   position: "by its label at its recorded position",
   choice: "by the tube chosen for its label",
@@ -541,7 +541,7 @@ export const IDENTITY_BASES: Record<Schemas["IdentityBasis"], string> = {
 /** How a receipt's scan identified its tube, as its history keeps it. */
 export const RECEIPT_BASES: Record<string, string> = {
   record_code: "identified by its Iki label",
-  record_link: "identified by an Iki record link",
+  entity_link: "identified by an Iki record link",
   iki_id: "identified by its Iki ID, typed",
   vendor: "identified by its vendor barcode",
   hrid: "identified by its Iki ID",

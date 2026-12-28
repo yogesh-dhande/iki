@@ -393,7 +393,7 @@ def exercise() -> None:
             "name": "certificate",
             "label": "Certificate of analysis",
             "description": "The certificates of analysis issued for it in Iki, finally signed.",
-            "records": [],
+            "entities": [],
             "unseen": 0,
         }
     ]
@@ -403,7 +403,7 @@ def exercise() -> None:
     # Lot QA's signing page names the certificate it's released on, at its revision, final.
     shown = Api(world.browser("admin")).get(f"/entities/{lot.pk}").json()
     (release,) = [c for c in shown["can"]["sign"] if c["to"] == "released"]
-    ((certificate,),) = [e["records"] for e in release["evidence"]]
+    ((certificate,),) = [e["entities"] for e in release["evidence"]]
     assert {k: certificate[k] for k in ("id", "hrid", "revision", "final")} == {
         "id": str(coa.pk),
         "hrid": coa.hrid,
@@ -445,7 +445,7 @@ def exercise() -> None:
             {
                 "name": "certificate",
                 "label": "Certificate of analysis",
-                "records": [
+                "entities": [
                     {
                         "hrid": coa.hrid,
                         "type": PREFIX + "CertificateOfAnalysis",
@@ -493,7 +493,7 @@ def exercise() -> None:
     assert f"Still open: {again.hrid}." in lapsed["message"]
     assert {"id": str(again.pk), "hrid": again.hrid, "change": "created"} in lapsed["since"]
     told = Notification.objects.filter(
-        recipient=world.users["admin"], kind="records.guard_lapsed", entity=lot
+        recipient=world.users["admin"], kind="entities.guard_lapsed", entity=lot
     ).latest("pk")
     assert told.title.startswith(
         f"{lot.hrid} is Released, but a condition on it is no longer met"
@@ -581,7 +581,7 @@ def exercise() -> None:
     # Lot QA is told of the lot, never of the record that lapsed it: a notification is one
     # text for everyone told, and its email leaves Iki.
     told = Notification.objects.filter(
-        recipient=world.users["admin"], kind="records.guard_lapsed", entity=lot
+        recipient=world.users["admin"], kind="entities.guard_lapsed", entity=lot
     ).latest("pk")
     mail = message(told)
     texts = [told.title, told.body, mail.subject, mail.body]

@@ -816,7 +816,7 @@ describe("starting a run", () => {
       acquired: null,
       facts: NO_FACTS,
       scan: CLEAN_SCAN,
-      used_by: { records: 0, runs: 0 },
+      used_by: { entities: 0, runs: 0 },
     };
     answer("GET /api/v1/files", page([fasta]));
     answer("GET /api/v1/files/count", { total: 1, more_than_total: false });

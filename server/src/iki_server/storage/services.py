@@ -971,7 +971,7 @@ def check_out(user: User, records: Sequence[Entity], *, to: User, reason: str = 
     """Checks records out of storage to ``to``: each keeps its position, which nothing else
     can take, until it's checked in."""
     if not records:
-        raise Wrong({"records": ["names nothing to check out."]})
+        raise Wrong({"entities": ["names nothing to check out."]})
     with transaction.atomic():
         places = _custody(user, records)
         wrong: dict[str, list[str]] = {}
@@ -980,17 +980,17 @@ def check_out(user: User, records: Sequence[Entity], *, to: User, reason: str = 
             p = places.get(r.pk)
             if r.pk in seen:
                 # By its ID and by its HRID, it's still one tube handed over once.
-                wrong[f"records/{i}"] = [f"{r.hrid} is named twice."]
+                wrong[f"entities/{i}"] = [f"{r.hrid} is named twice."]
             elif p is None or p.container_id is None:
-                wrong[f"records/{i}"] = [f"{r.hrid} isn't in storage, so it isn't checked out."]
+                wrong[f"entities/{i}"] = [f"{r.hrid} isn't in storage, so it isn't checked out."]
             elif p.custodian_id is not None:
-                wrong[f"records/{i}"] = [f"{r.hrid} is checked out already."]
+                wrong[f"entities/{i}"] = [f"{r.hrid} is checked out already."]
             elif not keeps(user, p.container):  # type: ignore[arg-type]
-                wrong[f"records/{i}"] = [
+                wrong[f"entities/{i}"] = [
                     f"Checking {r.hrid} out needs Editor in its container's project."
                 ]
             elif not access.can_read(to, r):
-                wrong[f"records/{i}"] = [f"{to} can't read {r.hrid}, so can't have it."]
+                wrong[f"entities/{i}"] = [f"{to} can't read {r.hrid}, so can't have it."]
             seen.add(r.pk)
         if wrong:
             raise Wrong(wrong)

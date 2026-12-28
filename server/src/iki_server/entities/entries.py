@@ -139,7 +139,7 @@ def registrar_entries(registry_: Registry) -> QuerySet[Entity]:
     each (``holders``), and nothing of their records."""
     return (
         Entity.objects.filter(registry=registry_)
-        .annotate(holders=Count("records", filter=Q(records__purged_at__isnull=True)))
+        .annotate(holders=Count("entities", filter=Q(entities__purged_at__isnull=True)))
         .order_by("hrid")
     )
 

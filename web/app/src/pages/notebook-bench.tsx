@@ -118,7 +118,7 @@ function WorkLine({ work, refs }: { work: StepWork; refs: Record<string, Ref> })
     </span>
   );
   if (work.draw) {
-    const record = work.draw.record === "unreadable" ? undefined : refs[work.draw.record];
+    const record = work.draw.entity === "unreadable" ? undefined : refs[work.draw.entity];
     return (
       <li>
         Drew {work.draw.amount} {work.draw.unit_symbol} from{" "}

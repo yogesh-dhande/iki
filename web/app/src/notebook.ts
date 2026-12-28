@@ -122,7 +122,7 @@ export type Block = Keyed &
     | { kind: "prompt"; prompt_label: string; prompt_hint?: string; prompt_answer?: string }
     | { kind: "table"; table: Schemas["NotebookResultTable"] }
     | Omit<Schemas["MentionBlock"], "block_id">
-    | Omit<Schemas["RecordBlock"], "block_id">
+    | Omit<Schemas["EntityBlock"], "block_id">
     // A working table, and what's typed in its cells that isn't a number yet, by
     // `rowId:column`: held, as an incomplete caption is, until it's one.
     | { kind: "working_table"; working_table: WorkingTable; typed?: Record<string, string> }
@@ -131,7 +131,7 @@ export type Block = Keyed &
   );
 export type BlockKind = Block["kind"];
 /** The kinds this editor inserts into a document. */
-export type WrittenKind = Exclude<BlockKind, "step" | "prompt" | "table" | "mention" | "record">;
+export type WrittenKind = Exclude<BlockKind, "step" | "prompt" | "table" | "mention" | "entity">;
 
 let counter = 0;
 /** A key for a block or step the editor made: never a block ID's shape. */
@@ -329,14 +329,14 @@ export function fromServer(body: readonly ServerBlock[]): Block[] {
       case "working_values":
         return { key, ...id, kind: b.kind, values: valuesFrom(b.working_values) };
       case "mention":
-        return { key, ...id, kind: "mention", record_id: b.record_id };
-      case "record":
+        return { key, ...id, kind: "mention", entity_id: b.entity_id };
+      case "entity":
         return {
           key,
           ...id,
-          kind: "record",
-          record_id: b.record_id,
-          ...(b.record_revision != null ? { record_revision: b.record_revision } : {}),
+          kind: "entity",
+          entity_id: b.entity_id,
+          ...(b.entity_revision != null ? { entity_revision: b.entity_revision } : {}),
           ...(b.entry_revision != null ? { entry_revision: b.entry_revision } : {}),
           ...(b.run_snapshot != null ? { run_snapshot: b.run_snapshot } : {}),
         };
@@ -386,7 +386,7 @@ export function blockProblem(block: Block): string | null {
     case "working_table":
     case "working_values":
     case "mention":
-    case "record":
+    case "entity":
       return null;
   }
 }
@@ -444,10 +444,10 @@ export function serialize(block: Block): ServerBlock {
     case "working_values":
       return { ...id, kind: block.kind, working_values: valuesOf(block.values) };
     case "mention":
-      return { ...id, kind: "mention", record_id: block.record_id };
-    case "record":
+      return { ...id, kind: "mention", entity_id: block.entity_id };
+    case "entity":
       // Its pins are Iki's to set, at a signing checkpoint: never sent back.
-      return { ...id, kind: "record", record_id: block.record_id };
+      return { ...id, kind: "entity", entity_id: block.entity_id };
   }
 }
 
@@ -493,9 +493,9 @@ function withoutId(block: ServerBlock): Partial<ServerBlock> {
 /** A block as the editor sends it: without what Iki sets itself on a save or a signing
  * checkpoint, such as a record block's pins, as `serialize` leaves them out. */
 export function asSent(block: ServerBlock): ServerBlock {
-  if (block.kind === "record") {
+  if (block.kind === "entity") {
     const id = block.block_id ? { block_id: block.block_id } : {};
-    return { ...id, kind: "record", record_id: block.record_id };
+    return { ...id, kind: "entity", entity_id: block.entity_id };
   }
   if (block.kind === "working_table") {
     return { ...block, working_table: withoutDerived(block.working_table) };
@@ -549,7 +549,7 @@ const KIND_LABEL: Record<BlockKind, string> = {
   prompt: "Prompt",
   table: "Result table",
   mention: "Record mention",
-  record: "Record",
+  entity: "Record",
   working_table: "Working table",
   working_values: "Named working values",
 };
@@ -1278,14 +1278,14 @@ export function templateEditionQuery(project: string, edition: Schemas["Notebook
       ...ENTITIES,
       "template-edition",
       project,
-      edition.record_id,
-      edition.record_revision,
+      edition.entity_id,
+      edition.entity_revision,
     ],
     queryFn: async ({ signal }) =>
       unwrap(
         await iki.GET("/api/v1/notebook-templates/{ref}/revisions/{number}", {
           params: {
-            path: { ref: edition.record_id, number: edition.record_revision },
+            path: { ref: edition.entity_id, number: edition.entity_revision },
             query: { project },
           },
           signal,

@@ -146,7 +146,7 @@ describe("the label dialog", () => {
     await within(dialog).findByRole("img", { name: "Label for TUBE-000012" });
     const previewed = calls("POST", "/api/v1/storage/labels");
     expect(previewed).toHaveLength(1);
-    expect(previewed[0]?.body).toMatchObject({ records: [TUBE.id], preview: true });
+    expect(previewed[0]?.body).toMatchObject({ entities: [TUBE.id], preview: true });
     await user.selectOptions(
       within(dialog).getByRole("combobox", { name: "Zebra printer’s resolution" }),
       "300",

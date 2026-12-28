@@ -350,9 +350,9 @@ def _views_they_read(
     items = shape(VIEW).part_of("targets").list_model("targets")
     linked = ProjectLink.objects.filter(entity=OuterRef("item_id"), project__in=projects)
     # A registry entry it shows is readable through a record of it (ADR 0115).
-    record_links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
+    entity_links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
     records = Entity.objects.filter(
-        Q(Exists(record_links)) | Q(pk__in=prospective_links), entry=OuterRef("item_id")
+        Q(Exists(entity_links)) | Q(pk__in=prospective_links), entry=OuterRef("item_id")
     )
     hidden = items._default_manager.filter(entity_id=OuterRef("pk")).exclude(
         Q(Exists(linked)) | Q(item_id__in=prospective_links) | Q(Exists(records))
@@ -379,9 +379,9 @@ def _tombstones_in(
 ) -> QuerySet[Entity]:
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
     # A purged registry entry (ADR 0115), through a purged record of it they could read.
-    record_links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
+    entity_links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
     records = Entity.objects.filter(
-        Q(Exists(record_links)) | Q(pk__in=prospective_links), entry=OuterRef("pk")
+        Q(Exists(entity_links)) | Q(pk__in=prospective_links), entry=OuterRef("pk")
     )
     return Entity.objects.filter(
         Q(Exists(links), _views_they_read(Entity, projects, prospective_links))

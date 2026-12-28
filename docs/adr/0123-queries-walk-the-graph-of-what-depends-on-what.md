@@ -41,7 +41,7 @@ another (`on`), by one of four kinds of edge.
 - `file`: a run made it from a file param, and the file was held by an
   entity or written by a run (an upload or an artifact) on one. The edge
   names the file.
-- `record`: a project's record and its registry entry, both ways. They're
+- `entity`: a project's record and its registry entry, both ways. They're
   one thing, so walking between them costs no depth.
 
 Nodes are entities: records and entries. Files and runs are on the edges,
@@ -77,7 +77,7 @@ reached it, from the root: each step's kind, field or input, run,
 revision and file. A step back always goes to a node reached nearer, so a
 path never loops. Steps between a record and its entry are folded away: a
 reference to an entry reaches the record people read, and a step to
-another project's record of the same entry is a `record` step.
+another project's record of the same entry is an `entity` step.
 
 **Only what you can read is walked.** An edge is the data of the entity
 that states it: a reference is its holder's, a run's edge is the made
@@ -119,7 +119,7 @@ nothing a caller sends is in it.
 /entities/{ref}/graph` for a picture, a few steps each way with the edges
   between, capped at 200 entities and 500 edges. These replace
   `/entities/{ref}/lineage` and `/lineage/graph`.
-- MCP: read-only `get_lineage` (upstream) and `get_impact` (downstream).
+- MCP: read-only `list_upstream` (upstream) and `list_downstream` (downstream).
 - Both SDKs: `upstream` and `downstream`, and their CSVs.
 - The web app: each entity's **Lineage** page has Upstream and
   Downstream, as a tree (an ARIA tree you can walk with the keyboard), a

@@ -164,7 +164,7 @@ def test_another_projects_files_never_appear(world: World, other: Project) -> No
     ]
     # Its project, its file, and what uses it are as if they didn't exist.
     assert viewer.get("/files", project=str(other.pk)).status_code == 404
-    for path in ("", "/records", "/runs", "/content"):
+    for path in ("", "/entities", "/runs", "/content"):
         assert viewer.get(f"/files/{secret.pk}{path}").status_code == 404
     # Search everything doesn't find it either.
     found = viewer.get("/search", q="kinase", kind="files").json()["groups"][0]
@@ -484,7 +484,7 @@ def test_a_run_lists_the_files_it_read_and_made(world: World, s3: Any) -> None:
     runs = viewer.get(f"/files/{file_id}/runs").json()["items"]
     assert [(r["hrid"], r["roles"]) for r in runs] == [(run.hrid, ["param"])]
     rows = viewer.get("/files", run=str(run.pk)).json()["items"]
-    assert rows[0]["used_by"] == {"records": 0, "runs": 1}
+    assert rows[0]["used_by"] == {"entities": 0, "runs": 1}
     # What a run used is kept as it was.
     with pytest.raises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("UPDATE iki_run_file SET role = 'made'")
@@ -552,7 +552,7 @@ def test_used_by_names_each_record_and_the_revisions_that_held_it(world: World) 
     certificate = add(world.project, "coa.pdf", "application/pdf")
     held = sample(world, "S-1", certificate)
     viewer = api_as(world, "viewer")
-    records = viewer.get(f"/files/{file.pk}/records").json()["items"]
+    records = viewer.get(f"/files/{file.pk}/entities").json()["items"]
     assert [(r["hrid"], r["revision"], r["spans"]) for r in records] == [
         (
             holder.hrid,
@@ -564,10 +564,10 @@ def test_used_by_names_each_record_and_the_revisions_that_held_it(world: World) 
         )
     ]
     rows = {f["name"]: f["used_by"] for f in viewer.get("/files").json()["items"]}
-    assert rows["a.pdb"] == {"records": 1, "runs": 0}
-    assert rows["b.pdb"] == {"records": 1, "runs": 0}
+    assert rows["a.pdb"] == {"entities": 1, "runs": 0}
+    assert rows["b.pdb"] == {"entities": 1, "runs": 0}
     # A file in a list of rows is held by its row's field.
-    coa = viewer.get(f"/files/{certificate.pk}/records").json()["items"]
+    coa = viewer.get(f"/files/{certificate.pk}/entities").json()["items"]
     assert [(r["hrid"], r["spans"]) for r in coa] == [
         (held.hrid, [{"first": 1, "last": None, "fields": ["additions"]}])
     ]
@@ -601,7 +601,7 @@ def test_a_retired_field_held_its_file_until_its_retirement(
     services.update(editor, other, {"structure": str(kept.pk)}, expected_revision=1)  # 2
     retire(monkeypatch, STRUCTURE, "structure")
     viewer = api_as(world, "viewer")
-    held = viewer.get(f"/files/{kept.pk}/records").json()["items"]
+    held = viewer.get(f"/files/{kept.pk}/entities").json()["items"]
     # A retired field holds nothing now: its spans end at the latest revision.
     assert sorted((r["hrid"], r["revision"], r["spans"]) for r in held) == sorted(
         [
@@ -609,12 +609,12 @@ def test_a_retired_field_held_its_file_until_its_retirement(
             (other.hrid, 2, [{"first": 2, "last": 2, "fields": ["structure"]}]),
         ]
     )
-    earlier = viewer.get(f"/files/{cleared.pk}/records").json()["items"]
+    earlier = viewer.get(f"/files/{cleared.pk}/entities").json()["items"]
     assert [(r["hrid"], r["spans"]) for r in earlier] == [
         (other.hrid, [{"first": 1, "last": 1, "fields": ["structure"]}])
     ]
     row = {f["name"]: f["used_by"] for f in viewer.get("/files").json()["items"]}
-    assert row["kept.pdb"] == {"records": 2, "runs": 0}
+    assert row["kept.pdb"] == {"entities": 2, "runs": 0}
 
 
 def test_used_by_counts_and_lists_only_what_its_reader_can_read(
@@ -628,10 +628,10 @@ def test_used_by_counts_and_lists_only_what_its_reader_can_read(
     mine = structure(world, file)
     viewer = api_as(world, "viewer")
     row = viewer.get("/files").json()["items"][0]
-    assert row["used_by"] == {"records": 1, "runs": 0}
-    records = viewer.get(f"/files/{file.pk}/records").json()["items"]
+    assert row["used_by"] == {"entities": 1, "runs": 0}
+    records = viewer.get(f"/files/{file.pk}/entities").json()["items"]
     assert [r["hrid"] for r in records] == [mine.hrid]
-    assert Api(_browser(both)).get("/files").json()["items"][0]["used_by"]["records"] == 2
+    assert Api(_browser(both)).get("/files").json()["items"][0]["used_by"]["entities"] == 2
 
 
 def test_where_a_file_came_from(world: World, s3: Any) -> None:

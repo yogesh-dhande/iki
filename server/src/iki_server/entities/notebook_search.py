@@ -651,7 +651,7 @@ def _read_values_many(
     waiting = []
     for row in (
         NotebookCaptureRow.objects.filter(capture__entity_id__in=list(wanted))
-        .select_related("capture", "record")
+        .select_related("capture", "entity")
         .order_by("capture__entity_id", "capture_id", "row_id")
     ):
         entity_id = row.capture.entity_id
@@ -679,12 +679,12 @@ def _values_of(
     # The same typed history reader as reading a revision, at the row's pinned result and
     # registry entry revisions.
     read = services.values_and_entries_at(
-        [(row.record, row.revision, row.entry_revision) for row in rows], removed=True
+        [(row.entity, row.revision, row.entry_revision) for row in rows], removed=True
     )
     found = []
     for row, (values, entry) in zip(rows, read, strict=True):
         columns, positions = plans[row.capture.entity_id]
-        form = shape(row.record.type)
+        form = shape(row.entity.type)
         fields = form.fields(removed=True)
         block_order, row_order = positions[row.capture.block_id, row.row_id]
         for position, name in columns[row.capture.block_id]:
@@ -693,7 +693,7 @@ def _values_of(
             if shown is None:
                 continue
             scalar, text, term, unit = shown
-            held = form.part_of(name).entry and row.record.registry_id is None
+            held = form.part_of(name).entry and row.entity.registry_id is None
             found.append(
                 NotebookSearchValue(
                     document_id=row.capture.entity_id,
@@ -704,7 +704,7 @@ def _values_of(
                     block_order=block_order,
                     row_order=row_order,
                     field_order=position,
-                    record_id=row.record_id,
+                    entity_id=row.entity_id,
                     revision=row.revision,
                     entry_revision=row.entry_revision,
                     entry_id=entry[0] if held and entry is not None else None,
@@ -932,8 +932,8 @@ def _scoped(
             f"""SELECT v.document_id AS entity_id, {revision} AS revision,
                    v.block_id, v.block_order, v.row_order,
                    v.field_order, {"v.value" if texts else "NULL::text AS value"}, v.scalar,
-                   v.row_id, v.field, v.unit, v.record_id,
-                   v.revision AS record_revision, v.entry_revision, v.entry_id
+                   v.row_id, v.field, v.unit, v.entity_id AS result_id,
+                   v.revision AS result_revision, v.entry_revision, v.entry_id
             FROM filtered_values v
             {document("v")}""",  # noqa: S608 - fixed joins and predicates, bound parameters
             (),
@@ -964,7 +964,7 @@ def _scoped(
         ctes.append(
             ("readable_entries(entity_id, hrid) AS MATERIALIZED", entries_sql, entry_params)
         )
-    keys = RawSQL("SELECT record_id FROM value_hits", ())
+    keys = RawSQL("SELECT result_id FROM value_hits", ())
     projects = access.resolved_projects(user)
     if projects is None:
         raise RuntimeError("Notebook matches require the reader's projects.")
@@ -974,7 +974,7 @@ def _scoped(
     results_sql, result_params = _sql(
         checked.filter(pk__in=keys).values("pk"), "SELECT NULL::uuid WHERE false"
     )
-    ctes.append(("readable_results(record_id) AS MATERIALIZED", results_sql, result_params))
+    ctes.append(("readable_results(result_id) AS MATERIALIZED", results_sql, result_params))
     sources_sql, source_params = _sql(
         access.readable(user)
         .filter(pk__in=RawSQL("SELECT entry_id FROM value_hits", ()))
@@ -1002,7 +1002,7 @@ def _scoped(
     params = tuple(p for _, _, cte_params in ctes for p in cte_params)
     # Keep a membership check here. A join can rescan the readable results for each value.
     readable_value = """
-        CASE WHEN h.record_id IN (SELECT record_id FROM readable_results) THEN true ELSE false END
+        CASE WHEN h.result_id IN (SELECT result_id FROM readable_results) THEN true ELSE false END
         AND (h.entry_id IS NULL OR EXISTS (
             SELECT 1 FROM readable_sources s WHERE s.entry_id = h.entry_id))"""
     readable_note = """h.source_id IS NULL OR EXISTS (
@@ -1032,7 +1032,7 @@ def _scoped(
             SELECT h.entity_id, e.hrid, h.revision, h.block_id, h.block_order, h.part,
                    0 AS row_order, 0 AS field_order, h.passage AS text, false AS scalar,
                    NULL::uuid AS row_id, NULL::text AS field, NULL::text AS unit,
-                   NULL::uuid AS record_id, NULL::integer AS record_revision,
+                   NULL::uuid AS result_id, NULL::integer AS result_revision,
                    NULL::integer AS entry_revision, NULL::text AS note
             FROM passage_hits h
             JOIN readable_entries e ON e.entity_id = h.entity_id
@@ -1044,7 +1044,7 @@ def _scoped(
             UNION ALL
             SELECT h.entity_id, e.hrid, h.revision, h.block_id, h.block_order, {VALUE_PART},
                    h.row_order, h.field_order, h.value, h.scalar, h.row_id, h.field, h.unit,
-                   h.record_id, h.record_revision, h.entry_revision, NULL
+                   h.result_id, h.result_revision, h.entry_revision, NULL
             FROM value_hits h
             JOIN readable_entries e ON e.entity_id = h.entity_id
             WHERE {readable_value}
@@ -1119,7 +1119,7 @@ def previews(
             sql  # noqa: S608 - compiled permission queries and bound parameters
             + """
             SELECT m.entity_id, m.revision, m.block_id, m.text, m.scalar, m.row_id, m.field,
-                   m.unit, m.record_id, r.hrid, r.type, m.record_revision, m.entry_revision,
+                   m.unit, m.result_id, r.hrid, r.type, m.result_revision, m.entry_revision,
                    m.note
             FROM (
                 SELECT *, row_number() OVER (
@@ -1127,7 +1127,7 @@ def previews(
                 ) AS n
                 FROM matches
             ) m
-            LEFT JOIN iki_entity r ON r.id = m.record_id
+            LEFT JOIN iki_entity r ON r.id = m.result_id
             WHERE m.n <= %s ORDER BY m.entity_id, m.n
             """,
             (*params, MAX_MATCHES),
@@ -1142,10 +1142,10 @@ def previews(
             row_id,
             field,
             unit,
-            record_id,
+            result_id,
             hrid,
             type_name,
-            record_revision,
+            result_revision,
             entry_revision,
             note,
         ) in cursor:
@@ -1157,16 +1157,16 @@ def previews(
                 "section": None,
                 "note": note,
             }
-            if record_id is not None:
+            if result_id is not None:
                 match |= {
                     "row_id": row_id,
                     "field": field,
                     "unit": unit,
                     "result": {
-                        "id": record_id,
+                        "id": result_id,
                         "hrid": hrid,
                         "type": type_name,
-                        "revision": record_revision,
+                        "revision": result_revision,
                         "entry_revision": entry_revision,
                     },
                 }

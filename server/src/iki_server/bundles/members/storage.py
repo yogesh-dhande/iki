@@ -211,7 +211,7 @@ def _plan(context: members.Planning) -> dict[str, Any]:
                     f"Where {label} is kept, and how it moved", None, [names.of(g) for g in gone]
                 )
                 context.decisions[entity] = members.waiting(
-                    shown, members.Ends(records=tuple(gone)), label=label, grid=grid
+                    shown, members.Ends(entities=tuple(gone)), label=label, grid=grid
                 )
                 continue
             if place:

@@ -497,14 +497,14 @@ def _plan_requests(context: members.Planning) -> dict[str, Any]:
                 section["waits"] += 1
                 shown = waiting.add(f"{label}, sent to {unit['service']['name']}", unit["service"])
                 ends = members.Ends(
-                    projects=(unit["service"]["id"],), records=tuple(present.missing(named))
+                    projects=(unit["service"]["id"],), entities=tuple(present.missing(named))
                 )
                 context.decisions[request] = members.waiting(shown, ends, label=label)
                 continue
             if present.missing([uuid.UUID(request)]):
                 section["waits"] += 1
                 shown = waiting.add(f"{label}, sent by {unit['asking']['name']}", unit["asking"])
-                ends = members.Ends(records=tuple(present.missing(named)))
+                ends = members.Ends(entities=tuple(present.missing(named)))
                 context.decisions[request] = members.waiting(shown, ends, label=label)
                 continue
             found = kept.get(request)
@@ -545,7 +545,7 @@ def _plan_requests(context: members.Planning) -> dict[str, Any]:
                 shown = waiting.add(
                     f"{label}, sent to {unit['service']['name']}", None, _labels(context, gone)
                 )
-                ends = members.Ends(records=tuple(gone))
+                ends = members.Ends(entities=tuple(gone))
                 context.decisions[request] = members.waiting(shown, ends, label=label)
                 continue
             if why := _unsound(unit) or _taken(unit):

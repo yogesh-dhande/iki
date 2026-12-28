@@ -1215,7 +1215,10 @@ class _Planner:
             "count": len(items),
             "here": sum(1 for i in items if i["here"]),
             "arriving": sum(1 for i in items if i.get("arriving")),
-            "first": items[:OUTSIDE_SHOWN],
+            "first": [
+                {**item, "kind": "entity"} if item["kind"] == "record" else item
+                for item in items[:OUTSIDE_SHOWN]
+            ],
         }
 
 

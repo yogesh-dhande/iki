@@ -13,7 +13,7 @@ import { ENTITIES } from "./entities";
 export type Registry = Schemas["RegistryOut"];
 export type RegistryEntry = Schemas["RegistryEntryOut"];
 export type Entry = Schemas["EntryOut"];
-export type EntryRecord = Schemas["EntryRecordOut"];
+export type EntryRecord = Schemas["EntryEntityOut"];
 export type Moved = Schemas["MovedOut"];
 
 export const REGISTRIES = ["registries"] as const;

@@ -76,7 +76,7 @@ def test_long_vendor_code_is_refused_before_preparing_any_record(world: World) -
             answer = api.post(
                 "/storage/labels",
                 {
-                    "records": [short["id"], long["id"]],
+                    "entities": [short["id"], long["id"]],
                     "size": "box",
                     "format": how,
                     "dpi": dpi,
@@ -97,7 +97,7 @@ def test_existing_iki_shaped_vendor_codes_cannot_be_printed_as_vendor_symbols(wo
     api = Api(world.browser("editor"))
     record = tube(api, world.project, "LEGACY-SOURCE")
     pk = uuid.UUID(record["id"])
-    data = {"records": [record["id"]], "size": "box", "format": "zpl"}
+    data = {"entities": [record["id"]], "size": "box", "format": "zpl"}
     # The stored barcode predates namespace validation; prepare the label as read by the editor.
     for legacy in ("IKI:" + "0" * 32, "/entities/TUB-999999/"):
         with patch.object(services, "current_values_of", return_value={pk: {"barcode": legacy}}):
@@ -130,7 +130,7 @@ def test_vendor_code128_has_explicit_literal_data_and_exact_width(
 
 
 @pytest.mark.django_db
-def test_shared_vendor_barcode_prints_two_distinct_record_identities(world: World) -> None:
+def test_shared_vendor_barcode_prints_two_distinct_entity_identities(world: World) -> None:
     from iki_server.org.models import Project, ProjectMembership, ProjectRole
     from iki_server.storage import services
 
@@ -142,7 +142,7 @@ def test_shared_vendor_barcode_prints_two_distinct_record_identities(world: Worl
     response = api.post(
         "/storage/labels",
         {
-            "records": [a["id"], b["id"]],
+            "entities": [a["id"], b["id"]],
             "size": "standard",
             "format": "zpl",
             "include_vendor_code": True,

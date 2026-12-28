@@ -236,7 +236,7 @@ def captures_of(entry: Any) -> list[dict[str, Any]]:
             **capture,
             "rows": sorted(
                 NotebookCaptureRow.objects.filter(capture_id=capture["id"]).values(
-                    "row_id", "edit", "record_id", "revision", "entry_revision"
+                    "row_id", "edit", "entity_id", "revision", "entry_revision"
                 ),
                 key=lambda r: str(r["row_id"]),
             ),
@@ -293,7 +293,7 @@ def test_an_elisa_entry_arrives_with_its_plate_capture_and_step_work(
     assert bundle.manifest["counts"]["captures"] == 1
     assert bundle.manifest["counts"]["steps"] == 2
     going = {line["id"] for line in bundle.records("entities.ndjson")}
-    results = {str(row["record_id"]) for row in there["captures"][0]["rows"]}
+    results = {str(row["entity_id"]) for row in there["captures"][0]["rows"]}
     assert len(results) == 96
     assert results | {str(there["entry"]), str(there["antibody"])} <= going
     assert str(there["fit"]) in {line["id"] for line in bundle.lines("runs.ndjson")}

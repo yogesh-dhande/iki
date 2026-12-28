@@ -31,10 +31,10 @@ class ScanResolveIn(RequestBody):
     position: str | None = Field(
         None, min_length=1, max_length=8, description="Only the usable occupant at this position."
     )
-    record: ScanRef | None = Field(
+    entity: ScanRef | None = Field(
         None, description="The record whose identity is being confirmed."
     )
-    records: list[ScanRef] | None = Field(
+    entities: list[ScanRef] | None = Field(
         None,
         min_length=1,
         max_length=storage.MAX_MOVES,
@@ -130,21 +130,21 @@ def _selection(me: User, refs: list[str]) -> list[Entity]:
 def _confirmation(me: User, scan: ScanResolveIn) -> dict[str, Any]:
     if scan.choice is not None:
         raise scan_identity.ScanRefused()
-    if scan.record is None:
-        if scan.records is None:
-            raise _invalid_choice("records", "Choose the records being confirmed.")
-        if len(scan.records) > MAX_CONFIRMATION_SELECTION:
+    if scan.entity is None:
+        if scan.entities is None:
+            raise _invalid_choice("entities", "Choose the records being confirmed.")
+        if len(scan.entities) > MAX_CONFIRMATION_SELECTION:
             raise _invalid_choice(
-                "records", f"Choose at most {MAX_CONFIRMATION_SELECTION} records."
+                "entities", f"Choose at most {MAX_CONFIRMATION_SELECTION} records."
             )
-        records = _selection(me, scan.records)
+        records = _selection(me, scan.entities)
         target = None
     else:
-        target = resolve.find(me, scan.record)
-        records = _records(me, scan.records) if scan.records is not None else [target]
+        target = resolve.find(me, scan.entity)
+        records = _records(me, scan.entities) if scan.entities is not None else [target]
         if all(record.pk != target.pk for record in records):
             raise _invalid_choice(
-                "records", "Include the record being confirmed in this selection."
+                "entities", "Include the record being confirmed in this selection."
             )
     scope = storage.ConfirmationScope(me, records, [scan.code])
     match = scope.resolve(scan.code, mode=scan.mode)
@@ -165,9 +165,9 @@ def resolve_storage_scan(request: HttpRequest, payload: ScanResolveIn) -> dict[s
     if payload.scope != "box" and (payload.container is not None or payload.position is not None):
         raise _invalid_choice("container", "Container and position belong to a box search.")
     if payload.scope != "confirmation" and (
-        payload.record is not None or payload.records is not None
+        payload.entity is not None or payload.entities is not None
     ):
-        raise _invalid_choice("record", "Selected records belong to a confirmation.")
+        raise _invalid_choice("entity", "Selected records belong to a confirmation.")
     if payload.scope == "box":
         return _in_box(me, payload)
     if payload.scope == "confirmation":

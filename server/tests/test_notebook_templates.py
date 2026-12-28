@@ -160,7 +160,7 @@ def test_shared_template_starts_an_entry_and_keeps_its_pin_when_retired(world: W
     placed = response(open_target.get(f"/entities/{entry['id']}/folders"))["items"]
     assert [location["breadcrumb"][-1]["id"] for location in placed] == [folder["id"]]
     assert entry["revision"] == 1
-    assert entry["template_start"] == {"record_id": created["id"], "record_revision": approved}
+    assert entry["template_start"] == {"entity_id": created["id"], "entity_revision": approved}
     assert entry["values"]["body"][0]["date"] == "2026-12-05"
     assert entry["values"]["body"][1]["block_id"] != created["body"][1]["block_id"]
     assert entry["values"]["body"][1].get("prompt_answer") is None
@@ -278,7 +278,7 @@ def test_template_selects_the_protocol_that_is_effective_when_the_entry_starts(
         ),
         201,
     )
-    assert entry["protocol_start"]["record_id"] == second
+    assert entry["protocol_start"]["entity_id"] == second
     run = response(client.get(run_url(entry)))
     assert run["protocol"]["id"] == second
     assert [block["kind"] for block in entry["values"]["body"]] == ["step", "prompt", "table"]
@@ -310,7 +310,7 @@ def test_experiment_template_creates_a_filterable_notebook_entry(world: World) -
     entry = response(author.post(f"{library}/{template['id']}/start-from", specification), 201)
     assert entry["type"] == "iki/core.NotebookEntry"
     assert entry["hrid"].startswith("NBK-") and entry["values"]["entry_kind"] == "experiment"
-    assert entry["template_start"] == {"record_id": template["id"], "record_revision": approved}
+    assert entry["template_start"] == {"entity_id": template["id"], "entity_revision": approved}
     note = make(world, title="Meeting notes")
     listing = f"/projects/{project}/notebook/entries"
     assert [r["id"] for r in author.get(listing, entry_kind="experiment").json()["items"]] == [
@@ -379,10 +379,10 @@ def test_research_author_publishes_and_a_successor_supersedes_the_edition(world:
     ]
     assert author.post(f"{ref}/start-from", payload).status_code == 409
     current = response(reader.post(f"{replace_ref}/start-from", payload), 201)
-    assert current["template_start"] == {"record_id": successor["id"], "record_revision": latest}
+    assert current["template_start"] == {"entity_id": successor["id"], "entity_revision": latest}
     assert response(reader.get(run_url(entry)))["template_start"] == {
-        "record_id": original,
-        "record_revision": initial_approval,
+        "entity_id": original,
+        "entity_revision": initial_approval,
     }
     response(put(world, "editor", successor["id"], "availability", "retired", "Obsolete."))
     assert response(reader.get(library, **parameters))["items"] == []
@@ -539,8 +539,8 @@ def test_regulated_template_requires_independent_approval_and_supports_signed_re
     assert not approved["edit_reason_required"]
     entry = response(author.post(f"{ref}/start-from", payload), 201)
     assert entry["template_start"] == {
-        "record_id": template,
-        "record_revision": approved["approved_revision"],
+        "entity_id": template,
+        "entity_revision": approved["approved_revision"],
     }
     assert {signature["meaning"] for signature in standing(world, template)} == {
         "authorship",
@@ -721,7 +721,7 @@ def test_a_retired_template_is_listed_under_retired_with_why_and_found_by_search
     pin = started["template_start"]
     exact = response(
         reader.get(
-            f"/notebook-templates/{pin['record_id']}/revisions/{pin['record_revision']}",
+            f"/notebook-templates/{pin['entity_id']}/revisions/{pin['entity_revision']}",
             project=str(world.project.pk),
         )
     )

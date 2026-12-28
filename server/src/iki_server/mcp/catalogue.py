@@ -1,7 +1,7 @@
 """Which tools a client lists, by area, and how a tool is retired (ADR 0398).
 
-``catalogue.json`` gives each tool the area it's listed in. A client lists the default
-areas, and the others its address names: ``/mcp?areas=notebooks,review``, or
+``catalogue.json`` lists each tool's area and the REST operations it can call.
+A client lists the default areas and those its address names, ``/mcp?areas=notebooks,review``, or
 ``?areas=all`` for every tool. Areas choose only what a client lists. Every tool answers
 at every address, and the person's roles and the scopes they granted decide what it may
 do.
@@ -64,6 +64,7 @@ class Entry:
     name: str
     area: str
     deprecation: Deprecation | None = None
+    operations: tuple[str, ...] = ()
 
 
 @cache
@@ -90,7 +91,7 @@ def entries() -> dict[str, Entry]:
         deprecation = None
         if "deprecated" in row:
             deprecation = Deprecation(row["deprecated"], row["use"], row.get("removed"))
-        found[name] = Entry(name, row["area"], deprecation)
+        found[name] = Entry(name, row["area"], deprecation, tuple(row["operations"]))
     return found
 
 

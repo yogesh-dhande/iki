@@ -1,10 +1,17 @@
 """The published names and representations for filters and fields (ADR 0291)."""
 
+import ast
+import inspect
 import json
+import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
+from iki import Client
+from iki_cli.main import build_parser
 from iki_server.api.v1 import api
+from iki_server.mcp import catalogue, tools
 
 type Schema = dict[str, Any]
 
@@ -15,7 +22,7 @@ _CONTENT = {
     "IntakeIn.types",  # A replacement set of accepted types, not a filter.
     "CollectionIn.search",
     "ComponentEntitiesIn.search",
-    "RecordExportIn.search",
+    "EntityExportIn.search",
     "SavedSearchIn.query",
     "SavedSearchPatch.query",
     "ChecklistItem.text",
@@ -170,3 +177,186 @@ def check_field(model: str, name: str, value: Schema, where: str) -> None:
         assert value.get("type") == "string", where
     elif where == "ApiPriceOut.usage":
         assert value["additionalProperties"]["type"] == "string"
+
+
+def _routes(expr: ast.expr, variables: dict[str, ast.expr]) -> Iterator[str]:
+    """Follow a tool's path template through a local name or conditional."""
+    match expr:
+        case ast.Constant(value=str(value)):
+            yield value
+        case ast.Call(func=ast.Name(id="path"), args=[template, *_]):
+            yield from _routes(template, variables)
+        case ast.IfExp(body=left, orelse=right):
+            yield from _routes(left, variables)
+            yield from _routes(right, variables)
+        case ast.Name(id=name):
+            yield from _routes(variables[name], variables)
+        case ast.JoinedStr(
+            values=[ast.FormattedValue(value=base), ast.Constant(value=str(suffix))]
+        ):
+            for prefix in _routes(base, variables):
+                yield prefix + suffix
+        case _:
+            raise AssertionError(f"Unknown MCP route expression {ast.unparse(expr)}")
+
+
+def _route(path: str) -> str:
+    return re.sub(r"\{[^}]+\}", "{}", path)
+
+
+def _operations(source: str, document: Schema) -> Iterator[tuple[str, list[str]]]:
+    """Check every possible REST call, including branches a fixture might miss."""
+    operations = {
+        (method.upper(), _route(path.removeprefix("/api/v1"))): spec["operationId"]
+        for path, methods in document["paths"].items()
+        for method, spec in methods.items()
+    }
+    for tool in ast.walk(ast.parse(source)):
+        if not isinstance(tool, ast.AsyncFunctionDef) or not tool.decorator_list:
+            continue
+        variables = {
+            name.id: node.value
+            for node in ast.walk(tool)
+            if isinstance(node, ast.Assign)
+            for name in node.targets
+            if isinstance(name, ast.Name)
+        }
+        called: set[str] = set()
+        routes: Iterator[str]
+        for node in ast.walk(tool):
+            if not isinstance(node, ast.Await):
+                continue
+            match node.value:
+                case ast.Call(
+                    func=ast.Name(id="call"), args=[ast.Constant(value=str(method)), url, *_]
+                ):
+                    routes = _routes(url, variables)
+                case ast.Call(func=ast.Name(id="_every" | "_walk"), args=[url, *_]):
+                    method, routes = "GET", _routes(url, variables)
+                case ast.Call(func=ast.Attribute(attr="every_tool")):
+                    continue
+                case _:
+                    raise AssertionError(f"Check operations for {tool.name}")
+            for path in routes:
+                called.add(operations[method, _route(path)])
+        yield tool.name, sorted(called)
+
+
+_ROOT = Path(__file__).resolve().parents[2]
+_SDK = _ROOT / "web/packages/sdk/src"
+# Cost and usage journals, external source identifiers and verbs (ADR 0291).
+_OTHER_RECORDS = {
+    "/api/v1/compute/costs/records.csv",
+    "org_cost_records",
+    "UsagePageOut.records",
+    "FetchedAgainOut.record",
+    "Costs.records",
+    "Notebooks.record_protocol_step",
+    "record_notebook_protocol_step",
+}
+
+
+def _name(name: str, owner: str = "") -> None:
+    where = f"{owner}.{name}" if owner else name
+    if where not in _OTHER_RECORDS:
+        assert not re.search(r"(?<![a-zA-Z])records?(?![a-zA-Z])|Records?(?![a-z])", name), where
+
+
+def _fields(schema: Schema, owner: str) -> None:
+    for field, value in schema.get("properties", {}).items():
+        _name(field, owner)
+        for variant in variants(value):
+            for literal in variant.get("enum", [variant.get("const")]):
+                if isinstance(literal, str):
+                    _name(literal, f"{owner}.{field}")
+    for model, nested in schema.get("$defs", {}).items():
+        _name(model)
+        _fields(nested, model)
+
+
+async def test_names_across_clients() -> None:
+    """Read the name pairs in ADR 0291 and check the clients and every tool's calls."""
+    document = json.loads(json.dumps(api.get_openapi_schema()))
+    for path, methods in document["paths"].items():
+        _name(path)
+        for operation in methods.values():
+            _name(operation["operationId"])
+            for param in operation.get("parameters", []):
+                _name(param["name"], path)
+    for model, schema in document["components"]["schemas"].items():
+        _name(model)
+        _fields(schema, model)
+
+    calls = dict(_operations(inspect.getsource(tools.build), document))
+    listed = await tools.build().every_tool()
+    assert calls.keys() == {tool.name for tool in listed}
+    for tool in listed:
+        _name(tool.name)
+        _fields(tool.input_schema, tool.name)
+        entry = catalogue.entries()[tool.name]
+        _name(entry.area)
+        assert list(entry.operations) == calls[tool.name], tool.name
+
+    arguments = {tool.name: tool.input_schema["properties"] for tool in listed}
+    shared = {
+        "get_file": ("files.get", "entities_cursor"),
+        "export_inspection": ("inspections.start", "entities"),
+        "list_notebook_mentions": ("notebooks.mentioned_in", "entity_id"),
+        "list_notebook_entries": ("notebooks.list", "q"),
+        "list_upstream": ("entities.upstream", "type"),
+        "list_downstream": ("entities.downstream", "type"),
+    }
+    assert "archived" in arguments["set_entity_archived"]
+    # The TypeScript client takes its methods from the generated paths interface.
+    schema_ts = (_SDK / "schema.ts").read_text()
+    index = (_SDK / "index.ts").read_text()
+    for name in re.findall(r"^export (?:type|class|function|const|interface) (\w+)", index, re.M):
+        _name(name)
+    paths = dict(re.findall(r'^    "(/api/v1/[^"]+)": \{(.*?)^    \};', schema_ts, re.M | re.S))
+
+    with Client("https://example.test", token="test") as client:
+        for tool_name, (method_name, parameter) in shared.items():
+            resource, member = method_name.split(".")
+            assert parameter in arguments[tool_name]
+            assert (
+                parameter
+                in inspect.signature(getattr(getattr(client, resource), member)).parameters
+            )
+        for part, aliases in (
+            (client.entities, {"history", "split", "lineage", "impact"}),
+            (client.entries, {"history", "add_to"}),
+            (client.inspections, {"download_link"}),
+            (client.review_assignments, {"inbox"}),
+        ):
+            assert aliases.isdisjoint(dir(part))
+        for resource, part in vars(client).items():
+            if resource.startswith("_"):
+                continue
+            _name(resource)
+            for name, method in inspect.getmembers(type(part), inspect.isfunction):
+                if name.startswith("_"):
+                    continue
+                _name(name, type(part).__name__)
+                for key in inspect.signature(method).parameters:
+                    _name(key, name)
+        glossary = next((_ROOT / "docs/adr").glob("0291-*.md")).read_text()
+        rows = re.findall(r"^\| +`(GET|PATCH|POST) (/[^`]+)` +\|(.+)$", glossary, re.M)
+        assert rows
+        for method, suffix, names in rows:
+            path = "/api/v1" + suffix
+            operation_id, tool_name, python = (cell.strip(" `") for cell in names.split("|")[:3])
+            verb = method.lower()
+            assert document["paths"][path][verb]["operationId"] == operation_id
+            assert f'{verb}: operations["{operation_id}"]' in paths[path]
+            if tool_name != "—":
+                assert operation_id in calls[tool_name]
+            if python != "—":
+                for method_name in python.split(","):
+                    resource, member = method_name.strip(" `").split(".")
+                    assert callable(getattr(getattr(client, resource), member))
+
+
+def test_cli_uses_entity_for_a_bundle_selection() -> None:
+    command = ["bundle", "export", "project", "--reason", "Archive"]
+    args = build_parser().parse_args([*command, "--entity", "SMP-000001"])
+    assert args.entity == ["SMP-000001"]

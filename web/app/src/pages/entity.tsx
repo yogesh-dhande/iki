@@ -138,10 +138,10 @@ export function loadParts(type: EntityType | null | undefined): Promise<unknown>
  * loader), not once the page is drawn: a sent request's first 100 samples, read beside the
  * rest of its page. Only the record says it has them: the lines of a draft, or of a record of
  * another type, answer 404. */
-export function readOverview(client: QueryClient, page: Schemas["RecordPageOut"]): void {
-  if (hasLines(page.type, page.record)) {
+export function readOverview(client: QueryClient, page: Schemas["EntityPageOut"]): void {
+  if (hasLines(page.type, page.entity)) {
     // Its page says what a refused read means (request-lines.tsx).
-    client.infiniteQuery(requestLinesQuery(page.record.id)).catch(() => undefined);
+    client.infiniteQuery(requestLinesQuery(page.entity.id)).catch(() => undefined);
   }
 }
 
@@ -195,7 +195,7 @@ function RecordTabs() {
     <>
       <EntityTabs page={page} />
       {/* Its calculations' runs, followed on every tab: a map draws itself as one lands. */}
-      <CalculationsWatch entity={page.record} />
+      <CalculationsWatch entity={page.entity} />
     </>
   );
 }
@@ -834,7 +834,7 @@ function ProjectPicker({
   records,
 }: {
   entity: Entity;
-  records: Schemas["EntryRecordOut"][] | undefined;
+  records: Schemas["EntryEntityOut"][] | undefined;
 }) {
   const id = useId();
   const navigate = useNavigate();
@@ -869,10 +869,10 @@ function Details({
   page,
   overview,
 }: {
-  page: Schemas["RecordPageOut"];
-  overview: Schemas["RecordOverviewOut"] | undefined;
+  page: Schemas["EntityPageOut"];
+  overview: Schemas["EntityOverviewOut"] | undefined;
 }) {
-  const { record: entity, type, signatures, audit_count: trail } = page;
+  const { entity: entity, type, signatures, audit_count: trail } = page;
   const { params, search } = useRecordAddress();
   const [showAll, setShowAll] = useState(false);
   const ref = apiRef(entity);
@@ -1113,7 +1113,7 @@ function LineageCard({
   types,
 }: {
   entity: Entity;
-  graph: Schemas["RecordLineageOut"] | null;
+  graph: Schemas["EntityLineageOut"] | null;
   types: EntityType[];
 }) {
   const { params, search } = useRecordAddress();
@@ -1303,7 +1303,7 @@ export function EntityOverview() {
                   <p className="muted">
                     {project}’s own record of {entry.hrid}. Other projects with it keep their own.
                   </p>
-                  <ProjectPicker entity={entity} records={overview.data?.entry_records} />
+                  <ProjectPicker entity={entity} records={overview.data?.entry_entities} />
                 </>
               ) : null}
             </div>

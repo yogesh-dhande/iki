@@ -49,13 +49,13 @@ logger = structlog.get_logger("iki.inspection")
 
 @dataclass(frozen=True)
 class Pick:
-    record: str
+    entity: str
     revision: int | None = None
 
 
 @dataclass(frozen=True)
 class Pin:
-    record: str
+    entity: str
     revision: int
     entry_revision: int | None = None
 
@@ -69,16 +69,16 @@ def start(
     project: Project,
     *,
     kind: Kind,
-    records: Sequence[Pick],
+    entities: Sequence[Pick],
     linked: bool,
     reason: str,
 ) -> BundleExport:
     if not can(user, Action.PROJECT_READ, project) or not can(user, action(kind), project):
         raise Refused("You can't export inspection evidence from this project.")
-    if not records or len(records) > MAX_RECORDS:
-        raise Refused(f"Pick between 1 and {MAX_RECORDS:,} records.", field="records")
-    if (kind == "copy" or linked) and len(records) != 1:
-        raise Refused("Pick one record for a readable copy or linked pack.", field="records")
+    if not entities or len(entities) > MAX_RECORDS:
+        raise Refused(f"Pick between 1 and {MAX_RECORDS:,} records.", field="entities")
+    if (kind == "copy" or linked) and len(entities) != 1:
+        raise Refused("Pick one record for a readable copy or linked pack.", field="entities")
     if kind == "copy" and linked:
         raise Refused("Choose an inspection pack to include linked records.", field="linked")
     reason = reason.strip()
@@ -93,21 +93,21 @@ def start(
         frozen_at = clock.now()
         _limit_pending(user)
         selected, pins, withheld, amendments = _freeze(
-            user, project, records, linked=linked, pack=kind == "pack"
+            user, project, entities, linked=linked, pack=kind == "pack"
         )
         if not pins:
             raise Problem(404, "No selected record can be read in this project.")
-        locked_records = [
+        locked_entities = [
             str(pk)
             for pk in Entity.objects.filter(
-                pk__in={pin.record for pin in pins}, has_been_locked=True
+                pk__in={pin.entity for pin in pins}, has_been_locked=True
             )
             .order_by("pk")
             .values_list("pk", flat=True)
         ]
         revisions: dict[str, set[int]] = {}
         for pin in pins:
-            revisions.setdefault(pin.record, set()).add(pin.revision)
+            revisions.setdefault(pin.entity, set()).add(pin.revision)
         discussion = comments.frozen_event_ids(user, revisions, MAX_COMMENT_EVENTS + 1)
         limits = permissions.token_limits(user)
         made = BundleExport.objects.create(
@@ -117,14 +117,14 @@ def start(
             via=audit.current_via(),
             reason=reason,
             selection="Readable copy" if kind == "copy" else "Inspection pack",
-            picked=list({uuid.UUID(p.record) for p in pins}),
+            picked=list({uuid.UUID(p.entity) for p in pins}),
             inspection={
                 "kind": kind,
                 "linked": linked,
                 "selected": [asdict(p) for p in selected],
                 "pins": [asdict(p) for p in pins],
                 "amendments": amendments,
-                "locked_records": locked_records,
+                "locked_entities": locked_entities,
                 "notebook_edits": _numbered_edits(user, revisions),
                 "comment_events": [str(pk) for pk in discussion[:MAX_COMMENT_EVENTS]],
                 "comment_events_limited": len(discussion) > MAX_COMMENT_EVENTS,
@@ -179,9 +179,9 @@ def _picked(
     keys: dict[Pick, uuid.UUID | str] = {}
     for pick in picks:
         try:
-            keys[pick] = uuid.UUID(pick.record)
+            keys[pick] = uuid.UUID(pick.entity)
         except ValueError:
-            keys[pick] = pick.record.strip().upper()
+            keys[pick] = pick.entity.strip().upper()
     ids = {key for key in keys.values() if isinstance(key, uuid.UUID)}
     names = set(keys.values()) - ids
     found: dict[uuid.UUID | str, Entity | None] = {}
@@ -195,7 +195,7 @@ def _picked(
 
 
 def _freeze(
-    user: User, project: Project, records: Sequence[Pick], *, linked: bool, pack: bool
+    user: User, project: Project, entities: Sequence[Pick], *, linked: bool, pack: bool
 ) -> tuple[list[Pin], list[Pin], int, dict[str, dict[str, Any]]]:
     """The records picked, as found; every revision the export holds; how many picked or
     linked records are withheld; and each notebook's amendment chain."""
@@ -204,19 +204,19 @@ def _freeze(
     amendments: dict[str, dict[str, Any]] = {}
     pending: list[Pin] = []
     withheld = 0
-    for pick, entity in _picked(user, project, records):
+    for pick, entity in _picked(user, project, entities):
         if entity is None:
             withheld += 1
             continue
         if pick.revision is not None and not 0 < pick.revision <= entity.revision:
-            raise Refused("Choose a saved revision of the selected record.", field="records")
+            raise Refused("Choose a saved revision of the selected record.", field="entities")
         pending.append(Pin(str(entity.pk), pick.revision or entity.revision))
 
     selected = list(dict.fromkeys(pending))
     pins: dict[Pin, None] = {}
     missing: set[str] = set()
     seen: set[Pin] = set()
-    walked: set[str] = {pin.record for pin in pending}
+    walked: set[str] = {pin.entity for pin in pending}
     expanded: set[str] = set()
     edges_left = MAX_EDGES
     named: dict[str, set[str]] = {}
@@ -228,16 +228,16 @@ def _freeze(
             raise Refused(f"An inspection export can include at most {MAX_RECORDS:,} revisions.")
         readable = {
             str(entity.pk): entity
-            for entity in access.visible(user).filter(pk__in={pin.record for pin in batch})
+            for entity in access.visible(user).filter(pk__in={pin.entity for pin in batch})
         }
         chains = notebook_amendments.chains(user, readable.values())
         for pk, links in chains.items():
             amendments[str(pk)] = export._json(asdict(links))
         wanted = []
         for pin in batch:
-            entity = readable.get(pin.record)
+            entity = readable.get(pin.entity)
             if entity is None or not 0 < pin.revision <= entity.revision:
-                missing.add(pin.record)
+                missing.add(pin.entity)
                 continue
             wanted.append((entity, pin.revision, pin.entry_revision))
         resolved = _resolve_entries(wanted)
@@ -248,12 +248,12 @@ def _freeze(
         # captured links. Document fields still belong to the individual revision.
         pending.extend(_evidence_links(resolved))
         values_at = services.values_and_entries_at(
-            [(readable[p.record], p.revision, p.entry_revision) for p in resolved]
+            [(readable[p.entity], p.revision, p.entry_revision) for p in resolved]
         )
         for pinned, (values, _) in zip(resolved, values_at, strict=True):
-            entity = readable[pinned.record]
+            entity = readable[pinned.entity]
             if linked:
-                named.setdefault(pinned.record, set()).update(_mentioned(values))
+                named.setdefault(pinned.entity, set()).update(_mentioned(values))
             pending.extend(_pinned_links(entity, values))
             if chain := chains.get(entity.pk):
                 pending.extend(
@@ -334,17 +334,17 @@ def _neighbors(
         Edge.objects.filter(
             Q(node_id__in=frontier) | Q(on_id__in=frontier, node_id__in=readable.values("pk"))
         )
-        .exclude(kind=EdgeKind.RECORD)
+        .exclude(kind=EdgeKind.ENTITY)
         .order_by("id")
         .values_list("node_id", "on_id", "revision")[: limit + 1]
     )
     captures = list(
         NotebookCaptureRow.objects.filter(
-            record_id__in=[uuid.UUID(pk) for pk in frontier],
+            entity_id__in=[uuid.UUID(pk) for pk in frontier],
             capture__entity_id__in=readable.values("pk"),
         )
-        .order_by("record_id")
-        .values_list("capture__entity_id", "record_id", "revision")[
+        .order_by("entity_id")
+        .values_list("capture__entity_id", "entity_id", "revision")[
             : max(0, limit + 1 - len(edges))
         ]
     )
@@ -404,7 +404,7 @@ def _neighbors(
         for pk, number in records_of_entries.values_list("pk", "revision")[: MAX_RECORDS + 1]
         if str(pk) not in walked
     )
-    walked.update(pin.record for pin in results)
+    walked.update(pin.entity for pin in results)
     results.extend(
         Pin(pk, number)
         for pk, number in sorted(pinned)
@@ -479,7 +479,7 @@ def _numbered_edits(user: User, revisions: dict[str, set[int]]) -> dict[str, int
 def _evidence_links(pins: list[Pin]) -> Iterable[Pin]:
     limits: dict[uuid.UUID, int] = {}
     for pin in pins:
-        pk = uuid.UUID(pin.record)
+        pk = uuid.UUID(pin.entity)
         limits[pk] = max(limits.get(pk, 0), pin.revision)
     through = _through("revision", limits)
     for document in (
@@ -498,8 +498,8 @@ def _evidence_links(pins: list[Pin]) -> Iterable[Pin]:
     if checkpoints:
         for record, revision, entry_revision in (
             NotebookCaptureRow.objects.filter(_through("edit", checkpoints))
-            .order_by("record_id")
-            .values_list("record_id", "revision", "entry_revision")
+            .order_by("entity_id")
+            .values_list("entity_id", "revision", "entry_revision")
         ):
             yield Pin(str(record), revision, entry_revision)
 
@@ -543,7 +543,7 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
                     datetime.fromisoformat(plan["frozen_at"]),
                     plan["withheld"],
                     made=made,
-                    locked_records=set(plan.get("locked_records", [])),
+                    locked_records=set(plan.get("locked_entities", [])),
                     comment_ids=plan.get("comment_events"),
                     comments_limited=plan.get("comment_events_limited", False),
                     amendments=plan.get("amendments", {}),
@@ -576,7 +576,7 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
             "mention_runs": sorted(str(pk) for pk in evidence.mentioned_runs),
             "copies": [
                 {
-                    "record": copy["record"],
+                    "entity": copy["record"],
                     "revision": copy["revision"],
                     "entry_revision": copy["entry_revision"],
                 }
@@ -584,7 +584,7 @@ def write(context: TaskContext[Any, Any], export_id: str) -> str:
                 for copy in record.copies
             ],
             "verify_with": evidence.verify_with,
-            "comment_records": sorted(
+            "comment_entities": sorted(
                 str(record.entity.pk)
                 for record in evidence.records
                 if any(copy["comments"] for copy in record.copies)
@@ -647,7 +647,7 @@ def download_url(user: User, made: BundleExport) -> str:
         .values_list("pk", flat=True)
     ) != set(made.inspection_files):
         raise Refused("You no longer have access to the complete export.")
-    comment_records = made.inspection_plan().get("comment_records", [])
+    comment_records = made.inspection_plan().get("comment_entities", [])
     if access.visible(user).filter(pk__in=comment_records).count() != len(comment_records):
         raise Refused("You no longer have access to the complete export.")
     mention_runs = made.inspection_plan().get("mention_runs", [])

@@ -156,7 +156,7 @@ _NO_PRECONDITION = {
     ("post", "/api/v1/entities/{ref}/receipts"),
     ("post", "/api/v1/entities/{ref}/request/lines/state"),
     ("put", "/api/v1/entities/{ref}/watch"),
-    ("post", "/api/v1/entries/{ref}/records"),
+    ("post", "/api/v1/entries/{ref}/entities"),
     ("post", "/api/v1/lists/{name}/options/{code}/move"),
     ("post", "/api/v1/receipts/{receipt_id}/scan"),
     ("post", "/api/v1/reconciliations/{reconciliation_id}/scans"),

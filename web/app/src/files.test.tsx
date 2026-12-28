@@ -50,12 +50,12 @@ function file(id: string, name: string, overrides: Partial<Row> = {}): Row {
     acquired: null,
     facts: NO_FACTS,
     unused: false,
-    used_by: { records: 0, runs: 0 },
+    used_by: { entities: 0, runs: 0 },
     ...overrides,
   };
 }
 
-const A = file("1", "1abc.pdb", { used_by: { records: 2, runs: 1 } });
+const A = file("1", "1abc.pdb", { used_by: { entities: 2, runs: 1 } });
 const B = file("2", "2xyz.pdb");
 const C = file("3", "3def.pdb");
 
@@ -589,7 +589,7 @@ describe("a project's Files", () => {
       read_groups: [],
     });
     answer(`GET /api/v1/files/${A.id}/samples`, page([]));
-    answer(`GET /api/v1/files/${A.id}/records`, page([]));
+    answer(`GET /api/v1/files/${A.id}/entities`, page([]));
     answer(`GET /api/v1/files/${A.id}/runs`, page([]));
     await renderApp(`/files/${A.id}/`);
     expect(
@@ -621,7 +621,7 @@ describe("a project's Files", () => {
       read_groups: [],
     });
     answer(`GET /api/v1/files/${A.id}/samples`, page([]));
-    answer(`GET /api/v1/files/${A.id}/records`, page([]));
+    answer(`GET /api/v1/files/${A.id}/entities`, page([]));
     answer(`GET /api/v1/files/${A.id}/runs`, page([]));
   }
 
@@ -806,7 +806,7 @@ describe("a project's Files", () => {
           },
     );
     answer(
-      `GET /api/v1/files/${A.id}/records`,
+      `GET /api/v1/files/${A.id}/entities`,
       page([
         {
           id: "00000000-0000-7000-8000-00000000e009",
@@ -899,7 +899,7 @@ describe("a project's Files", () => {
       read_groups: [],
     });
     answer(`GET /api/v1/files/${fcs.id}/samples`, page([]));
-    answer(`GET /api/v1/files/${fcs.id}/records`, page([]));
+    answer(`GET /api/v1/files/${fcs.id}/entities`, page([]));
     answer(`GET /api/v1/files/${fcs.id}/runs`, page([]));
     await renderApp(`/files/${fcs.id}/`);
     await screen.findByRole("heading", { level: 1, name: "Tube_003.fcs" });
@@ -937,7 +937,7 @@ describe("a project's Files", () => {
       read_groups: [],
     });
     answer(`GET /api/v1/files/${aurora.id}/samples`, page([]));
-    answer(`GET /api/v1/files/${aurora.id}/records`, page([]));
+    answer(`GET /api/v1/files/${aurora.id}/entities`, page([]));
     answer(`GET /api/v1/files/${aurora.id}/runs`, page([]));
     await renderApp(`/files/${aurora.id}/`);
     await screen.findByRole("heading", { level: 1, name: "cytek-aurora-header.fcs" });
@@ -1017,7 +1017,7 @@ describe("a project's Files", () => {
       read_groups: [],
     });
     answer(`GET /api/v1/files/${unknown.id}/samples`, page([]));
-    answer(`GET /api/v1/files/${unknown.id}/records`, page([]));
+    answer(`GET /api/v1/files/${unknown.id}/entities`, page([]));
     answer(`GET /api/v1/files/${unknown.id}/runs`, page([]));
     await renderApp(`/files/${unknown.id}/`);
     await screen.findByRole("heading", { level: 1, name: "run-0412.dat" });
@@ -1044,7 +1044,7 @@ describe("a project's Files", () => {
       ],
     });
     answer(`GET /api/v1/files/${bam.id}/samples`, page([]));
-    answer(`GET /api/v1/files/${bam.id}/records`, page([]));
+    answer(`GET /api/v1/files/${bam.id}/entities`, page([]));
     answer(`GET /api/v1/files/${bam.id}/runs`, page([]));
     await renderApp(`/files/${bam.id}/`);
     await screen.findByRole("heading", { level: 1, name: "NA12878.bam" });
@@ -1153,9 +1153,9 @@ describe("a list of files says", () => {
   });
 
   it("what uses a file, and which revisions held it", () => {
-    expect(usedByText({ records: 0, runs: 0 })).toBe("Not used");
-    expect(usedByText({ records: 1, runs: 0 })).toBe("1 record");
-    expect(usedByText({ records: 2, runs: 3 })).toBe("2 records · 3 runs");
+    expect(usedByText({ entities: 0, runs: 0 })).toBe("Not used");
+    expect(usedByText({ entities: 1, runs: 0 })).toBe("1 record");
+    expect(usedByText({ entities: 2, runs: 3 })).toBe("2 records · 3 runs");
     expect(spanText({ first: 1, last: 2 })).toBe("r1–r2");
     expect(spanText({ first: 3, last: 3 })).toBe("r3");
     expect(spanText({ first: 5, last: null })).toBe("r5 on");

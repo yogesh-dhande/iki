@@ -313,7 +313,7 @@ def _describe(me: User, type_name: str, rows: list[sheets.Row]) -> Any:  # noqa:
     response=SheetEditCheckOut,
     summary="Check a sheet's changes",
 )
-def check_sheet(
+def check_entity_sheet(
     request: HttpRequest, project_id: UUID, payload: SheetEditCheckIn
 ) -> dict[str, Any]:
     """Reads each row's cells as the type's fields read a spreadsheet's (ADR 0178), and
@@ -382,7 +382,9 @@ def _json(values: dict[str, Any]) -> dict[str, Any]:
     summary="Save a sheet's changes, all or none",
     openapi_extra=preconditions.changes(tagged=False),
 )
-def save_sheet(request: HttpRequest, project_id: UUID, payload: SheetEditSaveIn) -> dict[str, Any]:
+def save_entity_sheet(
+    request: HttpRequest, project_id: UUID, payload: SheetEditSaveIn
+) -> dict[str, Any]:
     """Makes the changes reviewed (ADR 0228, 0207): each record's, from the revision read,
     as a revision with the reason; each new record, with its starting amount, at the
     exact position its check found. All of them are made, or none. If a record changed
@@ -390,7 +392,7 @@ def save_sheet(request: HttpRequest, project_id: UUID, payload: SheetEditSaveIn)
     nothing is (412, ``stale``: the records in ``rows``, the positions in ``places``);
     if any row has a problem, nothing is (422, each problem at
     ``#/rows/<n>/values/<field>``, ``…/location``, ``…/amount`` or the row). The audit
-    trail records them as one change, ``records.sheet_saved``."""
+    trail records them as one change, ``entities.sheet_saved``."""
     me = caller(request)
     place = _sheet(me, project_id, payload.type)
     locale, _ = _locale(payload.locale)

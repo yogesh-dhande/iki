@@ -35,7 +35,7 @@ class Migration(migrations.Migration):
                         serialize=False,
                     ),
                 ),
-                ("record_id", models.UUIDField()),
+                ("entity_id", models.UUIDField()),
                 ("kind", models.CharField(max_length=12)),
                 (
                     "ids",
@@ -58,7 +58,7 @@ class Migration(migrations.Migration):
                 "db_table_comment": "Frozen inspection evidence until the export is written.",
                 "indexes": [
                     models.Index(
-                        fields=["export", "record_id", "kind"], name="iki_inspection_evidence"
+                        fields=["export", "entity_id", "kind"], name="iki_inspection_evidence"
                     )
                 ],
                 "constraints": [

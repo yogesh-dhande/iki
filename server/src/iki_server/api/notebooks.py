@@ -22,7 +22,7 @@ from pydantic import (
 
 from iki_plugin_iki__core.models import NotebookEntry, NotebookEntry_body
 from iki_server.accounts.models import User
-from iki_server.api import preconditions
+from iki_server.api import notebook_document, preconditions
 from iki_server.api.common import caller, project, require
 from iki_server.api.entities import (
     ChangeReasons,
@@ -88,13 +88,17 @@ Mark = Literal["bold", "italic", "underline", "code", "subscript", "superscript"
 Caption = Annotated[str, StringConstraints(min_length=1, max_length=2000)]
 
 
-def stored(given: BaseModel) -> dict[str, Any]:
-    """A block, or a request holding blocks, as a document stores it: an optional field
+def supplied(given: BaseModel) -> dict[str, Any]:
+    """A block or a request holding blocks in API form, with an optional field
     left out when it's null, and a required one kept, as a named value still being typed
     keeps its null ``value``."""
     dumped: dict[str, Any] = given.model_dump(mode="json", exclude_none=True)
     _keep_required_nulls(given, dumped)
     return dumped
+
+
+def stored(block: BaseModel) -> dict[str, Any]:
+    return notebook_document.block(supplied(block), public=False)
 
 
 def _keep_required_nulls(given: object, dumped: object) -> None:
@@ -167,9 +171,9 @@ class ImageBlock(_Block):
     caption: Caption
 
 
-class NotebookRecordPin(RequestBody):
-    record_id: resolve.RecordRef
-    record_revision: int = Field(ge=1, le=2147483647, description="Set by Iki.")
+class NotebookEntityPin(RequestBody):
+    entity_id: resolve.RecordRef
+    entity_revision: int = Field(ge=1, le=2147483647, description="Set by Iki.")
     entry_revision: int | None = Field(None, ge=1, le=2147483647, description="Set by Iki.")
 
 
@@ -177,7 +181,7 @@ class FileBlock(_Block):
     kind: Literal["file"]
     file: UUID = Field(description="An existing project file, including an in-place registration.")
     caption: Caption
-    file_records: list[NotebookRecordPin] | None = Field(
+    file_entities: list[NotebookEntityPin] | None = Field(
         None, max_length=notebook_files.MAX_PINS, description="Import results pinned by Iki."
     )
 
@@ -281,17 +285,17 @@ class WorkingColumn(RequestBody):
     )
 
 
-class WorkingRecord(RequestBody):
-    record_id: resolve.RecordRef
+class WorkingEntity(RequestBody):
+    entity_id: resolve.RecordRef
 
 
 class WorkingRow(RequestBody):
     id: UUID = Field(description="Client-generated stable row ID.")
-    cells: dict[WorkingName, WorkingNumber | WorkingRecord | WorkingText | None] = Field(
+    cells: dict[WorkingName, WorkingNumber | WorkingEntity | WorkingText | None] = Field(
         max_length=LIMITS["columns"],
         description="Each column's cell by its name: a number, a record, or text in a text column.",
     )
-    pins: dict[WorkingName, NotebookRecordPin] | None = Field(None, max_length=LIMITS["columns"])
+    pins: dict[WorkingName, NotebookEntityPin] | None = Field(None, max_length=LIMITS["columns"])
     differences: dict[WorkingName, WorkingNumber] | None = Field(
         None,
         max_length=LIMITS["columns"],
@@ -337,13 +341,13 @@ class NotebookWorkingPreviewOut(Schema):
 
 class MentionBlock(_Block):
     kind: Literal["mention"]
-    record_id: resolve.RecordRef
+    entity_id: resolve.RecordRef
 
 
-class RecordBlock(_Block):
-    kind: Literal["record"]
-    record_id: resolve.RecordRef
-    record_revision: int | None = Field(None, ge=1, le=2147483647, description="Set by Iki.")
+class EntityBlock(_Block):
+    kind: Literal["entity"]
+    entity_id: resolve.RecordRef
+    entity_revision: int | None = Field(None, ge=1, le=2147483647, description="Set by Iki.")
     entry_revision: int | None = Field(None, ge=1, le=2147483647, description="Set by Iki.")
     run_snapshot: str | None = Field(None, pattern="^[0-9a-f]{64}$", description="Set by Iki.")
 
@@ -362,7 +366,7 @@ NotebookBlock = Annotated[
     MethodBlock
     | ResultTableBlock
     | MentionBlock
-    | RecordBlock
+    | EntityBlock
     | WorkingTableBlock
     | WorkingValuesBlock,
     Field(discriminator="kind"),
@@ -403,8 +407,8 @@ class NotebookReferenceOut(Schema):
         description="The block that holds it: a text block for a mention in text, or a "
         "working table for a record in its cells."
     )
-    kind: Literal["mention", "record"]
-    record_id: UUID = Field(description="The record, worker run or file it names.")
+    kind: Literal["mention", "entity"]
+    entity_id: UUID = Field(description="The record, worker run or file it names.")
     target: NotebookReferenceTarget | None = Field(
         description="Null if the target cannot be opened by this caller."
     )
@@ -417,14 +421,14 @@ class NotebookMentionOut(Schema):
     revision: int
 
 
-class NotebookUsedRecordOut(Schema):
+class NotebookUsedEntityOut(Schema):
     id: UUID
     hrid: str
     title: str
 
 
 class NotebookUsedByOut(NotebookMentionOut):
-    used: list[NotebookUsedRecordOut] = Field(
+    used: list[NotebookUsedEntityOut] = Field(
         description="What it used of the records the entry made, in the order they were made: "
         "at most 5."
     )
@@ -548,7 +552,7 @@ class NotebookCaptureProblem(Schema):
     kind: Literal["ambiguous"] | None = None
 
 
-class NotebookCapturedRecord(Schema):
+class NotebookCapturedEntity(Schema):
     id: UUID
     hrid: str
     revision: int = Field(description="The result revision originally created by this row.")
@@ -559,7 +563,7 @@ class NotebookCapturedRecord(Schema):
 class NotebookCaptureRowOut(Schema):
     id: UUID
     status: Literal["pending", "ready", "invalid", "submitted"]
-    record: NotebookCapturedRecord | None = Field(
+    entity: NotebookCapturedEntity | None = Field(
         description="The submitted result and its pin, if readable.",
     )
     problems: list[NotebookCaptureProblem]
@@ -679,8 +683,8 @@ class NotebookStartFromIn(RequestBody):
 
 
 class NotebookOriginPin(Schema):
-    record_id: UUID
-    record_revision: int
+    entity_id: UUID
+    entity_revision: int
 
 
 class NotebookProtocolSelection(NotebookOriginPin):
@@ -718,8 +722,12 @@ def _started(user: User, saved: services.Saved, response: HttpResponse) -> Any: 
     protocol = values.get(protocols.SOURCE) or []
     template = values.get(notebooks.TEMPLATE_ORIGIN) or []
     created = _created(user, saved, response)
-    created.value["protocol_start"] = protocol[0] if protocol else None
-    created.value["template_start"] = template[0] if template else None
+    created.value["protocol_start"] = (
+        notebook_document.public_pin(protocol[0]) if protocol else None
+    )
+    created.value["template_start"] = (
+        notebook_document.public_pin(template[0]) if template else None
+    )
     return created
 
 
@@ -785,7 +793,10 @@ def start_notebook_amendment(
 
 
 def _blocks(body: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{k: v for k, v in block.items() if v is not None} for block in body]
+    return [
+        notebook_document.block({k: v for k, v in block.items() if v is not None}, public=True)
+        for block in body
+    ]
 
 
 def _lift(entity: Entity, revision: Revision) -> dict[str, Any]:
@@ -940,7 +951,7 @@ class NotebookFileAction(Schema):
     params: list[str]
 
 
-class NotebookImportedRecord(NotebookRecordPin):
+class NotebookImportedEntity(NotebookEntityPin):
     hrid: str
     type: str
 
@@ -1056,7 +1067,10 @@ def preview_notebook_working_tables(
     entry = _entry(request, ref, draft=True)
     owner = services.owner_of(entry)
     require(user, Action.PROJECT_EDIT, owner)
-    blocks = [block.model_dump(mode="json", exclude_none=False) for block in payload.blocks]
+    blocks = [
+        notebook_document.block(block.model_dump(mode="json"), public=False)
+        for block in payload.blocks
+    ]
     notebook_references.resolve_body(user, owner.pk, blocks)
     try:
         notebooks.validate_body(blocks)
@@ -1077,7 +1091,7 @@ def preview_notebook_working_tables(
             for where, issues in error.problems.items()
             for issue in issues
         ]
-    return {"blocks": blocks, "problems": problems}
+    return {"blocks": _blocks(blocks), "problems": problems}
 
 
 @router.post(
@@ -1155,11 +1169,11 @@ def list_file_actions(
 
 
 @router.get(
-    "/notebook-entries/{ref}/file-blocks/{block_id}/records",
-    response=Page[NotebookImportedRecord],
+    "/notebook-entries/{ref}/file-blocks/{block_id}/entities",
+    response=Page[NotebookImportedEntity],
     summary="List the records imported from a notebook block's file",
 )
-def list_notebook_file_records(
+def list_notebook_file_entities(
     request: HttpRequest,
     ref: str,
     block_id: UUID,
@@ -1204,20 +1218,24 @@ def list_notebook_file_records(
             live = notebook_files.records(user, services.owner_of(entry), file_id)
             found = page(live.select_related("entry"), params)
             found["items"] = [
-                {**notebook_references.record_pin(record), "hrid": record.hrid, "type": record.type}
+                {
+                    **notebook_document.public_pin(notebook_references.record_pin(record)),
+                    "hrid": record.hrid,
+                    "type": record.type,
+                }
                 for record in found["items"]
             ]
             return found
     records = notebook_references.targets(user, {UUID(pin["record_id"]) for pin in pins})
     return page_sorted(
         (
-            {**pin, "hrid": record.hrid, "type": record.type}
+            {**notebook_document.public_pin(pin), "hrid": record.hrid, "type": record.type}
             for pin in pins
             if (record := records.get(UUID(pin["record_id"]))) is not None
         ),
         params,
         by=(f"notebook-file-records:{entry.pk}:{block_id}:{scope}",),
-        key=lambda pin: (pin["record_id"],),
+        key=lambda pin: (pin["entity_id"],),
     )
 
 
@@ -1531,8 +1549,8 @@ def _resolve_references(user: User, blocks: list[dict[str, Any]]) -> list[dict[s
         resolved.append(
             {
                 "block_id": block["block_id"],
-                "kind": block["kind"],
-                "record_id": target_id,
+                "kind": "entity" if block["kind"] == "record" else block["kind"],
+                "entity_id": target_id,
                 "target": target,
             }
         )
@@ -1593,22 +1611,22 @@ def notebook_references_out(
 
 
 @router.get(
-    "/notebook-references/{record_id}/mentioned-in",
+    "/notebook-references/{entity_id}/mentioned-in",
     response=Page[NotebookMentionOut],
     summary="List notebook entries mentioning a record or file",
 )
 def list_notebook_mentions(
-    request: HttpRequest, record_id: UUID, params: Query[PageParams]
+    request: HttpRequest, entity_id: UUID, params: Query[PageParams]
 ) -> dict[str, Any]:
     """List readable entries whose latest checkpoint mentions or embeds this target."""
     user = caller(request)
     if not (
-        access.readable(user).filter(pk=record_id).exists()
-        or access.readable_files(user).filter(pk=record_id).exists()
-        or visible_runs(user).filter(pk=record_id).exists()
+        access.readable(user).filter(pk=entity_id).exists()
+        or access.readable_files(user).filter(pk=entity_id).exists()
+        or visible_runs(user).filter(pk=entity_id).exists()
     ):
         raise Problem(404, "No such record or file.")
-    return mentioned_in(user, record_id, params)
+    return mentioned_in(user, entity_id, params)
 
 
 def mentioned_in(user: User, record_id: UUID, params: PageParams) -> dict[str, Any]:
@@ -1910,7 +1928,9 @@ def preview_notebook_copy(
         "source_revision": number,
         "body": _blocks(copy.body),
         "protocol": protocol,
-        "included": sorted({row["kind"] for row in copy.body})
+        "included": sorted(
+            {"entity" if row["kind"] == "record" else row["kind"] for row in copy.body}
+        )
         + (["current_effective_protocol"] if protocol else []),
         "omitted": [
             "step_outcomes",

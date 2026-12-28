@@ -248,7 +248,7 @@ def test_search_everything_finds_a_comment_and_opens_its_thread(open_as: Any, wo
     thread = comments.open_thread(
         Revision.objects.get(entity=record, number=1),
         world.users["editor"],
-        anchor=CommentAnchor.RECORD,
+        anchor=CommentAnchor.ENTITY,
         block_id=None,
         row_id=None,
         body="Thermal shift: lysozyme melted at 72 °C in PBS, 2 °C above last lot.",

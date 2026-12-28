@@ -89,7 +89,7 @@ class Entity(models.Model):
         null=True,
         blank=True,
         on_delete=models.PROTECT,
-        related_name="records",
+        related_name="entities",
         db_comment="For a project's record of a registry entry: the entry (ADR 0115).",
     )
     #: A registry entry a registrar superseded: the entry that replaced it (ADR 0115).
@@ -1199,7 +1199,7 @@ class StandingChecked(models.Model):
         return f"{self.type} {self.digest[:12]}"
 
 
-class RecordExportState(models.TextChoices):
+class EntityExportState(models.TextChoices):
     QUEUED = "queued", "Queued"
     WRITING = "writing", "Writing"
     READY = "ready", "Ready"
@@ -1208,7 +1208,7 @@ class RecordExportState(models.TextChoices):
     EXPIRED = "expired", "Expired"
 
 
-class RecordExport(models.Model):
+class EntityExport(models.Model):
     """Many records as one file of a format each exports (ADR 0229), asked for by someone
     who can read them all: each at the revision it had when they asked, written in the
     background, and kept for them to download for a week."""
@@ -1230,7 +1230,7 @@ class RecordExport(models.Model):
     search = models.JSONField(null=True, blank=True)
     #: Each record, in the file's order, at the revision it had when asked for:
     #: [[its UUID, its HRID, its revision], …].
-    records = models.JSONField()
+    entities = models.JSONField()
     #: The fields an SDF carries as data, in order; empty for other formats.
     fields = ArrayField(models.CharField(max_length=100), default=list, blank=True)
     #: The projects its records belong to, so a legal hold on one keeps its file.
@@ -1246,7 +1246,7 @@ class RecordExport(models.Model):
     #: for in the browser.
     limits = models.JSONField(null=True, blank=True)
     state = models.CharField(
-        max_length=16, choices=RecordExportState.choices, default=RecordExportState.QUEUED
+        max_length=16, choices=EntityExportState.choices, default=EntityExportState.QUEUED
     )
     #: Written by a background task, which tries again if its runner stops; not while its
     #: request waits, where nothing would if the request's process stopped partway.
@@ -1270,23 +1270,23 @@ class RecordExport(models.Model):
     expires_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        db_table = "iki_record_export"
+        db_table = "iki_entity_export"
         db_table_comment = "Many records asked for as one file, such as FASTA or SDF."
         indexes: ClassVar[list[models.Index]] = [
-            models.Index(fields=["requested_by", "-created_at"], name="iki_record_export_by"),
+            models.Index(fields=["requested_by", "-created_at"], name="iki_entity_export_by"),
             models.Index(
                 fields=["expires_at"],
-                name="iki_record_export_expiring",
+                name="iki_entity_export_expiring",
                 condition=Q(state="ready"),
             ),
         ]
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(
-                condition=Q(state__in=RecordExportState.values), name="iki_record_export_state"
+                condition=Q(state__in=EntityExportState.values), name="iki_entity_export_state"
             ),
             models.CheckConstraint(
                 condition=~Q(state="ready") | Q(sha256__regex=r"^[0-9a-f]{64}$"),
-                name="iki_record_export_ready_sha256",
+                name="iki_entity_export_ready_sha256",
             ),
         ]
 
@@ -1480,7 +1480,7 @@ class NotebookCaptureRow(models.Model):
     capture = models.ForeignKey(NotebookCapture, on_delete=models.PROTECT, related_name="rows")
     row_id = models.UUIDField()
     edit = models.PositiveIntegerField()
-    record = models.OneToOneField(Entity, on_delete=models.PROTECT, related_name="+")
+    entity = models.OneToOneField(Entity, on_delete=models.PROTECT, related_name="+")
     revision = models.PositiveIntegerField()
     entry_revision = models.PositiveIntegerField(null=True)
 
@@ -1612,7 +1612,7 @@ class NotebookSearchValue(models.Model):
     block_order = models.PositiveIntegerField()
     row_order = models.PositiveIntegerField()
     field_order = models.PositiveIntegerField()
-    record = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="+")
+    entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="+")
     revision = models.PositiveIntegerField()
     entry_revision = models.PositiveIntegerField(null=True)
     #: The registry entry that held a registry field's value at the pin; None for a
@@ -1640,7 +1640,7 @@ class NotebookSearchValue(models.Model):
                 condition=Q(term__isnull=False),
                 name="iki_notebook_value_term",
             ),
-            models.Index(fields=["record"], name="iki_notebook_value_record"),
+            models.Index(fields=["entity"], name="iki_notebook_value_entity"),
             models.Index(
                 fields=["entry"], condition=Q(entry__isnull=False), name="iki_notebook_value_entry"
             ),
@@ -1648,7 +1648,7 @@ class NotebookSearchValue(models.Model):
 
 
 class CommentAnchor(models.TextChoices):
-    RECORD = "record", "Record"
+    ENTITY = "entity", "Record"
     SECTION = "section", "Notebook block"
     OBSERVATION = "observation", "Notebook table observation"
 
@@ -1671,7 +1671,7 @@ class CommentThread(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(
                 condition=(
-                    Q(anchor="record", block_id__isnull=True, row_id__isnull=True)
+                    Q(anchor="entity", block_id__isnull=True, row_id__isnull=True)
                     | Q(anchor="section", block_id__isnull=False, row_id__isnull=True)
                     | Q(anchor="observation", block_id__isnull=False, row_id__isnull=False)
                 ),
