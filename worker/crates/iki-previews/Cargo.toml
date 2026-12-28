@@ -24,7 +24,7 @@ base64 = { version = "=0.23.1", default-features = false, features = ["alloc"] }
 miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 weezl = { version = "=0.2.1", default-features = false, features = ["alloc"] }
 # JPEG-compressed TIFF tiles, as whole-slide and many microscopy images are.
-zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std"] }
+zune-jpeg = { version = "=0.5.17", default-features = false, features = ["std"] }
 # Tables: RFC 4180 CSV and TSV. Workbooks are read by hand (ZIP, then their XML), which
 # bounds what each part may inflate to and keeps the module free of host imports.
 csv = "=1.4.0"
