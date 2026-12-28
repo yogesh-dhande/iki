@@ -20,7 +20,7 @@
 # 6. 1.0.0 is active, the records and audit history are as they were at the point, the
 #    archived stream still holds the failed upgrade's events, and the files match.
 #
-# It takes about five minutes (258 seconds on the test VM), more than dev-ci can spare, so
+# It takes about six minutes (359 seconds on the test VM), more than dev-ci can spare, so
 # it's its own target (make dev-release-exercise, or make dev-recovery-ci for a fresh
 # cluster). It runs nightly, and before merging changes to recovery (deploy/dev/README.md).
 # It leaves the cluster serving 1.0.0 on the restored database.

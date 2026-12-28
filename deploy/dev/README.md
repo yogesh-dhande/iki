@@ -133,7 +133,7 @@ stocks, certificates and audit history are as they were at the point, and the ar
 stream still holds the failed upgrade's events. Neither version of the fixture is a shipped
 plugin.
 
-It takes about five minutes, more than `make dev-ci` can spare, so the nightly runs
+It takes about six minutes, more than `make dev-ci` can spare, so the nightly runs
 `make dev-recovery-ci` on a cluster of its own. Run it before merging a change to
 recovery: `core/recovery.py`, `core/rollback.py`, `core/restore.py`, their commands, the
 migration Job or these scripts. On a running fixture cluster (`IKI_DEV_FIXTURES=1 make

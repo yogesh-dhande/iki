@@ -364,7 +364,7 @@ dev-ci dev-product-ci:
 	  { test "$${IKI_DEV_ACTIVATION:-0}" != 1 || uv run -m deploy.dev.activation; } || { rc=$$?; \
 	  deploy/dev/collect-logs.sh "$(or $(DEV_CI_LOGS),build/dev/ci-logs/$@-$$(date -u +%Y%m%dT%H%M%SZ))"; exit $$rc; }
 
-#: The release exercise (roadmap row 62ah, ADR 0344) takes about five minutes, more than the three
+#: The release exercise (roadmap row 62ah, ADR 0344) takes about six minutes, more than the three
 #: dev-ci can spare, so the nightly runs it on a cluster of its own, and it runs before merging
 #: changes to recovery (deploy/dev/README.md).
 .PHONY: dev-recovery-ci dev-release-exercise
