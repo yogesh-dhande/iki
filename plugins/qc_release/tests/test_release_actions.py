@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from iki_spec import action_helper
+
 PLUGIN = Path(__file__).resolve().parents[1]
 #: The procedure release cases and plate assays are reviewed under (ADR 0305).
 CORE = "iki/core.result_review@1"
@@ -787,6 +789,26 @@ def test_a_case_is_tested_under_the_flow_its_starter_chose(qc_actions: ModuleTyp
         run["inputs"]["case"][0]["values"] |= pin
         with pytest.raises(ValueError, match="Research or Regulated QC"):
             qc_actions.record_test(run)
+
+
+@pytest.mark.parametrize(
+    "vector",
+    json.loads(action_helper.VECTORS.read_text("utf-8"))["vectors"],
+    ids=lambda v: v["name"],
+)
+def test_a_certificates_digest_is_the_sha256_of_its_rfc_8785_canonical_json(
+    qc_actions: ModuleType, vector: dict[str, str]
+) -> None:
+    """Anyone can work out a certificate's digest again from the certificate alone, with
+    any RFC 8785 implementation: a result of 99.0 is written 99, and 1e-05 as 0.00001."""
+    assert qc_actions.digest(json.loads(vector["input"])) == vector["sha256"]
+
+
+def test_a_certificate_with_a_number_canonical_json_cant_hold_is_refused(
+    qc_actions: ModuleType,
+) -> None:
+    with pytest.raises(ValueError, match="NaN or infinity"):
+        qc_actions.digest({"format": "iki/coa/v3", "results": [{"reported": float("nan")}]})
 
 
 def test_a_certificate_of_analysis_is_issued_from_its_signed_record_alone(

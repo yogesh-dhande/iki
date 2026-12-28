@@ -31,15 +31,22 @@ that walks the JSON as dicts walks these too.
 An input too large to hold at once, such as 100,000 compounds each with its Molfile, is
 read a record at a time: name it in ``main(..., streamed=("compounds",))`` and read it
 with ``run.stream("compounds")``.
+
+A digest a command states of a JSON value is ``iki.digest(value)``: the SHA-256 of its
+canonical JSON (RFC 8785), the JSON Iki signs, so a reader with any RFC 8785
+implementation works out the same digest from the value.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import os
 import re
 import sys
 from contextlib import suppress
+from decimal import Decimal
 from pathlib import Path
 from typing import (
     Any,
@@ -60,7 +67,7 @@ from typing import (
 
 #: This helper's version. A new one is published with Iki when what it does changes; the
 #: run input and output it reads and writes are v1.
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 API_VERSION = "iki/v1"
 #: The most output.json may hold, as the worker reads it; larger results go in files.
 MAX_OUTPUT_BYTES = 2_500_000
@@ -80,12 +87,15 @@ __all__ = [
     "MAX_TEXT",
     "VERSION",
     "Entity",
+    "NotCanonical",
     "Output",
     "OutsideRecordNotFound",
     "OutsideServiceUnavailable",
     "Refused",
     "Run",
+    "canonical",
     "cpus",
+    "digest",
     "entry",
     "fail",
     "is_a",
@@ -614,6 +624,81 @@ def write(
             "or write its creates to a file in IKI_OUT_DIR."
         )
     Path(path if path is not None else os.environ["IKI_OUTPUT"]).write_text(text, encoding="utf-8")
+
+
+class NotCanonical(ValueError):  # noqa: N818 - reads as "the JSON is not canonical"
+    """A value canonical JSON can't hold: NaN, infinity, a key that isn't a string, or a
+    string that isn't Unicode text."""
+
+
+def canonical(value: Any) -> str:
+    """``value`` as RFC 8785 canonical JSON (JCS), the JSON Iki signs: object keys sorted
+    by their UTF-16 code units, no whitespace, strings as ECMAScript's ``JSON.stringify``
+    writes them, and numbers as ECMAScript writes them (``99.0`` is ``99``, ``1e-05`` is
+    ``0.00001``, ``1e21`` is ``1e+21``). Iki's server signs with this same function."""
+    if value is None:
+        return "null"
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, int):
+        return _integer(value)
+    if isinstance(value, float):
+        return _number(value)
+    if isinstance(value, str):
+        text = json.dumps(value, ensure_ascii=False)
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError:
+            raise NotCanonical("Canonical JSON's strings are Unicode text.") from None
+        return text
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(canonical(v) for v in value) + "]"
+    if isinstance(value, Mapping):
+        if not all(isinstance(k, str) for k in value):
+            raise NotCanonical("Canonical JSON's keys are strings.")
+        ordered = sorted(value, key=lambda k: k.encode("utf-16-be", "surrogatepass"))
+        return "{" + ",".join(canonical(k) + ":" + canonical(value[k]) for k in ordered) + "}"
+    raise NotCanonical(f"Canonical JSON can't hold a {type(value).__name__}.")
+
+
+def digest(value: Any) -> str:
+    """The SHA-256, in hex, of ``value``'s canonical JSON in UTF-8: the digest to state of
+    a JSON value, which anyone can work out again from the value alone."""
+    return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
+
+
+def _integer(value: int) -> str:
+    # ECMAScript numbers are doubles: integers beyond 2**53 are written as the double.
+    return str(value) if abs(value) <= 2**53 else _number(float(value))
+
+
+def _number(value: float) -> str:
+    """As ECMAScript's Number::toString writes a double (RFC 8785 section 3.2.2.3)."""
+    if not math.isfinite(value):
+        raise NotCanonical("Canonical JSON can't hold NaN or infinity.")
+    if value == 0:
+        return "0"
+    sign = "-" if value < 0 else ""
+    # Python's repr is the shortest string that reads back as the same double, as
+    # ECMAScript's is: only the layout differs.
+    shortest = Decimal(repr(abs(value))).as_tuple()
+    written = "".join(map(str, shortest.digits))
+    digits = written.rstrip("0") or "0"
+    assert isinstance(shortest.exponent, int)  # noqa: S101 - finite
+    exponent = shortest.exponent + len(written) - len(digits)
+    k = len(digits)
+    n = exponent + k  # the value is 0.digits * 10**n
+    if k <= n <= 21:
+        return sign + digits + "0" * (n - k)
+    if 0 < n <= 21:
+        return sign + digits[:n] + "." + digits[n:]
+    if -6 < n <= 0:
+        return sign + "0." + "0" * -n + digits
+    e = n - 1
+    mantissa = digits if k == 1 else digits[0] + "." + digits[1:]
+    return f"{sign}{mantissa}e{'+' if e >= 0 else '-'}{abs(e)}"
 
 
 def progress(fraction: float, text: str = "") -> None:

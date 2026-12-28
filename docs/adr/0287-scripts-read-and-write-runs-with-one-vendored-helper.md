@@ -122,3 +122,45 @@ scripts/x.py` does. `python -I` leaves that directory out, so an image's
 - Shared readers and data, such as FASTQ, AIRR, gzip-detection, atomic weights
   and HELM, aren't in the helper: it stays small enough to vendor and read.
   They are ADR 0288's.
+
+## Amendment, 2026-12-27. One canonical JSON for every stated digest
+
+A digest a plugin states of a JSON value, such as the SHA-256 that links a
+certificate of analysis to its certificate record, is worked out by whoever holds
+the value: a recipient, an auditor, a later reader with no Iki. So it is defined
+by a standard, the same one Iki's signatures use (ADR 0126): RFC 8785 canonical
+JSON, encoded as UTF-8.
+
+**The helper writes it, and the server signs with the same function.** Version
+1.4.0 of `iki_action.py` adds `iki.canonical(value)`, a value's RFC 8785
+canonical JSON, and `iki.digest(value)`, the SHA-256 in hex of that in UTF-8. It
+raises `iki.NotCanonical`, a `ValueError`, for what canonical JSON can't hold:
+NaN, infinity, a key that isn't a string, or a string that isn't Unicode text.
+The server's signatures import this function from `iki-spec` rather than keeping
+their own, so a signed document and a stated digest can't come to differ. It
+stays standard-library Python 3.8, as the rest of the helper is.
+
+**Every digest a plugin states uses it.** The qc_release certificate of
+analysis, `coa_digest` and `digest`, is `iki.digest` of the `coa` field, and its
+types say so. A key a plugin keeps so a repeated run finds the record an
+earlier one made, such as an equipment trace's or a delivery receipt's, is an
+identity Iki matches, not a digest of a value anyone checks, and keeps its own
+rules.
+
+**Published test vectors.** `iki_spec/action_helper/canonical-json-vectors.json`
+lists JSON text, its canonical JSON and the SHA-256 of that: whole-valued
+numbers (`99.0` is `99`), small and large exponents (`1e-05` is `0.00001`,
+`1e21` is `1e+21`), integers beyond 2^53, shortest round-trip digits, string
+escapes, text outside ASCII, keys sorted by UTF-16 code units, and a certificate
+of analysis with numeric results. The helper, the server's signatures and the
+qc_release plugin are each tested against every vector, and so can any other
+implementation.
+
+### Consequences
+
+- A certificate's digest is reproducible with any RFC 8785 implementation,
+  in any language, from the certificate alone.
+- Signing and stated digests have one implementation, so a fix to one is a fix
+  to both, published as a new helper version.
+- Every plugin's vendored copy is the new version; plugins on an earlier one
+  still validate, with the `action-helper-outdated` warning.

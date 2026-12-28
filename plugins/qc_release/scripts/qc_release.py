@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from datetime import date
 from decimal import ROUND_HALF_UP, Context, Decimal, InvalidOperation
@@ -903,9 +901,9 @@ def statement(
 
 
 def digest(coa: dict[str, Any]) -> str:
-    """The SHA-256 of a certificate's canonical JSON, which links its record to it."""
-    text = json.dumps(coa, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(text.encode()).hexdigest()
+    """The SHA-256 of a certificate's canonical JSON (RFC 8785) in UTF-8, which links its
+    record to it: anyone can work it out again from the certificate alone."""
+    return iki.digest(coa)
 
 
 def issue_certificate(run: dict[str, Any]) -> dict[str, Any]:

@@ -267,6 +267,10 @@ check-scale-realtime: test-wasm ## Load test: live updates for 5,000 signed-in u
 check-scale-bundles: test-wasm ## Load test: export, verify and plan the import of a project with 1M revisions in bounded memory (IKI_SCALE_BUNDLE_RECORDS and IKI_SCALE_BUNDLE_REVISIONS set its size)
 	uv run --locked pytest server/tests/test_scale_bundles.py --scale -s -n 0
 
+.PHONY: check-pdfa
+check-pdfa: test-wasm ## Validate one-page and multi-page inspection copies as PDF/A-2b with veraPDF (scripts/ci/install-tools.sh verapdf installs it)
+	uv run --locked pytest server/tests/test_inspection_pdfa.py --verapdf -v
+
 .PHONY: check-slurm
 check-slurm: ## iki-worker on a Slurm cluster in a container (deploy/dev/slurm) against the real server: builds both (and iki-wasm, for plugins' rules), then runs server/tests/test_slurm_e2e.py
 	scripts/build-wasm.sh && built=$$(deploy/dev/slurm/build.sh) && env $$built uv run pytest server/tests/test_slurm_e2e.py --slurm -p no:xdist -v
