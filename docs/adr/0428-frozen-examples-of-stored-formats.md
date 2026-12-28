@@ -24,6 +24,11 @@ The report proves that a renamed field still leads to what was signed.
 
 Repeat the same experiment through the current writers and compare its
 member order and JSON shapes, including the documents inside signatures.
+The order of optional members follows the declared module order even
+when a caller has already loaded one module. Members of the same module
+keep their relative order so a child immediately follows its parent.
+Readers follow each archived manifest's own order.
+
 For a change of shape, add a generation and point the writer check at it.
 Keep all earlier bytes, digests and reader checks.
 
