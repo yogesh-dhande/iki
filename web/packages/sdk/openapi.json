@@ -3225,6 +3225,40 @@
         "title": "BuildsOut",
         "type": "object"
       },
+      "BundleKeyOut": {
+        "properties": {
+          "first_signed_at": {
+            "description": "When this deployment first signed with it.",
+            "format": "date-time",
+            "title": "First Signed At",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it first signed with another key instead, or null while it signs.",
+            "title": "Retired At"
+          }
+        },
+        "required": [
+          "key",
+          "first_signed_at",
+          "retired_at"
+        ],
+        "title": "BundleKeyOut",
+        "type": "object"
+      },
       "BundleOriginOut": {
         "properties": {
           "action": {
@@ -57260,6 +57294,14 @@
       },
       "SigningKeysOut": {
         "properties": {
+          "bundle_keys": {
+            "description": "Each Ed25519 key this deployment signed bundles, inspection packs and moves with, oldest first: check one offline against the key that signed it (`iki bundle verify --trust`). Every key and its dates are kept.",
+            "items": {
+              "$ref": "#/components/schemas/BundleKeyOut"
+            },
+            "title": "Bundle Keys",
+            "type": "array"
+          },
           "deployment": {
             "title": "Deployment",
             "type": "string"
@@ -57275,7 +57317,8 @@
         },
         "required": [
           "deployment",
-          "keys"
+          "keys",
+          "bundle_keys"
         ],
         "title": "SigningKeysOut",
         "type": "object"

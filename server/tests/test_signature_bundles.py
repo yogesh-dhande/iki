@@ -3,6 +3,7 @@ record's signatures as they were signed, ``iki bundle verify`` checks them offli
 the bundle's own history, and an import brings them, still verifying, with their key."""
 
 import argparse
+import datetime as dt
 import io
 import json
 from collections.abc import Iterable
@@ -78,6 +79,9 @@ def test_a_bundle_carries_its_records_signatures(world: World, tmp_path: Path) -
     assert bundle.manifest["counts"]["signatures"] == 2
     [key] = bundle.manifest["signing_keys"]
     assert key["deployment"] == "test" and key["key"].startswith("ed25519:")
+    # With when it was made, and null for its retirement while it signs (ADR 0422).
+    assert dt.datetime.fromisoformat(key["made_at"]).tzinfo is not None
+    assert key["retired_at"] is None
     lines = list(bundle.lines("signatures.ndjson"))
     assert [(line["state"], line["index"]) for line in lines] == [("in_review", 0), ("approved", 0)]
     [record] = bundle.records("entities.ndjson")
@@ -521,7 +525,7 @@ def test_no_bundle_brings_a_key_that_signs_as_this_deployment(
     here = settings.IKI_ENVIRONMENT
     here_id = identity.deployment_id()
 
-    def as_here(keys: Iterable[str]) -> list[dict[str, str]]:
+    def as_here(keys: Iterable[str]) -> list[dict[str, str | None]]:
         return [{**k, "deployment": here, "deployment_id": here_id} for k in real(keys)]
 
     def made() -> list[Any]:
@@ -560,7 +564,7 @@ def test_a_key_its_source_vouches_for_is_shown_and_recorded(
     trusted."""
     real = signing_keys.bindings
 
-    def vouched(keys: Iterable[str]) -> list[dict[str, str]]:
+    def vouched(keys: Iterable[str]) -> list[dict[str, str | None]]:
         return [{**k, "deployment": "Lab B", "deployment_id": LAB_B} for k in real(keys)]
 
     monkeypatch.setattr(signing_keys, "bindings", vouched)

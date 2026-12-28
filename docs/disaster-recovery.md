@@ -662,6 +662,35 @@ the result on its source deployment with
 `iki-server record_restore_drill --evidence evidence.json --operator "$OPERATOR"`.
 Record it before running a subsequent migration.
 
+## Keeping signing keys
+
+A signature, bundle, inspection pack or move stays verifiable for as long
+as the public key that signed it is kept
+([ADR 0422](adr/0422-every-signing-key-is-kept-with-its-dates.md)).
+
+- **Retired public keys are kept forever.** The database keeps every key
+  the deployment made for signatures, every other deployment's key it
+  trusts, and every bundle key it signed with, each with its dates. A
+  trigger refuses to delete any of them. Keep a copy outside the deployment
+  too. After each rotation, archive `GET /api/v1/signing-keys`, or
+  `iki-server signing_key` and `iki-server bundle_key --history`, with the
+  recovery state. The audit stream also records each change:
+  `signature.key_made`, `signature.key_rotated` and `bundle.key_rotated`.
+  Each `bundle.exported`, `move.ready` and `inspection.exported` event
+  names the key that signed it.
+- **Private material is kept while anything depends on it.**
+  - A signing key's private half stays in the database, encrypted with
+    `IKI_ENCRYPTION_KEYS`. It's how the deployment trusts its own retired
+    keys.
+  - Keep each `IKI_ENCRYPTION_KEYS` key while a value or backup encrypted
+    with it exists, and escrow it as below.
+  - A retired bundle key's private half has no further use. To rotate the
+    bundle key, make one with `iki-server bundle_key` and add its public key
+    to each importing deployment's `IKI_BUNDLE_TRUSTED_KEYS`, beside the
+    old one. Then store it in the deployment's secret. The first bundle it
+    signs records the rotation. Destroy the old private key once every
+    replica signs with the new one.
+
 ## Recovering after loss of source credentials
 
 Keep the recovery state, release image and plugin lock, application key versions,
