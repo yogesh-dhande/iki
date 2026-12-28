@@ -8,11 +8,13 @@ document isn't listed here, so no endpoint ships without its row.
 import contextlib
 import typing
 from collections.abc import Callable
+from functools import cache
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from api_client import Api
+from django.urls import URLPattern, get_resolver
 from ninja import NinjaAPI
 from org_world import PRINCIPALS, World, build_world
 from pydantic import BaseModel
@@ -3866,6 +3868,28 @@ CASES += [
 ]
 
 
+def _streams() -> dict[str, str]:
+    # These async views have their own access tests in test_realtime.
+    return {
+        "/" + str(route.pattern).replace("<str:ref>", "{ref}"): route.callback.__name__
+        for route in get_resolver().url_patterns
+        if isinstance(route, URLPattern)
+        and route.callback.__module__ == "iki_server.realtime.views"
+    }
+
+
+def test_registered_streams_are_in_the_reference() -> None:
+    streams = {
+        path: op["operationId"]
+        for path, methods in api.get_openapi_schema()["paths"].items()
+        for method, op in methods.items()
+        if method == "get"
+        and "text/event-stream" in op["responses"].get("200", {}).get("content", {})
+    }
+    assert len(streams) == 6
+    assert streams == _streams()
+
+
 def test_every_operation_is_in_the_matrix() -> None:
     schema = api.get_openapi_schema()
     operations = {
@@ -3873,7 +3897,9 @@ def test_every_operation_is_in_the_matrix() -> None:
         for path, methods in schema["paths"].items()
         for method in methods
     }
-    assert operations == {(case[0], case[1]) for case in CASES}
+    assert operations == {(case[0], case[1]) for case in CASES} | {
+        ("GET", path.removeprefix("/api/v1")) for path in _streams()
+    }
 
 
 def _schemas_by_name(ninja: NinjaAPI) -> dict[str, set[type[BaseModel]]]:
@@ -3927,7 +3953,7 @@ def test_operation_ids_are_unique_function_names() -> None:
         for op in methods.values()
     ]
     assert len(published) == len(set(published))
-    assert sorted(published) == sorted(expected)
+    assert sorted(published) == sorted([*expected, *_streams().values()])
 
 
 def test_only_declared_inputs_are_accepted() -> None:
@@ -3965,6 +3991,17 @@ def test_every_operation_documents_its_summary() -> None:
     for methods in api.get_openapi_schema()["paths"].values():
         for operation in methods.values():
             assert operation.get("summary"), operation["operationId"]
+
+
+@cache
+def _location_responses() -> set[tuple[str, str, int]]:
+    return {
+        (method.upper(), path.removeprefix("/api/v1"), int(status))
+        for path, methods in api.get_openapi_schema()["paths"].items()
+        for method, op in methods.items()
+        for status, answer in op["responses"].items()
+        if "Location" in answer.get("headers", {})
+    }
 
 
 @pytest.mark.parametrize("principal", PRINCIPALS)
@@ -4023,6 +4060,9 @@ def test_operation_matrix(
     assert response.status_code == expected[principal], (
         response.status_code,
         response.content[:300],
+    )
+    assert response.has_header("Location") == (
+        (method, template, response.status_code) in _location_responses()
     )
     if response.status_code >= 400:
         assert response["Content-Type"] == "application/problem+json"
