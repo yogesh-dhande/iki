@@ -180,9 +180,9 @@ def remap(by: User, locked: BundleImport, mapping: dict[str, Any]) -> None:
             ],
         },
     )
-    from iki_server.bundles.imports import plan_import
+    from iki_server.bundles.imports import queue_plan
 
-    plan_import.enqueue(str(locked.pk))
+    queue_plan(locked)
 
 
 # --- The plan ---------------------------------------------------------------------------------

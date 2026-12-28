@@ -26,6 +26,9 @@ class BundleExport(models.Model):
     the archive's SHA-256, size and what it holds. The archive is kept for a week."""
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    # Queue history expires independently of the request (ADR 0430).
+    task_id = models.UUIDField(null=True, editable=False)
+    archive_id = models.UUIDField(null=True, editable=False)
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -144,6 +147,8 @@ class BundleImport(models.Model):
     what checking it found, and the plan for each entity and person before anything changes."""
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    # Queue history expires independently of the request (ADR 0430).
+    task_id = models.UUIDField(null=True, editable=False)
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -479,6 +484,8 @@ class Move(models.Model):
     of projects that refer to each other, together). Its ID is the source's move's."""
 
     id = models.UUIDField(primary_key=True, editable=False)
+    # Queue history expires independently of the request (ADR 0430).
+    task_id = models.UUIDField(null=True, editable=False)
     #: Where it's from, as the manifest says: deployment ID, name, label, URL and key, who
     #: started it, when and why.
     source = models.JSONField(default=dict)

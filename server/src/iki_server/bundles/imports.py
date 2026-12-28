@@ -65,7 +65,7 @@ from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
 from iki_server.runs.models import ActionRun
 from iki_server.storage.codes import RESERVED_VENDOR_MESSAGE
-from iki_server.tasks import task
+from iki_server.tasks import maintenance, ownership, task
 from iki_spec import titles
 from iki_spec.bundles import amendments, entry_history, keys, reading, spool
 from iki_spec.model import LIST_CODE, EntityType, Field, quantity_units
@@ -125,11 +125,48 @@ def uploaded(upload: Upload) -> None:
         made.state = ImportState.PLANNING
         made.save(update_fields=["state"])
     if made.state == ImportState.PLANNING:
-        plan_import.enqueue(str(made.pk))
-    elif made.state == ImportState.APPLYING and made.planned_at is not None:
+        queue_plan(made)
+    elif (
+        made.state == ImportState.APPLYING
+        and made.planned_at is not None
+        and not hasattr(made, "move_project")
+    ):
         from iki_server.bundles.applying import apply_import
 
-        apply_import.enqueue(str(made.pk), made.planned_at.isoformat())
+        made.task_id = uuid.UUID(apply_import.enqueue(str(made.pk), made.planned_at.isoformat()).id)
+        made.save(update_fields=["task_id"])
+
+
+def queue_plan(made: BundleImport) -> None:
+    made.task_id = uuid.UUID(plan_import.enqueue(str(made.pk)).id)
+    made.save(update_fields=["task_id"])
+
+
+def _stopped(made: BundleImport) -> None:
+    # A replan may still carry the previous plan. Only a new review can authorise it.
+    made.state = ImportState.REFUSED
+    made.error = "The check stopped. Discard this import and upload it again."
+    made.save(update_fields=["state", "error"])
+
+
+def recover() -> int:
+    """Scan decisions resume held archives. A move owns its whole apply group."""
+    from iki_server.bundles import applying
+
+    def end(made: BundleImport) -> bool:
+        if archive_hold(made):
+            return False
+        if made.state == ImportState.PLANNING:
+            _stopped(made)
+        else:
+            with audit.confirmed(made.confirmation, made.applied_by_id):
+                applying.interrupted(made)
+        return True
+
+    pending = BundleImport.objects.filter(
+        state__in=[ImportState.PLANNING, ImportState.APPLYING]
+    ).exclude(state=ImportState.APPLYING, move_project__isnull=False)
+    return maintenance.reconcile(pending, end)
 
 
 def archive_hold(made: BundleImport) -> str | None:
@@ -166,7 +203,11 @@ def discard(by: User, made: BundleImport) -> BundleImport:
     """Discard an unapplied plan. Its archive is removed after commit when eligible."""
     with transaction.atomic():
         locked = BundleImport.objects.select_for_update().get(pk=made.pk)
-        if locked.state in (ImportState.APPLYING, ImportState.APPLIED):
+        if locked.state == ImportState.APPLYING:
+            raise Refused(
+                "Iki is applying this import. Wait for it to finish and check the result."
+            )
+        if locked.state == ImportState.APPLIED:
             raise Refused("It was applied: what it imported stays, as the record of it.")
         if locked.state == ImportState.DISCARDED:
             return locked
@@ -223,7 +264,7 @@ def _delete_archive(pk: uuid.UUID) -> bool:
 # --- Planning -------------------------------------------------------------------------------
 
 
-@task(long=True)
+@task(long=True, max_attempts=3)
 def plan_import(import_id: str) -> str:
     """Reads the uploaded bundle and works out what importing it does."""
     made = BundleImport.objects.select_related("project", "requested_by", "upload").get(
@@ -234,20 +275,19 @@ def plan_import(import_id: str) -> str:
     if hold := archive_hold(made):
         return hold
     try:
+        if not ownership.owns(made.task_id):
+            return made.state
         return _plan(made)
     except Exception as error:
-        if standby_drain.refusal(error):
+        if standby_drain.refusal(error) or ownership.retrying():
             raise
-        # Not one it can explain: it says so, rather than seem to go on planning. The
-        # task's record and the logs keep what went wrong.
-        changed = BundleImport.objects.filter(pk=made.pk, state=ImportState.PLANNING).update(
-            state=ImportState.FAILED,
-            error="Something went wrong on Iki's side while checking it. Discard it and upload "
-            "it again; if it happens again, your administrator can find what went wrong in "
-            "Iki's logs.",
-        )
-        if not changed:
-            return BundleImport.objects.get(pk=made.pk).state
+        with transaction.atomic():
+            locked = BundleImport.objects.select_for_update().get(pk=made.pk)
+            if locked.state != ImportState.PLANNING or not ownership.owns(
+                locked.task_id, lock=True
+            ):
+                return locked.state
+            _stopped(locked)
         logger.exception("bundle_plan_crashed", import_id=import_id)
         raise
 
@@ -268,7 +308,7 @@ def _plan(made: BundleImport) -> str:
                     .select_for_update(of=("self", "project"))
                     .get(pk=made.pk)
                 )
-                if made.state != ImportState.PLANNING:
+                if made.state != ImportState.PLANNING or not ownership.owns(made.task_id):
                     return made.state
                 check_archive(made, bundle)
                 made.bundle_id = uuid.UUID(bundle.manifest["id"])
@@ -282,6 +322,9 @@ def _plan(made: BundleImport) -> str:
                 made.manifest = bundle.manifest_bytes
                 made.signature = bundle.signature
                 made.plan = _Planner(made, bundle).plan()
+                if not ownership.owns(made.task_id, lock=True):
+                    transaction.set_rollback(True)
+                    return made.state
                 made.state = ImportState.PLANNED
                 made.planned_at = timezone.now()
                 made.save()
@@ -341,6 +384,9 @@ def from_here(bundle: reading.Bundle) -> bool:
 
 @transaction.atomic
 def _refuse(made: BundleImport, message: str) -> str:
+    locked = BundleImport.objects.select_for_update().get(pk=made.pk)
+    if locked.state != ImportState.PLANNING or not ownership.owns(locked.task_id, lock=True):
+        return locked.state
     changed = BundleImport.objects.filter(pk=made.pk, state=ImportState.PLANNING).update(
         state=ImportState.REFUSED,
         error=message,

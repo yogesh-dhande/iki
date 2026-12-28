@@ -1659,7 +1659,18 @@ def test_an_unexpected_error_imports_nothing_and_says_so(
         raise RuntimeError("boom")
 
     monkeypatch.setattr(applying._Writer, "write", crash)
+    from django.utils import timezone
+
+    from iki_server.tasks.models import TaskRecord
+
     done = applied(api, made)
+    for _ in range(2):
+        assert done["state"] == "applying"
+        TaskRecord.objects.filter(task_path__endswith="apply_import").update(
+            run_after=timezone.now()
+        )
+        run_tasks()
+        done = api.get(f"/imports/{made['id']}").json()
     assert done["state"] == "failed"
     assert done["error"] == applying.UNEXPECTED
     assert not Entity.objects.filter(pk=line["id"]).exists()

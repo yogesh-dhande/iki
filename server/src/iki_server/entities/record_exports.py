@@ -863,6 +863,6 @@ def expire(*, cleanup: Cleanup | None = None) -> int:
         due,
         Q(projects__overlap=holds.on().values("project_id")),
         lambda made: made.projects,
-        storage.record_export_key,
+        lambda made: storage.record_export_key(made.pk),
         EntityExportState.EXPIRED,
     )
