@@ -921,6 +921,85 @@ def test_waiting_for_a_run_named_twice_follows_it_once(fake: FakeIki, client: Cl
     assert len(fake.sent("GET", "/api/v1/runs/RUN-000002")) == 1
 
 
+def test_waiting_for_a_thousand_runs_takes_ten_pages(fake: FakeIki, client: Client) -> None:
+    batch = {"hrid": "BAT-000001"}
+    runs = [run(f"RUN-{i:06}", batch=batch) for i in range(1000)]
+    ended = [{**r, "status": "succeeded"} for r in runs]
+    fake.on(
+        "GET",
+        "/api/v1/runs",
+        *(
+            page(ended[i : i + 100], f"+{i + 100}" if i < 900 else None)
+            for i in range(0, 1000, 100)
+        ),
+    )
+    assert client.runs.wait(runs) == ended
+    assert [dict(req.url.params) for req in fake.requests] == [
+        {"batch": batch["hrid"], "limit": "100", **({"cursor": f"+{i}"} if i else {})}
+        for i in range(0, 1000, 100)
+    ]
+    assert not fake.slept
+
+
+def test_waiting_polls_only_wanted_runs_in_each_batch(fake: FakeIki, client: Client) -> None:
+    one = run(batch={"hrid": "BAT-000001"})
+    two = run("RUN-000002", batch={"hrid": "BAT-000002"})
+    other = run("RUN-000003", "failed")
+    first = {**one, "status": "succeeded"}
+    second = {**two, "status": "cancelled"}
+    single = run("RUN-000004", "succeeded")
+    fake.on(
+        "GET",
+        "/api/v1/runs",
+        page([other], "next"),
+        page([two]),
+        page([first], "unneeded"),
+        page([second]),
+    )
+    fake.on("GET", "/api/v1/runs/RUN-000004", single)
+    requested = [two, one, single["hrid"], two]
+    assert client.runs.wait(requested, check=False) == [second, first, single, second]
+    assert fake.slept == [1]
+    assert [
+        (r.url.params["batch"], r.url.params.get("cursor"))
+        for r in fake.sent("GET", "/api/v1/runs")
+    ] == [
+        ("BAT-000002", None),
+        ("BAT-000002", "next"),
+        ("BAT-000001", None),
+        ("BAT-000002", None),
+    ]
+    with pytest.raises(iki.RunFailed, match="RUN-000002 cancelled"):
+        client.runs.wait(two)
+    assert client.runs.wait({"id": two["id"], "batch": two["batch"]}, check=False) == second
+    with pytest.raises(iki.IkiError, match="Missing from batch BAT-000001"):
+        client.runs.wait(one)
+
+
+@pytest.mark.parametrize("batched", [False, True])
+def test_a_deadline_stops_the_current_poll(
+    fake: FakeIki, client: Client, monkeypatch: pytest.MonkeyPatch, batched: bool
+) -> None:
+    import time
+
+    now = 0
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    batch = {"hrid": "BAT-000001"} if batched else None
+    one = run(batch=batch)
+    two = run("RUN-000002", batch=batch)
+
+    def slow(request: httpx2.Request) -> httpx2.Response:
+        nonlocal now
+        now += 3
+        return httpx2.Response(200, json=page([one], "next") if batched else one)
+
+    fake.on("GET", "/api/v1/runs" if batched else "/api/v1/runs/RUN-000001", slow)
+    with pytest.raises(iki.TimedOut, match="RUN-000002"):
+        client.runs.wait([one, two], timeout=2)
+    assert len(fake.requests) == 1
+    assert not fake.slept
+
+
 def test_waiting_for_a_run_that_fails_raises(fake: FakeIki, client: Client) -> None:
     failed = run(status="failed", error={"message": "ValueError: no weights"})
     fake.on("GET", "/api/v1/runs/RUN-000001", failed)

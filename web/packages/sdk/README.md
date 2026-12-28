@@ -40,3 +40,22 @@ immediately. `ApiError.retryAfter` keeps the requested delay. A 401 can
 renew a service token once, even after all four waits. Resending a
 submission preserves its body and `Idempotency-Key`. To manage the waits
 yourself, pass `retry: false` to `createIkiClient`.
+
+## Waiting for runs
+
+Pass the runs returned by a batch launch, or a subset, to `waitForRuns`.
+Each poll reads up to 100 runs per page per batch. Bare IDs and HRIDs
+take individual reads. Results keep the order and duplicates you passed.
+
+```ts
+import { waitForRuns, type IkiClient, type Schemas } from "@ikisci/sdk";
+
+async function results(iki: IkiClient, runs: Schemas["RunOut"][]) {
+  return waitForRuns(iki, runs, { signal: AbortSignal.timeout(60_000) });
+}
+```
+
+An unsuccessful run throws `RunFailed` with the result in `error.run`.
+Pass `check: false` to inspect every outcome. Aborting stops the wait
+and leaves the runs going. The delay between polls grows from one second
+to two by default. Set `poll` to choose the maximum delay in seconds.

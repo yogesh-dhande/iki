@@ -260,6 +260,24 @@ class HookRun(HookRecordRef):
     action: str
 
 
+class HookRunEnded(HookData):
+    run: HookRun
+    project: HookId
+    status: Literal["succeeded", "failed", "cancelled", "timed_out", "rejected", "declined"]
+    error_code: str | None
+
+
+class HookWorkflowRun(HookRecordRef):
+    workflow: str
+
+
+class HookWorkflowEnded(HookData):
+    workflow_run: HookWorkflowRun
+    project: HookId
+    status: Literal["succeeded", "failed", "cancelled"]
+    error_code: str | None
+
+
 class HookImport(HookProjectEvent):
     run: HookRun
     created: int

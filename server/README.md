@@ -255,6 +255,12 @@ pages requested. `get_batch(ref)` returns status counts and a page of
 `runs`. Pass `runs_cursor` to continue, keeping the same `status` filter.
 Each tool takes `limit` (1–100 per page, default 50).
 
+To wait for a batch, call `list_runs(batch="BAT-000123", limit=100)`.
+Pass each `next_cursor` as `cursor` with the same batch until you have
+seen the runs you need. This pages `GET /api/v1/runs?batch=BAT-000123` in
+launch order. Start the next poll at the first page and check just the
+runs still pending.
+
 #### Export tools
 
 An agent with the `read` scope can export records using a built-in format
@@ -886,6 +892,46 @@ Admins add organization-wide ones at Admin → Webhooks. The API is under
   (`networkPolicy.egress.webhooks`).
 - Org Admins see every project's webhooks (the host, not the address), can
   turn any of them off, and choose whether project Admins may add them.
+
+### Run and workflow events
+
+Subscribe on the project. Each action run sends `run.ended` when it
+finishes, including each step run in a workflow. The workflow itself
+sends `workflow.ended`. A worker retry keeps the run open.
+
+| Event            | Reference in `data`                          | `data.status`                                                           | Read with the receiver's token    |
+| ---------------- | -------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------- |
+| `run.ended`      | `run` with `id`, `hrid`, `action`            | `succeeded`, `failed`, `cancelled`, `timed_out`, `rejected`, `declined` | `GET /api/v1/runs/{ref}`          |
+| `workflow.ended` | `workflow_run` with `id`, `hrid`, `workflow` | `succeeded`, `failed`, `cancelled`                                      | `GET /api/v1/workflow-runs/{ref}` |
+
+Both include `data.project.id`, `data.actor`, `data.agent` and
+`data.error_code` (null when there is no code). Use the ID or HRID as
+`ref` to read inputs, results and error messages. For example, a run
+that ends successfully can send the following message.
+
+```json
+{
+  "type": "run.ended",
+  "timestamp": "2026-12-27T17:04:00+00:00",
+  "payload_version": 1,
+  "data": {
+    "project": { "id": "01900000-0000-7000-8000-000000000001" },
+    "run": {
+      "id": "01900000-0000-7000-8000-000000000002",
+      "hrid": "RUN-000045",
+      "action": "iki/protein.compute_properties"
+    },
+    "status": "succeeded",
+    "error_code": null,
+    "actor": null,
+    "agent": null
+  }
+}
+```
+
+For a private export, poll `GET /api/v1/entity-exports/{id}` or
+`GET /api/v1/inspection-exports/{id}` as the requester until its
+`state` is `ready`, `failed` or `expired`.
 
 ## Live updates
 

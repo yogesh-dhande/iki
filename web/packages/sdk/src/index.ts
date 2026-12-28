@@ -20,7 +20,7 @@ import createClient, {
   type PathSerializer,
 } from "openapi-fetch";
 
-import { retryAfter, send } from "./request.js";
+import { retryAfter, send, wait } from "./request.js";
 import { posts } from "./posts.js";
 import type { components, paths } from "./schema.js";
 import { serviceAccount } from "./service.js";
@@ -359,4 +359,98 @@ export async function* pages<Page extends { next_cursor: string | null }>(
     cursor = page.next_cursor;
     yield page;
   } while (cursor);
+}
+
+type Run = Schemas["RunOut"];
+type RunReference = string | Pick<Run, "hrid" | "batch">;
+
+const terminal: Record<Schemas["HookRunEnded"]["status"], true> = {
+  succeeded: true,
+  failed: true,
+  cancelled: true,
+  timed_out: true,
+  rejected: true,
+  declined: true,
+};
+
+/** A run ended without succeeding. Its details are available as `run`. */
+export class RunFailed extends Error {
+  constructor(readonly run: Run) {
+    super(`${run.hrid} ${run.status}: ${run.error?.message ?? run.status}`);
+    this.name = "RunFailed";
+  }
+}
+
+/** Wait for the requested runs in input order, including duplicates. Pass the runs
+ * from a batch launch to read each batch a page at a time. Bare IDs and HRIDs are
+ * read individually. Set check to false to inspect unsuccessful runs, poll to the
+ * maximum delay in seconds, and signal to AbortSignal.timeout(ms) for a deadline. */
+export async function waitForRuns(
+  client: IkiClient,
+  runs: readonly RunReference[],
+  {
+    check = true,
+    poll = 2,
+    signal = new AbortController().signal,
+  }: { check?: boolean; poll?: number; signal?: AbortSignal } = {},
+): Promise<Run[]> {
+  const refs = runs.map((run) => (typeof run === "string" ? run : run.hrid));
+  const pending = new Map<string, string | undefined>(refs.map((ref) => [ref, undefined]));
+  for (const run of runs) {
+    if (typeof run !== "string" && run.batch) pending.set(run.hrid, run.batch.hrid);
+  }
+  const done = new Map<string, Run>();
+  function observe(ref: string, run: Run) {
+    if (Object.hasOwn(terminal, run.status)) {
+      done.set(ref, run);
+      pending.delete(ref);
+    }
+  }
+
+  let delay = Math.min(1, poll);
+  while (pending.size) {
+    const groups = new Map<string | undefined, Set<string>>();
+    for (const [ref, batch] of pending) {
+      const wanted = groups.get(batch) ?? new Set<string>();
+      wanted.add(ref);
+      groups.set(batch, wanted);
+    }
+    for (const [batch, wanted] of groups) {
+      if (batch === undefined) {
+        for (const ref of wanted) {
+          signal.throwIfAborted();
+          const result = await client.GET("/api/v1/runs/{ref}", {
+            params: { path: { ref } },
+            signal,
+          });
+          observe(ref, unwrap(result));
+        }
+        continue;
+      }
+      const results = pages((cursor) => {
+        signal.throwIfAborted();
+        return client.GET("/api/v1/runs", {
+          params: { query: { batch, limit: 100, cursor } },
+          signal,
+        });
+      });
+      for await (const page of results) {
+        for (const run of page.items) {
+          if (wanted.delete(run.hrid)) observe(run.hrid, run);
+        }
+        if (!wanted.size) break;
+      }
+      if (wanted.size) throw new Error(`Missing from batch ${batch}: ${[...wanted].join(", ")}.`);
+    }
+    if (pending.size) {
+      await wait(delay, signal);
+      delay = Math.min(delay * 1.5, poll);
+    }
+  }
+  return refs.map((ref) => {
+    const run = done.get(ref);
+    if (!run) throw new Error(`Missing run ${ref}.`);
+    if (check && run.status !== "succeeded") throw new RunFailed(run);
+    return run;
+  });
 }

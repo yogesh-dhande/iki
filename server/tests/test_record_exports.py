@@ -568,10 +568,13 @@ def test_only_records_the_requester_can_read_are_exported(world: World) -> None:
 def test_an_export_is_its_requesters_and_downloads_while_they_can_read_it(world: World) -> None:
     alpha = protein(world, HBA)
     made = ask(api_as(world), {"format": "protein-fasta", "entities": [alpha.hrid]}).json()
-    other = api_as(world, "editor")
-    assert other.get(f"/entity-exports/{made['id']}").status_code == 404
-    assert other.get(f"/entity-exports/{made['id']}/content").status_code == 404
-    assert other.get("/entity-exports").json()["items"] == []
+    path = f"/entity-exports/{made['id']}"
+    assert api_as(world).get(path).json()["state"] == "ready"
+    for who in ("editor", "admin"):
+        other = api_as(world, who)
+        for suffix in ("", "/content", "/content-url"):
+            assert other.get(path + suffix).status_code == 404
+        assert other.get("/entity-exports").json()["items"] == []
     ProjectMembership.objects.filter(project=world.project, user=world.users["viewer"]).delete()
     # Out of the project, its export of the project's records is gone from them too.
     assert api_as(world).get(f"/entity-exports/{made['id']}/content").status_code == 404
