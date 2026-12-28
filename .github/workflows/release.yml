@@ -1308,6 +1308,7 @@ jobs:
           python3 scripts/ci/package_installer.py \
             --chart "inputs/chart/iki-$VERSION.tgz" \
             --manifest inputs/manifest/iki-release-manifest.json \
+            --manifest-proof inputs/manifest/iki-release-manifest.json.sigstore.json \
             --tag "$TAG" --commit "$(git rev-parse HEAD)" --repo "$REPO" --output dist
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
@@ -1358,6 +1359,16 @@ jobs:
           (cd dist && sha256sum --strict --check "iki-installer-$VERSION.tar.gz.sha256")
           cosign verify-blob "dist/iki-installer-$VERSION.tar.gz" \
             --bundle "dist/iki-installer-$VERSION.tar.gz.sigstore.json" \
+            --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          # The manifest and bundle the installation keeps, as the archive carries them.
+          packaged="$RUNNER_TEMP/packaged"
+          mkdir "$packaged"
+          tar -xzf "dist/iki-installer-$VERSION.tar.gz" -C "$packaged" --strip-components=1 \
+            "iki-installer-$VERSION/iki-release-manifest.json" \
+            "iki-installer-$VERSION/iki-release-manifest.json.sigstore.json"
+          cosign verify-blob "$packaged/iki-release-manifest.json" \
+            --bundle "$packaged/iki-release-manifest.json.sigstore.json" \
             --certificate-identity "$IDENTITY" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

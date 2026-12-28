@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import importlib.util
 import io
 import json
 import re
+import sys
 import tarfile
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
@@ -149,10 +151,24 @@ def validate_laptops(laptops: dict[str, Any], now: datetime) -> None:
         raise ValueError("Name WSL's minimum and qualified versions.")
 
 
+def proof_signs(source: Path, manifest: bytes, proof: bytes) -> bool:
+    """The installer's own check (deploy/installer/preflight.py) that the bundle signs the
+    manifest, so packaging and installing accept the same pair."""
+    spec = importlib.util.spec_from_file_location(
+        "iki_installer_preflight", source / "preflight.py"
+    )
+    assert spec is not None and spec.loader is not None  # noqa: S101 - a file of this checkout
+    preflight = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = preflight  # Its dataclasses resolve their annotations there.
+    spec.loader.exec_module(preflight)
+    return bool(preflight.proof_signs(manifest, proof))
+
+
 def package_installer(
     source: Path,
     chart: Path,
     manifest: Path,
+    proof: Path,
     output: Path,
     *,
     tag: str,
@@ -215,6 +231,12 @@ def package_installer(
         isinstance(line, str) and re.fullmatch(r"[0-9]+\.[0-9]+", line) for line in lines
     ):
         raise ValueError("The release manifest must list the LTS lines.")
+    # The bundle the release signed the manifest with travels and stays with it.
+    proof_payload = proof.read_bytes()
+    if proof.name != f"{manifest.name}.sigstore.json" or not proof_signs(
+        source, manifest_payload, proof_payload
+    ):
+        raise ValueError("The manifest's Sigstore bundle must sign this manifest.")
     if chart.name != f"iki-{version}.tgz":
         raise ValueError("The chart must match the selected Iki version.")
     chart_payload = chart.read_bytes()
@@ -236,6 +258,7 @@ def package_installer(
         chart.name: chart_payload,
         "dependencies.json": lock,
         "iki-release-manifest.json": manifest_payload,
+        "iki-release-manifest.json.sigstore.json": proof_payload,
         "install.py": (source / "install.py").read_bytes(),
         "preflight.py": (source / "preflight.py").read_bytes(),
         "systemd.py": (source / "systemd.py").read_bytes(),
@@ -270,6 +293,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chart", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument(
+        "--manifest-proof", type=Path, help="The manifest's .sigstore.json (default: beside it)."
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--commit", required=True)
@@ -280,6 +306,7 @@ def main() -> None:
             Path(__file__).resolve().parents[2] / "deploy" / "installer",
             args.chart,
             args.manifest,
+            args.manifest_proof or args.manifest.with_name(f"{args.manifest.name}.sigstore.json"),
             args.output,
             tag=args.tag,
             commit=args.commit,

@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import ipaddress
 import json
 import os
@@ -851,6 +853,44 @@ def read_package(package: Path) -> tuple[Release, dict[str, Any]]:
     release = cast("Release", json.loads((package / "release.json").read_text()))
     dependencies = json.loads((package / "dependencies.json").read_text())
     return release, dependencies
+
+
+#: The signed release manifest and the Sigstore bundle the release signed it with: the
+#: package carries both, and the installation keeps both for every release it runs.
+RELEASE_MANIFEST = "iki-release-manifest.json"
+RELEASE_PROOF = f"{RELEASE_MANIFEST}.sigstore.json"
+
+
+def proof_signs(manifest: bytes, proof: bytes) -> bool:
+    """Whether ``proof`` is a Sigstore bundle with a certificate and a transparency log
+    entry whose signature is over exactly these manifest bytes. Checking the signature
+    itself needs Sigstore's trusted root and a verifier such as cosign (docs/installer.md):
+    the installer, with Python's standard library alone, checks what the bundle names."""
+    try:
+        bundle = json.loads(proof)
+        digest = bundle["messageSignature"]["messageDigest"]
+        material = bundle["verificationMaterial"]
+        return (
+            str(bundle["mediaType"]).startswith("application/vnd.dev.sigstore.bundle")
+            and bool(material["certificate"]["rawBytes"])
+            and bool(material["tlogEntries"])
+            and bool(bundle["messageSignature"]["signature"])
+            and digest["algorithm"] == "SHA2_256"
+            and base64.b64decode(digest["digest"], validate=True)
+            == hashlib.sha256(manifest).digest()
+        )
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def read_release_proof(package: Path) -> tuple[bytes, bytes] | None:
+    """The package's release manifest and its bundle, or None unless the bundle signs it."""
+    try:
+        manifest = (package / RELEASE_MANIFEST).read_bytes()
+        proof = (package / RELEASE_PROOF).read_bytes()
+    except OSError:
+        return None
+    return (manifest, proof) if proof_signs(manifest, proof) else None
 
 
 def build_plan(

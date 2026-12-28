@@ -428,6 +428,23 @@ def test_manifest_signing_is_shared_by_releases_and_installer_dry_runs() -> None
     assert "dist/*" in release["steps"][1]["run"]
 
 
+def test_the_installer_carries_the_manifests_bundle_and_the_release_checks_the_pair() -> None:
+    """The installation keeps the pair the archive carries, so the release checks that pair
+    against its own workflow identity before it publishes the archive."""
+    steps = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]["installer"]["steps"]
+    package = next(s for s in steps if "package_installer.py" in s.get("run", ""))
+    assert (
+        "--manifest-proof inputs/manifest/iki-release-manifest.json.sigstore.json" in package["run"]
+    )
+    verify = next(s for s in steps if s.get("name") == "Verify installer provenance")
+    run = verify["run"]
+    extracted = run.index('"iki-installer-$VERSION/iki-release-manifest.json.sigstore.json"')
+    checked = run.index('cosign verify-blob "$packaged/iki-release-manifest.json"')
+    assert steps.index(package) < steps.index(verify) and extracted < checked
+    assert '--certificate-identity "$IDENTITY"' in run[checked:]
+    assert verify["env"]["IDENTITY"] == "${{ github.server_url }}/${{ github.workflow_ref }}"
+
+
 def test_server_handoff_follows_native_graph_checks_and_index_verification() -> None:
     jobs = yaml.safe_load((WORKFLOWS / "publish.yml").read_text())["jobs"]
     build = jobs["build"]
