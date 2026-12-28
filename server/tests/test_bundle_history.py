@@ -191,7 +191,7 @@ def test_a_records_source_history_arrives_as_provenance_with_its_people(
     assert opened["actor_label"] == "maria.chen@lab-a.example"
     assert opened["actor"]["id"] == str(maria.pk)
     assert (opened["target"]["type"], opened["target"]["id"]) == ("entity", str(prep.pk))
-    assert opened["data"]["anchor"] == "record"
+    assert opened["data"]["anchor"] == "entity"
     # The author is someone here: matched by her verified email.
     assert by_action["comment.replied"]["actor"]["id"] == str(world.users["editor"].pk)
     # A reader who isn't the import's admin isn't given the import to open.

@@ -784,7 +784,7 @@ def test_a_registrar_registers_an_entry_again_as_another_type_of_its_identity(
     kinds = [r["kind"] for r in editor.get(f"{ref}/revisions").json()["items"]]
     assert kinds == ["archived", "created"]
     event = AuditEvent.objects.get(action="entity.moved", target_id=multimer["id"])
-    assert event.data["record"] == {"id": body["id"], "type": BISPECIFIC}
+    assert event.data["entity"] == {"id": body["id"], "type": BISPECIFIC}
     assert event.data["to"] == {"id": new["id"], "hrid": new["hrid"]}
 
     # The rival moves its own, once it isn't locked.

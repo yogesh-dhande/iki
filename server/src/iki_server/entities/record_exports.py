@@ -170,7 +170,7 @@ def start(
                 "fields": fields,
                 "projects": [str(p.pk) for p in projects],
                 "count": len(records),
-                "records": [{"id": i, "hrid": h, "revision": r} for i, h, r in records],
+                "entities": [{"id": i, "hrid": h, "revision": r} for i, h, r in records],
             },
         )
     if not made.background:
@@ -798,7 +798,7 @@ def download_url(by: User, made: EntityExport) -> str:
             "size": made.size,
             "projects": [str(p) for p in made.projects],
             "count": len(made.entities),
-            "records": [{"id": i, "hrid": h, "revision": r} for i, h, r in made.entities],
+            "entities": [{"id": i, "hrid": h, "revision": r} for i, h, r in made.entities],
             # What the file couldn't hold of each record, as it says it where it can.
             "left_out": made.notes,
             "fields": made.fields,

@@ -327,7 +327,9 @@ COLUMNS: dict[str, Columns] = {
     ),
     "iki_entities.NotebookCapture": Columns(_D + "notebookCapture"),
     "iki_entities.NotebookCaptureRow": Columns(
-        _D + "notebookCapture/properties/rows/items", left={"capture": _IN}
+        _D + "notebookCapture/properties/rows/items",
+        named={"entity": "record"},
+        left={"capture": _IN},
     ),
     "iki_entities.NotebookEdit": Columns(_D + "notebookEdit"),
     "iki_entities.NotebookRunSnapshot": Columns(_D + "runSnapshot"),

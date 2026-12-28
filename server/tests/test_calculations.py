@@ -193,7 +193,7 @@ def test_calculated_protein_properties_are_read_from_each_saved_revision(
             response = viewer.get(path)
             assert response.status_code == 200, response.content
             body = response.json()
-            record = body.get("record", body)
+            record = body.get("entity", body)
             assert record["values"]["molecular_weight"] == expected
             assert record["values"].get("host") == host
             assert not record.get("needs_recalculation")

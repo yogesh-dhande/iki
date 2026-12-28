@@ -226,7 +226,7 @@ def fill(
     title = "'Formulation screen ' || n"
     entry_own = {"id": ENTRY, "entity_id": ENTRY, "hrid": "'NBX-' || lpad(n::text, 7, '0')"}
     capture = "md5(t.capture_id::text || '/' || n)::uuid"
-    record = (
+    entity = (
         "CASE t.result_id "
         + " ".join(
             f"WHEN '{result}'::uuid THEN {result_expr(r)}" for r, result in enumerate(results)
@@ -345,7 +345,7 @@ def fill(
                     "iki_notebook_capture_row",
                     "capture_id",
                     each,
-                    {"capture_id": capture, "record_id": record},
+                    {"capture_id": capture, "entity_id": entity},
                     lo,
                     hi,
                 )

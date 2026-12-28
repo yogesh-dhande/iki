@@ -2549,7 +2549,7 @@ def test_a_reader_exports_the_proteins_picked_as_one_fasta_file(
     dialog.get_by_role("status").get_by_text("2 records", exact=False).wait_for()
     assert_clean(page)
     taken = AuditEvent.objects.get(action="entities.exported")
-    assert [r["hrid"] for r in taken.data["records"]] == newest_first
+    assert [r["hrid"] for r in taken.data["entities"]] == newest_first
     assert taken.data["writer"]["builtin"] == "protein-fasta"
     dialog.get_by_role("button", name="Done").click()
     page.get_by_role("button", name="Export selected").wait_for()

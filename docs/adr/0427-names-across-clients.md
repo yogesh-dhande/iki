@@ -30,8 +30,8 @@ the published names against the glossary across the clients.
 ### What is stored
 
 Use the same names in ordinary storage. This includes the entity export
-selection, inspection plans, batches and results, notification and registry
-relations, folder actions, graph edges, comment anchors, pending import
+selection, inspection plans, batches and results, event data,
+notification and registry relations, folder actions, graph edges, comment anchors, pending import
 references, notebook capture rows and the result search index. The initial
 migrations create these names directly.
 

@@ -899,7 +899,7 @@ def _move_across(
         data={
             "from": {"id": str(old.pk), "hrid": old.hrid},
             "to": {"id": str(new.pk), "hrid": new.hrid},
-            "record": {"id": str(saved.entity.pk), "type": new.type},
+            "entity": {"id": str(saved.entity.pk), "type": new.type},
             "repointed": [e.hrid for e in repointed],
             "reason": reason,
         },

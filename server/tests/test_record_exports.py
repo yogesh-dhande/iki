@@ -206,7 +206,7 @@ def test_a_selection_of_proteins_is_one_fasta_file_each_pinned_and_audited(
     asked = AuditEvent.objects.get(action="entities.export_requested")
     assert asked.actor == world.users["viewer"]
     assert asked.project == world.project
-    assert asked.data["records"] == [
+    assert asked.data["entities"] == [
         {"id": str(beta.pk), "hrid": beta.hrid, "revision": 1},
         {"id": str(alpha.pk), "hrid": alpha.hrid, "revision": 1},
     ]
@@ -214,7 +214,7 @@ def test_a_selection_of_proteins_is_one_fasta_file_each_pinned_and_audited(
     assert taken.target_id == made["id"]
     assert taken.data["sha256"] == made["sha256"]
     assert taken.data["size"] == len(content)
-    assert taken.data["records"] == asked.data["records"]
+    assert taken.data["entities"] == asked.data["entities"]
     assert taken.data["writer"] == made["writer"]
     assert taken.data["left_out"] == {}
 
@@ -283,7 +283,7 @@ def test_a_tables_whole_search_is_one_genbank_file_in_its_order(
     ]
     asked = AuditEvent.objects.get(action="entities.export_requested")
     assert asked.data["search"]["q"] == "pDemo"
-    assert [r["hrid"] for r in asked.data["records"]] == [second.hrid, first.hrid]
+    assert [r["hrid"] for r in asked.data["entities"]] == [second.hrid, first.hrid]
 
 
 def test_a_search_sorted_by_several_fields_is_exported_in_the_tables_order(
@@ -312,7 +312,7 @@ def test_a_search_sorted_by_several_fields_is_exported_in_the_tables_order(
     # linear ones tie on it and go by name, descending: not by when they were made.
     assert [r.name for r in records] == ["pTie-C", "pTie-B", "pTie-A"]
     asked = AuditEvent.objects.get(action="entities.export_requested")
-    assert [r["hrid"] for r in asked.data["records"]] == shown
+    assert [r["hrid"] for r in asked.data["entities"]] == shown
     assert asked.data["search"]["then"] == [{"field": "name", "descending": True}]
     made = EntityExport.objects.get(pk=response.json()["id"])
     assert made.search is not None and made.search["then"] == asked.data["search"]["then"]
