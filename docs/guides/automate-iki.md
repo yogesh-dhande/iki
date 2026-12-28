@@ -111,7 +111,7 @@ second one.
 Running `register.py` again with the same arguments prints the same HRID.
 
 - **409 `in_progress`:** the first request with this key is still running.
-  The program waits 1, 2 and then 4 seconds, and sends it again.
+  The SDK waits and sends it again, as below.
 - **422 `idempotency_key_reused`:** the key was used with a different body.
   The program stops. Use a new key for a new submission.
 
@@ -122,12 +122,17 @@ second protein above has its own key and its own sequence.
 ### What the SDK retries for you
 
 On HTTP 429, the SDK waits for the number of seconds in `Retry-After` and
-sends the request again with the same body and `Idempotency-Key`. For GET
-and HEAD it does the same on HTTP 503 or a failed connection. It waits at
-most four times, and never longer than a minute at a time. After that, or
-when `Retry-After` asks for more than a minute, it raises the error.
-`register.py` catches `iki.RateLimited` and tells you when to try again
-with the same key.
+sends the request again with the same body and `Idempotency-Key`. For GET,
+HEAD and a submission with its key, it does the same on HTTP 502, 503 or
+504 or a failed connection. A submission with its key also waits on
+`in_progress`. Without `Retry-After`, it waits 1, 2, 4 and then 8 seconds.
+It waits at most four times, and never longer than a minute at a time.
+After that, or when `Retry-After` asks for more than a minute, it raises
+the error. The error's `idempotency_key` is the key it was sent with.
+`register.py` tells you when to try again with the same key.
+
+A change without a key, such as setting the name below, is sent once. Any
+other refusal, including every other 409, is raised the first time.
 
 ### Change a record you read
 
