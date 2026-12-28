@@ -33,7 +33,7 @@ from iki_server.org import holds
 from iki_server.org.models import Project
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
-from iki_server.tasks import task
+from iki_server.tasks import maintenance, ownership, task
 
 logger = structlog.get_logger("iki.bundles")
 
@@ -107,7 +107,8 @@ def start(
             data={"export": str(made.pk), "selection": selection, "reason": reason},
         )
         # The task is a row in the same transaction: it runs only if this commits.
-        write_export.enqueue(str(made.pk))
+        made.task_id = uuid.UUID(write_export.enqueue(str(made.pk)).id)
+        made.save(update_fields=["task_id"])
     return made
 
 
@@ -155,15 +156,39 @@ def _listed(picked: list[Entity]) -> str:
     return f"{shown}{more}"
 
 
-@task(long=True)
+_PENDING = (ExportState.QUEUED, ExportState.WRITING)
+
+
+def recover() -> int:
+    def end(made: BundleExport) -> bool:
+        _end(made, "The export stopped before it finished. Request another export.")
+        return True
+
+    return maintenance.reconcile(
+        BundleExport.objects.filter(inspection__isnull=True, state__in=_PENDING), end
+    )
+
+
+@task(long=True, max_attempts=3)
 def write_export(export_id: str) -> str:
-    """Writes the export's bundle and keeps it in the file store."""
-    made = BundleExport.objects.select_related("project", "requested_by", "agent").get(pk=export_id)
-    # One queued task owns this export. A resumed writer uses the same archive key.
-    if made.state not in {ExportState.QUEUED, ExportState.WRITING}:
-        return made.state
-    made.state = ExportState.WRITING
-    made.save(update_fields=["state"])
+    """Publish only the archive written by the attempt that still owns the request."""
+    with transaction.atomic():
+        made = (
+            BundleExport.objects.select_for_update(of=("self",))
+            .select_related("project", "requested_by", "agent")
+            .get(pk=export_id)
+        )
+        if made.state not in _PENDING or not ownership.owns(made.task_id):
+            return made.state
+        # Even a late upload from a disconnected worker has a different object key.
+        if made.archive_id is not None:
+            with storage.cleanup_window():
+                storage.delete_for_good(storage.bundle_key(made.archive_id))
+            made.archive_id = uuid.uuid4()
+        else:
+            made.archive_id = made.pk
+        made.state = ExportState.WRITING
+        made.save(update_fields=["state", "archive_id"])
     # The whole project's records are found as it's written, at the moment it reads.
     picked = None if made.whole_project else list(Entity.objects.filter(pk__in=made.picked))
     try:
@@ -178,11 +203,11 @@ def write_export(export_id: str) -> str:
                 selection=made.selection,
                 record_audit=False,
             )
-            storage.upload_file(out, storage.bundle_key(made.pk), MEDIA_TYPE)
+            storage.upload_file(out, storage.bundle_key(made.archive_id), MEDIA_TYPE)
     except export.ExportError as error:
         return _failed(made, str(error))
     except Exception as error:
-        if standby_drain.refusal(error):
+        if standby_drain.refusal(error) or ownership.retrying():
             raise
         logger.exception("bundle_export_failed", export=str(made.pk))
         _failed(made, "Something went wrong writing it. Try again, or tell your administrator.")
@@ -197,6 +222,15 @@ def write_export(export_id: str) -> str:
     made.finished_at = now
     made.expires_at = now + KEPT
     with transaction.atomic():
+        current = BundleExport.objects.select_for_update().get(pk=made.pk)
+        if (
+            current.state != ExportState.WRITING
+            or current.archive_id != made.archive_id
+            or not ownership.owns(current.task_id, lock=True)
+        ):
+            if current.archive_id != made.archive_id:
+                storage.delete_for_good(storage.bundle_key(made.archive_id))
+            return current.state
         made.save(
             update_fields=[
                 "state",
@@ -224,6 +258,18 @@ def write_export(export_id: str) -> str:
 
 @transaction.atomic
 def _failed(made: BundleExport, message: str) -> str:
+    if made.inspection is None and made.state in _PENDING:
+        current = BundleExport.objects.select_for_update().get(pk=made.pk)
+        if (
+            current.state not in _PENDING
+            or current.archive_id != made.archive_id
+            or not ownership.owns(current.task_id, lock=True)
+        ):
+            return current.state
+    return _end(made, message)
+
+
+def _end(made: BundleExport, message: str) -> str:
     made.state = ExportState.FAILED
     made.error = message
     made.finished_at = timezone.now()
@@ -269,21 +315,21 @@ def download_url(by: User, made: BundleExport) -> str:
         data={"export": str(made.pk), "sha256": made.sha256},
     )
     return storage.download_url(
-        storage.uri(storage.bundle_key(made.pk)), "", file_name(made), MEDIA_TYPE
+        storage.uri(storage.bundle_key(made.archive_id or made.pk)), "", file_name(made), MEDIA_TYPE
     )
 
 
 def expire(*, cleanup: Cleanup | None = None) -> int:
     """Delete expired exports outside legal holds."""
     due = BundleExport.objects.filter(state=ExportState.READY, expires_at__lte=timezone.now()).only(
-        "project"
+        "project", "archive_id"
     )
     count = expire_exports(
         cleanup or Cleanup(),
         due,
         Q(project__in=holds.held_projects()),
         lambda made: [made.project_id],
-        storage.bundle_key,
+        lambda made: storage.bundle_key(made.archive_id or made.pk),
         ExportState.EXPIRED,
     )
     _clean_inspections()
