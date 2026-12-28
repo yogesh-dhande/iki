@@ -305,6 +305,12 @@ may use the new version, and record that decision with the build's reason.
 Before scheduling an upgrade, [preflight the exact hop](upgrade-preflight.md) and
 save its approved JSON for the migration Job.
 
+A backup taken under one release restores onto the next: restore it as the
+deployment's database, as in [Restoring in the same region](#restoring-in-the-same-region),
+then upgrade it from a verified recovery point of that backup, as below. A
+later release is reached one hop at a time
+([ADR 0344](adr/0344-deployment-migrations-start-from-a-verified-recovery-point.md)).
+
 Every Helm upgrade or rollback that runs migrations against an initialized
 database requires verified recovery evidence. The migration Job records
 the attempt before changing the database. It consumes one point per
@@ -645,8 +651,11 @@ Record who did it, when and why. The CloudTrail event is the evidence.
 Every change runs a restore in CI
 ([`deploy/dev/restore-test.sh`](../deploy/dev/restore-test.sh)): it backs
 up the dev cluster's database, restores it into a new one, and fails unless
-`check_restore` passes and nothing was lost. Production's procedure is
-proven by drills:
+`check_restore` passes and nothing was lost. The nightly release exercise
+([`deploy/dev/release-exercise.sh`](../deploy/dev/release-exercise.sh))
+restores a backup taken under one build onto the next, through that build's
+migration Job, and reads its records, files and history back. Production's
+procedure is proven by drills:
 
 - **Quarterly**: restore the database in the same region to a new instance,
   point a staging install of Iki at it, run `check_restore`, and time it.

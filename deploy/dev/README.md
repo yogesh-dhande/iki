@@ -125,10 +125,13 @@ deliberate defect: its molar concentrations are a thousand times too low. The ro
 reads the point from the archived audit stream (`rollback_point`), fences the deployment,
 restores the backup into a new database, puts the manifest's file versions back
 (`restore_file_versions`), and checks the restore with 1.0.0's image (`verify_rollback`,
-`check_restore --external --hashes --volumes`) before serving it. It passes only if 1.0.0 is
-active, the stocks, certificates and audit history are as they were at the point, and the
-archived stream still holds the failed upgrade's events. Neither version of the fixture
-is a shipped plugin.
+`check_restore --external --hashes --volumes`) before serving it. Meanwhile the same backup
+restores onto 1.1.0: as the deployment's database, upgraded by 1.1.0's migration Job from the
+verified point, then read back with 1.1.0's image, its stocks, certificates' bytes, volume
+versions and audit history as 1.0.0 recorded them. It passes only if 1.0.0 is active, the
+stocks, certificates and audit history are as they were at the point, and the archived
+stream still holds the failed upgrade's events. Neither version of the fixture is a shipped
+plugin.
 
 It takes about five minutes, more than `make dev-ci` can spare, so the nightly runs
 `make dev-recovery-ci` on a cluster of its own. Run it before merging a change to

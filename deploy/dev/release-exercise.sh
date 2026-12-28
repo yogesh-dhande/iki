@@ -14,6 +14,9 @@
 #    manifest's file versions put back (restore_file_versions), the restored database
 #    checked with the source image (verify_rollback, check_restore --external --hashes),
 #    then served with the source image, its outside effects reconciled.
+#    Before it serves the restored database, the same backup restores onto 1.1.0: as the
+#    deployment's database, upgraded by 1.1.0's migration Job from the verified point, its
+#    records, files' bytes, volume versions and audit history read back with 1.1.0's image.
 # 6. 1.0.0 is active, the records and audit history are as they were at the point, the
 #    archived stream still holds the failed upgrade's events, and the files match.
 #
@@ -34,6 +37,8 @@ OPS2="iki-release-v2-$suffix"
 POINT_DB="iki_release_point_$suffix"
 ROLLBACK_DB="iki_release_rollback_$suffix"
 FAILED_DB="iki_release_failed_$suffix"
+HOP_DB="iki_release_hop_$suffix"
+ASIDE_DB="iki_release_aside_$suffix"
 OPERATOR=deploy/dev
 kc() { kubectl --context "$CONTEXT" -n "$NS" "$@"; }
 pass() { printf '\033[1;32m  ok\033[0m %s\n' "$*"; }
@@ -51,7 +56,7 @@ cleanup() {
   fi
   kc delete secret,networkpolicy -l "iki.dev/restore-drill=$suffix" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   kc delete pod "$OPS" "$OPS2" --ignore-not-found --wait=false >/dev/null 2>&1 || true
-  for db in "$POINT_DB" "$ROLLBACK_DB" "$FAILED_DB"; do
+  for db in "$POINT_DB" "$ROLLBACK_DB" "$FAILED_DB" "$HOP_DB" "$ASIDE_DB"; do
     psql_ -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" >/dev/null 2>&1 || true
   done
   rm -r -f -- "$work"
@@ -267,7 +272,6 @@ for hrid in seeded:
 print(f"  {len(seeded)} stocks' molar concentrations are a thousand times too low")
 PY
 pass "under 1.1.0 a scientist entered $later, and a check found 1.1.0's defect"
-kc delete pod "$OPS2" --wait=false >/dev/null
 
 # The audit stream, as the deployment's log archive keeps it: the migration Job's, the
 # server's and the scientist's commands' lines. Nothing in it is read back from the database.
@@ -288,6 +292,25 @@ cmp -s <(jq -S 'del(.attempted_at)' "$work/point.json") <(jq -S 'del(.attempted_
 [[ "$(jq -r .recovery.backup "$work/point.json")" == "$backup" ]] || fail "the record names another backup"
 restorable_at=$(jq -r .recovery.restorable_at "$work/point.json")
 pass "the archived audit stream names the point to recover: $backup at $restorable_at"
+
+# The deployment's database becomes RESTORED, and the one it had is kept aside as ASIDE: the
+# dev stand-in for pointing the deployment at a restored instance. Both renames are one
+# transaction, so the deployment never finds no database; a backend that was told to stop
+# can still be listed for a moment, so it tries again.
+#   serve_database ASIDE RESTORED
+serve_database() {
+  local try
+  for try in $(seq 1 15); do
+    psql_ -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+      WHERE datname IN ('iki', '$2') AND pid <> pg_backend_pid()" >/dev/null
+    if psql_ -d postgres -c "BEGIN; ALTER DATABASE iki RENAME TO $1;
+        ALTER DATABASE $2 RENAME TO iki; COMMIT;" 2>"$work/switch.err"; then
+      return
+    fi
+    ((try < 15)) || fail "couldn't switch to the database $2: $(cat "$work/switch.err")"
+    sleep 1
+  done
+}
 
 # The runbook's hold on a CronJob (docs/disaster-recovery.md#fence-the-deployment), or its lift:
 # a server-side apply under the fence's own field manager, which Helm upgrades neither conflict
@@ -372,20 +395,40 @@ jq -e '.ok and any(.checks[]; .name == "Volume versions" and .ok and .checked >=
   "$work/volumes.json" >/dev/null || fail "the volume versions weren't all read back: $(cat "$work/volumes.json")"
 pass "read $(jq '.checks[] | select(.name == "Volume versions") | .checked' "$work/volumes.json") volume versions back from their snapshots, directories and bucket, as recorded"
 
-# The deployment's database is the restored one now, and the attempt's is kept aside: the dev
-# stand-in for pointing the deployment at the restored instance. Both renames are one
-# transaction, so the deployment never finds no database; a backend that was told to stop
-# can still be listed for a moment, so it tries again.
-for try in $(seq 1 15); do
-  psql_ -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-    WHERE datname IN ('iki', '$ROLLBACK_DB') AND pid <> pg_backend_pid()" >/dev/null
-  if psql_ -d postgres -c "BEGIN; ALTER DATABASE iki RENAME TO $FAILED_DB;
-      ALTER DATABASE $ROLLBACK_DB RENAME TO iki; COMMIT;" 2>"$work/switch.err"; then
-    break
-  fi
-  ((try < 15)) || fail "couldn't switch to the restored database: $(cat "$work/switch.err")"
-  sleep 1
-done
+# A backup taken under 1.0.0 restores onto 1.1.0, as the runbook restores one and then
+# upgrades it: the verified point's backup, restored as the deployment's database while it's
+# fenced, migrated by 1.1.0's migration Job with the point's evidence and no override, then
+# read back with 1.1.0's image. The failed attempt's database waits aside meanwhile.
+psql_ -c "CREATE DATABASE $HOP_DB OWNER iki"
+kc exec -i "$DB_POD" -c postgres -- pg_restore --exit-on-error --dbname="$HOP_DB" <"$work/point.dump"
+serve_database "$ASIDE_DB" "$HOP_DB"
+migrate_job hop "$work/evidence.json" "$v2_ref" "$v2_digest"
+[[ "$migrate_state" == Complete ]] ||
+  fail "1.1.0's migration refused the restored 1.0.0 backup: $(tail -30 "$work/hop.log")"
+server "$OPS2" iki rollback_point --output - | report schema_version >"$work/hop-record.json"
+jq -e --arg attempt "$attempt" --arg marker "$marker" --arg v1 "$v1_digest" --arg v2 "$v2_digest" '
+  .attempt != $attempt and .recovery.marker == $marker and .finished
+  and .source.image_digest == $v1 and .candidate.image_digest == $v2' \
+  "$work/hop-record.json" >/dev/null ||
+  fail "the restored backup's upgrade isn't recorded from its point: $(cat "$work/hop-record.json")"
+lab "$OPS2" iki snapshot "$before_at" | report history >"$work/hop.json"
+jq -e --slurpfile before "$work/before.json" --slurpfile recorded "$work/recorded.json" '
+  def entered: map_values(del(.molar_concentration, .revision, .has_molar_field));
+  .plugin_version == "1.1.0"
+  and .lockfile_sha256 == $recorded[0].candidate.plugin_lockfile_sha256
+  and (.stocks | entered) == ($before[0].stocks | entered)
+  and all(.stocks[]; .has_molar_field and .molar_concentration != null)
+  and .history == $before[0].history
+  and .volumes == $before[0].volumes' "$work/hop.json" >/dev/null ||
+  fail "the restored 1.0.0 stocks don't read back under 1.1.0: $(diff <(jq -S . "$work/before.json") <(jq -S . "$work/hop.json"))"
+server "$OPS2" iki check_restore --external --hashes --json | report ok >"$work/hop-restored.json" ||
+  fail "the restored 1.0.0 backup doesn't pass check_restore under 1.1.0: $(cat "$work/hop-restored.json")"
+serve_database "$HOP_DB" "$ASIDE_DB"
+kc delete pod "$OPS2" --wait=false >/dev/null
+pass "a backup taken under 1.0.0 restored onto 1.1.0: migrated from its verified point, its stocks, certificates' bytes, volume versions and audit history read back"
+
+# The deployment's database is the restored one now, and the attempt's is kept aside.
+serve_database "$FAILED_DB" "$ROLLBACK_DB"
 retag "$v2_ref" "$v1_ref"
 for name in $moved; do
   case "$name" in
