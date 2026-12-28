@@ -31,7 +31,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** An action */
+        /**
+         * An action
+         * @description Returns an installed action's inputs, params and their JSON Schema, and what it creates and updates. It also returns its tier, timeout and batch size, the secrets and outside APIs it uses, the project role that runs it, and whether it can run here.
+         */
         get: operations["get_action"];
         put?: never;
         post?: never;
@@ -295,6 +298,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{ref}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow a batch's runs live
+         * @description Streams `run`, with the run's ID, whenever one of a batch's runs changes status. On `ready`, `run` and `resync`, read the batch's runs with `GET /runs?batch=`. Takes the batch's HRID or ID, and gives 404 unless you can read its project.
+         */
+        get: operations["batch_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bundles/{export_id}": {
         parameters: {
             query?: never;
@@ -302,7 +325,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** An export */
+        /**
+         * An export
+         * @description Returns a bundle export and its state. Once it's `ready`, download it before `expires_at`. Needs the project Admin role.
+         */
         get: operations["get_export"];
         put?: never;
         post?: never;
@@ -402,7 +428,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Search Comments
+         * Search comments
          * @description Search current message text on records the caller can read.
          */
         get: operations["search_comments"];
@@ -422,7 +448,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Comment Thread
+         * Get a comment thread
          * @description Read one thread and its anchor on the current revision.
          */
         get: operations["get_comment_thread"];
@@ -432,7 +458,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Set Comment Thread State
+         * Resolve or reopen a comment thread
          * @description Resolve or reopen a thread using the version the caller read.
          */
         patch: operations["set_comment_thread_state"];
@@ -446,13 +472,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Comment Messages
+         * List a thread's comments
          * @description Read the current messages and tombstones in a thread.
          */
         get: operations["list_comment_messages"];
         put?: never;
         /**
-         * Reply To Comment Thread
+         * Reply to a comment thread
          * @description Reply on the revision this thread discusses.
          */
         post: operations["reply_to_comment_thread"];
@@ -473,14 +499,14 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete Comment Message
+         * Delete a comment
          * @description Replace a message with a tombstone, keeping it in history.
          */
         delete: operations["delete_comment_message"];
         options?: never;
         head?: never;
         /**
-         * Edit Comment Message
+         * Edit a comment
          * @description Replace a message's text and preserve the previous version.
          */
         patch: operations["edit_comment_message"];
@@ -494,7 +520,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Comment Message History
+         * List a comment's earlier versions
          * @description Read the attributed versions and tombstone of a message.
          */
         get: operations["list_comment_message_history"];
@@ -584,10 +610,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get a budget
+         * @description Returns one budget: its scope, monthly amount, what's been spent this month and whether it has stopped container and VM runs. Compute Admins, Auditors and Org Admins may read it.
+         */
+        get: operations["get_budget"];
         put?: never;
         post?: never;
-        /** Remove a budget */
+        /**
+         * Remove a budget
+         * @description Removes a budget and records the removal in the audit log. Runs the budget was holding back can start. Compute Admins only.
+         */
         delete: operations["delete_budget"];
         options?: never;
         head?: never;
@@ -761,10 +794,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get a run quota
+         * @description Returns one run quota: its scope, tier and limits, and how many jobs are running and runs waiting in its scope now. Compute Admins only.
+         */
+        get: operations["get_quota"];
         put?: never;
         post?: never;
-        /** Remove a run quota */
+        /**
+         * Remove a run quota
+         * @description Removes a run quota and records the removal in the audit log. Jobs the quota was holding back can start. Compute Admins only.
+         */
         delete: operations["delete_quota"];
         options?: never;
         head?: never;
@@ -794,6 +834,26 @@ export interface paths {
          *     Compute admin other than you to compare its fingerprint and approve it.
          */
         post: operations["create_registration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/registration-tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a worker registration token
+         * @description Returns a worker registration token's settings, expiry, last use and how many workers registered with it, never the token itself: `hint` shows its last four characters. Compute Admins only.
+         */
+        get: operations["get_worker_registration"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -922,6 +982,26 @@ export interface paths {
          * @description At once unless its script is running; then once its worker has stopped it.
          */
         post: operations["cancel_setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compute/setups/{ref}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow an environment setup build live
+         * @description Streams `setup`, with the build's ID, when an environment setup build's state, progress or log changes. On `ready`, `setup` and `resync`, read the build with `GET /compute/setups/{ref}`. Compute Admins only, checked again before each event.
+         */
+        get: operations["setup_events"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1064,10 +1144,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List workload identity federations */
+        /**
+         * List workload identity federations
+         * @description Lists the trusted workload identities, newest first, including revoked ones. Org Admins and Compute Admins only.
+         */
         get: operations["list_worker_federations"];
         put?: never;
-        /** Trust one workload identity */
+        /**
+         * Trust one workload identity
+         * @description Trusts one workload identity, an exact OIDC issuer, audience and subject, to enroll workers under an active registration token's scope without the token itself. Org Admins only. Workers enrolled this way wait for another Compute Admin to approve them.
+         */
         post: operations["create_worker_federation"];
         delete?: never;
         options?: never;
@@ -1084,7 +1170,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke a workload identity federation */
+        /**
+         * Revoke a workload identity federation
+         * @description Stops trusting a workload identity. Workers that enrolled through it are refused from their next call to Iki, and no new ones can enroll. Org Admins only. Revoking it again returns it unchanged.
+         */
         post: operations["revoke_worker_federation"];
         delete?: never;
         options?: never;
@@ -1099,7 +1188,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the worker fleet limit */
+        /**
+         * Read the worker fleet limit
+         * @description Returns the limit on approved self-hosted workers, null when there's none, and how many are approved now. Org Admins and Compute Admins only.
+         */
         get: operations["worker_fleet"];
         /**
          * Set the worker fleet limit
@@ -1223,14 +1315,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Deployment Calendar */
+        /**
+         * Get the deployment calendar
+         * @description Returns the IANA time zone new projects get by default. Anyone signed in may read it.
+         */
         get: operations["deployment_calendar"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Change Deployment Calendar */
+        /**
+         * Change the deployment calendar
+         * @description Sets the IANA time zone new projects get by default. Org Admins only, with the admin scope. Existing projects keep their own time zone, and the change is recorded in the audit log.
+         */
         patch: operations["change_deployment_calendar"];
         trace?: never;
     };
@@ -1243,7 +1341,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check a deployment upgrade using this candidate image */
+        /**
+         * Check a deployment upgrade using this candidate image
+         * @description Checks an upgrade from the running build to the installed candidate image, without changing anything, and returns an `iki.deployment-preflight/v1` report: a verdict with reasons, the migration plan, plugin findings and a capacity check. Org Admins only, with a bearer token that has the read and admin scopes and can read every project, archived ones included.
+         */
         post: operations["deployment_preflight"];
         delete?: never;
         options?: never;
@@ -1673,6 +1774,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entities/{ref}/comment-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow a record's discussion live
+         * @description Streams `comments`, with no data, whenever the discussion on a record changes. On `ready`, `comments` and `resync`, read the record's threads again. Gives 404 unless you can read the record.
+         */
+        get: operations["comment_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities/{ref}/comment-people": {
         parameters: {
             query?: never;
@@ -1704,13 +1825,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Comment Threads
+         * List a record's comment threads
          * @description Read discussion the caller can see on a record.
          */
         get: operations["list_comment_threads"];
         put?: never;
         /**
-         * Open Comment Thread
+         * Start a comment thread on a record
          * @description Open a thread and store its first message on the supplied revision.
          */
         post: operations["open_comment_thread"];
@@ -2062,7 +2183,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the notebook file blocks that supplied an imported record */
+        /**
+         * List the notebook file blocks that supplied an imported record
+         * @description Lists the notebook entries and file blocks whose file a record was imported from. Each gives the entry revision or draft edit that held it. A block still counts after its file is replaced. Only files you can read are listed.
+         */
         get: operations["list_notebook_file_sources"];
         put?: never;
         post?: never;
@@ -2364,7 +2488,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Review stages and their assignments */
+        /**
+         * Review stages and their assignments
+         * @description Returns each review stage of a record's pinned procedure with its current assignment, whether it's ready to sign and who may be named. Each stage's assignment history from the audit log is included, oldest first.
+         */
         get: operations["get_review_assignments"];
         put?: never;
         post?: never;
@@ -2402,7 +2529,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List people eligible to sign a review stage */
+        /**
+         * List people eligible to sign a review stage
+         * @description Lists, by name, the people who may sign a review stage of a record. People barred by its maker and independence rules are left out, and so is anyone assigned to a parallel stage. Only the record's author, or a project Admin replacing a reviewer, may ask (403 otherwise).
+         */
         get: operations["list_eligible_reviewers"];
         put?: never;
         post?: never;
@@ -2655,7 +2785,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether you watch a record */
+        /**
+         * Whether you watch a record
+         * @description Says whether you watch a record, mute it or follow the default, and whether its type lets you watch or mute it. A registry entry gives 409: ask about one of its projects' records instead.
+         */
         get: operations["watch"];
         /**
          * Watch a record, mute it, or stop
@@ -2793,7 +2926,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** An entity type */
+        /**
+         * An entity type
+         * @description Returns an installed type's definition: its fields, the JSON Schema for its values, its parents and subtypes, its identity fields and its HRID prefix. Any signed-in caller may read it.
+         */
         get: operations["get_type"];
         put?: never;
         post?: never;
@@ -2960,6 +3096,26 @@ export interface paths {
          *     (`/lists/{name}/options/{code}/supersede`), not here, either way.
          */
         post: operations["supersede_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow your notifications and work live
+         * @description Streams changes that concern you. `ready` carries your unread count. `notification` (its ID and the new count), `notifications_read`, `work` (your assigned work changed) and `notebook_amendment` (a source entry's ID and its new amendment's) follow as they happen, each sent only if you may see it now.
+         */
+        get: operations["events"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3249,7 +3405,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** An import, and its plan */
+        /**
+         * An import, and its plan
+         * @description Returns a bundle import: its state, where the bundle comes from and, once it's planned, the plan with any problems that block applying it. Needs the project Admin role and the Org Admin role. Send `planned_at` back unchanged when you apply it.
+         */
         get: operations["get_bundle_import"];
         put?: never;
         post?: never;
@@ -3401,7 +3560,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Inspection
+         * Get an inspection export
          * @description Poll an inspection export by its ID as the requester.
          */
         get: operations["get_inspection"];
@@ -3421,7 +3580,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Download Inspection
+         * Download an inspection export
          * @description Redirect to a signed link for a ready inspection PDF or pack.
          */
         get: operations["download_inspection"];
@@ -3441,7 +3600,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Inspection Export Content Url
+         * Get a download link for an inspection export
          * @description Get a short-lived signed link to use without sending an Iki token.
          */
         get: operations["inspection_export_content_url"];
@@ -3502,7 +3661,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A lab list */
+        /**
+         * A lab list
+         * @description Returns one lab list in a registry, chosen by `project` or `registry`, which you must give. It includes how many options a dropdown offers, how many are archived or superseded, and whether you may curate it.
+         */
         get: operations["get_list"];
         put?: never;
         post?: never;
@@ -3544,7 +3706,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One of a list's options */
+        /**
+         * One of a list's options
+         * @description Returns one option of a lab list by its code, including an archived or superseded one and what replaces it. Give `project` or `registry`. The ETag is its revision, for an If-Match when you change it.
+         */
         get: operations["get_option"];
         put?: never;
         post?: never;
@@ -3674,7 +3839,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who you are */
+        /**
+         * Who you are
+         * @description Returns the signed-in person or service account, with org roles and what they may do across the organization. With a token, it also names the agent and any delegation it acts under, and `unread_notifications` is null.
+         */
         get: operations["me"];
         put?: never;
         post?: never;
@@ -3691,7 +3859,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How you're told of each kind of notification */
+        /**
+         * How you're told of each kind of notification
+         * @description Returns every kind of notification you can receive, with its default and how you chose to be told of it everywhere. Also returns your per-project choices, which override it there, and whether email is available.
+         */
         get: operations["notification_settings"];
         put?: never;
         post?: never;
@@ -3737,7 +3908,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Pending review assignments, by due date */
+        /**
+         * Pending review assignments, by due date
+         * @description Lists the review stages assigned to you that are ready to sign, soonest due first. Stages not yet reached, assignments waiting for a substitute, and archived records are left out.
+         */
         get: operations["list_my_review_assignments"];
         put?: never;
         post?: never;
@@ -3754,7 +3928,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether you can sign */
+        /**
+         * Whether you can sign
+         * @description Says whether you can sign now and, if not, why. It also returns the statement you agree to before your first signature, the identity provider you sign in again at, whether a second factor is required and whether failed attempts locked your signing.
+         */
         get: operations["my_signing"];
         put?: never;
         post?: never;
@@ -3981,7 +4158,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A move from here */
+        /**
+         * A move from here
+         * @description Returns a move of this deployment's work to another deployment: its state, each project's bundle, and the receipt once it has ended. Org Admins only.
+         */
         get: operations["get_move"];
         put?: never;
         post?: never;
@@ -4061,10 +4241,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a notebook entry's amendment links and current released conclusion */
+        /**
+         * Read a notebook entry's amendment links and current released conclusion
+         * @description Returns a notebook entry's amendment chain: the release it amends and why, its released or pending amendment, and the current conclusion, which is the last released version. Entries you can't read are left out.
+         */
         get: operations["get_notebook_amendments"];
         put?: never;
-        /** Start a reasoned addendum to a signed notebook entry */
+        /**
+         * Start a reasoned addendum to a signed notebook entry
+         * @description Starts a signed addendum to a notebook entry's current signed release: a new entry of the same type and project that follows the source's review flow. Send the source's ETag as If-Match. A source that already has an amendment gives 409 `amendment_exists`. The source stays the published conclusion until the addendum is released (ADR 0361).
+         */
         post: operations["start_notebook_amendment"];
         delete?: never;
         options?: never;
@@ -4173,7 +4359,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the notebook document saved by an edit */
+        /**
+         * Read the notebook document saved by an edit
+         * @description Returns one saved edit of a notebook entry, by its sequence number, with the whole document as it was saved. The entry's edit list gives the sequence numbers. Needs read access to the project that keeps the entry.
+         */
         get: operations["get_notebook_edit"];
         put?: never;
         post?: never;
@@ -4780,7 +4969,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the owning project's template revisions */
+        /**
+         * List a template's revisions
+         * @description Lists a template's revisions, newest first, with who made each, when, and the fields it changed. Needs read access to the project that keeps the template.
+         */
         get: operations["list_notebook_template_revisions"];
         put?: never;
         post?: never;
@@ -4881,7 +5073,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark all read */
+        /**
+         * Mark all read
+         * @description Marks your unread notifications read and returns how many it marked and how many stay unread. With `up_to`, only those created by then are marked, so ones that arrive meanwhile stay unread.
+         */
         post: operations["mark_all"];
         delete?: never;
         options?: never;
@@ -4896,7 +5091,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How many are unread */
+        /**
+         * How many are unread
+         * @description Returns how many of your notifications are unread.
+         */
         get: operations["summary"];
         put?: never;
         post?: never;
@@ -4919,7 +5117,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Mark a notification read or unread */
+        /**
+         * Mark a notification read or unread
+         * @description Marks one of your notifications read or unread and returns it. Repeating it changes nothing. Your open live-update streams get the new unread count.
+         */
         patch: operations["mark"];
         trace?: never;
     };
@@ -4933,7 +5134,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reply From Comment Notification
+         * Reply from a mention notification
          * @description Reply to the pinned thread in one of the caller's visible mention notifications.
          */
         post: operations["reply_from_comment_notification"];
@@ -5079,7 +5280,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Projects you can see */
+        /**
+         * Projects you can see
+         * @description Lists the projects you can see, a page at a time, each with your role in it. A token limited to some projects lists only those.
+         */
         get: operations["list_projects"];
         put?: never;
         /**
@@ -5100,7 +5304,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A project */
+        /**
+         * A project
+         * @description Returns a project with your role, your lab roles and what you may do in it. Anyone with a role in it may read it, and so may Org Admins.
+         */
         get: operations["get_project"];
         put?: never;
         post?: never;
@@ -5259,7 +5466,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Link Collected File */
+        /**
+         * Link a collected file to a record or run
+         * @description Links a collected file to exactly one run or active record in the project, when the rule's own matching didn't link it. A file that already has a link gets 409. A regulated project needs a reason, which is kept in the audit log. Needs the project Admin role.
+         */
         post: operations["link_collected_file"];
         delete?: never;
         options?: never;
@@ -5274,10 +5484,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Collection Rules */
+        /**
+         * List a project's collection rules
+         * @description Lists a project's instrument collection rules, each with its current edition, approval, worker and status. Needs the project Admin role.
+         */
         get: operations["list_collection_rules"];
         put?: never;
-        /** Create Collection Rule */
+        /**
+         * Create a collection rule
+         * @description Creates a rule that collects an instrument's files from a folder on a collection-only worker, named by `worker_id` or by `label` but not both. Needs the project Admin role. The rule starts at version 1 and collects nothing until a Compute Admin approves it and it's started.
+         */
         post: operations["create_collection_rule"];
         delete?: never;
         options?: never;
@@ -5292,9 +5508,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Collection Rule */
+        /**
+         * Get a collection rule
+         * @description Returns a collection rule's current edition, who saved it and whether a Compute Admin approved it, with the worker collecting now, its last heartbeat, the backlog and the status. Needs the project Admin role.
+         */
         get: operations["get_collection_rule"];
-        /** Update Collection Rule */
+        /**
+         * Save a new edition of a collection rule
+         * @description Saves a new edition of a collection rule. Send the `version` you read, or you get 409 if someone saved another edition since. A change to anything but `effective_from` clears the approval, stops collection and discards the dry run, so a Compute Admin must approve the new edition. Needs the project Admin role.
+         */
         put: operations["update_collection_rule"];
         post?: never;
         delete?: never;
@@ -5310,7 +5532,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Collection Acquisitions */
+        /**
+         * List a collection rule's acquisitions
+         * @description Lists the acquisitions a rule's grouping found. Each is the folder or shared prefix its files have in common. Needs the project Admin role.
+         */
         get: operations["list_collection_acquisitions"];
         put?: never;
         post?: never;
@@ -5329,7 +5554,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Control Collection Rule */
+        /**
+         * Approve, dry-run, start or stop a collection rule
+         * @description Approves, dry-runs, starts or stops a collection rule's current edition. Send the rule's current `version`, or you get 409. Approving needs a Compute Admin with the admin scope and also starts a dry run. The other controls need the project Admin role. A start or a dry run needs an approved edition, and a dry run needs a stopped rule.
+         */
         post: operations["control_collection_rule"];
         delete?: never;
         options?: never;
@@ -5344,7 +5572,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Collected Files */
+        /**
+         * List a collection rule's files
+         * @description Lists the files a rule collected, newest first. Each gives its source path, SHA-256, source timestamps, the worker that saw it, the rule edition and any record or run it's linked to. Filter to files with no link, or to one acquisition. Needs the project Admin role.
+         */
         get: operations["list_collected_files"];
         put?: never;
         post?: never;
@@ -5361,7 +5592,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Collection Flags */
+        /**
+         * List collected files that changed at their source
+         * @description Lists, newest first, source files that changed or disappeared after the rule collected them. Each gives the earlier SHA-256 and the one observed now. Needs the project Admin role.
+         */
         get: operations["list_collection_flags"];
         put?: never;
         post?: never;
@@ -5378,7 +5612,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Collection Preview */
+        /**
+         * List what a collection rule's dry run found
+         * @description Lists the files the rule's latest dry run found, with the record or run each would be linked to. The page also counts the files modified before the effective date and those on or after it. It's empty until a dry run is requested, and fills in when the worker reports. Needs the project Admin role.
+         */
         get: operations["list_collection_preview"];
         put?: never;
         post?: never;
@@ -5395,7 +5632,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Collection Rule Versions */
+        /**
+         * List a collection rule's editions
+         * @description Lists every saved edition of a collection rule, newest first, each with its settings and who saved it. Needs the project Admin role.
+         */
         get: operations["list_collection_rule_versions"];
         put?: never;
         post?: never;
@@ -5524,7 +5764,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get File Collection */
+        /**
+         * Get how a file was collected
+         * @description Returns how a file was collected: its source folder and path, hashes and timestamps, the worker and rule edition, and its link. Gives 404 for a file no rule collected. Needs the project Admin role.
+         */
         get: operations["get_file_collection"];
         put?: never;
         post?: never;
@@ -5613,7 +5856,10 @@ export interface paths {
          */
         get: operations["search_folders"];
         put?: never;
-        /** Create a folder */
+        /**
+         * Create a folder
+         * @description Creates a folder at the project's top level, or inside `parent`, at the position you give. Needs the Editor role. The audit log records the new folder's path.
+         */
         post: operations["create_folder"];
         delete?: never;
         options?: never;
@@ -5640,7 +5886,10 @@ export interface paths {
         delete: operations["delete_folder"];
         options?: never;
         head?: never;
-        /** Rename a folder */
+        /**
+         * Rename a folder
+         * @description Renames a folder. The new path is recorded for each record filed under it. Giving the folder its current name changes nothing. Needs the Editor role.
+         */
         patch: operations["rename_folder"];
         trace?: never;
     };
@@ -5698,7 +5947,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Inspections
+         * List your inspection exports in a project
          * @description The inspection exports you requested in this project, newest first.
          */
         get: operations["list_inspections"];
@@ -5810,7 +6059,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove a grant */
+        /**
+         * Remove a grant
+         * @description Removes a person's or team's grant from the project, and their lab roles with it. Project Admins and Org Admins may do this. A project's last Admin can't be removed.
+         */
         delete: operations["remove_project_member"];
         options?: never;
         head?: never;
@@ -5889,7 +6141,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List starters for a project's notebook template library */
+        /**
+         * List starters for a project's notebook template library
+         * @description Lists the built-in documents a new template can start from, such as a dilution series. Pass one's `id` as `starter` when you create a template.
+         */
         get: operations["list_notebook_template_starters"];
         put?: never;
         post?: never;
@@ -5906,14 +6161,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Notifications plugins add to other plugins' types, and which the project sends */
+        /**
+         * Notifications plugins add to other plugins' types, and which the project sends
+         * @description Lists, by kind, the notifications plugins add to other plugins' types, with whom each tells and whether this project sends it. Project Admins only.
+         */
         get: operations["notification_policy"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Turn a plugin's notification on or off in a project */
+        /**
+         * Turn a plugin's notification on or off in a project
+         * @description Turns on or off, for one project, a notification that a plugin adds to another plugin's type. Project Admins only. Repeating the request changes nothing, and an archived project gives 409.
+         */
         patch: operations["change_notification_policy"];
         trace?: never;
     };
@@ -6191,7 +6452,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A catalogue item's lots and storage positions */
+        /**
+         * A catalogue item's lots and storage positions
+         * @description Lists a catalogue item's lots with their amounts, expiry, holds and storage positions. Amounts are exact decimal strings in the item's unit. Containers you can't read aren't named. Needs read access to the project.
+         */
         get: operations["stock_lots"];
         put?: never;
         post?: never;
@@ -6208,7 +6472,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Outstanding stock reorders */
+        /**
+         * Outstanding stock reorders
+         * @description Lists the project's reorders that aren't fully received, each with its item and the packs ordered, received and outstanding. Needs read access to the project.
+         */
         get: operations["stock_orders"];
         put?: never;
         post?: never;
@@ -6308,7 +6575,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A project's webhooks */
+        /**
+         * A project's webhooks
+         * @description Lists a project's webhooks with each one's last delivery, a page at a time. Project Admins only.
+         */
         get: operations["project_webhooks"];
         put?: never;
         /**
@@ -6797,7 +7067,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One of your registrations */
+        /**
+         * One of your registrations
+         * @description Returns one of your file registrations and its state: checking, scanning, ready or failed. Only the person who started it can read it. If you can no longer read the file or its project, you get the state alone.
+         */
         get: operations["get_registration"];
         put?: never;
         post?: never;
@@ -6839,14 +7112,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A registry */
+        /**
+         * A registry
+         * @description Returns a registry and what you may do with it. Org Admins see every registry. Others see the ones their teams' projects may use, their projects' own, and those they hold a role in. Only Org Admins see its teams.
+         */
         get: operations["get_registry"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Change a registry */
+        /**
+         * Change a registry
+         * @description Changes a registry's name, description or teams, changing only the fields you send. Org Admins only. A team taken off keeps its existing projects in the registry but can't put new ones there. The default registry stays open to every team.
+         */
         patch: operations["patch_registry"];
         trace?: never;
     };
@@ -6905,7 +7184,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A registry role */
+        /**
+         * A registry role
+         * @description Returns one registrar or list curator grant, with who granted it and when. Anyone who can see the registry may read it.
+         */
         get: operations["get_registry_role"];
         put?: never;
         post?: never;
@@ -6947,7 +7229,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A type's review procedure choices */
+        /**
+         * A type's review procedure choices
+         * @description Returns the deployment's default procedure for a reviewed type and the installed procedures and flows that fit it. With `project`, it also returns the project's own choice and the `effective` one its next record follows. When `effective` is null, creating one is refused with 409 `procedure_not_chosen`.
+         */
         get: operations["get_choices"];
         /**
          * Choose a type's review procedure
@@ -6971,7 +7256,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Clear a type's review procedure choice */
+        /**
+         * Clear a type's review procedure choice
+         * @description Ends the review procedure choice for a type's new records. Without `project`, it ends the deployment's default: Org Admins only, and a reason is required. With `project`, it ends that project's choice: project Admins only.
+         */
         post: operations["clear_choice"];
         delete?: never;
         options?: never;
@@ -6986,7 +7274,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A type's review stages, to compose */
+        /**
+         * A type's review stages, to compose
+         * @description Returns the review flow a type's new records follow as editable steps, with every earlier version and who saved each, when and why. With `project` you get the project's flow, which needs read access to it. Without `project` you get the deployment's default.
+         */
         get: operations["get_composition"];
         /**
          * Save a type's review stages as a new version
@@ -7028,7 +7319,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List installed review procedures */
+        /**
+         * List installed review procedures
+         * @description Lists the review procedures installed plugins declare, by ID, with their slots, states and flows. A flow's `readiness_problem` says what the deployment needs before anyone can choose it.
+         */
         get: operations["list_procedures"];
         put?: never;
         post?: never;
@@ -7133,7 +7427,10 @@ export interface paths {
          */
         put: operations["set_run_preauthorisation"];
         post?: never;
-        /** Revoke a run pre-authorisation */
+        /**
+         * Revoke a run pre-authorisation
+         * @description Ends a credential's monthly pre-authorisation (ADR 0050). Its later container, VM and outside API launches wait for approval again, and a service account's go to the person who set it. Only that person can revoke it, signed in to the web app.
+         */
         delete: operations["revoke_run_preauthorisation"];
         options?: never;
         head?: never;
@@ -7349,6 +7646,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{ref}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow a run live
+         * @description Streams `run` when a run's status, an attempt or its progress changes, and `log`, with the attempt number and the log's size in bytes, when an attempt's log grows. On `ready`, `run` and `resync`, read the run with `GET /runs/{ref}`. Takes the run's HRID or ID, and gives 404 unless you can read its project.
+         */
+        get: operations["run_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{ref}/page": {
         parameters: {
             query?: never;
@@ -7427,7 +7744,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A saved search */
+        /**
+         * A saved search
+         * @description Returns a saved search you can see: your own, or one shared with a project you read. To run it, send its `query` to `POST /entities/search`.
+         */
         get: operations["get_saved_search"];
         put?: never;
         post?: never;
@@ -7477,7 +7797,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List service accounts */
+        /**
+         * List service accounts
+         * @description Lists the organization's service accounts, a page at a time. Org Admins only.
+         */
         get: operations["list_accounts"];
         put?: never;
         /**
@@ -7499,14 +7822,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A service account */
+        /**
+         * A service account
+         * @description Returns a service account with its description, org roles and who created it. Org Admins only.
+         */
         get: operations["get_account"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Rename, describe, deactivate or reactivate a service account */
+        /**
+         * Rename, describe, deactivate or reactivate a service account
+         * @description Renames, describes, deactivates or reactivates a service account, changing only the fields you send. Org Admins only. A deactivated account's credentials stop working until it's reactivated.
+         */
         patch: operations["patch_account"];
         trace?: never;
     };
@@ -7517,7 +7846,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The organization's certification */
+        /**
+         * The organization's certification
+         * @description Returns the certification in force, which tells the FDA that the organization's electronic signatures bind like handwritten ones (21 CFR 11.100(c)). It is null until an Org Admin records one, and until then nobody can sign.
+         */
         get: operations["get_certification"];
         put?: never;
         /**
@@ -7540,7 +7872,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A signature */
+        /**
+         * A signature
+         * @description Returns one electronic signature on a record you can read: its manifestation, signer, meaning, the change it signed and where it stands. `document` is null unless you can open everything it was signed on. Check it again with `GET /signatures/{signature_id}/verification`.
+         */
         get: operations["get_signature"];
         put?: never;
         post?: never;
@@ -7601,7 +7936,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** This deployment's signing keys */
+        /**
+         * This deployment's signing keys
+         * @description Returns this deployment's name and its Ed25519 public keys, oldest first. One set signs electronic signatures, and the other signs bundles, inspection packs and moves. Use them to verify these offline.
+         */
         get: operations["signing_keys_list"];
         put?: never;
         post?: never;
@@ -8047,7 +8385,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Label sizes */
+        /**
+         * Label sizes
+         * @description Lists the label stock sizes in millimetres and the printer resolutions in dpi that `POST /storage/labels` accepts.
+         */
         get: operations["label_sizes"];
         put?: never;
         /**
@@ -8163,7 +8504,10 @@ export interface paths {
          */
         get: operations["list_teams"];
         put?: never;
-        /** Create a team */
+        /**
+         * Create a team
+         * @description Creates a team. Org Admins only. A name already in use gives 409 `already_exists`, with the existing team's ID when you can see it.
+         */
         post: operations["create_team"];
         delete?: never;
         options?: never;
@@ -8178,14 +8522,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A team */
+        /**
+         * A team
+         * @description Returns a team, its linked identity provider groups and what you may do with it. Org Admins and the team's members may read it.
+         */
         get: operations["get_team"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Rename, describe, archive or restore */
+        /**
+         * Rename, describe, archive or restore
+         * @description Renames, describes, archives or restores a team, changing only the fields you send. Org Admins only. Send `archived: false` to restore it.
+         */
         patch: operations["patch_team"];
         trace?: never;
     };
@@ -8196,7 +8546,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A team's members */
+        /**
+         * A team's members
+         * @description Lists a team's members with their team role and who added them, a page at a time. Org Admins and the team's members may read it.
+         */
         get: operations["list_team_members"];
         put?: never;
         post?: never;
@@ -8220,7 +8573,10 @@ export interface paths {
          */
         put: operations["add_member"];
         post?: never;
-        /** Remove someone from a team */
+        /**
+         * Remove someone from a team
+         * @description Removes someone from the team, and tells them. Org Admins and Team Admins may do this, but only an Org Admin can remove a Team Admin. Refused while identity provider groups decide the team's members.
+         */
         delete: operations["remove_team_member"];
         options?: never;
         head?: never;
@@ -8339,7 +8695,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** File upload and scan limits */
+        /**
+         * File upload and scan limits
+         * @description Returns this deployment's largest accepted upload, its largest scanned file and whether larger files are accepted without a malware scan, all in bytes. Check it before you start a large upload.
+         */
         get: operations["upload_limits"];
         put?: never;
         post?: never;
@@ -8356,7 +8715,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One of your uploads */
+        /**
+         * One of your uploads
+         * @description Returns one of your own uploads: its state, when it expires and, once it's ready, the file it became. After you complete the upload, poll this until it's `ready` or `failed`. If you can no longer read the file, only the state comes back.
+         */
         get: operations["get_upload"];
         put?: never;
         post?: never;
@@ -8459,7 +8821,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A person or service account */
+        /**
+         * A person or service account
+         * @description Returns a person or service account by ID, including deactivated ones. Anyone signed in may look one up.
+         */
         get: operations["get_user"];
         put?: never;
         post?: never;
@@ -8481,7 +8846,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Someone's org roles */
+        /**
+         * Someone's org roles
+         * @description Returns the org roles a person or service account holds. Org Admins only.
+         */
         get: operations["get_org_roles"];
         /**
          * Set someone's org roles
@@ -8505,7 +8873,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Sign someone out everywhere */
+        /**
+         * Sign someone out everywhere
+         * @description Signs someone out everywhere at once, ending their browser sessions and revoking their OAuth tokens. Org Admins only. They can sign in again, and the audit log records it.
+         */
         delete: operations["end_sessions"];
         options?: never;
         head?: never;
@@ -8581,7 +8952,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who may add webhooks */
+        /**
+         * Who may add webhooks
+         * @description Says whether project Admins may add webhooks to their projects. When they may not, only Org Admins add webhooks and project webhooks don't send. Anyone signed in may read it.
+         */
         get: operations["webhook_policy"];
         put?: never;
         post?: never;
@@ -8602,10 +8976,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The organization's webhooks */
+        /**
+         * The organization's webhooks
+         * @description Lists the organization's own webhooks with each one's last delivery, a page at a time. Org Admins only. `GET /project-webhooks` lists the projects' webhooks.
+         */
         get: operations["org_webhooks"];
         put?: never;
-        /** Add an organization webhook */
+        /**
+         * Add an organization webhook
+         * @description Adds a webhook for organization events and sends it a `ping` at once. Org Admins only. The response shows the signing secret this once, and a replay returns null in its place. The organization can have up to 20 webhooks.
+         */
         post: operations["create_org_webhook"];
         delete?: never;
         options?: never;
@@ -8620,7 +9000,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A webhook */
+        /**
+         * A webhook
+         * @description Returns a webhook with its status and last delivery. Org Admins may read organization webhooks, and a project's Admins its webhooks. Anyone else gets 404.
+         */
         get: operations["get_webhook"];
         put?: never;
         post?: never;
@@ -8631,7 +9014,10 @@ export interface paths {
         delete: operations["delete_webhook"];
         options?: never;
         head?: never;
-        /** Change or turn off a webhook */
+        /**
+         * Change or turn off a webhook
+         * @description Changes a webhook's address, description, events or payload version, or turns it off or on, changing only the fields you send. Turning it back on clears its failing state. Org Admins can turn off any project's webhook but can't change it, and see only the host it sends to.
+         */
         patch: operations["patch_webhook"];
         trace?: never;
     };
@@ -8662,7 +9048,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One delivery, with the body sent */
+        /**
+         * One delivery, with the body sent
+         * @description Returns one delivery with the exact body sent, its webhook-id and every attempt's status code, error and duration. Deliveries are kept for 30 days.
+         */
         get: operations["get_delivery"];
         put?: never;
         post?: never;
@@ -8701,7 +9090,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send a test message */
+        /**
+         * Send a test message
+         * @description Queues a ping to the webhook and returns its delivery with 202. Use the delivery to check that your receiver verifies the signature. A webhook that's off gives 409.
+         */
         post: operations["ping"];
         delete?: never;
         options?: never;
@@ -8786,6 +9178,26 @@ export interface paths {
          *     `POST /runs/{ref}/cancel` would. It ends cancelled once they have.
          */
         post: operations["cancel_workflow_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workflow-runs/{ref}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow a workflow run live
+         * @description Streams `workflow`, with the workflow run's ID, when it or one of its steps changes. On `ready`, `workflow` and `resync`, read it with `GET /workflow-runs/{ref}`. Takes the workflow run's HRID or ID, and gives 404 unless you can read its project.
+         */
+        get: operations["workflow_events"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8884,7 +9296,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A workflow */
+        /**
+         * A workflow
+         * @description Returns an installed workflow's inputs, params and their JSON Schema, and its steps in start order. It also returns the tiers its steps run on, what they send to outside APIs, and whether every step can run on this deployment.
+         */
         get: operations["get_workflow"];
         put?: never;
         post?: never;
@@ -8933,8 +9348,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -8983,8 +9401,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9033,8 +9454,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9083,8 +9507,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9133,8 +9560,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9183,8 +9613,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9233,8 +9666,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9283,8 +9719,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9333,8 +9772,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9383,8 +9825,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9433,8 +9878,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9483,8 +9931,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9533,8 +9984,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9583,8 +10037,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9633,8 +10090,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9683,8 +10143,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9733,8 +10196,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9783,8 +10249,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9833,8 +10302,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9883,8 +10355,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9933,8 +10408,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -9983,8 +10461,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10033,8 +10514,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10083,8 +10567,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10133,8 +10620,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10183,8 +10673,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10233,8 +10726,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10283,8 +10779,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10333,8 +10832,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10383,8 +10885,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10433,8 +10938,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10483,8 +10991,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10533,8 +11044,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10583,8 +11097,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10633,8 +11150,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10683,8 +11203,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10733,8 +11256,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10783,8 +11309,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10833,8 +11362,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10883,8 +11415,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10933,8 +11468,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -10983,8 +11521,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -11033,8 +11574,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -11083,8 +11627,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -11133,8 +11680,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -11183,8 +11733,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -11233,8 +11786,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -11283,8 +11839,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -11333,8 +11892,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -11383,8 +11945,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -11433,8 +11998,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -11483,8 +12051,11 @@ export interface webhooks {
             parameters: {
                 query?: never;
                 header: {
+                    /** @description The message's ID: `msg_` and 32 hexadecimal digits. Every retry and redelivery of a message sends the same ID, so deduplicate on it. */
                     "webhook-id": string;
+                    /** @description When this attempt was signed, in Unix seconds. Each attempt is signed again. Refuse a message more than five minutes from your clock. */
                     "webhook-timestamp": string;
+                    /** @description `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`, keyed with the base64-decoded secret after `whsec_`. During a secret rotation it holds two signatures separated by a space: accept the message if either matches. */
                     "webhook-signature": string;
                 };
                 path?: never;
@@ -11670,7 +12241,7 @@ export interface components {
             name: string;
             /**
              * Needs
-             * @description The project role that runs it: Editor (client and backend tiers) or Runner (container and vm).
+             * @description The project role that runs it: Editor for the self_hosted and backend tiers, Runner for container and vm.
              */
             needs: string;
             /**
@@ -40019,6 +40590,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The action's qualified name, such as iki/protein.compute_properties. */
                 name: string;
             };
             cookie?: never;
@@ -40089,10 +40661,12 @@ export interface operations {
     output_review: {
         parameters: {
             query: {
+                /** @description The project to answer for, by UUID. You need to be able to read it. */
                 project: string;
             };
             header?: never;
             path: {
+                /** @description The action's qualified name, such as iki/protein.compute_properties. */
                 name: string;
             };
             cookie?: never;
@@ -40168,6 +40742,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The action's qualified name, such as iki/protein.compute_properties. */
                 name: string;
             };
             cookie?: never;
@@ -40183,6 +40758,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -40260,12 +40837,23 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The action's qualified name, such as iki/protein.compute_properties. */
                 name: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "each": "protein",
+                 *       "entities": [
+                 *         "PRT-000012",
+                 *         "PRT-000013"
+                 *       ],
+                 *       "project": "018fcb15-74a7-7197-b8aa-901c239d3f27"
+                 *     }
+                 */
                 "application/json": components["schemas"]["RunBatchIn"];
             };
         };
@@ -40349,6 +40937,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The action's qualified name, such as iki/protein.compute_properties. */
                 name: string;
             };
             cookie?: never;
@@ -40440,6 +41029,22 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "spec": {
+                 *         "panels": [
+                 *           {
+                 *             "component": "iki.text",
+                 *             "id": "instructions",
+                 *             "props": {
+                 *               "text": "Kinase screen"
+                 *             }
+                 *           }
+                 *         ],
+                 *         "version": 1
+                 *       }
+                 *     }
+                 */
                 "application/json": components["schemas"]["AppCheckIn"];
             };
         };
@@ -40593,6 +41198,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The app draft's ID, as creating the draft returned it. */
                 draft_id: string;
             };
             cookie?: never;
@@ -40736,6 +41342,27 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "alerts": [],
+                     *       "checks": [],
+                     *       "expected_recovery_window_days": null,
+                     *       "failed_backups": null,
+                     *       "file_replication": "unknown",
+                     *       "file_replication_lag_seconds": null,
+                     *       "installer_backups": null,
+                     *       "last_restore_drill_at": null,
+                     *       "latest_restorable_at": null,
+                     *       "locked_files_lag_seconds": null,
+                     *       "observation": "never",
+                     *       "observed_at": null,
+                     *       "pitr": "unknown",
+                     *       "recovery_window_days": null,
+                     *       "restore_drill_age_seconds": null,
+                     *       "source": "gcp",
+                     *       "stale_after_seconds": 3600
+                     *     }
+                     */
                     "application/json": components["schemas"]["BackupHealthOut"];
                 };
             };
@@ -40857,6 +41484,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The batch's HRID, such as BAT-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -40929,6 +41557,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The batch's HRID, such as BAT-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -41011,11 +41640,89 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    batch_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The batch's HRID, such as BAT-000123, or its UUID. */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A Server-Sent Events stream. It starts with `ready`: read what you need then, and nothing after it is missed. A comment keeps it open every 20 seconds. `resync` means events may have been lost, so read again. It sends `signed_out` and closes when the session or token is no longer valid, and closes after at most 30 minutes. Reconnect and read again on the new `ready`. Too many open streams give 429, and a busy server gives 503, each with Retry-After. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example event: ready
+                     *     data: {"id":"018fcb15-74a7-7197-b8aa-901c239d3f27"}
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     get_export: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The bundle export's ID, as starting the export returned it. */
                 export_id: string;
             };
             cookie?: never;
@@ -41088,6 +41795,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The bundle export's ID, as starting the export returned it. */
                 export_id: string;
             };
             cookie?: never;
@@ -41097,6 +41805,8 @@ export interface operations {
             /** @description Found */
             302: {
                 headers: {
+                    /** @description A signed object-store URL that downloads the file under its name for five minutes, with no Iki token. Call this operation again for a new one. */
+                    Location: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -41231,6 +41941,17 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "keep": "search",
+                 *       "name": "Kinases",
+                 *       "project": "018fcb15-74a7-7197-b8aa-901c239d3f27",
+                 *       "search": {
+                 *         "q": "kinase",
+                 *         "type": "iki/protein.Protein"
+                 *       }
+                 *     }
+                 */
                 "application/json": components["schemas"]["CollectionIn"];
             };
         };
@@ -41240,6 +41961,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41308,6 +42031,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The collection's HRID or UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -41323,8 +42047,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41375,8 +42097,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41491,6 +42211,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The discussion thread's ID. */
                 thread_id: string;
             };
             cookie?: never;
@@ -41502,8 +42223,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41570,6 +42289,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The discussion thread's ID. */
                 thread_id: string;
             };
             cookie?: never;
@@ -41585,8 +42305,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41637,8 +42355,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41688,6 +42404,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The discussion thread's ID. */
                 thread_id: string;
             };
             cookie?: never;
@@ -41763,12 +42480,18 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The discussion thread's ID. */
                 thread_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "body": "Confirmed the concentration in the second run."
+                 *     }
+                 */
                 "application/json": components["schemas"]["CommentIn"];
             };
         };
@@ -41857,7 +42580,9 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The discussion thread's ID. */
                 thread_id: string;
+                /** @description The message's ID within the thread. */
                 message_id: string;
             };
             cookie?: never;
@@ -41869,8 +42594,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41921,8 +42644,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -41970,7 +42691,9 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The discussion thread's ID. */
                 thread_id: string;
+                /** @description The message's ID within the thread. */
                 message_id: string;
             };
             cookie?: never;
@@ -41986,8 +42709,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -42038,8 +42759,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -42089,7 +42808,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The discussion thread's ID. */
                 thread_id: string;
+                /** @description The message's ID within the thread. */
                 message_id: string;
             };
             cookie?: never;
@@ -42228,12 +42949,19 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The component's qualified name, as its plugin declares it. */
                 name: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "entity": "018fcb15-7702-74f4-9dbc-68b2b610f875",
+                 *       "limit": 20
+                 *     }
+                 */
                 "application/json": components["schemas"]["ComponentEntitiesIn"];
             };
         };
@@ -42388,6 +43116,15 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "amount": "120.00",
+                 *       "project": "018fcb15-74a7-7197-b8aa-901c239d3f27",
+                 *       "warn_at": [
+                 *         80
+                 *       ]
+                 *     }
+                 */
                 "application/json": components["schemas"]["BudgetIn"];
             };
         };
@@ -42397,6 +43134,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -42457,11 +43196,85 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    get_budget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The budget's ID. */
+                budget_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     delete_budget: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The budget's ID. */
                 budget_id: string;
             };
             cookie?: never;
@@ -42543,6 +43356,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The budget's ID. */
                 budget_id: string;
             };
             cookie?: never;
@@ -42698,6 +43512,7 @@ export interface operations {
                 from?: string | null;
                 /** @description Last UTC day, inclusive. Defaults to the last day of the starting month. */
                 to?: string | null;
+                /** @description How to group the costs. Defaults to project across the organization, and to action for one project. */
                 by?: "project" | "team" | "template" | "action" | "tier" | "api";
             };
             header?: never;
@@ -42953,6 +43768,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Whether to search teams or projects. */
                 kind: "team" | "project";
                 /** @description Part of the name. */
                 q?: string;
@@ -43095,6 +43911,12 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "max_running": 8,
+                 *       "project": "018fcb15-74a7-7197-b8aa-901c239d3f27"
+                 *     }
+                 */
                 "application/json": components["schemas"]["QuotaIn"];
             };
         };
@@ -43104,6 +43926,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -43164,11 +43988,85 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    get_quota: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The quota's ID. */
+                quota_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     delete_quota: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The quota's ID. */
                 quota_id: string;
             };
             cookie?: never;
@@ -43250,6 +44148,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The quota's ID. */
                 quota_id: string;
             };
             cookie?: never;
@@ -43419,6 +44318,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -43479,11 +44380,85 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    get_worker_registration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The worker registration token's ID. */
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerRegistrationOut"];
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     approve_token_workers: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The worker registration token's ID. */
                 token_id: string;
             };
             cookie?: never;
@@ -43571,6 +44546,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The worker registration token's ID. */
                 token_id: string;
             };
             cookie?: never;
@@ -43662,6 +44638,7 @@ export interface operations {
                 limit?: number;
                 /** @description plugin.environment */
                 environment?: string | null;
+                /** @description Only setup builds in this state. */
                 state?: ("awaiting_approval" | "queued" | "running" | "snapshotting" | "succeeded" | "failed" | "timed_out" | "cancelled") | null;
             };
             header?: never;
@@ -43743,6 +44720,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -43808,6 +44787,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The setup build's HRID, such as SETUP-000012, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -43883,6 +44863,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The setup build's HRID, such as SETUP-000012, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -43968,6 +44949,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The setup build's HRID, such as SETUP-000012, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -44046,13 +45028,92 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    setup_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The setup build's HRID, such as SETUP-000012, or its UUID. */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A Server-Sent Events stream. It starts with `ready`: read what you need then, and nothing after it is missed. A comment keeps it open every 20 seconds. `resync` means events may have been lost, so read again. It sends `signed_out` and closes when the session or token is no longer valid, and closes after at most 30 minutes. Reconnect and read again on the new `ready`. Too many open streams give 429, and a busy server gives 503, each with Retry-After. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example event: ready
+                     *     data: {"id":"018fcb15-74a7-7197-b8aa-901c239d3f27"}
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     setup_log: {
         parameters: {
             query?: {
+                /** @description The byte to read the log from: the `size` you already have. Defaults to 0. */
                 offset?: number;
             };
             header?: never;
             path: {
+                /** @description The setup build's HRID, such as SETUP-000012, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -44125,6 +45186,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The setup build's HRID, such as SETUP-000012, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -44279,6 +45341,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The Slurm cluster's name, as this deployment configures it. */
                 cluster: string;
             };
             cookie?: never;
@@ -44351,7 +45414,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The Slurm cluster's name, as this deployment configures it. */
                 cluster: string;
+                /** @description The project whose Slurm account to set or clear, by UUID. */
                 project_id: string;
             };
             cookie?: never;
@@ -44439,7 +45504,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The Slurm cluster's name, as this deployment configures it. */
                 cluster: string;
+                /** @description The project whose Slurm account to set or clear, by UUID. */
                 project_id: string;
             };
             cookie?: never;
@@ -44734,6 +45801,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The worker federation's ID. */
                 federation_id: string;
             };
             cookie?: never;
@@ -44956,9 +46024,11 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Only workers on this tier. */
                 tier?: ("self_hosted" | "backend" | "container" | "vm") | null;
                 /** @description Include revoked workers. */
                 revoked?: boolean;
+                /** @description Only workers in this admission state: pending approval, approved, rejected or quarantined. */
                 admission?: components["schemas"]["WorkerAdmission"] | null;
             };
             header?: never;
@@ -45024,6 +46094,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The worker's ID. */
                 worker_id: string;
             };
             cookie?: never;
@@ -45111,6 +46182,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The worker's ID. */
                 worker_id: string;
             };
             cookie?: never;
@@ -45198,6 +46270,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The worker's ID. */
                 worker_id: string;
             };
             cookie?: never;
@@ -45285,6 +46358,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The worker's ID. */
                 worker_id: string;
             };
             cookie?: never;
@@ -45513,6 +46587,18 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "candidate_image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                 *       "candidate_plugin_lockfile_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                 *       "source": {
+                 *         "build_revision": "cccccccccccccccccccccccccccccccccccccccc",
+                 *         "image_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                 *         "plugin_lockfile_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                 *         "version": "1.0.0"
+                 *       }
+                 *     }
+                 */
                 "application/json": components["schemas"]["DeploymentPreflightRequest"];
             };
         };
@@ -45593,6 +46679,7 @@ export interface operations {
                 exact_type?: boolean;
                 /** @description Entities that belong to this project. */
                 project?: string | null;
+                /** @description `true`: only archived ones. `false`: only those not archived. Omit for both. */
                 archived?: boolean | null;
                 /** @description Text in the entity’s HRID, title or numbered notebook document. */
                 q?: string | null;
@@ -45680,6 +46767,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -45691,6 +46780,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -45760,6 +46851,15 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "entities": [
+                 *         "PRT-000012"
+                 *       ],
+                 *       "field": "reviewer",
+                 *       "person": "018fcb15-75d1-79d0-b2ce-02c639d85d44"
+                 *     }
+                 */
                 "application/json": components["schemas"]["AssignIn"];
             };
         };
@@ -45808,8 +46908,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -45852,6 +46950,7 @@ export interface operations {
     count_entities: {
         parameters: {
             query?: {
+                /** @description Only this project's, by UUID. Omit for every project you can read. */
                 project?: string | null;
             };
             header?: never;
@@ -45923,6 +47022,7 @@ export interface operations {
                 type: string[];
                 /** @description A unique field of each type, such as `lims_id`. */
                 field: string;
+                /** @description The value of the unique field to look up, such as a LIMS ID. */
                 value: string;
                 /** @description Only entities that belong to this project. */
                 project?: string | null;
@@ -46070,6 +47170,7 @@ export interface operations {
                 exact_type?: boolean;
                 /** @description Entities that belong to this project. */
                 project?: string | null;
+                /** @description `true`: only archived ones. `false`: only those not archived. Omit for both. */
                 archived?: boolean | null;
                 /** @description Text in their HRID, title or numbered notebook document. */
                 q?: string | null;
@@ -46145,12 +47246,15 @@ export interface operations {
     get_entity: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header?: {
+                /** @description The ETag you hold. If the record hasn't changed, the answer is 304 with no body. */
                 "If-None-Match"?: string | null;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -46162,8 +47266,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46237,12 +47339,21 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "reason": "Confirm the protein name",
+                 *       "values": {
+                 *         "name": "ABL1 kinase"
+                 *       }
+                 *     }
+                 */
                 "application/json": components["schemas"]["EntityPatch"];
             };
         };
@@ -46252,8 +47363,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46304,8 +47413,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46353,6 +47460,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -46442,6 +47550,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -46453,8 +47562,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46525,12 +47632,22 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "amount": {
+                 *         "unit": "mL",
+                 *         "value": "2.5"
+                 *       },
+                 *       "reason": "Measured after transfer"
+                 *     }
+                 */
                 "application/json": components["schemas"]["AdjustIn"];
             };
         };
@@ -46592,8 +47709,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -46641,6 +47756,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -46735,6 +47851,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -46810,6 +47927,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -46904,6 +48022,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -46981,6 +48100,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47055,12 +48175,14 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
                 /** @description Only discussion events by this person. */
                 person?: string | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47128,6 +48250,83 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    comment_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A Server-Sent Events stream. It starts with `ready`: read what you need then, and nothing after it is missed. A comment keeps it open every 20 seconds. `resync` means events may have been lost, so read again. It sends `signed_out` and closes when the session or token is no longer valid, and closes after at most 30 minutes. Reconnect and read again on the new `ready`. Too many open streams give 429, and a busy server gives 503, each with Retry-After. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example event: ready
+                     *     data: {}
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     list_comment_people: {
         parameters: {
             query?: {
@@ -47137,10 +48336,12 @@ export interface operations {
                 limit?: number;
                 /** @description Part of their name or email address. */
                 q?: string;
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47215,11 +48416,14 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
+                /** @description Only the threads pinned to this revision of the record. */
                 revision?: number | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47290,6 +48494,7 @@ export interface operations {
     open_comment_thread: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header?: {
@@ -47297,6 +48502,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47395,6 +48601,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47482,6 +48689,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47565,6 +48773,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47646,6 +48855,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47744,6 +48954,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47825,6 +49036,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47895,6 +49107,7 @@ export interface operations {
     hold_entity: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header: {
@@ -47904,6 +49117,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -47971,8 +49185,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -48015,6 +49227,7 @@ export interface operations {
     lift_entity_hold: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header: {
@@ -48022,6 +49235,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -48037,8 +49251,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -48089,8 +49301,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -48133,6 +49343,7 @@ export interface operations {
     review_hold: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header: {
@@ -48140,7 +49351,9 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
+                /** @description The hold's ID, as the record's holds list it. */
                 hold_id: string;
             };
             cookie?: never;
@@ -48156,8 +49369,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -48208,8 +49419,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -48263,6 +49472,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -48335,6 +49545,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -48412,6 +49623,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -48489,6 +49701,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -48564,6 +49777,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -48579,8 +49793,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -48631,8 +49843,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -48682,6 +49892,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -48754,6 +49965,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -48835,6 +50047,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -48912,6 +50125,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -48984,6 +50198,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -49059,6 +50274,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -49136,6 +50352,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -49208,7 +50425,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -49301,7 +50520,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -49383,6 +50604,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -49457,6 +50679,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -49532,6 +50755,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -49615,10 +50839,12 @@ export interface operations {
     get_request: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -49696,6 +50922,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -49770,10 +50997,12 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Only the lines in this state. */
                 state?: ("expected" | "received" | "rejected" | "in_progress" | "failed" | "released" | "withdrawn") | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -49846,6 +51075,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -49931,10 +51161,12 @@ export interface operations {
     get_review_assignments: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -50005,6 +51237,7 @@ export interface operations {
     put_review_assignment: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header: {
@@ -50012,13 +51245,22 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
+                /** @description The review stage's key, as the record's review assignments list it. */
                 stage: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "assignee": "018fcb15-75d1-79d0-b2ce-02c639d85d44",
+                 *       "due_at": "2026-09-25T17:00:00Z",
+                 *       "version": null
+                 *     }
+                 */
                 "application/json": components["schemas"]["ReviewAssignmentIn"];
             };
         };
@@ -50076,8 +51318,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50126,11 +51366,14 @@ export interface operations {
                 limit?: number;
                 /** @description Filter by part of a name or email address. */
                 q?: string;
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
+                /** @description The review stage's key, as the record's review assignments list it. */
                 stage: string;
             };
             cookie?: never;
@@ -50209,10 +51452,12 @@ export interface operations {
                 person?: string | null;
                 /** @description Only the revisions that set this field, by its name. */
                 field?: string | null;
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -50283,10 +51528,12 @@ export interface operations {
     trail_csv: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -50357,12 +51604,16 @@ export interface operations {
     get_entity_revision: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
+                /** @description A registry entry revision, to read the registry fields as a pin recorded them. Defaults to the entry as it was while this was the record's latest revision. */
                 entry_revision?: number | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
+                /** @description The revision's number, counting from 1. */
                 number: number;
             };
             cookie?: never;
@@ -50435,10 +51686,12 @@ export interface operations {
             query?: {
                 /** @description Check each signature again, now. */
                 verify?: boolean;
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -50451,6 +51704,13 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "current": null,
+                     *       "missing": [],
+                     *       "signatures": []
+                     *     }
+                     */
                     "application/json": components["schemas"]["SignaturesOut"];
                 };
             };
@@ -50509,6 +51769,7 @@ export interface operations {
     start_signing: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header: {
@@ -50518,6 +51779,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -50583,8 +51845,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50627,6 +51887,7 @@ export interface operations {
     set_entity_state: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header: {
@@ -50634,7 +51895,9 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
+                /** @description The name of the record's state field, such as status. */
                 field: string;
             };
             cookie?: never;
@@ -50650,8 +51913,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50702,8 +51963,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50746,6 +52005,7 @@ export interface operations {
     submit_request: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header: {
@@ -50755,12 +52015,18 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "service": "018fcb15-74a7-7197-b8aa-901c239d3f27"
+                 *     }
+                 */
                 "application/json": components["schemas"]["SubmitIn"];
             };
         };
@@ -50822,8 +52088,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50871,6 +52135,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -50886,8 +52151,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50938,8 +52201,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -50999,6 +52260,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -51011,6 +52273,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "beyond": false,
+                     *       "depth": 1,
+                     *       "direction": "upstream",
+                     *       "hidden": 0,
+                     *       "items": [],
+                     *       "next_cursor": null,
+                     *       "root": {
+                     *         "archived": false,
+                     *         "hrid": "PRT-000012",
+                     *         "id": "018fcb15-7702-74f4-9dbc-68b2b610f875",
+                     *         "purged": false,
+                     *         "title": "ABL1",
+                     *         "type": "iki/protein.Protein"
+                     *       },
+                     *       "total": 0
+                     *     }
+                     */
                     "application/json": components["schemas"]["WalkOut"];
                 };
             };
@@ -51082,6 +52363,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -51152,10 +52434,12 @@ export interface operations {
     watch: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -51226,10 +52510,12 @@ export interface operations {
     choose_watch: {
         parameters: {
             query?: {
+                /** @description When the path names a registry entry that several of your projects hold records of, the UUID of the project whose record you mean. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The record's HRID, such as PRT-000012, or its UUID. HRIDs match in any case. A registry entry's HRID or ID names your project's record of it. */
                 ref: string;
             };
             cookie?: never;
@@ -51475,6 +52761,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record export's ID, as starting the export returned it. */
                 export_id: string;
             };
             cookie?: never;
@@ -51547,6 +52834,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record export's ID, as starting the export returned it. */
                 export_id: string;
             };
             cookie?: never;
@@ -51556,6 +52844,8 @@ export interface operations {
             /** @description Found */
             302: {
                 headers: {
+                    /** @description A signed object-store URL that downloads the file under its name for five minutes, with no Iki token. Call this operation again for a new one. */
+                    Location: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -51617,6 +52907,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The record export's ID, as starting the export returned it. */
                 export_id: string;
             };
             cookie?: never;
@@ -51755,6 +53046,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The type's qualified name, such as iki/protein.Protein. */
                 name: string;
             };
             cookie?: never;
@@ -51825,12 +53117,16 @@ export interface operations {
     get_type_flow: {
         parameters: {
             query?: {
+                /** @description The project whose choice this is, by UUID. Omit for the deployment's default, which Org Admins set. */
                 project?: string | null;
+                /** @description The review procedure to draw, with `flow`, such as a record's pin. */
                 procedure?: string | null;
+                /** @description The flow to draw, with `procedure`, such as a record's pinned one. */
                 flow?: string | null;
             };
             header?: never;
             path: {
+                /** @description The type's qualified name, such as iki/protein.Protein. */
                 name: string;
             };
             cookie?: never;
@@ -51903,6 +53199,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The type's qualified name, such as iki/protein.Protein. */
                 name: string;
             };
             cookie?: never;
@@ -51975,6 +53272,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The registry entry's HRID or UUID. A record's HRID or UUID names its entry too. */
                 ref: string;
             };
             cookie?: never;
@@ -51986,8 +53284,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52054,12 +53350,21 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The registry entry's HRID or UUID. A record's HRID or UUID names its entry too. */
                 ref: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "reason": "Use the approved gene symbol",
+                 *       "values": {
+                 *         "name": "ABL1"
+                 *       }
+                 *     }
+                 */
                 "application/json": components["schemas"]["EntryPatch"];
             };
         };
@@ -52069,8 +53374,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52121,8 +53424,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52170,6 +53471,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The registry entry's HRID or UUID. A record's HRID or UUID names its entry too. */
                 ref: string;
             };
             cookie?: never;
@@ -52185,6 +53487,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52196,6 +53500,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52279,6 +53585,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The registry entry's HRID or UUID. A record's HRID or UUID names its entry too. */
                 ref: string;
             };
             cookie?: never;
@@ -52351,7 +53658,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The registry entry's HRID or UUID. A record's HRID or UUID names its entry too. */
                 ref: string;
+                /** @description The revision's number, counting from 1. */
                 number: number;
             };
             cookie?: never;
@@ -52429,6 +53738,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The registry entry's HRID or UUID. A record's HRID or UUID names its entry too. */
                 ref: string;
             };
             cookie?: never;
@@ -52496,8 +53806,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -52520,6 +53828,71 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem428"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A Server-Sent Events stream. It starts with `ready`: read what you need then, and nothing after it is missed. A comment keeps it open every 20 seconds. `resync` means events may have been lost, so read again. It sends `signed_out` and closes when the session or token is no longer valid, and closes after at most 30 minutes. Reconnect and read again on the new `ready`. Too many open streams give 429, and a busy server gives 503, each with Retry-After. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example event: ready
+                     *     data: {"unread":2}
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
                 };
             };
             /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
@@ -52628,16 +54001,25 @@ export interface operations {
     count_files: {
         parameters: {
             query?: {
+                /** @description Only this project's, by UUID. Omit for every project you can read. */
                 project?: string | null;
                 /** @description Part of its name, or of what it states (its instrument, serial number, operator, software, protocol or read groups), in any case. */
                 q?: string;
+                /** @description Only files acquired on this day or later. */
                 from?: string | null;
+                /** @description Only files acquired on this day or earlier. */
                 to?: string | null;
+                /** @description A sample, by ID or HRID: the files it holds, and those a run that read it read or made. */
                 sample?: string | null;
+                /** @description A run, by ID or HRID: the files it read or made. */
                 run?: string | null;
+                /** @description Only files a field or parameter takes: its media types, written as for `format`. */
                 accepts?: string[];
+                /** @description Only files of this many bytes or fewer. */
                 max_size?: number | null;
+                /** @description `true`: only unused files. `false`: leave unused files out. */
                 unused?: boolean | null;
+                /** @description Format IDs, media types such as application/x-abi, or image/* for any image. */
                 format?: string[];
             };
             header?: never;
@@ -52705,16 +54087,25 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Only this project's, by UUID. Omit for every project you can read. */
                 project?: string | null;
                 /** @description Part of its name, or of what it states (its instrument, serial number, operator, software, protocol or read groups), in any case. */
                 q?: string;
+                /** @description Only files acquired on this day or later. */
                 from?: string | null;
+                /** @description Only files acquired on this day or earlier. */
                 to?: string | null;
+                /** @description A sample, by ID or HRID: the files it holds, and those a run that read it read or made. */
                 sample?: string | null;
+                /** @description A run, by ID or HRID: the files it read or made. */
                 run?: string | null;
+                /** @description Only files a field or parameter takes: its media types, written as for `format`. */
                 accepts?: string[];
+                /** @description Only files of this many bytes or fewer. */
                 max_size?: number | null;
+                /** @description `true`: only unused files. `false`: leave unused files out. */
                 unused?: boolean | null;
+                /** @description Format IDs, media types such as application/x-abi, or image/* for any image. */
                 format?: string[];
             };
             header?: never;
@@ -52780,6 +54171,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The file's ID. */
                 file_id: string;
             };
             cookie?: never;
@@ -52850,6 +54242,7 @@ export interface operations {
     list_file_actions: {
         parameters: {
             query: {
+                /** @description The project to answer for, by UUID. You need to be able to read it. */
                 project: string;
                 /** @description From the previous page's next_cursor. */
                 cursor?: string | null;
@@ -52858,6 +54251,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The file's ID. */
                 file_id: string;
             };
             cookie?: never;
@@ -52930,6 +54324,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The file's ID. */
                 file_id: string;
             };
             cookie?: never;
@@ -52939,6 +54334,8 @@ export interface operations {
             /** @description Found */
             302: {
                 headers: {
+                    /** @description A signed object-store URL that downloads the file under its name for five minutes, with no Iki token. Call this operation again for a new one. */
+                    Location: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -53022,6 +54419,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The file's ID. */
                 file_id: string;
             };
             cookie?: never;
@@ -53116,12 +54514,18 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The file's ID. */
                 file_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "discarded": true
+                 *     }
+                 */
                 "application/json": components["schemas"]["DraftDiscardIn"];
             };
         };
@@ -53206,6 +54610,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The file's ID. */
                 file_id: string;
             };
             cookie?: never;
@@ -53283,6 +54688,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The file's ID. */
                 file_id: string;
             };
             cookie?: never;
@@ -53360,6 +54766,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The file's ID. */
                 file_id: string;
             };
             cookie?: never;
@@ -53502,6 +54909,13 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "helm": [
+                 *         "RNA1{[dR](A)[sP].[dR](C)}$$$$V2.0"
+                 *       ]
+                 *     }
+                 */
                 "application/json": components["schemas"]["HelmIn"];
             };
         };
@@ -53574,6 +54988,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The bundle import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -53646,6 +55061,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The bundle import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -53730,6 +55146,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The bundle import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -53822,6 +55239,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The bundle import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -53922,10 +55340,12 @@ export interface operations {
                 limit?: number;
                 /** @description Read this revision of the plan. A newer plan answers 409. */
                 planned_at?: string | null;
+                /** @description Only the bundle's records that applying it would add (new), update, skip, or that conflict with records here. */
                 action?: ("new" | "update" | "skip" | "conflict") | null;
             };
             header?: never;
             path: {
+                /** @description The bundle import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -53998,6 +55418,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The bundle import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -54092,6 +55513,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The bundle import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -54164,6 +55586,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The bundle import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -54251,6 +55674,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The bundle import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -54334,6 +55758,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The inspection export's ID, as starting the export returned it. */
                 export_id: string;
             };
             cookie?: never;
@@ -54406,6 +55831,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The inspection export's ID, as starting the export returned it. */
                 export_id: string;
             };
             cookie?: never;
@@ -54415,6 +55841,8 @@ export interface operations {
             /** @description Found */
             302: {
                 headers: {
+                    /** @description A signed object-store URL that downloads the file under its name for five minutes, with no Iki token. Call this operation again for a new one. */
+                    Location: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -54476,6 +55904,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The inspection export's ID, as starting the export returned it. */
                 export_id: string;
             };
             cookie?: never;
@@ -54689,6 +56118,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The lab list's qualified type name. */
                 name: string;
             };
             cookie?: never;
@@ -54780,6 +56210,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The lab list's qualified type name. */
                 name: string;
             };
             cookie?: never;
@@ -54860,12 +56291,19 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The lab list's qualified type name. */
                 name: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "code": "PBS",
+                 *       "label": "Phosphate-buffered saline"
+                 *     }
+                 */
                 "application/json": components["schemas"]["OptionIn"];
             };
         };
@@ -54954,7 +56392,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The lab list's qualified type name. */
                 name: string;
+                /** @description The option's code in its list. */
                 code: string;
             };
             cookie?: never;
@@ -54966,8 +56406,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55039,7 +56477,9 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The lab list's qualified type name. */
                 name: string;
+                /** @description The option's code in its list. */
                 code: string;
             };
             cookie?: never;
@@ -55055,8 +56495,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55107,8 +56545,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55161,7 +56597,9 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The lab list's qualified type name. */
                 name: string;
+                /** @description The option's code in its list. */
                 code: string;
             };
             cookie?: never;
@@ -55177,8 +56615,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55229,8 +56665,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55275,7 +56709,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The lab list's qualified type name. */
                 name: string;
+                /** @description The option's code in its list. */
                 code: string;
             };
             cookie?: never;
@@ -55371,7 +56807,9 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The lab list's qualified type name. */
                 name: string;
+                /** @description The option's code in its list. */
                 code: string;
             };
             cookie?: never;
@@ -55387,8 +56825,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55439,8 +56875,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55493,7 +56927,9 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The lab list's qualified type name. */
                 name: string;
+                /** @description The option's code in its list. */
                 code: string;
             };
             cookie?: never;
@@ -55509,8 +56945,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55561,8 +56995,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55612,6 +57044,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The lab list's qualified type name. */
                 name: string;
             };
             cookie?: never;
@@ -55675,8 +57108,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -55731,6 +57162,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "active": true,
+                     *       "agent": null,
+                     *       "can": {
+                     *         "create_projects": true,
+                     *         "manage_compute": false,
+                     *         "manage_org": false,
+                     *         "manage_quarantine": false,
+                     *         "manage_webhooks": false,
+                     *         "read_audit": false,
+                     *         "read_costs": false
+                     *       },
+                     *       "delegation": null,
+                     *       "email": "lab@example.org",
+                     *       "id": "018fcb15-75d1-79d0-b2ce-02c639d85d44",
+                     *       "imported_from": "",
+                     *       "kind": "person",
+                     *       "name": "Sam Lee",
+                     *       "org_roles": []
+                     *     }
+                     */
                     "application/json": components["schemas"]["MeOut"];
                 };
             };
@@ -55995,6 +57448,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Only this project's, by UUID. Omit for every project you can read. */
                 project?: string | null;
             };
             header?: never;
@@ -56353,6 +57807,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The ID of the move arriving here. */
                 move_id: string;
             };
             cookie?: never;
@@ -56425,6 +57880,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The ID of the move arriving here. */
                 move_id: string;
             };
             cookie?: never;
@@ -56515,6 +57971,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The ID of the move arriving here. */
                 move_id: string;
             };
             cookie?: never;
@@ -56604,6 +58061,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The ID of the move arriving here. */
                 move_id: string;
             };
             cookie?: never;
@@ -56691,6 +58149,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The ID of the move arriving here. */
                 move_id: string;
             };
             cookie?: never;
@@ -56774,6 +58233,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The ID of the move arriving here. */
                 move_id: string;
             };
             cookie?: never;
@@ -56851,6 +58311,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The ID of the move arriving here. */
                 move_id: string;
             };
             cookie?: never;
@@ -57009,6 +58470,11 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "reason": "Transfer project to the receiving lab"
+                 *     }
+                 */
                 "application/json": components["schemas"]["MoveStartIn"];
             };
         };
@@ -57083,6 +58549,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The ID of the move leaving here. */
                 move_id: string;
             };
             cookie?: never;
@@ -57155,6 +58622,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The ID of the move leaving here. */
                 move_id: string;
             };
             cookie?: never;
@@ -57242,6 +58710,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The ID of the move leaving here. */
                 move_id: string;
             };
             cookie?: never;
@@ -57329,6 +58798,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The ID of the move leaving here. */
                 move_id: string;
             };
             cookie?: never;
@@ -57401,6 +58871,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -57478,6 +58949,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -57495,6 +58967,8 @@ export interface operations {
                     ETag?: string;
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57545,8 +59019,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57596,6 +59068,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -57663,8 +59136,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57714,6 +59185,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -57786,6 +59258,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -57858,6 +59331,7 @@ export interface operations {
     save_notebook_draft: {
         parameters: {
             query?: {
+                /** @description `true`: the body sends only `changes` to the saved draft, by block index, rather than the whole document. */
                 changes_only?: boolean;
             };
             header: {
@@ -57865,6 +59339,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -57880,8 +59355,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57932,8 +59405,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -57983,6 +59454,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -58055,7 +59527,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
+                /** @description The edit's number in the entry's draft, counting from 1. */
                 sequence: number;
             };
             cookie?: never;
@@ -58133,6 +59607,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -58200,8 +59675,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58248,12 +59721,16 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description The numbered revision whose pinned records to read. Defaults to the latest. Leave it out when `draft` is true. */
                 revision?: number | null;
+                /** @description `true`: read the open draft rather than a numbered revision. */
                 draft?: boolean;
             };
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
+                /** @description The ID of the file block in the entry's document. */
                 block_id: string;
             };
             cookie?: never;
@@ -58331,7 +59808,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
+                /** @description The ID of the file block in the entry's document. */
                 block_id: string;
             };
             cookie?: never;
@@ -58402,10 +59881,12 @@ export interface operations {
     get_notebook_protocol_run: {
         parameters: {
             query?: {
+                /** @description The entry revision to read the outcomes at. Defaults to the current revision. */
                 revision?: number | null;
             };
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -58417,8 +59898,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58485,6 +59964,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -58500,8 +59980,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58552,8 +60030,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58601,13 +60077,20 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
+                /** @description The published step's block ID in the entry's protocol run. */
                 block_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "status": "done"
+                 *     }
+                 */
                 "application/json": components["schemas"]["ProtocolStepIn"];
             };
         };
@@ -58617,8 +60100,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58669,8 +60150,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -58717,11 +60196,14 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description The numbered revision to read. Defaults to the latest. Leave it out when `draft` is true. */
                 revision?: number | null;
+                /** @description `true`: read the open draft rather than a numbered revision. */
                 draft?: boolean;
             };
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -58794,6 +60276,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -58879,10 +60362,12 @@ export interface operations {
     get_notebook_result_columns: {
         parameters: {
             query: {
+                /** @description The qualified name of the record type the table creates or updates, such as iki/protein.Protein. Lab lists are refused. */
                 type: string;
             };
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -58955,7 +60440,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
+                /** @description The ID of the result table block in the entry's document. */
                 block_id: string;
             };
             cookie?: never;
@@ -59033,7 +60520,9 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
+                /** @description The ID of the result table block in the entry's document. */
                 block_id: string;
             };
             cookie?: never;
@@ -59099,8 +60588,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59143,12 +60630,16 @@ export interface operations {
     preview_notebook_copy: {
         parameters: {
             query: {
+                /** @description The project the copy would start in, by UUID. You need to be able to edit there. */
                 project: string;
+                /** @description The date to put on the copied sections, as YYYY-MM-DD. */
                 section_date: string;
             };
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
+                /** @description The revision's number, counting from 1. */
                 number: number;
             };
             cookie?: never;
@@ -59224,13 +60715,22 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
+                /** @description The revision's number, counting from 1. */
                 number: number;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "project": "018fcb15-74a7-7197-b8aa-901c239d3f27",
+                 *       "section_date": "2026-09-18",
+                 *       "title": "Assay repeat"
+                 *     }
+                 */
                 "application/json": components["schemas"]["NotebookStartFromIn"];
             };
         };
@@ -59240,6 +60740,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59319,6 +60821,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -59331,6 +60834,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "items": [],
+                     *       "next_cursor": null
+                     *     }
+                     */
                     "application/json": components["schemas"]["StepWorkPage"];
                 };
             };
@@ -59396,6 +60905,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -59468,6 +60978,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The notebook entry's HRID, such as NBK-000031, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -59553,10 +61064,12 @@ export interface operations {
     get_notebook_protocol_version: {
         parameters: {
             query?: {
+                /** @description A project it's shared with, by UUID, to read it there. Omit to read it in the project that keeps it. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The protocol version's HRID, such as NPV-000004, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -59568,8 +61081,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59636,6 +61147,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The protocol version's HRID, such as NPV-000004, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -59651,8 +61163,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59703,8 +61213,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59752,6 +61260,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The protocol version's HRID, such as NPV-000004, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -59767,8 +61276,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59819,8 +61326,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59868,6 +61373,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The protocol version's HRID, such as NPV-000004, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -59883,6 +61389,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -59955,6 +61463,7 @@ export interface operations {
     list_notebook_protocols: {
         parameters: {
             query: {
+                /** @description The project to answer for, by UUID. You need to be able to read it. */
                 project: string;
                 /** @description From the previous page's next_cursor. */
                 cursor?: string | null;
@@ -60040,6 +61549,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60103,10 +61614,12 @@ export interface operations {
     get_notebook_protocol: {
         parameters: {
             query?: {
+                /** @description A project it's shared with, by UUID, to read it there. Omit to read it in the project that keeps it. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The protocol's HRID, such as NPT-000002, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -60118,8 +61631,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60186,6 +61697,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The protocol's HRID, such as NPT-000002, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -60201,8 +61713,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60253,8 +61763,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60301,10 +61809,12 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description A project it's shared with, by UUID, to read it there. Omit to read it in the project that keeps it. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The protocol's HRID, such as NPT-000002, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -60380,6 +61890,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The protocol's HRID, such as NPT-000002, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -60395,6 +61906,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60474,6 +61987,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The UUID of the record, file or run that entries mention. */
                 entity_id: string;
             };
             cookie?: never;
@@ -60544,12 +62058,15 @@ export interface operations {
     list_notebook_templates: {
         parameters: {
             query: {
+                /** @description The project to answer for, by UUID. You need to be able to read it. */
                 project: string;
                 /** @description From the previous page's next_cursor. */
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Part of a template's title or HRID. Retired templates match too. */
                 q?: string;
+                /** @description `in_use`, the default: current templates and your drafts. `retired`: retired templates. `archived`: archived drafts. */
                 show?: "in_use" | "retired" | "archived";
             };
             header?: never;
@@ -60622,6 +62139,13 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "entry_kind": "experiment",
+                 *       "project": "018fcb15-74a7-7197-b8aa-901c239d3f27",
+                 *       "title": "Activity assay"
+                 *     }
+                 */
                 "application/json": components["schemas"]["NotebookTemplateIn"];
             };
         };
@@ -60631,6 +62155,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60694,10 +62220,12 @@ export interface operations {
     get_notebook_template: {
         parameters: {
             query?: {
+                /** @description A project it's shared with, by UUID, to read it there. Omit to read it in the project that keeps it. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The template's HRID, such as NBT-000003, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -60709,8 +62237,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60777,6 +62303,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The template's HRID, such as NBT-000003, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -60792,8 +62319,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60844,8 +62369,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -60895,6 +62418,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The template's HRID, such as NBT-000003, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -60972,6 +62496,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The template's HRID, such as NBT-000003, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -60997,6 +62522,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -61047,8 +62574,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -61098,6 +62623,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The template's HRID, such as NBT-000003, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -61168,11 +62694,14 @@ export interface operations {
     get_notebook_template_revision: {
         parameters: {
             query?: {
+                /** @description A project it's shared with, by UUID, to read it there. Omit to read it in the project that keeps it. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The template's HRID, such as NBT-000003, or its UUID. */
                 ref: string;
+                /** @description The revision's number, counting from 1. */
                 number: number;
             };
             cookie?: never;
@@ -61248,6 +62777,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The template's HRID, such as NBT-000003, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -61263,6 +62793,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -61603,12 +63135,18 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The notification's ID. */
                 notification_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "read": true
+                 *     }
+                 */
                 "application/json": components["schemas"]["ReadIn"];
             };
         };
@@ -61693,6 +63231,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The notification's ID. */
                 notification_id: string;
             };
             cookie?: never;
@@ -61853,12 +63392,18 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The outside API's qualified name, as its plugin declares it. */
                 name: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "project": "018fcb15-74a7-7197-b8aa-901c239d3f27"
+                 *     }
+                 */
                 "application/json": components["schemas"]["ApiApprovalIn"];
             };
         };
@@ -61942,7 +63487,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The outside API's qualified name, as its plugin declares it. */
                 name: string;
+                /** @description The project whose approval to revoke, by UUID. */
                 project_id: string;
             };
             cookie?: never;
@@ -62024,12 +63571,23 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The plugin's name, such as iki/protein. */
                 name: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "apiVersion": "iki/v1",
+                 *       "plugin": {
+                 *         "iki": ">=0.1,<0.3",
+                 *         "name": "acme/assays",
+                 *         "version": "1.0.0"
+                 *       }
+                 *     }
+                 */
                 "application/json": components["schemas"]["PluginCandidateIn"];
             };
         };
@@ -62245,9 +63803,11 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Only this team's projects, by team UUID. */
                 team?: string | null;
                 /** @description The project's address, as in its page's URL. */
                 slug?: string | null;
+                /** @description `true`: only archived ones. `false`: only those not archived. Omit for both. */
                 archived?: boolean | null;
                 /** @description true: only projects you have a role in. Org Admins see all names. */
                 member?: boolean | null;
@@ -62324,6 +63884,12 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "name": "Kinase screen",
+                 *       "team": "018fcb15-7841-7468-b7e2-ee39e3372a26"
+                 *     }
+                 */
                 "application/json": components["schemas"]["ProjectIn"];
             };
         };
@@ -62398,6 +63964,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -62470,6 +64037,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -62562,6 +64130,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -62637,12 +64206,21 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "entities": [
+                 *         "PRT-000012"
+                 *       ],
+                 *       "reason": "Archive the assay inputs"
+                 *     }
+                 */
                 "application/json": components["schemas"]["ExportIn"];
             };
         };
@@ -62731,6 +64309,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -62803,7 +64382,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The calculation's qualified name, as the plugin declares it. */
                 name: string;
             };
             cookie?: never;
@@ -62815,8 +64396,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -62885,13 +64464,20 @@ export interface operations {
                 "If-None-Match"?: string;
             };
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The calculation's qualified name, as the plugin declares it. */
                 name: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "reason": "Recalibrate the reader"
+                 *     }
+                 */
                 "application/json": components["schemas"]["CalculationDisableIn"];
             };
         };
@@ -62901,8 +64487,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -62953,8 +64537,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -63004,7 +64586,9 @@ export interface operations {
                 "If-None-Match"?: string;
             };
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The calculation's qualified name, as the plugin declares it. */
                 name: string;
             };
             cookie?: never;
@@ -63016,8 +64600,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -63068,8 +64650,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -63119,6 +64699,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -63194,13 +64775,21 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The collected file's ID, as the rule's collected files list it. */
                 item_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "entity_id": "018fcb15-7702-74f4-9dbc-68b2b610f875",
+                 *       "reason": "Match the plate label"
+                 *     }
+                 */
                 "application/json": components["schemas"]["CollectionLinkTarget"];
             };
         };
@@ -63289,6 +64878,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -63364,6 +64954,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -63374,11 +64965,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -63453,7 +65046,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The collection rule's ID. */
                 rule_id: string;
             };
             cookie?: never;
@@ -63526,7 +65121,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The collection rule's ID. */
                 rule_id: string;
             };
             cookie?: never;
@@ -63619,7 +65216,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The collection rule's ID. */
                 rule_id: string;
             };
             cookie?: never;
@@ -63692,7 +65291,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The collection rule's ID. */
                 rule_id: string;
             };
             cookie?: never;
@@ -63782,12 +65383,16 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description `true`: only collected files not yet linked to a record. */
                 unmatched?: boolean;
+                /** @description Only files from this acquisition, by ID. */
                 acquisition?: string | null;
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The collection rule's ID. */
                 rule_id: string;
             };
             cookie?: never;
@@ -63865,7 +65470,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The collection rule's ID. */
                 rule_id: string;
             };
             cookie?: never;
@@ -63943,7 +65550,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The collection rule's ID. */
                 rule_id: string;
             };
             cookie?: never;
@@ -64021,7 +65630,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The collection rule's ID. */
                 rule_id: string;
             };
             cookie?: never;
@@ -64099,6 +65710,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -64173,10 +65785,12 @@ export interface operations {
                 from?: string | null;
                 /** @description Last UTC day, inclusive. Defaults to the last day of the starting month. */
                 to?: string | null;
+                /** @description How to group the costs. Defaults to project across the organization, and to action for one project. */
                 by?: "action" | "template";
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -64249,6 +65863,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -64321,6 +65936,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -64408,6 +66024,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -64494,6 +66111,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -64566,6 +66184,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -64638,7 +66257,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The file's ID. */
                 file_id: string;
             };
             cookie?: never;
@@ -64726,6 +66347,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -64798,6 +66420,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -64885,6 +66508,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -64979,6 +66603,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -65054,12 +66679,18 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "name": "Assay controls"
+                 *     }
+                 */
                 "application/json": components["schemas"]["FolderIn"];
             };
         };
@@ -65141,11 +66772,14 @@ export interface operations {
     delete_folder: {
         parameters: {
             query?: {
+                /** @description `empty`, the default, refuses a folder that holds anything. `move_up` moves its contents to its parent. `remove_tree` deletes it and every folder in it. Records are kept in each mode. */
                 mode?: "empty" | "move_up" | "remove_tree";
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The folder's ID. */
                 folder_id: string;
             };
             cookie?: never;
@@ -65227,7 +66861,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The folder's ID. */
                 folder_id: string;
             };
             cookie?: never;
@@ -65320,6 +66956,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -65397,6 +67034,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -65472,6 +67110,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -65566,6 +67205,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -65641,12 +67281,24 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "entities": [
+                 *         {
+                 *           "entity": "PRT-000012"
+                 *         }
+                 *       ],
+                 *       "kind": "pack",
+                 *       "reason": "Verify the assay inputs"
+                 *     }
+                 */
                 "application/json": components["schemas"]["InspectionIn"];
             };
         };
@@ -65730,6 +67382,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -65802,6 +67455,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -65894,6 +67548,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -65966,7 +67621,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The team's ID. */
                 team_id: string;
             };
             cookie?: never;
@@ -66054,7 +67711,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The person's or service account's user ID. */
                 user_id: string;
             };
             cookie?: never;
@@ -66142,7 +67801,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The membership's ID, as the project's members list it. It isn't the person's ID. */
                 membership_id: string;
             };
             cookie?: never;
@@ -66224,7 +67885,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The membership's ID, as the project's members list it. It isn't the person's ID. */
                 membership_id: string;
             };
             cookie?: never;
@@ -66323,6 +67986,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -66393,10 +68057,12 @@ export interface operations {
     get_project_result_columns: {
         parameters: {
             query: {
+                /** @description The qualified name of the record type the table creates or updates, such as iki/protein.Protein. Lab lists are refused. */
                 type: string;
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -66474,6 +68140,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -66551,6 +68218,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -66623,6 +68291,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -66715,6 +68384,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -66787,6 +68457,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -66859,6 +68530,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -66944,6 +68616,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -67021,6 +68694,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -67098,6 +68772,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -67177,6 +68852,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -67252,6 +68928,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -67317,8 +68994,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -67363,12 +69038,28 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "rows": [
+                 *         {
+                 *           "cells": {
+                 *             "name": "ABL1"
+                 *           },
+                 *           "entity": "PRT-000012",
+                 *           "key": "row1",
+                 *           "revision": 3
+                 *         }
+                 *       ],
+                 *       "type": "iki/protein.Protein"
+                 *     }
+                 */
                 "application/json": components["schemas"]["SheetEditCheckIn"];
             };
         };
@@ -67455,6 +69146,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -67530,12 +69222,19 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "file": "018fcb15-76a3-7507-9a99-c6e2cf3cff80",
+                 *       "type": "iki/protein.Protein"
+                 *     }
+                 */
                 "application/json": components["schemas"]["SpreadsheetImportIn"];
             };
         };
@@ -67626,6 +69325,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -67700,10 +69400,12 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description `true`: only items whose available amount is at or below their reorder threshold. A page can then be empty and still have a next cursor. */
                 low_only?: boolean;
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -67716,6 +69418,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "items": [],
+                     *       "next_cursor": null
+                     *     }
+                     */
                     "application/json": components["schemas"]["Page_StockSummary_"];
                 };
             };
@@ -67781,7 +69489,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The stock item's ID, as the project's stock items list it. */
                 item_id: string;
             };
             cookie?: never;
@@ -67859,6 +69569,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -67933,10 +69644,12 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Only this trigger's firings, by its qualified name. */
                 trigger?: string | null;
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -68014,6 +69727,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -68086,7 +69800,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The trigger's qualified name, as its plugin declares it. */
                 name: string;
             };
             cookie?: never;
@@ -68174,7 +69890,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
+                /** @description The trigger's qualified name, as its plugin declares it. */
                 name: string;
             };
             cookie?: never;
@@ -68267,6 +69985,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
@@ -68342,12 +70061,21 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The project's UUID. To find it from the slug in a project's URL, use `GET /projects?slug=`. */
                 project_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "events": [
+                 *         "run.ended"
+                 *       ],
+                 *       "url": "https://lab.example/iki"
+                 *     }
+                 */
                 "application/json": components["schemas"]["WebhookIn"];
             };
         };
@@ -68564,6 +70292,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The quarantine decision's ID. */
                 decision_id: string;
             };
             cookie?: never;
@@ -68636,6 +70365,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The quarantine decision's ID. */
                 decision_id: string;
             };
             cookie?: never;
@@ -68723,6 +70453,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The receipt's ID. */
                 receipt_id: string;
             };
             cookie?: never;
@@ -68734,8 +70465,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68802,6 +70531,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The receipt's ID. */
                 receipt_id: string;
             };
             cookie?: never;
@@ -68817,8 +70547,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68869,8 +70597,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68918,6 +70644,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The receipt's ID. */
                 receipt_id: string;
             };
             cookie?: never;
@@ -68933,8 +70660,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -68985,8 +70710,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69036,6 +70759,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The receipt's ID. */
                 receipt_id: string;
             };
             cookie?: never;
@@ -69103,8 +70827,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69152,7 +70874,9 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The receipt's ID. */
                 receipt_id: string;
+                /** @description The line's ID in the receipt or reconciliation the path names. */
                 line_id: string;
             };
             cookie?: never;
@@ -69216,8 +70940,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69265,7 +70987,9 @@ export interface operations {
                 "If-Match"?: string;
             };
             path: {
+                /** @description The receipt's ID. */
                 receipt_id: string;
+                /** @description The line's ID in the receipt or reconciliation the path names. */
                 line_id: string;
             };
             cookie?: never;
@@ -69329,8 +71053,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69378,7 +71100,9 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The receipt's ID. */
                 receipt_id: string;
+                /** @description The line's ID in the receipt or reconciliation the path names. */
                 line_id: string;
             };
             cookie?: never;
@@ -69442,8 +71166,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69490,10 +71212,12 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description A line's ID, to follow only its observations, even after the line was removed. */
                 line_id?: string | null;
             };
             header?: never;
             path: {
+                /** @description The receipt's ID. */
                 receipt_id: string;
             };
             cookie?: never;
@@ -69569,6 +71293,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The receipt's ID. */
                 receipt_id: string;
             };
             cookie?: never;
@@ -69632,8 +71357,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69681,6 +71404,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The receipt's ID. */
                 receipt_id: string;
             };
             cookie?: never;
@@ -69744,8 +71468,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69793,6 +71515,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The receipt's ID. */
                 receipt_id: string;
             };
             cookie?: never;
@@ -69882,6 +71605,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The reconciliation's ID. */
                 reconciliation_id: string;
             };
             cookie?: never;
@@ -69893,8 +71617,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -69961,6 +71683,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The reconciliation's ID. */
                 reconciliation_id: string;
             };
             cookie?: never;
@@ -69976,8 +71699,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -70028,8 +71749,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -70079,6 +71798,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The reconciliation's ID. */
                 reconciliation_id: string;
             };
             cookie?: never;
@@ -70146,8 +71866,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -70195,7 +71913,9 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The reconciliation's ID. */
                 reconciliation_id: string;
+                /** @description The line's ID in the receipt or reconciliation the path names. */
                 line_id: string;
             };
             cookie?: never;
@@ -70259,8 +71979,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -70307,10 +72025,12 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description A line's ID, to follow only its observations, even after the line was removed. */
                 line_id?: string | null;
             };
             header?: never;
             path: {
+                /** @description The reconciliation's ID. */
                 reconciliation_id: string;
             };
             cookie?: never;
@@ -70386,6 +72106,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The reconciliation's ID. */
                 reconciliation_id: string;
             };
             cookie?: never;
@@ -70451,8 +72172,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -70721,6 +72440,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The file registration's ID, as starting the registration returned it. */
                 registration_id: string;
             };
             cookie?: never;
@@ -70942,6 +72662,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The registry's ID. */
                 registry_id: string;
             };
             cookie?: never;
@@ -71014,6 +72735,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The registry's ID. */
                 registry_id: string;
             };
             cookie?: never;
@@ -71107,10 +72829,12 @@ export interface operations {
                 type?: string[];
                 /** @description An HRID, or the start of one. */
                 q?: string | null;
+                /** @description `true`: only superseded entries. `false`: only current ones. */
                 superseded?: boolean | null;
             };
             header?: never;
             path: {
+                /** @description The registry's ID. */
                 registry_id: string;
             };
             cookie?: never;
@@ -71185,6 +72909,7 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Only registrars, or only lab list curators. */
                 role?: ("registrar" | "list_curator") | null;
                 /** @description Only the curators of this lab list. */
                 list?: string | null;
@@ -71193,6 +72918,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The registry's ID. */
                 registry_id: string;
             };
             cookie?: never;
@@ -71268,6 +72994,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The registry's ID. */
                 registry_id: string;
             };
             cookie?: never;
@@ -71368,7 +73095,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The registry's ID. */
                 registry_id: string;
+                /** @description The registry role grant's ID. */
                 role_id: string;
             };
             cookie?: never;
@@ -71441,7 +73170,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The registry's ID. */
                 registry_id: string;
+                /** @description The registry role grant's ID. */
                 role_id: string;
             };
             cookie?: never;
@@ -71591,10 +73322,12 @@ export interface operations {
     get_choices: {
         parameters: {
             query?: {
+                /** @description The project whose choice this is, by UUID. Omit for the deployment's default, which Org Admins set. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The reviewed type's qualified name, such as iki/protein.Protein. */
                 name: string;
             };
             cookie?: never;
@@ -71665,10 +73398,12 @@ export interface operations {
     put_choice: {
         parameters: {
             query?: {
+                /** @description The project whose choice this is, by UUID. Omit for the deployment's default, which Org Admins set. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The reviewed type's qualified name, such as iki/protein.Protein. */
                 name: string;
             };
             cookie?: never;
@@ -71754,10 +73489,12 @@ export interface operations {
     clear_choice: {
         parameters: {
             query?: {
+                /** @description The project whose choice this is, by UUID. Omit for the deployment's default, which Org Admins set. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The reviewed type's qualified name, such as iki/protein.Protein. */
                 name: string;
             };
             cookie?: never;
@@ -71843,10 +73580,12 @@ export interface operations {
     get_composition: {
         parameters: {
             query?: {
+                /** @description The project whose choice this is, by UUID. Omit for the deployment's default, which Org Admins set. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The reviewed type's qualified name, such as iki/protein.Protein. */
                 name: string;
             };
             cookie?: never;
@@ -71917,10 +73656,12 @@ export interface operations {
     put_composition: {
         parameters: {
             query?: {
+                /** @description The project whose choice this is, by UUID. Omit for the deployment's default, which Org Admins set. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The reviewed type's qualified name, such as iki/protein.Protein. */
                 name: string;
             };
             cookie?: never;
@@ -72006,10 +73747,12 @@ export interface operations {
     check_composition: {
         parameters: {
             query?: {
+                /** @description The project whose choice this is, by UUID. Omit for the deployment's default, which Org Admins set. */
                 project?: string | null;
             };
             header?: never;
             path: {
+                /** @description The reviewed type's qualified name, such as iki/protein.Protein. */
                 name: string;
             };
             cookie?: never;
@@ -72163,6 +73906,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The run approval request's ID. */
                 approval_id: string;
             };
             cookie?: never;
@@ -72238,6 +73982,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The run approval request's ID. */
                 approval_id: string;
             };
             cookie?: never;
@@ -72323,6 +74068,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The run approval request's ID. */
                 approval_id: string;
             };
             cookie?: never;
@@ -72476,6 +74222,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The credential's key, as the list of run pre-authorisations gives it. */
                 credential: string;
             };
             cookie?: never;
@@ -72563,6 +74310,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The credential's key, as the list of run pre-authorisations gives it. */
                 credential: string;
             };
             cookie?: never;
@@ -72652,6 +74400,7 @@ export interface operations {
                 batch?: string | null;
                 /** @description Only runs of this action. */
                 action?: string | null;
+                /** @description Only runs in this status. */
                 status?: components["schemas"]["RunStatus"] | null;
                 /** @description Only the runs of this workflow run (its ID or HRID), in launch order. */
                 workflow_run?: string | null;
@@ -72719,6 +74468,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -72796,6 +74546,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -72873,6 +74624,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -72945,7 +74697,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
                 ref: string;
+                /** @description The artifact's ID, as the run's artifacts list it. */
                 artifact_id: string;
             };
             cookie?: never;
@@ -72955,6 +74709,8 @@ export interface operations {
             /** @description Found */
             302: {
                 headers: {
+                    /** @description A signed object-store URL that downloads the file under its name for five minutes, with no Iki token. Call this operation again for a new one. */
+                    Location: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -73043,6 +74799,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -73118,7 +74875,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
                 ref: string;
+                /** @description The attempt's number. A run's first attempt is 1. */
                 attempt: number;
             };
             cookie?: never;
@@ -73191,7 +74950,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
                 ref: string;
+                /** @description The attempt's number. A run's first attempt is 1. */
                 attempt: number;
             };
             cookie?: never;
@@ -73264,6 +75025,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -73353,10 +75115,12 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Only records the run created, updated or reused. A reused record is one the run would have made that existed already, or one an identical earlier run made whose results this run reused. */
                 kind?: ("created" | "updated" | "reused") | null;
             };
             header?: never;
             path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -73424,11 +75188,89 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    run_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A Server-Sent Events stream. It starts with `ready`: read what you need then, and nothing after it is missed. A comment keeps it open every 20 seconds. `resync` means events may have been lost, so read again. It sends `signed_out` and closes when the session or token is no longer valid, and closes after at most 30 minutes. Reconnect and read again on the new `ready`. Too many open streams give 429, and a busy server gives 503, each with Retry-After. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example event: ready
+                     *     data: {"id":"018fcb15-74a7-7197-b8aa-901c239d3f27"}
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     run_page: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -73504,6 +75346,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The run's HRID, such as RUN-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -73519,6 +75362,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -73670,6 +75515,16 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "name": "Kinases",
+                 *       "project": "018fcb15-74a7-7197-b8aa-901c239d3f27",
+                 *       "query": {
+                 *         "q": "kinase",
+                 *         "type": "iki/protein.Protein"
+                 *       }
+                 *     }
+                 */
                 "application/json": components["schemas"]["SavedSearchIn"];
             };
         };
@@ -73744,6 +75599,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The saved search's ID. */
                 saved_id: string;
             };
             cookie?: never;
@@ -73816,6 +75672,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The saved search's ID. */
                 saved_id: string;
             };
             cookie?: never;
@@ -73897,6 +75754,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The saved search's ID. */
                 saved_id: string;
             };
             cookie?: never;
@@ -74001,6 +75859,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "groups": [],
+                     *       "projects_readable": 1,
+                     *       "q": "ABL1",
+                     *       "recent": [],
+                     *       "searched_entities": true
+                     *     }
+                     */
                     "application/json": components["schemas"]["SearchEverythingOut"];
                 };
             };
@@ -74125,6 +75992,11 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "name": "Assay reader"
+                 *     }
+                 */
                 "application/json": components["schemas"]["ServiceAccountIn"];
             };
         };
@@ -74199,6 +76071,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The service account's user ID. */
                 account_id: string;
             };
             cookie?: never;
@@ -74271,6 +76144,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The service account's user ID. */
                 account_id: string;
             };
             cookie?: never;
@@ -74500,6 +76374,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The signature's ID. */
                 signature_id: string;
             };
             cookie?: never;
@@ -74572,6 +76447,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The signature's ID. */
                 signature_id: string;
             };
             cookie?: never;
@@ -74644,6 +76520,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The signature's ID. */
                 signature_id: string;
             };
             cookie?: never;
@@ -74792,6 +76669,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The signing's ID, as starting it returned it. */
                 signing_id: string;
             };
             cookie?: never;
@@ -74864,6 +76742,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The spreadsheet import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -74875,8 +76754,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -74943,6 +76820,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The spreadsheet import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -75000,8 +76878,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75049,6 +76925,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The spreadsheet import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -75064,8 +76941,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75116,8 +76991,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75167,6 +77040,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The spreadsheet import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -75234,8 +77108,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75285,6 +77157,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The spreadsheet import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -75350,8 +77223,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75401,6 +77272,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The spreadsheet import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -75464,8 +77336,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75520,6 +77390,7 @@ export interface operations {
                 "If-Match"?: string | null;
             };
             path: {
+                /** @description The spreadsheet import's ID, as starting the import returned it. */
                 import_id: string;
             };
             cookie?: never;
@@ -75568,8 +77439,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75608,6 +77477,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The saved column mapping's ID. */
                 mapping_id: string;
             };
             cookie?: never;
@@ -75623,8 +77493,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75675,8 +77543,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75724,6 +77590,7 @@ export interface operations {
                 "If-Match": string;
             };
             path: {
+                /** @description The saved column mapping's ID. */
                 mapping_id: string;
             };
             cookie?: never;
@@ -75781,8 +77648,6 @@ export interface operations {
                 headers: {
                     /** @description Its revision, quoted: `"7"`. Send it as If-Match to change it. */
                     ETag?: string;
-                    /** @description True when Iki read the result of an earlier submission. */
-                    "Idempotent-Replayed"?: boolean;
                     [name: string]: unknown;
                 };
                 content: {
@@ -75895,12 +77760,22 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The starter's ID, as the list of starters gives it. */
                 name: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "flow": "research",
+                 *       "plan": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                 *       "project": "018fcb15-74a7-7197-b8aa-901c239d3f27",
+                 *       "role_assignments": {},
+                 *       "version": "1"
+                 *     }
+                 */
                 "application/json": components["schemas"]["StarterApplyIn"];
             };
         };
@@ -75982,6 +77857,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The starter's ID, as the list of starters gives it. */
                 name: string;
             };
             cookie?: never;
@@ -76069,6 +77945,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The starter's ID, as the list of starters gives it. */
                 name: string;
             };
             cookie?: never;
@@ -76156,6 +78033,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The starter's ID, as the list of starters gives it. */
                 name: string;
             };
             cookie?: never;
@@ -76539,6 +78417,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The container's HRID, such as a freezer's, rack's or box's, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -76616,6 +78495,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The container's HRID, such as a freezer's, rack's or box's, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -76691,6 +78571,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The container's HRID, such as a freezer's, rack's or box's, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -77001,6 +78882,18 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "moves": [
+                 *         {
+                 *           "entity": "TUBE-000001",
+                 *           "position": "A1",
+                 *           "to": "BOX-000001"
+                 *         }
+                 *       ],
+                 *       "reason": "Store"
+                 *     }
+                 */
                 "application/json": components["schemas"]["MovesIn"];
             };
         };
@@ -77287,6 +79180,7 @@ export interface operations {
                 limit?: number;
                 /** @description The team's address, as in its page's URL. */
                 slug?: string | null;
+                /** @description `true`: only archived ones. `false`: only those not archived. Omit for both. */
                 archived?: boolean | null;
                 /** @description true: only the teams you may create projects in. */
                 can_create_projects?: boolean | null;
@@ -77361,6 +79255,11 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "name": "Protein science"
+                 *     }
+                 */
                 "application/json": components["schemas"]["TeamIn"];
             };
         };
@@ -77435,6 +79334,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The team's ID. */
                 team_id: string;
             };
             cookie?: never;
@@ -77507,6 +79407,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The team's ID. */
                 team_id: string;
             };
             cookie?: never;
@@ -77599,6 +79500,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The team's ID. */
                 team_id: string;
             };
             cookie?: never;
@@ -77674,7 +79576,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The team's ID. */
                 team_id: string;
+                /** @description The person's or service account's user ID. */
                 user_id: string;
             };
             cookie?: never;
@@ -77761,7 +79665,9 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description The team's ID. */
                 team_id: string;
+                /** @description The person's or service account's user ID. */
                 user_id: string;
             };
             cookie?: never;
@@ -77843,7 +79749,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The team's ID. */
                 team_id: string;
+                /** @description The person's or service account's user ID. */
                 user_id: string;
             };
             cookie?: never;
@@ -77931,7 +79839,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The team's ID. */
                 team_id: string;
+                /** @description The person's or service account's user ID. */
                 user_id: string;
             };
             cookie?: never;
@@ -78095,6 +80005,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "items": [],
+                     *       "next_cursor": null
+                     *     }
+                     */
                     "application/json": components["schemas"]["Page_TriggerOut_"];
                 };
             };
@@ -78354,6 +80270,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The upload's ID, as starting the upload returned it. */
                 upload_id: string;
             };
             cookie?: never;
@@ -78426,6 +80343,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The upload's ID, as starting the upload returned it. */
                 upload_id: string;
             };
             cookie?: never;
@@ -78510,6 +80428,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The upload's ID, as starting the upload returned it. */
                 upload_id: string;
             };
             cookie?: never;
@@ -78606,6 +80525,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The upload's ID, as starting the upload returned it. */
                 upload_id: string;
             };
             cookie?: never;
@@ -78691,6 +80611,7 @@ export interface operations {
     usage_page: {
         parameters: {
             query?: {
+                /** @description The `next_cursor` from the page you last read. Leave it empty to read from the start. */
                 cursor?: string;
             };
             header?: never;
@@ -78705,6 +80626,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "cursor": "1",
+                     *       "deployment_id": "lab",
+                     *       "next_cursor": "2",
+                     *       "records": [],
+                     *       "schema": "iki.usage/v1"
+                     *     }
+                     */
                     "application/json": components["schemas"]["UsagePageOut"];
                 };
             };
@@ -78769,7 +80699,9 @@ export interface operations {
                 limit?: number;
                 /** @description Exact address, compared case-insensitively. */
                 email?: string | null;
+                /** @description Only people (`person`) or only service accounts (`service`). */
                 kind?: ("person" | "service") | null;
+                /** @description `true`: only active accounts. `false`: only deactivated ones. */
                 active?: boolean | null;
             };
             header?: never;
@@ -78835,6 +80767,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The person's or service account's user ID. */
                 user_id: string;
             };
             cookie?: never;
@@ -78907,12 +80840,18 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The person's or service account's user ID. */
                 user_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "active": true
+                 *     }
+                 */
                 "application/json": components["schemas"]["UserPatch"];
             };
         };
@@ -78994,6 +80933,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The person's or service account's user ID. */
                 user_id: string;
             };
             cookie?: never;
@@ -79066,6 +81006,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The person's or service account's user ID. */
                 user_id: string;
             };
             cookie?: never;
@@ -79153,6 +81094,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The person's or service account's user ID. */
                 user_id: string;
             };
             cookie?: never;
@@ -79234,6 +81176,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The person's or service account's user ID. */
                 user_id: string;
             };
             cookie?: never;
@@ -79739,6 +81682,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The webhook's ID. */
                 webhook_id: string;
             };
             cookie?: never;
@@ -79811,6 +81755,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The webhook's ID. */
                 webhook_id: string;
             };
             cookie?: never;
@@ -79892,6 +81837,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The webhook's ID. */
                 webhook_id: string;
             };
             cookie?: never;
@@ -79981,10 +81927,12 @@ export interface operations {
                 cursor?: string | null;
                 /** @description Items per page. */
                 limit?: number;
+                /** @description Only deliveries in this state: `pending` while Iki is still trying, `succeeded` once the receiver accepted it, or `failed` after the last attempt failed. */
                 status?: ("pending" | "succeeded" | "failed") | null;
             };
             header?: never;
             path: {
+                /** @description The webhook's ID. */
                 webhook_id: string;
             };
             cookie?: never;
@@ -80057,7 +82005,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The webhook's ID. */
                 webhook_id: string;
+                /** @description The delivery's ID, as the webhook's deliveries list it. */
                 delivery_id: string;
             };
             cookie?: never;
@@ -80133,7 +82083,9 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The webhook's ID. */
                 webhook_id: string;
+                /** @description The delivery's ID, as the webhook's deliveries list it. */
                 delivery_id: string;
             };
             cookie?: never;
@@ -80222,6 +82174,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The webhook's ID. */
                 webhook_id: string;
             };
             cookie?: never;
@@ -80307,6 +82260,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The webhook's ID. */
                 webhook_id: string;
             };
             cookie?: never;
@@ -80396,6 +82350,7 @@ export interface operations {
                 project?: string | null;
                 /** @description Only runs of this workflow. */
                 workflow?: string | null;
+                /** @description Only workflow runs in this status. */
                 status?: components["schemas"]["WorkflowStatus"] | null;
             };
             header?: never;
@@ -80461,6 +82416,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The workflow run's HRID, such as WF-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -80533,6 +82489,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The workflow run's HRID, such as WF-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -80615,6 +82572,83 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    workflow_events: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The workflow run's HRID, such as WF-000123, or its UUID. */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A Server-Sent Events stream. It starts with `ready`: read what you need then, and nothing after it is missed. A comment keeps it open every 20 seconds. `resync` means events may have been lost, so read again. It sends `signed_out` and closes when the session or token is no longer valid, and closes after at most 30 minutes. Reconnect and read again on the new `ready`. Too many open streams give 429, and a busy server gives 503, each with Retry-After. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example event: ready
+                     *     data: {"id":"018fcb15-74a7-7197-b8aa-901c239d3f27"}
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Not signed in, or the token isn't one Iki gave. */
+            401: {
+                headers: {
+                    "WWW-Authenticate": components["headers"]["WWW-Authenticate"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem401"];
+                };
+            };
+            /** @description Signed in, but not allowed to: `code` says why. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem403"];
+                };
+            };
+            /** @description There's no such thing, or you can't see it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem404"];
+                };
+            };
+            /** @description Some fields or parameters are invalid: `errors` says which, and why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem422"];
+                };
+            };
+            /** @description Too many requests, or too many of them waiting: `code` says which. Ask again after `Retry-After` seconds. */
+            429: {
+                headers: {
+                    RateLimit: components["headers"]["RateLimit"];
+                    "RateLimit-Policy": components["headers"]["RateLimit-Policy"];
+                    "Retry-After": components["headers"]["Retry-After"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem429"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     rerun_workflow_run: {
         parameters: {
             query?: never;
@@ -80623,6 +82657,7 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The workflow run's HRID, such as WF-000123, or its UUID. */
                 ref: string;
             };
             cookie?: never;
@@ -80638,6 +82673,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -80715,7 +82752,9 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The workflow run's HRID, such as WF-000123, or its UUID. */
                 ref: string;
+                /** @description The step's name in the workflow. */
                 step: string;
             };
             cookie?: never;
@@ -80805,7 +82844,9 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The workflow run's HRID, such as WF-000123, or its UUID. */
                 ref: string;
+                /** @description The step's name in the workflow. */
                 step: string;
             };
             cookie?: never;
@@ -80959,6 +83000,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description The workflow's qualified name, as its plugin declares it. */
                 name: string;
             };
             cookie?: never;
@@ -81034,12 +83076,21 @@ export interface operations {
                 "Idempotency-Key"?: string;
             };
             path: {
+                /** @description The workflow's qualified name, as its plugin declares it. */
                 name: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "inputs": {
+                 *         "protein": "PRT-000012"
+                 *       },
+                 *       "project": "018fcb15-74a7-7197-b8aa-901c239d3f27"
+                 *     }
+                 */
                 "application/json": components["schemas"]["WorkflowRunIn"];
             };
         };
@@ -81049,6 +83100,8 @@ export interface operations {
                 headers: {
                     /** @description True when Iki read the result of an earlier submission. */
                     "Idempotent-Replayed"?: boolean;
+                    /** @description The path of what the request made, such as /api/v1/entities/{id}. A 200 points to the record the project already had. A replay may leave it out. */
+                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
