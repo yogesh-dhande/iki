@@ -4399,6 +4399,17 @@ Molfile, is streamed: `iki.main(fn, streamed=("compounds",))` reads the rest of
 the run with that input's list left empty, and `run.stream("compounds")` reads
 its records one at a time, holding only the one in hand.
 
+A digest a command states of a JSON value, such as a certificate's, is
+`iki.digest(value)`: the SHA-256 of the value's canonical JSON in UTF-8, which
+`iki.canonical(value)` writes. Canonical JSON is RFC 8785's, the same function
+Iki's signatures are made over, so anyone with an RFC 8785 implementation
+works the digest out again from the value alone: `99.0` is written `99`,
+`1e-05` is `0.00001`, and object keys are sorted by their UTF-16 code units.
+NaN and infinity have no canonical JSON and are refused. The vectors in
+[`canonical-json-vectors.json`](src/iki_spec/action_helper/canonical-json-vectors.json)
+give an input's JSON text, its canonical JSON and that digest; the helper,
+the server and the plugins that state a digest are tested against them.
+
 A `checkpointable` action saves its progress in `IKI_CHECKPOINT_DIR`
 ([ADR 0069](../docs/adr/0069-checkpointable-runs-resume.md)). While the command
 runs, the worker saves the directory every 10 minutes (as the deployment sets
