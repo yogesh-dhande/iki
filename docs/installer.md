@@ -1172,12 +1172,15 @@ doing, how long it usually takes, and how long it took:
 7. **Check that the new release is healthy** (a few minutes): every service
    is ready, Iki answers over HTTPS with its certificate, and a file can be
    uploaded and read back.
-8. **Record the upgrade and reopen Iki for changes** (under a minute).
+8. **Update the backup and restore-test timers' installer, record the
+   upgrade and reopen Iki for changes** (under a minute). Iki checks the
+   files, replaces the package in one step and saves the file hashes before
+   recording success.
 
-Afterwards the installer takes the first recovery point of the new release,
-and the backup timers run the new release's installer. The point from before
-the upgrade stays in the backups past the retention schedule, until three
-later upgrades have each kept their own: a way back to each recent release.
+Afterwards the installer takes the first recovery point of the new release.
+The point from before the upgrade stays in the backups past the retention
+schedule until three later upgrades have each kept their own. This gives
+you a way back to each recent release.
 
 Iki's audit log records the upgrade (`deployment.upgraded`): who ran it, from
 which release to which, the recovery point it started from, the components
@@ -1221,6 +1224,10 @@ command exits with status 3 and Iki stays paused until a rerun finishes it.
 The recovery point is in the backups throughout, and
 `/var/lib/iki-installer/upgrades/<upgrade>/` holds the upgrade's log, the
 preflight report and the migration's log for support.
+
+Running `sudo python3 -IB install.py upgrade` from the release already
+installed also checks the timers' files against the saved hashes. It repairs
+the package if needed and leaves the running release in place.
 
 To go back to an earlier release after an upgrade succeeded, restore a
 recovery point taken before it. The installer never installs an earlier

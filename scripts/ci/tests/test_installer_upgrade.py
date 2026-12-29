@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import errno
 import fcntl
 import io
 import json
@@ -263,12 +264,6 @@ class Points:
     def kubectl_command(self, *args: str) -> list[str]:
         return ["kubectl", *args]
 
-    def install_package(self) -> None:
-        pass
-
-    def copy_files(self) -> list[Path]:
-        return []
-
 
 class Machine:
     """An installed Iki 0.4.2 that answers the upgrade like the real one, with its record
@@ -294,7 +289,17 @@ class Machine:
         ]  # fmt: skip
         self.readiness: list[str] = []
         self.points.run = self.host
-        monkeypatch.setattr(upgrade.Upgrade, "backups", lambda subject, **_: self.points)
+        original = upgrade.Upgrade.backups
+
+        def backups(subject: upgrade.Upgrade, *, installed: bool = True) -> Any:
+            if installed:
+                return self.points
+            # Use the actual timer package, including the release's tool pins.
+            manager = original(subject, installed=False)
+            monkeypatch.setattr(manager, "run_backup", self.points.run_backup)
+            return manager
+
+        monkeypatch.setattr(upgrade.Upgrade, "backups", backups)
         monkeypatch.setattr(upgrade.Upgrade, "installer", lambda subject, *_: self.installer())
         monkeypatch.setenv("SUDO_USER", OPERATOR)
         monkeypatch.delenv("IKI_INSTALLER_DRILL_FAULT", raising=False)
@@ -875,6 +880,104 @@ def test_the_preflight_role_reads_and_never_writes() -> None:
 
 
 # --- An upgrade --------------------------------------------------------------------------------
+
+
+def _timer(machine: Machine, package: Path) -> None:
+    timer = backup.Backups(package=machine.paths.state_dir / "installer", paths=machine.paths)
+    timer.verify_package()
+    assert timer.state.backup is not None
+    assert timer.state.backup["package"] == {
+        name: install.sha256_file(package / name) for name in backup.PACKAGE_FILES
+    }
+    assert timer.dependencies == json.loads((INSTALLER / "dependencies.json").read_bytes())
+
+
+@pytest.mark.parametrize("cut", [*backup.PACKAGE_FILES, "record hashes"])
+def test_timer_package_resumes_at_each_write(
+    machine: Machine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: str
+) -> None:
+    previous = candidate_package(tmp_path, SOURCE["tag"])
+    old = backup.Backups(package=previous, paths=machine.paths)
+    hashes = old.install_package()
+    assert old.state.backup is not None
+    old.state.backup["package"] = hashes
+    old.state.save(machine.paths.state)
+    write = install.write_private
+
+    def interrupt(path: Path, payload: bytes, mode: int = 0o600) -> None:
+        if path.parent.parent == old.copy.parent and path.name == cut:
+            _timer(machine, previous)
+            raise OSError(errno.ENOSPC, "Volume full")
+        if (
+            cut == "record hashes"
+            and path == machine.paths.state
+            and json.loads(payload)["backup"]["package"] != hashes
+        ):
+            raise OSError(errno.ENOSPC, "Volume full")
+        write(path, payload, mode)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(install, "write_private", interrupt)
+        with pytest.raises(install.InstallError, match=r"timers .*Volume full"):
+            machine.subject().run_command()
+    stopped = machine.state()
+    assert stopped.upgrade and stopped.upgrade["phase"] == "finishing"
+    assert not stopped.upgrades and not machine.told
+    if cut == "record hashes":
+        # The swap completed, but the record still names the previous package.
+        for name in backup.PACKAGE_FILES:
+            assert (old.copy / name).read_bytes() == (machine.package / name).read_bytes()
+    else:
+        _timer(machine, previous)
+
+    assert machine.subject().run_command() == 0
+    _timer(machine, machine.package)
+    assert len(machine.host.ran("helm", "upgrade")) == 1
+    assert [event["result"] for event in machine.told] == ["upgraded"]
+    assert machine.points.kept == [True, False]
+
+
+def test_timer_package_checks_the_staged_bytes(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert machine.subject().run_command() == 0
+    manager = backup.Backups(package=machine.package, paths=machine.paths)
+    write = install.write_private
+
+    def corrupt(path: Path, payload: bytes, mode: int = 0o600) -> None:
+        write(path, payload[:-1] if path.name == "backup.py" else payload, mode)
+
+    monkeypatch.setattr(install, "write_private", corrupt)
+    with pytest.raises(install.InstallError, match=r"staged copy of backup\.py"):
+        manager.install_package()
+    _timer(machine, machine.package)
+
+
+@pytest.mark.parametrize("damage", ["directory", "file", "contents", "record"])
+def test_same_release_repairs_the_timer_package(machine: Machine, damage: str) -> None:
+    assert machine.subject().run_command() == 0
+    directory = machine.paths.state_dir / "installer"
+    if damage == "directory":
+        shutil.rmtree(directory)
+    elif damage == "file":
+        (directory / "backup.py").unlink()
+    elif damage == "contents":
+        (directory / "dependencies.json").write_bytes(b"{}")
+    else:
+        state = machine.state()
+        assert state.backup is not None
+        state.backup["package"] = {}
+        state.save(machine.paths.state)
+
+    before = machine.state()
+    assert machine.subject().run_command() == 0
+    _timer(machine, machine.package)
+    assert machine.state().upgrades == before.upgrades
+    assert len(machine.host.ran("helm", "upgrade")) == 1
+    # Another run leaves the repaired copy in place.
+    inode = directory.stat().st_ino
+    assert machine.subject().run_command() == 0
+    assert directory.stat().st_ino == inode
 
 
 def test_an_upgrade_pauses_iki_proves_its_point_then_migrates_from_it(machine: Machine) -> None:
