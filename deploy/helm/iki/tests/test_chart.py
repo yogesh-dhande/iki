@@ -750,11 +750,33 @@ def test_task_runners_spool_to_a_scratch_volume_that_holds_the_largest_bundles()
     assert tasks_scratch(manifests(one))[1]["emptyDir"]["sizeLimit"] == "9Gi"
     raised = merged(one, {"bundles": {"maxBytes": "5Gi"}})
     assert "at least 11Gi" in str(render(raised, ok=False))
-    # Raising the threads alone needs a larger volume too.
-    assert "at least 30Gi" in str(render({"tasks": {"concurrency": 6}}, ok=False))
+    larger = merged(one, {"tasks": {"scratch": {"sizeLimit": "12Gi"}}})
+    container, volume, _ = tasks_scratch(manifests(larger))
+    assert volume["emptyDir"]["sizeLimit"] == "12Gi"
+    assert container["resources"]["requests"]["ephemeral-storage"] == "12Gi"
     for wrong in ("4G", "0", "4 Gi"):
         assert "maxBytes" in str(render({"bundles": {"maxBytes": wrong}}, ok=False))
         assert "sizeLimit" in str(render({"tasks": {"scratch": {"sizeLimit": wrong}}}, ok=False))
+
+
+@pytest.mark.parametrize(
+    ("threads", "bundle", "expected"),
+    [
+        (1, "4Gi", "9Gi"),
+        (2, "4Gi", "10Gi"),
+        (3, "4Gi", "11Gi"),
+        (6, "4Gi", "30Gi"),
+        (5, "512Mi", "7Gi"),
+        (1, "1Mi", str(1024**3 + 2 * 1024**2)),
+    ],
+)
+def test_task_scratch_defaults_to_the_space_all_threads_need(
+    threads: int, bundle: str, expected: str
+) -> None:
+    values = {"tasks": {"concurrency": threads}, "bundles": {"maxBytes": bundle}}
+    container, volume, _ = tasks_scratch(manifests(values))
+    assert volume["emptyDir"]["sizeLimit"] == expected
+    assert container["resources"]["requests"]["ephemeral-storage"] == expected
 
 
 def test_task_runners_can_be_turned_off() -> None:
@@ -2436,6 +2458,13 @@ def test_dev_fixture_services_and_secrets_are_opt_in(fixtures: bool) -> None:
     assert "iki-runs" in run_namespaces
     for namespace in ("iki-runs-shared", "iki-runs-bucket"):
         assert (namespace in run_namespaces) == fixtures
+
+
+def test_dev_task_scratch_fits_four_threads_with_512_mib_bundles() -> None:
+    container, volume, env = tasks_scratch(manifests(_merged(DEV)))
+    assert env["IKI_BUNDLE_MAX_BYTES"] == str(512 * 1024**2)
+    assert volume["emptyDir"]["sizeLimit"] == "6Gi"
+    assert container["resources"]["requests"]["ephemeral-storage"] == "6Gi"
 
 
 def test_the_dev_cluster_lets_its_people_work_faster_than_a_lab_does() -> None:

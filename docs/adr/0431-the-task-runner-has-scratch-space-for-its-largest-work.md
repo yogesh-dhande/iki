@@ -24,8 +24,9 @@ every task it was running stops with it.
 ## Decision
 
 **The task runner's `/tmp` is a scratch volume sized for what all its
-threads may write at once.** It's an `emptyDir` on the node's disk, sized by
-`tasks.scratch.sizeLimit`, and `TMPDIR` names it, so Python's, SQLite's and
+threads may write at once.** The chart sizes the `emptyDir` on the node's
+disk from the thread count and bundle limit. An operator can reserve extra
+space with `tasks.scratch.sizeLimit`. `TMPDIR` names it, so Python's, SQLite's and
 every other library's temporary files go there. The runner requests the
 same size as `ephemeral-storage`, so the scheduler places it on a node with
 room. Other pods keep a 64 MiB `/tmp`: they write no bundles.
@@ -51,12 +52,12 @@ archives downloaded at once: their archives together may come to the limit,
 and a group over it is refused before any is downloaded. Workbooks, record
 exports and inspection copies keep their own limits.
 
-**The same everywhere.** The chart's defaults hold four threads with 4 GiB
-bundles in 20 GiB, which a node of either cloud's system pool has room for.
-The one-machine installer sets 2 GiB bundles in 12 GiB, for the smallest
-disk its preflight accepts, which also holds the database and the files.
-The dev cluster sets 512 MiB bundles in 6 GiB. Raising the bundle limit
-means raising the volume with it, and the chart says by how much.
+**The same everywhere.** With the default 4 GiB bundle limit, the chart
+reserves 20 GiB for four threads and 9 GiB for a single thread. Both clouds
+use this calculation. With four threads the one-machine installer's 2 GiB
+bundle limit gives a 12 GiB volume, leaving room for the database and files
+on the smallest disk its preflight accepts. The dev cluster's 512 MiB limit
+gives a 6 GiB volume.
 
 ## Consequences
 
@@ -66,8 +67,9 @@ means raising the volume with it, and the chart says by how much.
   the runner's scratch volume.
 - The default bundle limit is what the default volume holds, 4 GiB, rather
   than the server's own default of 100 GiB, which applies only outside the
-  chart. A deployment that moves larger projects raises both, and gives its
-  nodes the disk: 100 GiB bundles at the default concurrency take 404 GiB.
+  chart. A deployment that moves larger projects raises the bundle limit
+  and provides disk space on its nodes. With 100 GiB bundles the default
+  concurrency takes 404 GiB.
 - The volume's size is a worst case, every thread at its largest at once,
   reserved whether or not it's used. A deployment that wants larger bundles
   without the disk can lower `tasks.concurrency`, which shrinks it.

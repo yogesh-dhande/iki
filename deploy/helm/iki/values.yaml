@@ -115,7 +115,7 @@ bundles:
     key: trusted
   # The most a bundle's members may come to, uncompressed (IKI_BUNDLE_MAX_BYTES).
   # An upload, export or move of more is refused. Task runners write and read
-  # bundles on their scratch volume, so raise tasks.scratch.sizeLimit with it.
+  # bundles on their scratch volume, which grows with this limit.
   maxBytes: 4Gi
 sessions:
   # Sign-in sessions end after this much inactivity...
@@ -438,10 +438,9 @@ tasks:
   # ephemeral-storage, so it's placed where there's room. It holds what every
   # thread may write at once: 1Gi for each of concurrency's threads, and twice
   # bundles.maxBytes more for each that takes long tasks (a bundle's archive,
-  # beside one of its files). The chart refuses a smaller one: 4 threads with
-  # 4Gi bundles need 20Gi.
-  scratch:
-    sizeLimit: 20Gi
+  # beside one of its files). With 4Gi bundles, one thread needs 9Gi and four
+  # threads need 20Gi. Set tasks.scratch.sizeLimit to reserve extra space.
+  scratch: {}
   nodeSelector: {}
   tolerations: []
   affinity: {}
