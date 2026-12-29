@@ -328,6 +328,7 @@ def message_payload(event: str, payload: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+@transaction.atomic
 def _queue(
     webhook: Webhook,
     event: str,
@@ -343,18 +344,21 @@ def _queue(
         payload = _message(event, payload, webhook.payload_version)
     else:
         payload = message_payload(event, payload)
-    delivery = Delivery.objects.create(
+    delivery = Delivery(
         message_id=message_id or f"msg_{uuid.uuid4().hex}",
         webhook=webhook,
         event=event,
         payload=payload,
         redelivered_by=redelivered_by,
     )
+    delivery.last_activity_at = timezone.now()
+    task = deliver.using(run_after=delivery.last_activity_at).enqueue(str(delivery.pk))
+    delivery.task_id = uuid.UUID(task.id)
+    delivery.save(force_insert=True)
     if webhook.project_id is None and event in {"storage.moved", "entity.amount_moved"}:
         # The database stores only the organization notification, even during a rolling
         # deploy. Return the same body the receiver and the delivery log will see.
         delivery.refresh_from_db(fields=["payload"])
-    deliver.enqueue(str(delivery.pk))
     return delivery
 
 
@@ -451,13 +455,13 @@ def body(delivery: Delivery) -> bytes:
 
 def record_attempt(delivery_id: str, result: sender.Result, *, final: bool) -> Delivery:
     """Records one attempt, and turns off a webhook that's been failing too long."""
-    now = timezone.now()
     with transaction.atomic():
         delivery = (
             Delivery.objects.select_for_update(of=("self",))
             .select_related("webhook__project")
             .get(pk=delivery_id)
         )
+        now = timezone.now()
         attempt = {
             "at": now.isoformat(),
             "status_code": result.status_code,
@@ -465,13 +469,18 @@ def record_attempt(delivery_id: str, result: sender.Result, *, final: bool) -> D
             "duration_ms": result.duration_ms,
         }
         delivery.attempts = [*delivery.attempts, attempt][-MAX_ATTEMPTS_RECORDED:]
+        if delivery.status != DeliveryStatus.PENDING:
+            # The first terminal result settles the delivery and the receiver's health.
+            delivery.save(update_fields=["attempts"])
+            return delivery
+        delivery.last_activity_at = now
         if result.ok:
             delivery.status = DeliveryStatus.SUCCEEDED
         elif final:
             delivery.status = DeliveryStatus.FAILED
         if delivery.status != DeliveryStatus.PENDING:
             delivery.finished_at = now
-        delivery.save(update_fields=["attempts", "status", "finished_at"])
+        delivery.save(update_fields=["attempts", "last_activity_at", "status", "finished_at"])
 
         webhook = Webhook.objects.select_for_update().get(pk=delivery.webhook_id)
         if result.ok:

@@ -110,6 +110,10 @@ class Delivery(models.Model):
     #: response bodies: they could carry what an internal receiver would
     #: rather not show.
     attempts = models.JSONField(default=list)
+    #: Queue history expires independently of the delivery. Keep the first due
+    #: time until an attempt supplies a more recent time (ADR 0435).
+    task_id = models.UUIDField(null=True, editable=False)
+    last_activity_at = models.DateTimeField(null=True, editable=False)
     #: Who asked for it to be sent again, if anyone.
     redelivered_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
@@ -121,7 +125,7 @@ class Delivery(models.Model):
         db_table = "iki_webhook_delivery"
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["webhook", "-id"], name="iki_delivery_log"),
-            models.Index(fields=["created_at"], name="iki_delivery_age"),
+            models.Index(fields=["finished_at", "last_activity_at"], name="iki_delivery_age"),
         ]
 
     def __str__(self) -> str:

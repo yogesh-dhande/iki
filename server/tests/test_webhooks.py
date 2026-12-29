@@ -10,6 +10,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,8 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+from django.db import connection
+from django.db.migrations.state import ProjectState
 from django.utils import timezone
 from org_world import World, build_world
 from test_oauth import bearer, signed_in_token
@@ -1232,13 +1235,198 @@ def test_the_event_catalog_lists_each_scopes_events(world: World) -> None:
 # --- Housekeeping ---------------------------------------------------------------------------
 
 
-def test_old_deliveries_are_deleted_and_stale_ones_closed(world: World) -> None:
+@pytest.mark.django_db(transaction=True)
+def test_a_backlog_at_one_receiver_leaves_room_for_short_work(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import task_fixtures
+    from test_tasks import eventually, running
+
+    from iki_server.tasks.runner import POLL_EVERY
+
+    monkeypatch.setattr(task_fixtures, "CALLS", [])
+    monkeypatch.setattr(task_fixtures, "RELEASE", threading.Event())
+    stalled = make(world, "https://slow.example.com", ["project.updated"])
+    for _ in range(19):
+        services.ping(stalled, by=world.users["admin"])
+    assert (
+        TaskRecord.objects.filter(long_running=True, task_path__endswith=".deliver").count() == 20
+    )
+    release = threading.Event()
+    entered = threading.Barrier(3, timeout=10)
+    sent: list[str] = []
+
+    def post(url: str, body: bytes, headers: dict[str, str]) -> sender.Result:
+        if url == stalled.url and not release.is_set():
+            entered.wait()
+            assert release.wait(15)
+        sent.append(headers["webhook-id"])
+        return sender.Result(204, "", 1)
+
+    monkeypatch.setattr(sender, "post", post)
+    other = make(world, "https://second.example.com", ["project.updated"])
+    job = task_fixtures.ordinary.enqueue("behind twenty sends")
+    with running(Runner(queues=["default"], concurrency=4)):
+        try:
+            entered.wait()
+            assert TaskRecord.objects.filter(long_running=True, status="RUNNING").count() == 2
+            eventually(
+                lambda: TaskRecord.objects.get(pk=job.id).finished_at is not None, POLL_EVERY
+            )
+            assert ("ordinary", "behind twenty sends") in task_fixtures.CALLS
+            assert not sent
+        finally:
+            release.set()
+        eventually(lambda: Delivery.objects.filter(status=DeliveryStatus.SUCCEEDED).count() == 21)
+    assert sorted(sent) == sorted(Delivery.objects.values_list("message_id", flat=True))
+    assert other.deliveries.get().status == DeliveryStatus.SUCCEEDED
+
+
+def test_upgrade_reserves_long_slots_for_queued_deliveries(world: World) -> None:
     hook = make(world, "https://hooks.example.com/p", ["project.updated"])
     ping = hook.deliveries.get()
-    Delivery.objects.filter(pk=ping.pk).update(created_at=timezone.now() - dt.timedelta(days=3))
+    assert ping.task_id is not None
+    due = timezone.now() + dt.timedelta(hours=2)
+    TaskRecord.objects.filter(pk=ping.task_id).update(long_running=False, run_after=due)
+    orphan = services.ping(hook, by=world.users["admin"])
+    assert orphan.task_id is not None
+    TaskRecord.objects.filter(pk=orphan.task_id).delete()
+    last = timezone.now() - dt.timedelta(days=3)
+    hook.deliveries.filter(pk=orphan.pk).update(attempts=[{"at": last.isoformat()}])
+    hook.deliveries.update(task_id=None, last_activity_at=None)
+    migration = import_module("iki_server.webhooks.migrations.0006_pending_deliveries")
+    with connection.schema_editor() as editor:
+        migration.Migration("0006", "iki_webhooks").apply(ProjectState(), editor)
+    queued = hook.deliveries.get(pk=ping.pk)
+    assert queued.task_id == ping.task_id
+    assert queued.last_activity_at == due
+    assert TaskRecord.objects.get(pk=ping.task_id).long_running
+    abandoned = hook.deliveries.get(pk=orphan.pk)
+    assert abandoned.task_id is None
+    assert abandoned.last_activity_at == last
+
+
+def _age(delivery: Delivery, *, status: str = "FAILED") -> None:
+    old = timezone.now() - dt.timedelta(days=31)
+    Delivery.objects.filter(pk=delivery.pk).update(created_at=old, last_activity_at=old)
+    assert delivery.task_id is not None
+    TaskRecord.objects.filter(pk=delivery.task_id).update(status=status, run_after=old)
+
+
+@pytest.mark.usefixtures("s3")
+def test_maintenance_keeps_a_deferred_delivery_until_writes_resume(
+    world: World, receiver: tuple[Receiver, str]
+) -> None:
+    from django.core.management import call_command
+
+    from iki_server.core import read_only
+
+    received, url = receiver
+    hook = make(world, url, ["project.updated"])
+    due = hook.deliveries.get()
+    abandoned = services.ping(hook, by=world.users["admin"])
+    _age(due, status="READY")
+    _age(abandoned)
+    read_only.set_mode(enabled=True, explanation="Moving", operator="Operator")
+    call_command("maintain")
+    assert run_tasks() == 0
+    assert hook.deliveries.filter(status=DeliveryStatus.PENDING, attempts=[]).count() == 2
+    read_only.set_mode(enabled=False, explanation="Ready", operator="Operator")
+    call_command("maintain")
+    abandoned.refresh_from_db()
+    assert abandoned.status == DeliveryStatus.FAILED
+    assert abandoned.attempts[-1]["error"] == "Iki gave up."
+    run_tasks()
+    due.refresh_from_db()
+    assert due.status == DeliveryStatus.SUCCEEDED
+    assert [r["headers"]["webhook-id"] for r in received.requests] == [due.message_id]
+
+    Delivery.objects.filter(pk=abandoned.pk).update(
+        finished_at=timezone.now() - dt.timedelta(days=31)
+    )
+    assert maintenance.prune() == 1
+    assert hook.deliveries.get() == due
+
+
+def test_staleness_uses_the_latest_activity_and_protects_a_live_lease(world: World) -> None:
+    hook = make(world, "https://hooks.example.com/p", ["project.updated"])
+    ping = hook.deliveries.get()
+    _age(ping, status="RUNNING")
     assert maintenance.prune() == 0
     ping.refresh_from_db()
+    assert ping.status == DeliveryStatus.PENDING
+    assert ping.task_id is not None
+    task = TaskRecord.objects.filter(pk=ping.task_id)
+    task.update(status="FAILED", run_after=timezone.now())
+    maintenance.prune()
+    ping.refresh_from_db()
+    assert ping.status == DeliveryStatus.PENDING
+    task.update(run_after=timezone.now() - dt.timedelta(days=3), last_attempted_at=timezone.now())
+    maintenance.prune()
+    ping.refresh_from_db()
+    assert ping.status == DeliveryStatus.PENDING
+    services.record_attempt(str(ping.pk), sender.Result(503, "Unavailable", 1), final=False)
+    task.delete()
+    maintenance.prune()
+    ping.refresh_from_db()
+    assert ping.status == DeliveryStatus.PENDING
+    Delivery.objects.filter(pk=ping.pk).update(
+        last_activity_at=timezone.now() - dt.timedelta(days=3)
+    )
+    maintenance.prune()
+    ping.refresh_from_db()
     assert ping.status == DeliveryStatus.FAILED
-    assert ping.attempts[-1]["error"] == "Iki gave up."
-    Delivery.objects.filter(pk=ping.pk).update(created_at=timezone.now() - dt.timedelta(days=31))
-    assert maintenance.prune() == 1
+    assert [a["status_code"] for a in ping.attempts] == [503, None]
+
+
+@pytest.mark.parametrize("first", ["accepted", "failed", "closed"])
+def test_settled_deliveries_keep_their_result_and_record_late_attempts(
+    world: World, first: str
+) -> None:
+    hook = make(world, "https://hooks.example.com/p", ["project.updated"])
+    ping = hook.deliveries.get()
+    _age(ping)
+    accepted = sender.Result(204, "", 1)
+    rejected = sender.Result(503, "Unavailable", 1)
+    if first == "closed":
+        maintenance.prune()
+    else:
+        services.record_attempt(
+            str(ping.pk), accepted if first == "accepted" else rejected, final=True
+        )
+    hook.refresh_from_db()
+    ping.refresh_from_db()
+    settled, failing = ping.finished_at, hook.failing_since
+    assert settled is not None
+    expected = "succeeded" if first == "accepted" else "failed"
+    codes = [{"closed": None, "accepted": 204, "failed": 503}[first]]
+    for result, final in ((rejected, False), (rejected, True), (accepted, False)):
+        services.record_attempt(str(ping.pk), result, final=final)
+        codes.append(result.status_code)
+        ping.refresh_from_db()
+        hook.refresh_from_db()
+        assert (ping.status, ping.finished_at, hook.failing_since) == (expected, settled, failing)
+    api = Api(world.browser("admin"))
+    detail = api.get(f"/webhooks/{hook.pk}/deliveries/{ping.pk}").json()
+    assert detail["status"] == expected
+    assert [a["status_code"] for a in detail["attempts"]] == codes
+
+
+def test_a_success_just_before_stale_closure_keeps_its_history(world: World) -> None:
+    hook = make(world, "https://hooks.example.com/p", ["project.updated"])
+    ping = hook.deliveries.get()
+    _age(ping)
+    sent = False
+
+    def accept(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        nonlocal sent
+        if not sent and sql.startswith('UPDATE "iki_webhook_delivery"'):
+            sent = True
+            services.record_attempt(str(ping.pk), sender.Result(204, "", 1), final=False)
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(accept):
+        assert maintenance.prune() == 0
+    ping.refresh_from_db()
+    assert sent and ping.status == DeliveryStatus.SUCCEEDED
+    assert [a["status_code"] for a in ping.attempts] == [204]

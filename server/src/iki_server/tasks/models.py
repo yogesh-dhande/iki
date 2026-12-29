@@ -18,8 +18,8 @@ class TaskRecord(models.Model):
     task_path = models.CharField(max_length=300)
     queue_name = models.CharField(max_length=100)
     priority = models.SmallIntegerField(default=0)
-    #: It can run for more than about a minute, so only some of a runner's threads take
-    #: it. The task's declaration says (``@task(long=...)``), as it's enqueued.
+    #: Only threads that take long tasks may claim it. The task declaration
+    #: decides at enqueue time (``@task(long=...)``).
     long_running = models.BooleanField(default=False)
     args = models.JSONField(default=list)
     kwargs = models.JSONField(default=dict)

@@ -14,9 +14,8 @@ backend stores it in ``iki_task`` and ``iki-server tasks`` runs it (see
 - **Retries.** ``iki_server.tasks.task(max_attempts=5)`` retries a failing task with
   exponential backoff (30 seconds, doubling, at most an hour). Raise
   :class:`Retry` to choose the delay, or :class:`GiveUp` to fail at once.
-- **Long tasks leave room for short ones.** ``task(long=...)`` says which can run for
-  more than about a minute. It's settled as a task is enqueued, whoever enqueues it, and
-  only some of a runner's threads take those.
+- **Long tasks leave room for short ones.** ``task(long=...)`` reserves threads for short work.
+  The task declaration settles this at enqueue time, including for webhook sends.
 - **At least once.** An attempt whose runner dies is retried once its lease
   runs out, so a task may run more than once: tasks must be idempotent.
 """
@@ -56,8 +55,7 @@ class IkiTask(_TaskBase):
     """A Django task that may be attempted more than once, and may be long."""
 
     max_attempts: int = 1
-    #: Whether it can run for more than about a minute, or a function of its arguments
-    #: that says so.
+    #: Whether it takes a long task slot, or a function of its arguments that says so.
     long: bool | Callable[..., bool] = False
 
     def runs_long(self, args: Sequence[Any], kwargs: Mapping[str, Any]) -> bool:
