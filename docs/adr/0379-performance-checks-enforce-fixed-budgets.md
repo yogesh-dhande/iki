@@ -92,12 +92,12 @@ Myoglobin control protein, which about 100,000 tubes hold, is the shared
 record.
 
 Each first page a person opens is timed in the database, as the median of
-three requests after a warm-up, and must take at most 300 ms. That covers the
-record list, a record search for a word in 1% of names, the notebook entries,
-the Overview, the Entities tab, the entity types, a tube, the assay plate, the
-long notebook draft, request lines, runs and the audit trail of the large
-project, and the same project pages of the quiet one, and the MCP record
-search and run list.
+three requests after a warm-up, and must take at most 300 ms. In the large
+project that covers the record list, the Overview, the Entities tab, a tube,
+the assay plate, the long notebook draft, request lines, runs, the audit trail
+and the MCP run list. In the quiet project it covers the record list and its
+search, the folder contents, notebook entries, header, record counts, Entities
+tab and runs. The entity types are timed once.
 
 Each read below has a target too. The check prints its measurement against
 the target, and fails on it once its `Budget` in
@@ -113,7 +113,10 @@ the target, and fails on it once its `Budget` in
 | The large project's header                     | 300 ms |
 | The large project's record counts              | 300 ms |
 | The large project's folder contents            | 300 ms |
+| The large project's notebook entries           | 300 ms |
 | A search for the name every tube has           | 300 ms |
+| A search for a word in 1% of the tubes' names  | 300 ms |
+| The MCP record search of the large project     | 300 ms |
 | The MCP notebook list of the large project     | 300 ms |
 
 `make check-performance` runs the same reads on the seed's 12,000-record
