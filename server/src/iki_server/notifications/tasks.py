@@ -102,7 +102,8 @@ def _message_id(notification: Notification) -> str:
 @task(max_attempts=6)
 def send_email(notification_id: str) -> str:
     """Emails one notification, unless it's gone, the person can no longer see it, or they no
-    longer want it. Safe to run twice: it locks the notification, and records that it sent."""
+    longer want it. The lock serializes sends. A retry skips a recorded send, but can send
+    again with the same Message-ID if the mail server accepted it before the record committed."""
     from iki_server.notifications.services import deliveries, email_enabled, inbox
 
     with transaction.atomic():

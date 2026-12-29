@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
+import psycopg
 import pytest
 from asgiref.sync import sync_to_async
 from django.conf import settings
@@ -442,6 +443,37 @@ async def test_the_stream_limit_refuses_new_clients_until_one_leaves(
         await events.close()
     again = await open_stream(client)
     await again.close()
+
+
+async def test_an_idle_listener_checks_for_a_reply_and_resyncs_after_silence(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listener = hub_module.Hub()
+    monkeypatch.setattr(hub_module, "IDLE_SECONDS", 0.05)
+    monkeypatch.setattr(hub_module, "REPLY_SECONDS", 0.5)
+    original = psycopg.AsyncConnection.execute
+    checked = asyncio.Event()
+    silent = asyncio.Event()
+
+    async def execute(conn: Any, query: str, *args: Any, **kwargs: Any) -> Any:
+        if query == "SELECT 1":
+            if checked.is_set() and not silent.is_set():
+                silent.set()
+                await asyncio.Event().wait()
+            checked.set()
+        return await original(conn, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.AsyncConnection, "execute", execute)
+    stream = listener.subscribe(world.users["viewer"].pk)
+    try:
+        assert await listener.caught_up()
+        await asyncio.wait_for(silent.wait(), 3)
+        assert checked.is_set() and stream.queue.empty()
+        assert await asyncio.wait_for(stream.queue.get(), 5) == {"event": "resync", "data": {}}
+        assert listener.listening.is_set()
+    finally:
+        listener.unsubscribe(stream)
+        await listener.close()
 
 
 async def test_streams_resync_after_the_hub_loses_its_connection(world: World) -> None:

@@ -833,6 +833,7 @@ def test_inspection_uses_the_database_clock(
 
     from django.utils import timezone
 
+    from iki_server.bundles import signing
     from iki_server.core.postgresql import clock
 
     record = Entity.objects.get(pk=make(world, title="Database time")["id"])
@@ -851,7 +852,10 @@ def test_inspection_uses_the_database_clock(
     path = tmp_path / "clock.tar.gz"
     path.write_bytes(data)
     bundle = reading.read(path, TRUSTED, limit=1024**3)
-    assert bundle.manifest["created_at"] == at
+    # The pack is signed after the evidence is frozen. Both instants use the database.
+    created = datetime.fromisoformat(bundle.manifest["created_at"])
+    assert datetime.fromisoformat(at) <= created <= clock.now()
+    assert signing.history()[-1]["first_signed_at"] <= created
     (copy,) = bundle.lines("inspection.ndjson")
     assert str(event.pk) in {item["id"] for item in copy["audit"]}
 

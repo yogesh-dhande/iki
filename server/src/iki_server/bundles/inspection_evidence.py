@@ -105,7 +105,7 @@ class Evidence:
             raise export.ExportError(
                 "This deployment has no bundle signing key for inspection packs."
             )
-        signing = bundle_signing.key()
+        signing, created_at = bundle_signing.key()
         self.verify_with = {
             "deployment": settings.IKI_ENVIRONMENT,
             "key": keys.public_text(signing),
@@ -158,7 +158,7 @@ class Evidence:
             "kind": "Bundle",
             "format": reading.FORMAT,
             "id": str(made.pk),
-            "created_at": self.at.isoformat(),
+            "created_at": created_at.isoformat(),
             "source": {
                 "deployment": settings.IKI_ENVIRONMENT,
                 "url": settings.IKI_PUBLIC_URL,

@@ -11,6 +11,7 @@ read (ADR 0425).
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -22,13 +23,11 @@ from iki_server.bundles.models import BundleKey
 from iki_spec.bundles import keys
 
 
-def key() -> Ed25519PrivateKey:
-    """The key that signs bundles now, its first use here recorded. The caller has checked
-    that the deployment has one."""
+def key() -> tuple[Ed25519PrivateKey, datetime]:
+    """Select a key and its manifest time together, even when the key is already
+    current. A rotation can start as soon as this transaction commits."""
     private = keys.private_key(settings.IKI_BUNDLE_SIGNING_KEY)
     public = keys.public_text(private)
-    if BundleKey.objects.filter(public=public, retired_at__isnull=True).exists():
-        return private
     with transaction.atomic():
         # One at a time: whichever signs first with a new key records it, and the rest
         # then find it recorded.
@@ -40,7 +39,7 @@ def key() -> Ed25519PrivateKey:
             (at,) = cursor.fetchone()
         current = list(BundleKey.objects.filter(retired_at__isnull=True))
         if [k.public for k in current] == [public]:
-            return private
+            return private, at
         # The one before stops as this one starts, by the database's clock.
         BundleKey.objects.filter(pk__in=[k.pk for k in current]).update(retired_at=at)
         BundleKey.objects.create(public=public, first_signed_at=at)
@@ -49,7 +48,7 @@ def key() -> Ed25519PrivateKey:
             agent=None,
             data={"key": public, "retired": [k.public for k in current]},
         )
-    return private
+    return private, at
 
 
 def history() -> list[dict[str, Any]]:

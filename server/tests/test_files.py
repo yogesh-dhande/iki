@@ -16,7 +16,7 @@ from test_oauth import bearer, signed_in_token
 
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import services as entities
-from iki_server.files import services, storage
+from iki_server.files import instrument_collection, services, storage
 from iki_server.files.models import Blob, File, Registration, Upload, UploadKind, UploadState
 from iki_server.files.scan_recovery import scan_existing_blob, scan_kept_upload
 from iki_server.files.tasks import LARGE_FILE, check_registration, check_upload
@@ -243,6 +243,75 @@ def test_large_files_go_in_parts(world: World, s3: Any, small_parts: int) -> Non
     run_tasks()
     upload = api.get(f"/uploads/{started['id']}").json()
     assert upload["state"] == "ready" and upload["file"]["size"] == len(data)
+
+
+@pytest.mark.parametrize("outcome", ["valid", "wrong_hash", "cancel"])
+def test_complete_after_the_store_lost_its_reply(world: World, s3: Any, outcome: str) -> None:
+    correct = outcome != "wrong_hash"
+    api = api_as(world)
+    started = start(api, world, PDB).json()
+    send(started, PDB if correct else PDB.replace(b"MET", b"ALA"))
+    upload = Upload.objects.get(pk=started["id"])
+    assemble = storage.complete_multipart
+
+    def lost_reply(key: str, upload_id: str, etags: dict[int, str]) -> None:
+        assemble(key, upload_id, etags)
+        raise TimeoutError
+
+    with mock.patch.object(storage, "complete_multipart", lost_reply), pytest.raises(TimeoutError):
+        services.complete(upload)
+    upload.refresh_from_db()
+    assert upload.state == UploadState.PENDING
+    assert storage.exists(upload.staging_key)
+    if outcome == "cancel":
+        assert api.delete(f"/uploads/{upload.pk}").status_code == 204
+        assert not storage.exists(upload.staging_key)
+        return
+    assert instrument_collection.parts(upload, [1]) == []
+    with (
+        mock.patch.object(
+            storage, "uploaded_parts", side_effect=storage.StorageError(503, "Busy", "")
+        ),
+        mock.patch.object(storage, "head") as head,
+        pytest.raises(storage.StorageError),
+    ):
+        services.complete(upload)
+    head.assert_not_called()
+    before = TaskRecord.objects.count()
+    for _ in range(2):
+        response = api.post(f"/uploads/{upload.pk}/complete")
+        assert response.status_code == 202, response.content
+        assert response.json()["state"] == "checking"
+    assert TaskRecord.objects.count() == before + 1
+    run_tasks()
+    upload.refresh_from_db()
+    assert upload.state == (UploadState.READY if correct else UploadState.FAILED)
+    assert File.objects.count() == int(correct)
+    if not correct:
+        assert "SHA-256" in upload.error
+
+
+@pytest.mark.parametrize("size", [None, 1, len(PDB)])
+def test_complete_checks_the_staged_size_when_cloud_storage_reports_no_upload(
+    world: World, s3: Any, size: int | None
+) -> None:
+    api = api_as(world)
+    started = start(api, world, PDB).json()
+    upload = Upload.objects.get(pk=started["id"])
+    storage.abort_multipart(upload.staging_key, upload.multipart_id)
+    if size is not None:
+        s3.put_object(Bucket=storage.bucket(), Key=upload.staging_key, Body=PDB[:size])
+    gone = storage.StorageError(404, "NoSuchUpload", "No such upload")
+    with mock.patch.object(storage, "uploaded_parts", side_effect=gone):
+        response = api.post(f"/uploads/{upload.pk}/complete")
+    if size == len(PDB):
+        assert response.status_code == 202
+        return
+    problem(response, 409, "refused")
+    assert not File.objects.exists()
+    Upload.objects.filter(pk=upload.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
+    assert services.expire() == 1
+    assert not storage.exists(upload.staging_key)
 
 
 def test_bytes_that_dont_match_the_hash_are_refused(world: World, s3: Any) -> None:

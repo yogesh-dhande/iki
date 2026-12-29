@@ -189,7 +189,11 @@ def compare(
                 earlier = logged.get(event_id)
                 if earlier["sha"] != said:
                     earlier["wrong"] = "the copy has it twice, differently"
-                    logged.replace(event_id, earlier)
+                elif entry["wrong"] and not earlier["wrong"]:
+                    earlier["wrong"] = entry["wrong"]
+                else:
+                    continue
+                logged.replace(event_id, earlier)
         for event in events:
             event_id = str(event["id"])
             entry = logged.get(event_id)

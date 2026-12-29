@@ -204,6 +204,10 @@ lasts ten minutes without a heartbeat, not one. Each job's directory keeps
 to find it by if the worker stopped between submitting and noting the ID.
 A stopping worker leaves its jobs running. Starting again, it picks each
 one up whose lease is still its own, and `scancel`s and removes the rest.
+When only the name is saved, the worker retries a failed `squeue` lookup
+until the controller answers or the worker stops. If the worker cannot
+save an ID after submission, it asks Slurm to cancel the job. If that
+request fails too, it keeps following the job by ID.
 
 **A Slurm job costs what it was given while it ran.** Its cost is its
 elapsed time on its nodes times what `sacct` says Slurm allocated, at the

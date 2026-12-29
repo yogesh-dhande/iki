@@ -528,7 +528,6 @@ def tick(now: datetime | None = None) -> int:
     missed, as GitHub's schedules do. One whose last run hasn't finished is skipped this
     time: runs never overlap. Returns how many it fired or skipped."""
     now = now or timezone.now()
-    done = 0
     installed = triggers()
     with recovery_mode.window() as paused, read_only.write_window() as why:
         if paused or why or standby_drain.current() is not None:
@@ -538,19 +537,25 @@ def tick(now: datetime | None = None) -> int:
             .filter(enabled=True, next_run_at__lte=now)
             .order_by("next_run_at")[:RECOVER_AT_MOST]
         )
-        for row in due:
+        # Keep the row locks through the tick. A schedule advances and queues
+        # its firing together, in its own savepoint inside the write window.
+        schedules = {row.pk: row for row in due}
+
+        def fire_one(pk: UUID) -> bool:
+            row = schedules[pk]
             assert row.next_run_at is not None  # noqa: S101 - filtered on it
             spec = installed.get(row.trigger)
             if spec is None or not spec.scheduled:
                 row.next_run_at = None
                 row.save(update_fields=["next_run_at"])
-                continue
+                return False
             at = row.next_run_at
             row.next_run_at = next_run(spec, now)
             row.save(update_fields=["next_run_at"])
             _schedule(row, at, now)
-            done += 1
-    return done
+            return True
+
+        return sweeps.each(schedules, fire_one, failed="trigger_schedule_failed", key="trigger")
 
 
 def _schedule(row: ProjectTrigger, at: datetime, now: datetime) -> None:
