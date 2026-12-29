@@ -114,7 +114,7 @@ from iki_server.runs.models import (
     RunInput,
     RunOutput,
 )
-from iki_server.tasks import task
+from iki_server.tasks import ownership, task
 from iki_server.tasks.backend import Retry
 from iki_spec import schemas
 from iki_spec.bundles import proof, reading
@@ -171,11 +171,12 @@ def apply(by: User, made: BundleImport, reason: str, *, planned_at: dt.datetime)
         locked.reason = reason
         locked.error = ""
         locked.save(update_fields=["state", "confirmation", "applied_by", "reason", "error"])
-        apply_import.enqueue(str(locked.pk), planned_at.isoformat())
+        locked.task_id = uuid.UUID(apply_import.enqueue(str(locked.pk), planned_at.isoformat()).id)
+        locked.save(update_fields=["task_id"])
     return locked
 
 
-@task(long=True)
+@task(long=True, max_attempts=3)
 def apply_import(import_id: str, planned_at: str | None = None) -> str:
     made = BundleImport.objects.select_related("project__team", "applied_by", "upload").get(
         pk=import_id
@@ -187,7 +188,8 @@ def apply_import(import_id: str, planned_at: str | None = None) -> str:
     with audit.confirmed(made.confirmation, made.applied_by_id):
         if hold := archive_hold(made):
             return hold
-        apply_together([made])
+        if ownership.owns(made.task_id):
+            apply_together([made])
     return BundleImport.objects.values_list("state", flat=True).get(pk=made.pk)
 
 
@@ -251,8 +253,8 @@ def apply_together(group: list[BundleImport], *, settling: Settling | None = Non
         except Exception as error:
             if standby_drain.refusal(error):
                 raise
-            # Not one it can explain: nothing changed, and it says so, rather than seem to
-            # go on applying. The task's record and the logs keep what went wrong.
+            if ownership.retrying():
+                raise
             logger.exception("bundle_import_crashed", imports=[str(m.pk) for m in group])
             _failed_all(group, None, UNEXPECTED)
             raise
@@ -297,9 +299,12 @@ def _read_archive(made: BundleImport, path: Path) -> reading.Bundle:
     return bundle
 
 
+@transaction.atomic
 def _failed_all(group: list[BundleImport], culprit: BundleImport | None, message: str) -> str:
     """Each import of the group failed: the one that did with ``message``, the others because
     it did, since nothing of a group is applied without the rest."""
+    if not ownership.owns(group[0].task_id, lock=True):
+        return message
     for made in group:
         if culprit is None or made.pk == culprit.pk or len(group) == 1:
             _failed(made, message)
@@ -317,10 +322,13 @@ def _replan(group: list[BundleImport], changed: _Changed) -> str:
     saying why, for the admin to review."""
     why = f"{CHANGED} {changed.difference}".strip()
     with transaction.atomic():
+        if not ownership.owns(group[0].task_id, lock=True):
+            return why
         for made in group:
             mine = made.pk == changed.made.pk
             updated = BundleImport.objects.filter(
                 pk=made.pk,
+                task_id=made.task_id,
                 state=ImportState.APPLYING,
                 planned_at=made.planned_at,
                 confirmation_id=made.confirmation_id,
@@ -332,9 +340,9 @@ def _replan(group: list[BundleImport], changed: _Changed) -> str:
                 f"{changed.made.project.name}, which changed. {why}",
             )
             if updated:
-                from iki_server.bundles.imports import plan_import
+                from iki_server.bundles.imports import queue_plan
 
-                plan_import.enqueue(str(made.pk))
+                queue_plan(made)
     return why
 
 
@@ -424,10 +432,17 @@ def _said(error: Exception) -> str:
     return "The database refused it, so nothing was imported."
 
 
+def interrupted(made: BundleImport) -> None:
+    _failed(
+        made, "Applying the bundle stopped before it finished. Review the plan and apply it again."
+    )
+
+
 def _failed(made: BundleImport, message: str) -> str:
     with transaction.atomic():
         changed = BundleImport.objects.filter(
             pk=made.pk,
+            task_id=made.task_id,
             state=ImportState.APPLYING,
             planned_at=made.planned_at,
             confirmation_id=made.confirmation_id,
@@ -461,8 +476,8 @@ def _apply(
             for made, bundle, _, prepared in ready:
                 found = _lock(made, bundle)
                 if found is None:
-                    stale = True
-                    continue
+                    transaction.set_rollback(True)
+                    return CHANGED
                 locked[made.pk] = found
                 confirmed[made.pk] = ReviewedPlan.read(found)
                 found.plan = _Planner(found, bundle, prepared_blobs=prepared).plan()
@@ -473,6 +488,8 @@ def _apply(
                     _planned_again(found, made, difference)
                     stale = True
             if stale:
+                if not ownership.owns(ready[0][0].task_id, lock=True):
+                    transaction.set_rollback(True)
                 # Nothing is written: each that changed is planned again, as said.
                 return CHANGED
             before = import_statistics.before_write()
@@ -505,6 +522,9 @@ def _apply(
                     status.require_usable()
                 except Problem as error:
                     raise _Failed(owners[pk], error.detail) from error
+            if not ownership.owns(ready[0][0].task_id, lock=True):
+                transaction.set_rollback(True)
+                return CHANGED
             import_statistics.after_commit(list(locked.values()), before)
     except (reading.BundleError, DatabaseError, psycopg.Error) as error:
         culprit = _culprit(ready)
@@ -535,6 +555,8 @@ def _lock(made: BundleImport, bundle: reading.Bundle) -> BundleImport | None:
     )
     if (
         found.state != ImportState.APPLYING
+        or found.task_id != made.task_id
+        or not ownership.owns(found.task_id)
         or found.planned_at != made.planned_at
         or found.confirmation_id != made.confirmation_id
     ):

@@ -54,6 +54,7 @@ from iki_server.runs import triggers as runs_triggers
 from iki_server.runs import worker_auth, workers
 from iki_server.runs import workflows as runs_workflows
 from iki_server.spreadsheets import services as spreadsheets
+from iki_server.tasks import ownership
 from iki_server.tasks.backend import CHANNEL, GiveUp, LeaseExpired, Retry, load_task, to_result
 from iki_server.tasks.models import TaskRecord
 from iki_server.usage import attempts as usage_attempts
@@ -194,7 +195,8 @@ class Runner:
         )
         with window as paused, read_window as why:
             if not (paused or why or standby_drain.current()):
-                self._run(record, record.lease_token)
+                with ownership.attempt(record):
+                    self._run(record, record.lease_token)
                 return
         # Release the mode locks before waiting for the owner to reopen writes.
         self._defer(record)
@@ -451,6 +453,12 @@ class Runner:
             self._sweep("worker_proofs_pruned", worker_auth.prune)
         # Bulk imports whose runner went away (ADR 0056), and spreadsheets' previews (0178).
         self._sweep("imports_recovered", runs_imports.recover)
+        from iki_server.bundles import exports, imports, moves
+
+        # Outgoing moves keep writes paused until their exports finish.
+        self._sweep("exports_recovered", exports.recover, read_allowed=True)
+        self._sweep("moves_recovered", moves.recover)
+        self._sweep("bundles_recovered", imports.recover)
         self._sweep("spreadsheet_imports_recovered", spreadsheets.recover)
         if time.monotonic() - self.last_budgets >= BUDGETS_EVERY:
             self.last_budgets = time.monotonic()
@@ -459,11 +467,15 @@ class Runner:
             self._sweep("backup_alerts_sent", backup_health.send_alerts)
 
     @staticmethod
-    def _sweep(done: str, sweep: Callable[[], int]) -> None:
+    def _sweep(done: str, sweep: Callable[[], int], *, read_allowed: bool = False) -> None:
         """Runs one sweep, and logs how many it ended as `done`, or why it failed."""
         try:
             with recovery_mode.background_writes() as (paused, why):
-                if paused or why or standby_drain.current():
+                if (
+                    paused
+                    or (why and (not read_allowed or why == read_only.DEPOSED_REASON))
+                    or standby_drain.current()
+                ):
                     return
                 count = sweep()
             if count:

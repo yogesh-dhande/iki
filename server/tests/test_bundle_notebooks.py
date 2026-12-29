@@ -10,7 +10,17 @@ import pytest
 from api_client import Api, seen
 from org_world import World
 from test_bundle_history import BASES, PREP, plasmid, two_bundles
-from test_bundle_imports import PUBLIC, SOURCE, applied, bundle_of, protein, ran, upload, world
+from test_bundle_imports import (
+    PUBLIC,
+    SOURCE,
+    applied,
+    bundle_of,
+    protein,
+    ran,
+    retried,
+    upload,
+    world,
+)
 from test_notebook_entries import (
     AUTHOR,
     QA,
@@ -406,9 +416,15 @@ def test_a_later_bundle_changes_searchable_notes_without_a_new_checkpoint(
     entry.refresh_from_db()
     assert notebook_search.verify(entry.pk)
     if fail:
-        assert done["state"] == "failed"
-        assert entry.revision == initial
-        assert nowhere(api, world, term)
+        for attempt in range(1, 4):
+            if attempt > 1:
+                done = retried(api, made)
+                entry.refresh_from_db()
+            assert calls == [entry.pk] * attempt
+            assert done["state"] == ("applying" if attempt < 3 else "failed")
+            assert entry.revision == initial
+            assert notebook_search.verify(entry.pk)
+            assert nowhere(api, world, term)
     else:
         assert done["state"] == "applied"
         assert entry.revision == initial + 1

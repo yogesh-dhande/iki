@@ -95,7 +95,7 @@ def expire_exports[T: Model](
     due: QuerySet[T],
     held: Q,
     projects: Callable[[T], list[UUID]],
-    key: Callable[[UUID], str],
+    key: Callable[[T], str],
     expired: str,
 ) -> int:
     """Keep each export until it is due and all its projects are free of holds."""
@@ -112,7 +112,7 @@ def expire_exports[T: Model](
         if not due.filter(pk=pk).update(state=expired):
             return False
         with storage.cleanup_window():
-            storage.delete_for_good(key(pk))
+            storage.delete_for_good(key(made))
         return True
 
     # A long-standing hold can cover many exports. Skip them in one query.
