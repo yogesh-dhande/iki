@@ -4,10 +4,12 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from typing import Any
 
+import psycopg
+import psycopg_pool
 import pytest
 from api_client import Api, problem
 from django.core.management import call_command
-from django.db import connections
+from django.db import OperationalError, connections
 from django.utils import timezone
 from org_world import build_world
 
@@ -124,3 +126,60 @@ def test_a_concurrent_submission_never_waits_for_the_first(monkeypatch: pytest.M
             finish.set()
         assert result.result() == 201
     assert Team.objects.filter(name="A").count() == 1
+
+
+@pytest.mark.parametrize(
+    "lost",
+    [
+        psycopg.OperationalError("consuming input failed: server closed the connection"),
+        psycopg_pool.PoolTimeout("couldn't get a connection after 10.00 sec"),
+        psycopg.errors.AdminShutdown("terminating connection due to administrator command"),
+        psycopg.errors.ConnectionFailure("connection to server was lost"),
+        psycopg.errors.TooManyConnections("sorry, too many clients already"),
+    ],
+)
+def test_a_database_outage_is_unavailable_and_the_same_key_makes_it_once(
+    monkeypatch: pytest.MonkeyPatch, lost: psycopg.OperationalError
+) -> None:
+    """The submission's transaction rolls back with its receipt, so sending it again under
+    its key makes it, once (ADR 0432)."""
+    world = build_world()
+    api = Api(world.browser("org_admin"))
+    create = services.create_team
+
+    def outage(*args: Any, **kwargs: Any) -> Team:
+        create(*args, **kwargs)
+        raise OperationalError(str(lost)) from lost
+
+    monkeypatch.setattr(services, "create_team", outage)
+    refused = api.post("/teams", {"name": "A"}, headers=KEY)
+    problem(refused, 503, "unavailable")
+    assert refused["Retry-After"] == "10"
+    assert not Team.objects.filter(name="A").exists()
+    assert not IdempotencyReceipt.objects.exists()
+    monkeypatch.setattr(services, "create_team", create)
+    made = api.post("/teams", {"name": "A"}, headers=KEY)
+    assert made.status_code == 201 and "Idempotent-Replayed" not in made
+    again = api.post("/teams", {"name": "A"}, headers=KEY)
+    assert again["Idempotent-Replayed"] == "true" and again.json()["id"] == made.json()["id"]
+    assert Team.objects.filter(name="A").count() == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        psycopg.errors.QueryCanceled("canceling statement due to statement timeout"),
+        psycopg.errors.DeadlockDetected("deadlock detected"),
+        psycopg.errors.LockNotAvailable("could not obtain lock"),
+    ],
+)
+def test_other_database_errors_are_not_an_outage(
+    monkeypatch: pytest.MonkeyPatch, error: psycopg.OperationalError
+) -> None:
+    world = build_world()
+
+    def failing(*args: Any, **kwargs: Any) -> Team:
+        raise OperationalError(str(error)) from error
+
+    monkeypatch.setattr(services, "create_team", failing)
+    problem(Api(world.browser("org_admin")).post("/teams", {"name": "A"}), 500, "internal_error")

@@ -1,6 +1,7 @@
 # 0414. A retried POST reads the resource it created
 
 - Status: Accepted
+- Amended by [0432](0432-keyed-submissions-are-sent-again-under-their-key.md)
 - Date: 2026-12-26
 - Amends [0027](0027-rest-api-conventions-and-service-accounts.md)
   and [0335](0335-a-notebook-entry-is-an-entity-and-its-requests-track-each-sample.md)

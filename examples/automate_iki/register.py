@@ -3,25 +3,16 @@
 # ruff: noqa: T201 - command output
 
 import argparse
-import time
 from typing import Any
 
 import iki
 
 
 def register(client: iki.Client, body: dict[str, Any], key: str) -> str:
-    attempt = 0
-    while True:
-        try:
-            created = client.request(
-                "POST", "/entities", json=body, headers={"Idempotency-Key": key}
-            )
-            return str(created["hrid"])
-        except iki.Conflict as error:
-            if error.code != "in_progress" or attempt == 3:
-                raise
-            time.sleep(2**attempt)
-            attempt += 1
+    # The SDK sends it again under the key through 429, 502, 503, 504, a dropped
+    # connection and in_progress, and Iki makes it once.
+    created = client.request("POST", "/entities", json=body, headers={"Idempotency-Key": key})
+    return str(created["hrid"])
 
 
 def rename(client: iki.Client, ref: str, name: str) -> None:
@@ -64,6 +55,12 @@ def main() -> None:
         delay = error.retry_after
         when = "later" if delay is None else f"after {delay} seconds"
         raise SystemExit(f"Rate limited. Retry {when} with the same key.") from error
+    except iki.Unreachable as error:
+        raise SystemExit("Iki didn't answer. Run it again with the same key.") from error
+    except iki.ApiError as error:
+        if error.status != 503 and error.code != "in_progress":
+            raise
+        raise SystemExit("Iki couldn't finish it yet. Run it again with the same key.") from error
 
 
 if __name__ == "__main__":

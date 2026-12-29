@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Amended by [0422](0422-the-sdks-and-cli-ship-with-the-api.md)
+  and [0432](0432-keyed-submissions-are-sent-again-under-their-key.md)
 - Date: 2026-12-27
 - Amends [0027](0027-rest-api-conventions-and-service-accounts.md)
   and [0051](0051-the-python-sdk.md)

@@ -48,7 +48,14 @@ class IkiError(Exception):
 
 
 class Unreachable(IkiError):
-    """The connection failed. A change may have reached Iki even without an answer."""
+    """The connection failed. A change may have reached Iki even without an answer:
+    send it again with its ``idempotency_key`` to learn what it made, without making it
+    twice."""
+
+    def __init__(self, message: str, *, idempotency_key: str | None = None) -> None:
+        super().__init__(message)
+        #: The ``Idempotency-Key`` the submission was sent with, if it had one (ADR 0432).
+        self.idempotency_key = idempotency_key
 
 
 class NotSignedIn(IkiError):
@@ -105,6 +112,7 @@ class ApiError(IkiError):
         request_id: str = "",
         retry_after: int | None = None,
         problem: Problem | ClientProblem | None = None,
+        idempotency_key: str | None = None,
     ) -> None:
         self.status = status
         self.detail = detail
@@ -116,6 +124,9 @@ class ApiError(IkiError):
         self.request_id = request_id
         #: Seconds Iki asked the caller to wait before trying again.
         self.retry_after = retry_after
+        #: The ``Idempotency-Key`` the submission was sent with, if it had one: sending it
+        #: again with this key, after a 503 or ``in_progress``, can't make it twice.
+        self.idempotency_key = idempotency_key
         #: The whole problem document, as the API sent it (ADR 0290): its ``code`` says
         #: which members it has, so a type checker narrows it by the code::
         #:
@@ -263,6 +274,7 @@ def from_response(
     body: Any,  # noqa: ANN401 - JSON
     *,
     retry_after: int | None = None,
+    idempotency_key: str | None = None,
 ) -> ApiError:
     """The error for a response the API refused, from its problem document."""
     problem: dict[str, Any] = body if isinstance(body, dict) else {}
@@ -287,4 +299,5 @@ def from_response(
         errors=errors,
         request_id=str(problem.get("request_id") or ""),
         problem=cast("Problem", problem) if isinstance(problem.get("code"), str) else None,
+        idempotency_key=idempotency_key,
     )
