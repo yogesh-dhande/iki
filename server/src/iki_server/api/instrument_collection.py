@@ -518,7 +518,7 @@ def link_collected_file(
     target = project(actor, project_id, MANAGE)
     try:
         if payload.entity_id is not None:
-            payload.entity_id = resolve.record_ids(actor, [payload.entity_id], project_id)[
+            payload.entity_id = resolve.input_ids(actor, [payload.entity_id], project_id)[
                 payload.entity_id
             ]
         return collection.link(target, item_id, payload, actor)

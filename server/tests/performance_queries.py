@@ -6,6 +6,8 @@ import asyncio
 import traceback
 from dataclasses import dataclass
 from functools import partial
+from itertools import islice, product
+from statistics import median
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
@@ -13,12 +15,13 @@ from unittest.mock import patch
 from api_client import Api
 from django.db import connection
 from django.db.backends.utils import CursorWrapper
-from org_world import build_world
+from django.test import override_settings
+from org_world import World, build_world
 from psycopg import sql
 from test_mcp import data, token_for, tool
 
-from iki_server.entities import notebooks, search
-from iki_server.entities.models import Entity
+from iki_server.entities import notebooks, search, services
+from iki_server.entities.models import Entity, EntityExport
 from iki_server.mcp import runtime
 from iki_server.samples import performance
 
@@ -291,7 +294,50 @@ def check_queries() -> None:
             _across_types(api, word)
         except Exception as error:
             failures.append(f"Search across types for {word} failed. {error}")
+    try:
+        _queue_plate(world)
+    except Exception:
+        failures.append(traceback.format_exc())
     assert not failures, "\n".join(failures)
+
+
+@override_settings(IKI_FILES_BUCKET="test-exports")
+def _queue_plate(world: World) -> None:
+    """Measure accepting a plate of proteins, including permissions and revision pins."""
+    tails = product("ACDEFGHIKLMNPQRSTVWY", repeat=3)
+    ids = []
+    for i, tail in enumerate(islice(tails, 384)):
+        protein = services.create(
+            world.users["editor"],
+            performance.PROTEIN,
+            world.project,
+            {"name": f"Protein {i}", "sequence": "MA" + "IVG" * 99 + "".join(tail)},
+        ).entity
+        ids.append(str(protein.pk))
+
+    # Warm the endpoint as the editor, leaving all three waiting places for the viewer.
+    # Rotate the selection so each request queues a distinct file.
+    viewer = Api(world.browser("viewer"))
+    times = []
+    calls = []
+    for offset in range(4):
+        api = viewer if offset else Api(world.browser("editor"))
+        selected = ids[offset:] + ids[:offset]
+        body = {"format": "protein-fasta", "entities": selected}
+        began = perf_counter()
+        sample = measure(partial(api.post, "/entity-exports", body))
+        elapsed = (perf_counter() - began) * 1_000
+        response = sample.value
+        assert response.status_code == 202, response.content
+        made = EntityExport.objects.get(pk=response.json()["id"])
+        assert made.state == "queued"
+        assert [row[0] for row in made.entities] == selected
+        if offset:
+            times.append(round(elapsed, 2))
+            calls.append(sample.queries)
+    detail = f"POST /entity-exports (384 IDs): {calls} SQL calls, {times} ms wall"
+    print(detail, flush=True)  # noqa: T201 - pass/fail gate's diagnostic
+    assert min(calls) > 0 and max(calls) <= 50 and median(times) <= 1_000, detail
 
 
 def _across_types(api: Api, word: str) -> None:

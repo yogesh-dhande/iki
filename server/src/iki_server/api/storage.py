@@ -543,7 +543,7 @@ class MovesOut(Schema):
 def _records(me: User, refs: Sequence[str]) -> list[Entity]:
     """The records named, each one the caller reads: 404 for any that isn't, as a record
     they can't read doesn't exist for them."""
-    return [resolve.find(me, ref) for ref in refs]
+    return resolve.find_many(me, refs)
 
 
 def _wanted(me: User, items: Sequence[MoveItemIn | CheckInItemIn]) -> list[storage.Wanted]:

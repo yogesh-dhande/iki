@@ -45,6 +45,12 @@ the statement count fixed across the two cohort sizes. The limits live in
 | MCP run list      |                40 |                100 ms |
 | MCP notebook list |                45 |                150 ms |
 
+The same check asks a project viewer to queue a FASTA file of 384 proteins
+by UUID. Each request must use at most 50 SQL calls and queue all 384 in
+the requested order. Median wall time over three distinct selections after
+warm-up must be at most one second. The clock stops when the API answers
+that the export is queued. The background task writes the file separately.
+
 Startup's objects are also kept out of the web process's garbage collections, which
 stop every request, and a test checks this by counting objects.
 

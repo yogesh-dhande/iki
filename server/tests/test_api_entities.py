@@ -873,3 +873,26 @@ def test_a_change_of_scope_protects_existing_records_without_rewriting_them(worl
     assert restored.status_code == 200, restored.content
     assert patch(api, ref, {"values": {"name": "C"}}, restored["ETag"]).status_code == 200
     assert Entity.objects.get(pk=ref).revisions.get(number=2).reason == "Tube label"
+
+
+def test_readable_selections_batch_ids_names_and_registry_entries(world: World) -> None:
+    api = api_as(world)
+    first = create(api, world.project, {"bases": "GATTACA"}).json()
+    second = create(api, world.project, {"bases": "GGCC"}).json()
+    key = UUID(second["id"])
+    name = first["hrid"].lower()
+    viewer = world.users["viewer"]
+    with CaptureQueriesContext(connection) as one:
+        assert resolve.record_ids(viewer, [name])[name] == UUID(first["id"])
+    with CaptureQueriesContext(connection) as queries:
+        ids = resolve.record_ids(viewer, [name, key, str(key), name])
+    assert len(queries) == len(one)
+    assert list(ids.items()) == [(name, UUID(first["id"])), (key, key), (str(key), key)]
+    refs = [first["entry"]["id"], second["id"], first["hrid"]] * 100
+    with CaptureQueriesContext(connection) as queries:
+        records = resolve.find_many(viewer, refs)
+    assert len(queries) == len(one)
+    assert [str(r.pk) for r in records] == [first["id"], str(key), first["id"]] * 100
+    with pytest.raises(Problem) as missing:
+        resolve.record_ids(world.users["outsider"], [key])
+    assert missing.value.status == 404

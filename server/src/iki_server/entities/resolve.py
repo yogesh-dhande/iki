@@ -2,7 +2,7 @@
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -14,6 +14,7 @@ from iki_server.api.problems import Problem
 from iki_server.entities import access, lists, registry, services
 from iki_server.entities.models import HRID_PATTERN, Entity, ProjectLink
 from iki_server.entities.values import shape
+from iki_server.org.services import Refused
 from iki_spec import titles
 
 RecordRef = (
@@ -31,46 +32,115 @@ def is_hrid(ref: str) -> bool:
     return bool(re.fullmatch(HRID_PATTERN, ref.upper()))
 
 
+def _key(ref: RecordRef) -> UUID | str:
+    if isinstance(ref, UUID):
+        return ref
+    try:
+        return UUID(ref)
+    except ValueError:
+        return ref.upper()
+
+
+def _matches(
+    user: User,
+    refs: Iterable[RecordRef],
+    *,
+    linked_in: UUID | None = None,
+    entries: bool = False,
+) -> Iterator[tuple[RecordRef, list[Entity]]]:
+    """Read a selection and its permissions in one statement, then replay input order.
+
+    A single visible query pays for planning the permission joins once, even under
+    the join limits used for table searches. Keep every readable match until the
+    caller's project can disambiguate a name.
+    """
+    keys = {ref: _key(ref) for ref in refs}
+    if not keys:
+        return
+    ids = {key for key in keys.values() if isinstance(key, UUID)}
+    names = {key for key in keys.values() if isinstance(key, str)}
+    wanted = Q(pk__in=ids) | Q(hrid__in=names)
+    if entries:
+        wanted |= Q(entry_id__in=ids)
+    query = access.visible(user).filter(wanted).order_by("created_at", "pk")
+    if linked_in is not None and names:
+        query = query.annotate(
+            in_project=Exists(
+                ProjectLink.objects.filter(entity_id=OuterRef("pk"), project_id=linked_in)
+            )
+        )
+    matches: dict[UUID | str, list[Entity]] = defaultdict(list)
+    for record in query:
+        if record.pk in ids:
+            matches[record.pk].append(record)
+        if record.hrid in names:
+            matches[record.hrid].append(record)
+        if entries and record.entry_id in ids:
+            matches[record.entry_id].append(record)
+    for ref, key in keys.items():
+        records = matches[key]
+        if linked_in is not None and isinstance(key, str):
+            records = [r for r in records if getattr(r, "in_project", False)] or records
+        yield ref, records
+
+
 def record_ids(
     user: User,
     refs: Iterable[RecordRef],
     project_id: UUID | None = None,
 ) -> dict[RecordRef, UUID]:
-    """Resolve a selection together. Services still check access to the exact IDs.
+    """Resolve readable records in first-seen order. Prefer the target project's
+    own record, then a linked record, when a name has several matches."""
+    return {
+        ref: _one(user, str(ref), records, project_id).pk
+        for ref, records in _matches(user, refs, linked_in=project_id)
+    }
 
-    Prefer the target project's own record, then a record linked into it. Launches
-    can also take records from another project with explicit permission.
+
+def input_ids(
+    user: User, refs: Iterable[RecordRef], project_id: UUID | None = None
+) -> dict[RecordRef, UUID]:
+    """Translate names for services that check exact IDs and report per-input errors.
+
+    Keep submitted UUIDs for the service to check alongside the other fields of
+    each run, assignment or spreadsheet row.
     """
-    ids: dict[RecordRef, UUID] = {}
-    names: dict[str, str] = {}
-    for ref in refs:
-        if isinstance(ref, UUID):
-            ids[ref] = ref
-        else:
-            names[ref] = ref.upper()
-    if not names:
-        return ids
-    query = (
-        access.visible(user)
-        .filter(hrid__in=set(names.values()))
-        .only("pk", "hrid", "owner_project_id", "created_at")
-        .order_by("created_at", "pk")
-    )
-    if project_id is not None:
-        query = query.annotate(
-            in_project=Exists(
-                ProjectLink.objects.filter(entity_id=OuterRef("pk"), project_id=project_id)
+    given = dict.fromkeys(refs)
+    names = record_ids(user, (ref for ref in given if isinstance(ref, str)), project_id)
+    return {ref: ref if isinstance(ref, UUID) else names[ref] for ref in given}
+
+
+def find_many(user: User, refs: Sequence[str]) -> list[Entity]:
+    """Like find without a project, keeping every position, including repeats."""
+    found = {
+        ref: _one(user, str(ref), records, None)
+        for ref, records in _matches(user, refs, entries=True)
+    }
+    return [found[ref] for ref in refs]
+
+
+class NotReadable(Refused):
+    """An export can only include records its requester can read."""
+
+
+def export_records(
+    user: User, refs: Iterable[str], project_id: UUID | None, *, field: str = "entities"
+) -> Iterator[Entity]:
+    """Pick records once each. A project disambiguates an HRID by ownership."""
+    seen: set[UUID] = set()
+    for ref, matches in _matches(user, (ref.strip() for ref in refs)):
+        if not matches:
+            raise NotReadable(f"There's no entity {ref} you can read.", field=field)
+        record = _preferred(matches, project_id)
+        if record is None:
+            raise Refused(
+                f"{matches[0].hrid} names a record in each of several projects: pick it by "
+                "its UUID, or say which project's.",
+                field=field,
             )
-        )
-    by_name: dict[str, list[Entity]] = defaultdict(list)
-    for record in query:
-        by_name[record.hrid].append(record)
-    for ref, name in names.items():
-        records = by_name[name]
-        if project_id is not None:
-            records = [r for r in records if getattr(r, "in_project", False)] or records
-        ids[ref] = _one(user, ref, records, project_id).pk
-    return ids
+        if record.pk not in seen:
+            seen.add(record.pk)
+            yield record
 
 
 def inputs(
@@ -82,7 +152,7 @@ def inputs(
     """The named inputs and a batch's varying input, in submission order."""
     groups = {k: v if isinstance(v, list) else [v] for k, v in given.items()}
     batch = list(each)
-    ids = record_ids(user, [*batch, *(v for group in groups.values() for v in group)], project_id)
+    ids = input_ids(user, [*batch, *(v for group in groups.values() for v in group)], project_id)
     return {k: [ids[v] for v in group] for k, group in groups.items()}, [ids[v] for v in batch]
 
 
@@ -92,29 +162,33 @@ def find(user: User, ref: str, project_id: UUID | None = None) -> Entity:
     A registry entry's ID or HRID (ADR 0115) names a project's record of it: the one the
     user can read, or ``project_id``'s. When they can read several, it answers 409."""
     readable = access.visible(user).select_related("created_by")
-    try:
-        key = UUID(ref)
-    except ValueError:
-        key = None
-    if key is not None:
+    key = _key(ref)
+    if isinstance(key, UUID):
         found = readable.filter(pk=key).first()
         if found is not None:
             return found
         candidates = readable.filter(entry_id=key)
     else:
-        candidates = readable.filter(hrid=ref.upper())
+        candidates = readable.filter(hrid=key)
     if project_id is not None:
         candidates = candidates.filter(links__project_id=project_id)
     records = list(candidates.select_related("owner_project").order_by("created_at", "pk")[:21])
     return _one(user, ref, records, project_id)
 
 
-def _one(user: User, ref: str, records: list[Entity], project_id: UUID | None) -> Entity:
-    if project_id is not None:
-        own = [r for r in records if r.owner_project_id == project_id]
-        records = own or records
+def _preferred(records: list[Entity], project_id: UUID | None) -> Entity | None:
     if len(records) == 1:
         return records[0]
+    if project_id is not None:
+        own = [r for r in records if r.owner_project_id == project_id]
+        if len(own) == 1:
+            return own[0]
+    return None
+
+
+def _one(user: User, ref: str, records: list[Entity], project_id: UUID | None) -> Entity:
+    if record := _preferred(records, project_id):
+        return record
     if not records:
         _gone(user, ref)
         raise Problem(404, "No such entity, or you can’t read it.")
