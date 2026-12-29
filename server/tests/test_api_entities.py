@@ -15,6 +15,7 @@ from test_webhooks import make
 from iki_server.api.problems import Problem
 from iki_server.entities import resolve
 from iki_server.entities.models import Entity
+from iki_server.org import permissions
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.webhooks import services as webhooks
 from iki_server.webhooks.models import Delivery
@@ -882,16 +883,15 @@ def test_readable_selections_batch_ids_names_and_registry_entries(world: World) 
     key = UUID(second["id"])
     name = first["hrid"].lower()
     viewer = world.users["viewer"]
-    with CaptureQueriesContext(connection) as one:
-        assert resolve.record_ids(viewer, [name])[name] == UUID(first["id"])
+    permissions.org_roles(viewer)  # Warm the request’s role cache before counting lookups.
     with CaptureQueriesContext(connection) as queries:
         ids = resolve.record_ids(viewer, [name, key, str(key), name])
-    assert len(queries) == len(one)
+    assert len(queries) == 1
     assert list(ids.items()) == [(name, UUID(first["id"])), (key, key), (str(key), key)]
     refs = [first["entry"]["id"], second["id"], first["hrid"]] * 100
     with CaptureQueriesContext(connection) as queries:
         records = resolve.find_many(viewer, refs)
-    assert len(queries) == len(one)
+    assert len(queries) == 1
     assert [str(r.pk) for r in records] == [first["id"], str(key), first["id"]] * 100
     with pytest.raises(Problem) as missing:
         resolve.record_ids(world.users["outsider"], [key])
