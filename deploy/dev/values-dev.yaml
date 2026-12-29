@@ -36,6 +36,16 @@ encryptionKeys:
 bundles:
   signingKey:
     existingSecret: iki-bundle-key
+  # It trusts its own key (up.sh), so dev-ci exports a project's bundle and imports it
+  # again (deploy/dev/sso.py's large_bundle).
+  trustedConfigMap:
+    name: iki-bundle-trust
+  # The task runner's scratch volume holds what its four threads write at once with
+  # bundles this large (ADR 0431): 4 x 1Gi + 2 x 2 x 512Mi.
+  maxBytes: 512Mi
+tasks:
+  scratch:
+    sizeLimit: 6Gi
 email:
   # Mailpit (deploy/dev/manifests/mailpit.yaml); read it at localhost:8025.
   existingSecret: iki-email

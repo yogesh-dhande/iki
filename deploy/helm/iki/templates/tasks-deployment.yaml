@@ -1,4 +1,5 @@
 {{- if .Values.tasks.enabled }}
+{{- $scratch := include "iki.tasksScratch" . }}
 # Runs background tasks (email, webhooks, ...) from the Postgres queue.
 # Runners share the queue safely, so this scales out with replicas.
 apiVersion: apps/v1
@@ -54,6 +55,10 @@ spec:
               value: {{ .Values.tasks.concurrency | quote }}
             - name: IKI_TASKS_GRACE_SECONDS
               value: {{ .Values.tasks.graceSeconds | quote }}
+            # Bundles, workbooks and exports spool to the scratch volume, as SQLite's and
+            # every other library's temporary files do (ADR 0431).
+            - name: TMPDIR
+              value: /tmp
             {{- if and .Values.backendWorkers.activation.enabled (not .Values.recoveryMode) }}
             - name: IKI_BACKEND_DEMAND_PLUGINS
               value: {{ .Values.backendWorkers.activation.plugins | toJson | quote }}
@@ -79,14 +84,17 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 2
+          # The scheduler places it on a node with room for its scratch volume.
+          {{- $resources := deepCopy .Values.tasks.resources }}
+          {{- $_ := set $resources "requests" (set ($resources.requests | default dict) "ephemeral-storage" $scratch) }}
           resources:
-            {{- toYaml .Values.tasks.resources | nindent 12 }}
+            {{- toYaml $resources | nindent 12 }}
           securityContext:
             {{- include "iki.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
             {{- include "iki.volumeMounts" . | nindent 12 }}
       volumes:
-        {{- include "iki.volumes" . | nindent 8 }}
+        {{- include "iki.volumes" (dict "ctx" . "tmp" $scratch) | nindent 8 }}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone

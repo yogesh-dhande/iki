@@ -113,6 +113,10 @@ bundles:
   trustedConfigMap:
     name: ""
     key: trusted
+  # The most a bundle's members may come to, uncompressed (IKI_BUNDLE_MAX_BYTES).
+  # An upload, export or move of more is refused. Task runners write and read
+  # bundles on their scratch volume, so raise tasks.scratch.sizeLimit with it.
+  maxBytes: 4Gi
 sessions:
   # Sign-in sessions end after this much inactivity...
   idleTimeoutMinutes: 480
@@ -428,6 +432,16 @@ tasks:
   resources:
     requests: { cpu: 100m, memory: 512Mi }
     limits: { memory: 1Gi }
+  # Background work's temporary files (TMPDIR): bundles as they're written,
+  # checked and imported, workbooks, record exports and inspection copies. A
+  # volume on the node's disk at /tmp, which the runner requests as
+  # ephemeral-storage, so it's placed where there's room. It holds what every
+  # thread may write at once: 1Gi for each of concurrency's threads, and twice
+  # bundles.maxBytes more for each that takes long tasks (a bundle's archive,
+  # beside one of its files). The chart refuses a smaller one: 4 threads with
+  # 4Gi bundles need 20Gi.
+  scratch:
+    sizeLimit: 20Gi
   nodeSelector: {}
   tolerations: []
   affinity: {}

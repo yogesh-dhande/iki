@@ -1,7 +1,9 @@
 # 0401. Writing, checking and planning a bundle hold a bounded amount
 
 - Status: Accepted (a row's children written, planned and applied a batch
-  at a time by [0416](0416-a-rows-children-are-a-line-each.md))
+  at a time by [0416](0416-a-rows-children-are-a-line-each.md); the task
+  runner's scratch volume holds them, and the chart's bundle limit is what it
+  holds, by [0431](0431-the-task-runner-has-scratch-space-for-its-largest-work.md))
 - Date: 2026-12-25
 - Builds on [0096](0096-bundles-carry-entities-between-deployments-with-their-history.md),
   [0126](0126-an-electronic-signature-is-bound-to-the-revision-it-signs.md) and

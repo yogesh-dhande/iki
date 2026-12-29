@@ -13,6 +13,7 @@ it reads it.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import datetime as dt
 import hashlib
 import io
@@ -95,6 +96,43 @@ _UNFINISHED_JOBS = frozenset(
 
 class ExportError(Exception):
     """Why a bundle can't be made, said to the person exporting it."""
+
+
+def _too_large(size: int) -> ExportError:
+    return ExportError(
+        f"It would come to {size:,} bytes, more than the {settings.IKI_BUNDLE_MAX_BYTES:,} "
+        "a bundle may hold here (IKI_BUNDLE_MAX_BYTES). "
+        "Ask your administrator to raise the limit."
+    )
+
+
+class _Spooled:
+    """What the bundle being written has put in its work folder so far. Its members come to
+    no more than the bundle may hold, and then so does its archive, so writing a bundle
+    takes at most twice that of the task runner's scratch volume (ADR 0431)."""
+
+    def __init__(self) -> None:
+        self.size = 0
+
+    def add(self, size: int) -> None:
+        self.size += size
+        if self.size > settings.IKI_BUNDLE_MAX_BYTES:
+            raise _too_large(self.size)
+
+
+#: The bundle :func:`write` is writing, whose members count against its limit as they go.
+_spooled: contextvars.ContextVar[_Spooled | None] = contextvars.ContextVar(
+    "bundle_spooled", default=None
+)
+
+
+@contextlib.contextmanager
+def _spooling() -> Iterator[None]:
+    token = _spooled.set(_Spooled())
+    try:
+        yield
+    finally:
+        _spooled.reset(token)
 
 
 @dataclass
@@ -245,7 +283,7 @@ def write(
     # Which deployment this is, read before the read-only snapshot: the first read may
     # have to write the ID down (ADR 0380).
     here = identity.current()
-    with tempfile.TemporaryDirectory(prefix="iki-bundle-") as tmp:
+    with _spooling(), tempfile.TemporaryDirectory(prefix="iki-bundle-") as tmp:
         work = Path(tmp)
         # Everything the bundle says is read at one moment, and spooled to its members'
         # files before the files' contents are, which take longer: a change committed
@@ -355,11 +393,7 @@ def _archive(
         + len(signature)
     )
     if size > settings.IKI_BUNDLE_MAX_BYTES:
-        raise ExportError(
-            f"It would come to {size:,} bytes, more than the {settings.IKI_BUNDLE_MAX_BYTES:,} "
-            "a bundle may hold here (IKI_BUNDLE_MAX_BYTES). "
-            "Ask your administrator to raise the limit."
-        )
+        raise _too_large(size)
     files = {**paths, reading.CONTENTS: work / reading.CONTENTS}
     by_sha = {_blob_path(b.sha256): b for b in blobs}
     try:
@@ -2016,6 +2050,7 @@ class _Lines:
         self.stream = path.open("wb")
         self.sha = hashlib.sha256()
         self.size = self.count = 0
+        self.spooled = _spooled.get()
 
     def add(self, row: dict[str, Any], about: str | None = None) -> None:
         """Writes ``row``; ``about`` names what it's of in a refusal, if not the row."""
@@ -2026,6 +2061,8 @@ class _Lines:
                 f"{_line_record(row) if about is None else about} would be "
                 f"{len(line):,} bytes. The limit is {reading.LINE_LIMIT:,} bytes."
             )
+        if self.spooled is not None:
+            self.spooled.add(len(line))
         self.sha.update(line)
         self.size += len(line)
         self.count += 1
