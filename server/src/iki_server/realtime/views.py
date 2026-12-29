@@ -21,10 +21,12 @@ the pool and returns it.
 
 import asyncio
 import json
+import os
 import random
 from collections.abc import AsyncIterator, Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache, partial
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -68,6 +70,25 @@ RETRY_MS = 5000
 Check = Callable[[], Awaitable[bool]]
 
 logger = structlog.get_logger("iki.realtime")
+
+
+def stream_limit(memory_max: Path, workers: int) -> int:
+    """Divide the cgroup v2 memory limit among web processes (ADR 0030)."""
+    try:
+        limit = int(memory_max.read_text())
+    except (OSError, ValueError):  # Unavailable or unlimited ("max").
+        return MAX_STREAMS
+    # Reserve 450 MiB per process for startup and ordinary HTTP, then allow
+    # 0.3 MiB per stream. Round down even for fractional MiB limits.
+    mib = 1024**2
+    available = max(0, limit // workers - 450 * mib)
+    return min(MAX_STREAMS, available * 10 // (3 * mib))
+
+
+@cache
+def process_limit() -> int:
+    workers = int(os.environ.get("IKI_WEB_WORKERS", "1"))
+    return stream_limit(Path("/sys/fs/cgroup/memory.max"), max(1, workers))
 
 
 @cache
@@ -182,7 +203,7 @@ async def _authenticate_stream(request: HttpRequest) -> tuple[User, Check, Hub]:
 
 def _subscribe(streams: Hub, user: User, topic: str | None = None) -> Stream:
     """Check capacity and reserve the stream in the same turn of the event loop."""
-    if streams.closing.is_set() or streams.count() >= MAX_STREAMS:
+    if streams.closing.is_set() or streams.count() >= process_limit():
         refusals.add(1, {"reason": "shutdown" if streams.closing.is_set() else "process_limit"})
         raise Problem(
             503, "Live updates are busy. Try again shortly.", headers={"Retry-After": "5"}

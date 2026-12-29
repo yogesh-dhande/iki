@@ -7,23 +7,24 @@ import secrets
 import signal
 import time
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import AsyncExitStack, ExitStack, suppress
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import batched
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 from uuid import UUID
 
 import h11
 import pytest
+import requests
 from asgiref.sync import sync_to_async
+from capped_server import capped_server
 from django.conf import settings
 from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
 from django.utils import timezone
-from real_server import Server, app_role, serve, server_env
+from real_server import Server, answer, app_role, serve, server_env
 
 from iki_server.accounts.models import User, UserSession
 from iki_server.accounts.session_policy import AUTHENTICATED_AT, LAST_SEEN
@@ -44,10 +45,21 @@ OPENING_PER_PROCESS = 32
 WEB_LIMIT_MIB = 1024
 
 
-def sessions() -> list[tuple[UUID, str]]:
+@pytest.fixture(autouse=True)
+def file_descriptors() -> Iterator[None]:
+    original, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    needed = max(original, max(USERS, MAX_STREAMS) * 2 + 256)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (needed, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (original, hard))
+
+
+def sessions(count: int) -> list[tuple[UUID, str]]:
     """Build actual signed Django browser sessions in bulk, with distinct user quotas."""
     users = User.objects.bulk_create(
-        (User(email=f"live-{index}@example.org", password="!") for index in range(USERS)),
+        (User(email=f"live-{index}@example.org", password="!") for index in range(count)),
         batch_size=500,
     )
     store = SessionStore()
@@ -127,36 +139,44 @@ async def close(writer: asyncio.StreamWriter) -> None:
         await writer.wait_closed()
 
 
+async def connected(
+    stack: AsyncExitStack, port: int, person: UUID, key: str, process: int = 0
+) -> Stream:
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    stack.push_async_callback(close, writer)
+    protocol = h11.Connection(h11.CLIENT)
+    request = h11.Request(
+        method="GET",
+        target="/api/v1/events",
+        headers=[
+            ("host", "127.0.0.1"),
+            ("cookie", f"iki_session={key}"),  # real_server serves over loopback HTTP
+            ("accept", "text/event-stream"),
+        ],
+    )
+    writer.write((protocol.send(request) or b"") + (protocol.send(h11.EndOfMessage()) or b""))
+    await writer.drain()
+    reply = await frame(protocol, reader)
+    assert isinstance(reply, h11.Response), reply
+    assert reply.status_code == 200, reply.status_code
+    assert dict(reply.headers)[b"content-type"].startswith(b"text/event-stream")
+    stream = Stream(person, key, process, event_lines(protocol, reader))
+    await stream.see("event: ready")
+    return stream
+
+
 async def qualify(servers: list[Server], keys: list[tuple[UUID, str]]) -> None:
-    ports = [urlsplit(server.url).port for server in servers]
+    ports = [int(server.env["IKI_PORT"]) for server in servers]
     async with AsyncExitStack() as stack:
         available = [asyncio.Semaphore(OPENING_PER_PROCESS) for _ in servers]
 
         async def open_stream(person: UUID, key: str, process: int) -> Stream:
             async with available[process]:
-                reader, writer = await asyncio.open_connection("127.0.0.1", ports[process])
-                stack.push_async_callback(close, writer)
-                protocol = h11.Connection(h11.CLIENT)
-                request = h11.Request(
-                    method="GET",
-                    target="/api/v1/events",
-                    headers=[
-                        ("host", "127.0.0.1"),
-                        ("cookie", f"iki_session={key}"),  # real_server serves over loopback HTTP
-                        ("accept", "text/event-stream"),
-                    ],
-                )
-                writer.write(
-                    (protocol.send(request) or b"") + (protocol.send(h11.EndOfMessage()) or b"")
-                )
-                await writer.drain()
-                reply = await frame(protocol, reader)
-                assert isinstance(reply, h11.Response), reply
-                assert reply.status_code == 200, (reply.status_code, servers[process].text[-3000:])
-                assert dict(reply.headers)[b"content-type"].startswith(b"text/event-stream")
-                stream = Stream(person, key, process, event_lines(protocol, reader))
-                await stream.see("event: ready")
-                return stream
+                try:
+                    return await connected(stack, ports[process], person, key, process)
+                except Exception as exc:
+                    exc.add_note(servers[process].text[-3000:])
+                    raise
 
         async def updates(phase: str, streams: list[Stream]) -> None:
             began = time.monotonic()
@@ -271,38 +291,89 @@ def test_signed_in_users_keep_live_updates_through_one_web_process_loss(
 ) -> None:
     assert 1 < USERS <= (SERVERS - 1) * MAX_STREAMS
     assert Path("/proc/self/status").exists(), "Run the scale test on Linux."
-    original, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-    needed = max(original, USERS * 2 + 256)
-    resource.setrlimit(resource.RLIMIT_NOFILE, (needed, hard))
-    try:
-        keys = sessions()
-        with django_db_blocker.unblock(), app_role() as role, ExitStack() as stack:
-            servers = [
-                stack.enter_context(
-                    serve(
-                        server_env(
-                            role,
-                            tmp_path,
-                            IKI_SECRET_KEY=settings.SECRET_KEY,
-                            OTEL_SDK_DISABLED="false",
-                        )
+    keys = sessions(USERS)
+    with django_db_blocker.unblock(), app_role() as role, ExitStack() as stack:
+        servers = [
+            stack.enter_context(
+                serve(
+                    server_env(
+                        role,
+                        tmp_path,
+                        IKI_SECRET_KEY=settings.SECRET_KEY,
+                        OTEL_SDK_DISABLED="false",
                     )
                 )
-                for _ in range(SERVERS)
-            ]
+            )
+            for _ in range(SERVERS)
+        ]
+        try:
+            asyncio.run(qualify(servers, keys))
+        finally:
+            for index, server in enumerate(servers):
+                errors = [
+                    line
+                    for line in server.output
+                    if '"level": "error"' in line
+                    or "PoolTimeout" in line
+                    or "RuntimeError:" in line
+                    or "realtime_listen_error" in line
+                ]
+                if errors:
+                    print(f"Web process {index}: {''.join(errors[-6:])}", flush=True)  # noqa: T201
+
+
+@pytest.mark.parametrize(("limit", "capacity"), [(768, 1060), (1024, 1913)])
+def test_memory_limit_keeps_http_available_at_capacity(
+    limit: int, capacity: int, tmp_path: Path
+) -> None:
+    keys = sessions(capacity + 1)
+    with app_role() as role:
+        env = server_env(
+            role, tmp_path, IKI_SECRET_KEY=settings.SECRET_KEY, OTEL_SDK_DISABLED="false"
+        )
+        port = int(env["IKI_PORT"])
+        url = f"http://127.0.0.1:{port}"
+        with capped_server(env, ["serve"], limit=limit * 1024**2) as runner:
             try:
-                asyncio.run(qualify(servers, keys))
-            finally:
-                for index, server in enumerate(servers):
-                    errors = [
-                        line
-                        for line in server.output
-                        if '"level": "error"' in line
-                        or "PoolTimeout" in line
-                        or "RuntimeError:" in line
-                        or "realtime_listen_error" in line
-                    ]
-                    if errors:
-                        print(f"Web process {index}: {''.join(errors[-6:])}", flush=True)  # noqa: T201
-    finally:
-        resource.setrlimit(resource.RLIMIT_NOFILE, (original, hard))
+                assert answer(url + "/healthz/live")[0] == 200
+                asyncio.run(at_capacity(url, port, keys))
+            except Exception:
+                runner.reload()
+                print(runner.get_wrapped_container().attrs["State"], flush=True)  # noqa: T201
+                print(runner.get_logs()[1][-2000:], flush=True)  # noqa: T201
+                raise
+
+
+async def at_capacity(url: str, port: int, keys: list[tuple[UUID, str]]) -> None:
+    def refused() -> int:
+        with requests.get(
+            url + "/api/v1/events", cookies={"iki_session": keys[-1][1]}, stream=True, timeout=10
+        ) as reply:
+            assert reply.status_code == 503
+            assert reply.headers["Retry-After"] == "5"
+            return int(reply.headers["Retry-After"])
+
+    def read(person: UUID, key: str) -> None:
+        reply = requests.get(url + "/api/v1/me", cookies={"iki_session": key}, timeout=10)
+        assert reply.status_code == 200 and reply.json()["id"] == str(person)
+
+    returning = keys[:OPENING_PER_PROCESS]
+    async with AsyncExitStack() as steady:
+        staying: list[Stream] = []
+        async with asyncio.timeout(OPEN_SECONDS):
+            for batch in batched(keys[len(returning) : -1], len(returning)):
+                staying.extend(
+                    await asyncio.gather(*(connected(steady, port, *key) for key in batch))
+                )
+        for attempt in range(2):
+            async with asyncio.timeout(RECONNECT_SECONDS + HEARTBEAT), AsyncExitStack() as group:
+                streams = await asyncio.gather(*(connected(group, port, *k) for k in returning))
+                retry_after = await asyncio.to_thread(refused)
+                await asyncio.gather(*(asyncio.to_thread(read, *k) for k in returning))
+                await asyncio.gather(*(s.see(": keep-alive") for s in staying + streams))
+            if attempt == 0:
+                await asyncio.sleep(retry_after)
+        print(  # noqa: T201
+            f"At {len(keys) - 1} streams: HTTP 503, signed-in reads and reconnects passed",
+            flush=True,
+        )

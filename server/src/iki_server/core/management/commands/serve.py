@@ -1,6 +1,7 @@
 """``iki-server serve``: runs the ASGI server."""
 
 import asyncio
+import os
 import socket
 from types import FrameType
 from typing import Any
@@ -69,10 +70,14 @@ class Command(BaseCommand):
         parser.add_argument("--reload", action="store_true", help="Reload on code changes (dev).")
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django's signature
+        # Spawned workers need the effective count to divide the stream budget.
+        # The development reloader starts a single serving process.
+        workers = 1 if options["reload"] else max(1, options["workers"])
+        os.environ["IKI_WEB_WORKERS"] = str(workers)
         settings: dict[str, Any] = {
             "host": options["host"],
             "port": options["port"],
-            "workers": options["workers"],
+            "workers": workers,
             "reload": options["reload"],
             # The lifespan prepares the rule engine and starts the MCP session manager
             # before serving requests (see asgi.py).
@@ -87,7 +92,7 @@ class Command(BaseCommand):
             "timeout_keep_alive": options["keep_alive"],
         }
         app = "iki_server.asgi:application"
-        if options["workers"] > 1 or options["reload"]:
+        if workers > 1 or options["reload"]:
             # Several processes (or the reloader): uvicorn supervises them,
             # and streams end at the graceful-shutdown timeout instead.
             uvicorn.run(app, **settings)
