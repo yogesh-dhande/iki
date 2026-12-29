@@ -42,6 +42,18 @@ def free_ports(count: int) -> list[int]:
         return [int(each.getsockname()[1]) for each in sockets]
 
 
+def _attestation_rename_failed(error: str) -> bool:
+    # Docker 29.1.3 hit this containerd commit error on a single cold PgBouncer pull
+    # with one process and one caller. Limit retries to this missing ingest file.
+    return (
+        'failed commit on ref "attestation-sha256:' in error
+        and "commit failed: rename " in error
+        and "/ingest/" in error
+        and "/blobs/" in error
+        and error.endswith(": no such file or directory")
+    )
+
+
 class HostContainer(DockerContainer):
     """A container on the host's network, removed when it stops or once this process ends."""
 
@@ -58,11 +70,20 @@ class HostContainer(DockerContainer):
         try:
             client.images.get(self.image)
         except ImageNotFound:
-            # Docker can report a registry error in the progress stream after HTTP 200.
-            # Read it here so the failure names the cause at the point of the pull.
-            for event in client.api.pull(repository, tag=digest, stream=True, decode=True):
-                if error := event.get("error"):
-                    raise RuntimeError(f"Could not pull {self.image}: {error}") from None
+            pass
+        else:
+            return
+
+        # Docker can report a registry error in the progress stream after HTTP 200.
+        # Read it here so the failure names the cause at the point of the pull.
+        for attempt in range(3):
+            events = client.api.pull(repository, tag=digest, stream=True, decode=True)
+            error = next((event["error"] for event in events if event.get("error")), None)
+            if not error:
+                return
+            if attempt == 2 or not _attestation_rename_failed(error):
+                raise RuntimeError(f"Could not pull {self.image}: {error}")
+            time.sleep(attempt + 1)
 
     def start(self) -> Self:
         if self.ports or self._network is not None:

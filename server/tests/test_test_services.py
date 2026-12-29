@@ -142,7 +142,7 @@ def test_every_container_the_tests_start_is_on_the_hosts_network() -> None:
     assert not found, f"Start test containers with host_containers.HostContainer: {found}"
 
 
-def test_test_images_use_the_digest_for_lookup_pull_and_start() -> None:
+def test_pinned_images_use_the_digest_for_lookup_pull_and_start() -> None:
     repository = "registry.example:5000/iki/service"
     digest = POSTGRES_IMAGE.split("@")[1]
     pinned = f"{repository}@{digest}"
@@ -162,15 +162,42 @@ def test_test_images_use_the_digest_for_lookup_pull_and_start() -> None:
         assert container.image == pinned
         start.assert_called_once()
 
-        client.api.pull.return_value = [{"error": "registry unavailable"}]
-        with pytest.raises(RuntimeError, match="registry unavailable"):
-            container.start()
-        start.assert_called_once()
-
         client.images.get.side_effect = None
         client.api.pull.reset_mock()
         container.start()
         client.api.pull.assert_not_called()
+
+
+def test_only_a_missing_attestation_during_commit_gets_two_more_pulls() -> None:
+    missing = (
+        'failed commit on ref "attestation-sha256:05a86a1c": commit failed: rename '
+        "content/ingest/5e44959b/data content/blobs/sha256/05a86a1c: no such file or directory"
+    )
+    with (
+        patch("testcontainers.core.container.DockerClient") as docker,
+        patch("host_containers.ImageNotFound", LookupError),
+        patch("host_containers.time.sleep") as wait,
+    ):
+        client = docker.return_value.client
+        client.images.get.side_effect = LookupError("cold cache")
+        pull = client.api.pull
+        container = HostContainer(POSTGRES_IMAGE)
+        pull.return_value = [{"error": "registry unavailable"}]
+        with pytest.raises(RuntimeError, match="registry unavailable"):
+            container._prepare_image()
+        pull.assert_called_once()
+        wait.assert_not_called()
+
+        pull.reset_mock()
+        pull.return_value = [{"error": missing}]
+        with pytest.raises(RuntimeError, match="failed commit"):
+            container._prepare_image()
+        assert pull.call_count == 3 and wait.call_count == 2
+
+        pull.reset_mock()
+        pull.side_effect = [[{"error": missing}], [{"status": "complete"}]]
+        container._prepare_image()
+        assert pull.call_count == 2
 
 
 def test_a_test_container_shares_the_hosts_network() -> None:
