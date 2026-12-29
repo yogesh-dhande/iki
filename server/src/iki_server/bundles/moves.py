@@ -35,6 +35,7 @@ from typing import Any
 import structlog
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from iki_server.accounts.models import User
@@ -63,7 +64,7 @@ from iki_server.entities.models import Entity
 from iki_server.org.models import Project, Team
 from iki_server.org.permissions import Action, can
 from iki_server.org.services import Refused
-from iki_server.tasks import task
+from iki_server.tasks import maintenance, ownership, task
 from iki_spec import releases, schemas
 from iki_spec.bundles import keys, reading
 
@@ -609,6 +610,13 @@ _LOST = (ImportState.REFUSED, ImportState.DISCARDED)
 def _resume(by: User, move: Move) -> list[BundleImport]:
     """Each project not applied is planned again, and an import is started again for one
     whose archive didn't arrive or was refused: the archives to send again."""
+    if move.abandoned_at is not None:
+        raise Refused("This move was abandoned here.")
+    if move.projects.filter(bundle_import__state=ImportState.APPLYING).exists():
+        raise Refused("It's being applied: retry once it stops.")
+    _settle_committed(move)
+    move.task_id = None
+    move.save(update_fields=["task_id"])
     uploading = []
     attempts = []
     rows = move.projects.select_for_update(of=("self",)).select_related(
@@ -634,7 +642,7 @@ def _resume(by: User, move: Move) -> list[BundleImport]:
             uploading.append(made)
         elif made.state in (ImportState.PLANNED, ImportState.FAILED):
             BundleImport.objects.filter(pk=made.pk).update(state=ImportState.PLANNING)
-            imports.plan_import.enqueue(str(made.pk))
+            imports.queue_plan(made)
         row.state = MoveProjectState.PENDING
         row.save(update_fields=["bundle_import", "state"])
         attempts.append(
@@ -720,10 +728,6 @@ def retry(by: User, move: Move) -> Received:
         raise Refused("Retrying a move needs an Org Admin.")
     with transaction.atomic():
         locked = Move.objects.select_for_update().get(pk=move.pk)
-        if BundleImport.objects.filter(
-            move_project__move=locked, state=ImportState.APPLYING
-        ).exists():
-            raise Refused("It's being applied: retry once it stops.")
         return Received(locked, _resume(by, locked))
 
 
@@ -834,6 +838,8 @@ def apply(by: User, move: Move, *, reason: str, reviewed: str) -> Move:
                 of=("self",)
             )
         )
+        if locked.abandoned_at is not None:
+            raise Refused("This move was abandoned here.")
         if all(r.state == MoveProjectState.APPLIED for r in rows):
             raise Refused("Every project of it is applied already.")
         current = token(locked)
@@ -851,6 +857,7 @@ def apply(by: User, move: Move, *, reason: str, reviewed: str) -> Move:
             team=locked.team,
             data={"plan": reviewed, "reason": reason},
         )
+        locked.task_id = uuid.UUID(apply_move.enqueue(str(locked.pk)).id)
         for row in rows:
             made = row.bundle_import
             if row.state == MoveProjectState.APPLIED or made is None:
@@ -860,27 +867,99 @@ def apply(by: User, move: Move, *, reason: str, reviewed: str) -> Move:
                 row.why = "Its plan can't be applied: " + " ".join(made.plan.get("problems", []))
                 row.save(update_fields=["state", "why"])
                 continue
+            row.state = MoveProjectState.PENDING
+            row.why = ""
+            row.save(update_fields=["state", "why"])
+            made.task_id = locked.task_id
             made.state = ImportState.APPLYING
             made.confirmation = locked.confirmation
             made.applied_by = by
             made.reason = reason
             made.error = ""
-            made.save(update_fields=["state", "confirmation", "applied_by", "reason", "error"])
+            made.save(
+                update_fields=["state", "task_id", "confirmation", "applied_by", "reason", "error"]
+            )
         locked.applied_by = by
         locked.reason = reason
-        locked.save(update_fields=["confirmation", "applied_by", "reason"])
-        apply_move.enqueue(str(locked.pk))
+        locked.save(update_fields=["task_id", "confirmation", "applied_by", "reason"])
     return locked
 
 
-@task(long=True)
+@task(long=True, max_attempts=3)
 def apply_move(move_id: str) -> str:
     """Applies the move's confirmed imports, a group at a time, in the manifest's order."""
-    move = Move.objects.get(pk=move_id)
-    if move.confirmation_id is None:  # a task for a plan returned to review on upgrade
-        return state_of(move)
+    with transaction.atomic():
+        move = Move.objects.select_for_update().get(pk=move_id)
+        if not _owns(move):
+            return state_of(move)
+        _settle_committed(move)
     with audit.confirmed(move.confirmation, move.applied_by_id):
         return _apply_confirmed(move)
+
+
+def _owns(move: Move) -> bool:
+    return (
+        move.confirmation_id is not None
+        and move.task_id is not None
+        and move.abandoned_at is None
+        and ownership.owns(move.task_id, lock=True)
+    )
+
+
+def _settle_committed(move: Move) -> None:
+    """Under the move lock, finish any group committed before its progress was recorded."""
+    if move.confirmation_id is None or move.completed_at or move.abandoned_at:
+        return
+    with audit.confirmed(move.confirmation, move.applied_by_id):
+        committed = list(
+            move.projects.exclude(state=MoveProjectState.APPLIED).filter(
+                bundle_import__state=ImportState.APPLIED,
+                bundle_import__confirmation_id=move.confirmation_id,
+            )
+        )
+        if committed:
+            _record_group(move, committed)
+        if not move.projects.exclude(state=MoveProjectState.APPLIED).exists():
+            _finish_here(move)
+
+
+def recover() -> int:
+    from iki_server.bundles import applying
+
+    def end(move: Move) -> bool:
+        with audit.confirmed(move.confirmation, move.applied_by_id):
+            for made in BundleImport.objects.select_for_update(of=("self",)).filter(
+                move_project__move=move,
+                state=ImportState.APPLYING,
+                confirmation_id=move.confirmation_id,
+            ):
+                applying.interrupted(made)
+            rows = list(
+                move.projects.filter(
+                    state=MoveProjectState.PENDING,
+                    bundle_import__confirmation_id=move.confirmation_id,
+                    bundle_import__state__in=[ImportState.APPLIED, ImportState.FAILED],
+                )
+            )
+            _record_group(move, rows)
+            _finish_here(move)
+        return True
+
+    # Include an interrupted confirmation made before the task column was added.
+    unfinished = MoveProject.objects.filter(
+        move_id=OuterRef("pk"),
+        state=MoveProjectState.PENDING,
+        bundle_import__state__in=[ImportState.APPLYING, ImportState.APPLIED],
+    )
+    return maintenance.reconcile(
+        Move.objects.filter(
+            Q(task_id__isnull=False) | Exists(unfinished),
+            confirmation__isnull=False,
+            completed_at__isnull=True,
+            abandoned_at__isnull=True,
+        ),
+        end,
+    )
 
 
 def _apply_confirmed(move: Move) -> str:
@@ -911,7 +990,7 @@ def _apply_confirmed(move: Move) -> str:
                 + ", ".join(r.name for r in group if r not in confirmed)
                 + "."
             )
-            _hold(confirmed, group, why)
+            _hold(move, confirmed, group, why)
             continue
         made = [r.bundle_import for r in confirmed if r.bundle_import is not None]
         if any(m.confirmation_id != move.confirmation_id for m in made):
@@ -923,13 +1002,15 @@ def _apply_confirmed(move: Move) -> str:
     return _complete(move)
 
 
-def _hold(confirmed: list[MoveProject], group: list[MoveProject], why: str) -> None:
+def _hold(move: Move, confirmed: list[MoveProject], group: list[MoveProject], why: str) -> None:
     """The group can't be applied yet: its confirmed imports go back to their plans."""
     with transaction.atomic():
+        if not _owns(Move.objects.select_for_update().get(pk=move.pk)):
+            return
         for row in group:
             if row in confirmed and row.bundle_import is not None:
                 BundleImport.objects.filter(
-                    pk=row.bundle_import.pk, state=ImportState.APPLYING
+                    pk=row.bundle_import.pk, state=ImportState.APPLYING, task_id=move.task_id
                 ).update(state=ImportState.PLANNED)
             if row.state != MoveProjectState.FAILED:
                 row.why = why
@@ -938,67 +1019,81 @@ def _hold(confirmed: list[MoveProject], group: list[MoveProject], why: str) -> N
 
 def _settle_group(move: Move, rows: list[MoveProject]) -> None:
     with transaction.atomic():
-        for row in rows:
-            made = BundleImport.objects.select_related("project", "applied_by").get(
-                pk=row.bundle_import_id or uuid.UUID(int=0)
-            )
-            if made.confirmation_id != move.confirmation_id:
-                continue
-            if made.state == ImportState.APPLIED and made.applied_by is not None:
-                row.state = MoveProjectState.APPLIED
-                row.applied_at = made.applied_at
-                row.why = ""
-                if _line(move, row.source_project)["archived"] and not made.project.is_archived:
-                    from iki_server.org.services import set_project_archived
+        if _owns(Move.objects.select_for_update().get(pk=move.pk)):
+            _record_group(move, rows)
 
-                    set_project_archived(made.project, True, by=made.applied_by)
-                audit.record(
-                    "move.project_applied",
-                    actor=made.applied_by,
-                    target=move,
-                    project=made.project,
-                    data={
-                        "move": str(move.pk),
-                        "source_project": str(row.source_project),
-                        "import": str(made.pk),
-                        "sha256": made.sha256,
-                    },
-                )
-            else:
-                row.state = MoveProjectState.FAILED
-                row.why = made.error or "Its import didn't apply."
-                audit.record(
-                    "move.project_failed",
-                    actor=made.applied_by,
-                    target=move,
-                    project=made.project,
-                    data={
-                        "move": str(move.pk),
-                        "source_project": str(row.source_project),
-                        "import": str(made.pk),
-                        "why": row.why,
-                    },
-                )
-            row.save(update_fields=["state", "applied_at", "why"])
+
+def _record_group(move: Move, rows: list[MoveProject]) -> None:
+    for row in rows:
+        made = BundleImport.objects.select_related("project", "applied_by").get(
+            pk=row.bundle_import_id or uuid.UUID(int=0)
+        )
+        if made.confirmation_id != move.confirmation_id:
+            continue
+        if made.state == ImportState.APPLYING:
+            # A peer in the group needed another review. No part of this group committed.
+            made.state = ImportState.PLANNED
+            made.error = "Review the plans together and apply the move again."
+            made.save(update_fields=["state", "error"])
+        if made.state == ImportState.APPLIED and made.applied_by is not None:
+            row.state = MoveProjectState.APPLIED
+            row.applied_at = made.applied_at
+            row.why = ""
+            if _line(move, row.source_project)["archived"] and not made.project.is_archived:
+                from iki_server.org.services import set_project_archived
+
+                set_project_archived(made.project, True, by=made.applied_by)
+            audit.record(
+                "move.project_applied",
+                actor=made.applied_by,
+                target=move,
+                project=made.project,
+                data={
+                    "move": str(move.pk),
+                    "source_project": str(row.source_project),
+                    "import": str(made.pk),
+                    "sha256": made.sha256,
+                },
+            )
+        else:
+            row.state = MoveProjectState.FAILED
+            row.why = made.error or "Its import didn't apply."
+            audit.record(
+                "move.project_failed",
+                actor=made.applied_by,
+                target=move,
+                project=made.project,
+                data={
+                    "move": str(move.pk),
+                    "source_project": str(row.source_project),
+                    "import": str(made.pk),
+                    "why": row.why,
+                },
+            )
+        row.save(update_fields=["state", "applied_at", "why"])
 
 
 def _complete(move: Move) -> str:
     with transaction.atomic():
         locked = Move.objects.select_for_update().get(pk=move.pk)
-        rows = list(locked.projects.all())
-        if locked.confirmation_id != move.confirmation_id:
-            return state_of(locked)
-        if locked.completed_at is None and all(r.state == MoveProjectState.APPLIED for r in rows):
-            locked.completed_at = timezone.now()
-            locked.save(update_fields=["completed_at"])
-            audit.record(
-                "move.completed",
-                actor=locked.applied_by,
-                target=locked,
-                team=locked.team,
-                data={"move": str(locked.pk), "projects": len(rows)},
-            )
+        if _owns(locked):
+            _finish_here(locked)
         return state_of(locked)
+
+
+def _finish_here(locked: Move) -> None:
+    rows = list(locked.projects.all())
+    locked.task_id = None
+    if locked.completed_at is None and all(r.state == MoveProjectState.APPLIED for r in rows):
+        locked.completed_at = timezone.now()
+        audit.record(
+            "move.completed",
+            actor=locked.applied_by,
+            target=locked,
+            team=locked.team,
+            data={"move": str(locked.pk), "projects": len(rows)},
+        )
+    locked.save(update_fields=["task_id", "completed_at"])
 
 
 def abandon_here(by: User, move: Move, *, reason: str) -> Move:
@@ -1011,6 +1106,7 @@ def abandon_here(by: User, move: Move, *, reason: str) -> Move:
         raise Refused("Say why you're abandoning it: the audit log keeps it.", field="reason")
     with transaction.atomic():
         locked = Move.objects.select_for_update().get(pk=move.pk)
+        _settle_committed(locked)
         rows = list(locked.projects.select_related("bundle_import__upload"))
         if any(r.bundle_import and r.bundle_import.state == ImportState.APPLYING for r in rows):
             raise Refused("It's being applied: abandon it once it stops.")

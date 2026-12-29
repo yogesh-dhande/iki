@@ -197,6 +197,7 @@ DEPLOYMENT: dict[str, str] = {
     "iki_runs.WorkflowInput": "with its workflow run",
     "iki_audit.ActivityBatch": "local activity export selection until the writer finishes",
     "iki_bundles.InspectionBatch": "pending evidence for a local inspection export",
+    "iki_spreadsheets.PreviewCleanup": "this deployment's retired preview rounds",
     "iki_bundles.BundleExport": "this deployment's exports",
     "iki_bundles.BundleImport": "this deployment's imports",
     "iki_bundles.Move": "the receiving deployment's signed manifest and confirmation of the "
@@ -637,6 +638,7 @@ COLUMNS: dict[str, Columns] = {
             "offset": "deployment: where this deployment's check of its rows had got",
             "failures": "deployment: this deployment's tries at checking it",
             "confirmation": "deployment: the event here that confirmed it; audit.ndjson carries it",
+            "task_id": "deployment: this deployment's background task",
             "rows_cleared": "deployment: whether this deployment cleared its preview's rows",
         },
     ),
