@@ -2,17 +2,16 @@
 and in ``POST /worker/v1/jobs/{id}/watch`` (or ``/worker/v1/watch``, for several) when their
 job's run is cancelled.
 
-Like the realtime hub, each web process holds one dedicated LISTEN
-connection however many workers are waiting, and none while nobody is.
-A waiter that misses a notification (the connection dropped) loses nothing:
-it looks again when its wait times out, and every waiter is woken when the
-connection comes back.
+The first wait starts one LISTEN connection for the web process. Each poll
+samples its channels before checking the database. Establishing LISTEN
+wakes every waiter, including on reconnection. A timeout also prompts a
+fresh check.
 """
 
 import asyncio
 import contextlib
 import weakref
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,57 +19,78 @@ import psycopg
 import structlog
 from django.db import connection
 
+from iki_server.core.wakeup import Wakeup
 from iki_server.runs.queue import CHANNEL
 
 logger = structlog.get_logger("iki.runs")
 
 
+@dataclass
+class _Channel:
+    wakeup: Wakeup[asyncio.Event] = field(default_factory=lambda: Wakeup(asyncio.Event))
+    users: int = 0
+
+
 @dataclass(eq=False)
 class Waker:
-    #: tier (or a job's watch key) → the event its waiters wait on; replaced each time
-    #: it's set.
-    events: dict[str, asyncio.Event] = field(default_factory=dict)
-    waiting: int = 0
-    #: Set while LISTEN is active (tests wait for it).
+    #: Active tiers and job watches on this event loop.
+    events: dict[str, _Channel] = field(default_factory=dict)
     listening: asyncio.Event = field(default_factory=asyncio.Event)
     closing: asyncio.Event = field(default_factory=asyncio.Event)
     _listener: asyncio.Task[None] | None = None
 
-    async def wait(self, tier: str, timeout: float) -> bool:
-        """Waits up to `timeout` seconds for a job on `tier` (or news of a job, for its
-        ``queue.watch_key``). True if it came."""
-        return await self.wait_any([tier], timeout)
+    @contextlib.contextmanager
+    def observe(self, keys: Collection[str]) -> Iterator[dict[str, int]]:
+        """Hold each channel from before the database check until its wait ends."""
+        seen = {}
+        for key in set(keys):
+            if key not in self.events:
+                self.events[key] = _Channel()
+            channel = self.events[key]
+            channel.users += 1
+            seen[key] = channel.wakeup.sample()
+        try:
+            yield seen
+        finally:
+            for key in seen:
+                channel = self.events[key]
+                channel.users -= 1
+                if not channel.users:
+                    del self.events[key]
 
-    async def wait_any(self, keys: Collection[str], timeout: float) -> bool:
-        """Waits up to `timeout` seconds for news on any of `keys`, as :meth:`wait` does
-        for one: of any of a worker's jobs, for ``POST /worker/v1/watch``. True if it
-        came."""
+    def listen(self) -> None:
         if self._listener is None or self._listener.done():
             self._listener = asyncio.get_running_loop().create_task(self._listen())
-        events = [self.events.setdefault(key, asyncio.Event()) for key in set(keys)]
-        self.waiting += 1
-        woken = [asyncio.ensure_future(event.wait()) for event in events]
-        closing = asyncio.ensure_future(self.closing.wait())
+
+    async def wait(self, seen: dict[str, int], timeout: float) -> bool:
+        """Return as soon as any observed channel changes, or on shutdown or timeout."""
+        if self.closing.is_set():
+            return False
+        self.listen()
+        events = []
+        for key, generation in seen.items():
+            event = self.events[key].wakeup.event(generation)
+            if event is None:
+                return True
+            events.append(event)
+        waits = [asyncio.create_task(event.wait()) for event in (*events, self.closing)]
         try:
-            await asyncio.wait(
-                {*woken, closing}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
-            )
+            await asyncio.wait(waits, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
             return any(event.is_set() for event in events)
         finally:
-            for each in (*woken, closing):
-                each.cancel()
-            self.waiting -= 1
+            for task in waits:
+                task.cancel()
 
-    def wake(self, tier: str | None) -> None:
-        """Wakes the tier's waiters, or everyone's for None."""
-        tiers = list(self.events) if tier is None else [tier]
-        for each in tiers:
-            event = self.events.pop(each, None)
-            if event is not None:
-                event.set()
+    def wake(self, key: str | None) -> None:
+        """Signal one tier or job, or every active channel on connection."""
+        if key is None:
+            for channel in self.events.values():
+                channel.wakeup.wake()
+        elif key in self.events:
+            self.events[key].wakeup.wake()
 
     async def _listen(self) -> None:
-        delay, connected_before = 1.0, False
+        delay = 1.0
         while not self.closing.is_set():
             try:
                 params = _listen_params()
@@ -78,9 +98,8 @@ class Waker:
                     await conn.execute(f"LISTEN {CHANNEL}")
                     self.listening.set()
                     delay = 1.0
-                    if connected_before:
-                        self.wake(None)
-                    connected_before = True
+                    # Include changes committed before the first LISTEN took effect.
+                    self.wake(None)
                     async for notify in conn.notifies():
                         self.wake(notify.payload)
             except (psycopg.Error, OSError) as error:

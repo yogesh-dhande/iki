@@ -2,9 +2,8 @@
 
 Each of ``concurrency`` threads claims the best ready task (``FOR UPDATE SKIP
 LOCKED``, so any number of runners share the queue without blocking each
-other), runs it, and records the outcome. A claim is a lease: a housekeeping
-thread renews the leases of running attempts, and returns attempts whose
-runner stopped renewing (it crashed, or its pod was killed) to the queue.
+other), runs it, and records the outcome. A dedicated thread renews the
+leases of running attempts. Housekeeping returns expired attempts to the queue.
 
 At most half of the threads take long tasks (``@task(long=...)``), so however many
 of those wait, the others stay free for work that's soon done. It's decided as a
@@ -41,6 +40,7 @@ from opentelemetry import metrics, trace
 from iki_server import health
 from iki_server.core import backup_health, fence, read_only, recovery_mode, standby_drain
 from iki_server.core.shutdown import stop_signals
+from iki_server.core.wakeup import Wakeup
 from iki_server.files import instrument_collection
 from iki_server.observability.errors import reportable
 from iki_server.runs import budgets as runs_budgets
@@ -119,13 +119,14 @@ class Runner:
     concurrency: int = 4
     backend_pool: tuple[dict[str, Any], list[dict[str, Any]]] | None = None
     worker_id: str = field(default_factory=lambda: f"runner-{uuid.uuid4().hex[:12]}")
-    #: Attempts running in this process: task ID → fencing token.
-    running: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    #: A reclaimed task can still have an earlier attempt finishing in this process.
+    running: set[tuple[uuid.UUID, uuid.UUID]] = field(default_factory=set)
     stopping: threading.Event = field(default_factory=threading.Event)
+    last_renewal: float = field(default_factory=time.monotonic)
     last_housekeeping: float = field(default_factory=time.monotonic)
     last_budgets: float = 0.0
     last_workflows: float = 0.0
-    _wake: threading.Condition = field(default_factory=threading.Condition)
+    _wake: Wakeup[threading.Event] = field(default_factory=lambda: Wakeup(threading.Event))
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _threads: list[threading.Thread] = field(default_factory=list)
 
@@ -213,7 +214,7 @@ class Runner:
 
     def _run(self, record: TaskRecord, token: uuid.UUID) -> None:
         with self._lock:
-            self.running[record.pk] = token
+            self.running.add((record.pk, token))
         log = logger.bind(**record.summary())
         started = time.monotonic()
         outcome = "failed"
@@ -264,7 +265,7 @@ class Runner:
                     )
         finally:
             with self._lock:
-                self.running.pop(record.pk, None)
+                self.running.remove((record.pk, token))
             elapsed = time.monotonic() - started
             attributes = {"iki.task": record.task_path, "iki.task.outcome": outcome}
             attempts_counter.add(1, attributes)
@@ -321,7 +322,7 @@ class Runner:
 
     def renew_leases(self) -> None:
         with self._lock:
-            held = list(self.running.items())
+            held = list(self.running)
         if held:
             with fence.background(standby_drain.LOCK), transaction.atomic():
                 if standby_drain.current() is not None:
@@ -387,11 +388,11 @@ class Runner:
         return ran
 
     def wake(self) -> None:
-        with self._wake:
-            self._wake.notify_all()
+        self._wake.wake()
 
     def _work(self, *, long: bool) -> None:
         while not self.stopping.is_set():
+            seen = self._wake.sample()
             record = None
             try:
                 close_old_connections()
@@ -404,13 +405,23 @@ class Runner:
             finally:
                 close_old_connections()
             if record is None:
-                with self._wake:
-                    self._wake.wait(POLL_EVERY)
+                event = self._wake.event(seen)
+                if event is not None and not self.stopping.is_set():
+                    event.wait(POLL_EVERY)
+
+    def _renew(self) -> None:
+        while not self.stopping.wait(HOUSEKEEPING_EVERY):
+            try:
+                self.renew_leases()
+                self.last_renewal = time.monotonic()
+            except Exception:
+                logger.exception("task_renewal_error")
+            finally:
+                close_old_connections()
 
     def _housekeep(self) -> None:
         while not self.stopping.wait(HOUSEKEEPING_EVERY):
             try:
-                self.renew_leases()
                 self.recover_expired()
                 self.last_housekeeping = time.monotonic()
             except Exception:
@@ -494,8 +505,11 @@ class Runner:
                 delay = min(delay * 2, 30.0)
 
     def alive(self) -> bool:
-        """The threads are running and housekeeping isn't stuck."""
-        stale = time.monotonic() - self.last_housekeeping > 4 * HOUSEKEEPING_EVERY
+        """Every thread is running and both periodic checks are making progress."""
+        stale = (
+            time.monotonic() - min(self.last_renewal, self.last_housekeeping)
+            > 4 * HOUSEKEEPING_EVERY
+        )
         return not stale and all(thread.is_alive() for thread in self._threads)
 
     def start(self) -> None:
@@ -506,6 +520,7 @@ class Runner:
         usage_attempts.observe()
         targets: list[tuple[Callable[[], None], str]] = [
             (self._listen, "listen"),
+            (self._renew, "renew"),
             (self._housekeep, "housekeep"),
         ]
         targets += [
@@ -535,7 +550,7 @@ class Runner:
         for thread in self._threads:
             thread.join(max(deadline - time.monotonic(), 0))
         with self._lock:
-            abandoned = list(self.running)
+            abandoned = list({task_id for task_id, _ in self.running})
         logger.info("task_runner_stopped", worker_id=self.worker_id, abandoned=abandoned)
         return abandoned
 
