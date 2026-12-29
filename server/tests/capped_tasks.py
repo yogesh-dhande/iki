@@ -18,7 +18,7 @@ LIMIT = 512 * 1024**2
 
 
 @contextmanager
-def capped_tasks(root: Path) -> Iterator[HostContainer]:
+def capped_tasks(root: Path, *, limit: int = LIMIT) -> Iterator[HostContainer]:
     """Use the pinned test image as a Linux filesystem for this checkout's interpreter.
 
     The test services listen on the runner's loopback. Mount the environment read-only,
@@ -39,8 +39,8 @@ def capped_tasks(root: Path) -> Iterator[HostContainer]:
         )
         env["IKI_PUBLIC_URL"] = f"http://127.0.0.1:{env['IKI_PORT']}"
         runner = HostContainer(POSTGRES_IMAGE).with_kwargs(
-            mem_limit=LIMIT,
-            memswap_limit=LIMIT,
+            mem_limit=limit,
+            memswap_limit=limit,
             working_dir=str(checkout),
             user=f"{os.getuid()}:{os.getgid()}",
             entrypoint=sys.executable,
@@ -68,17 +68,17 @@ def capped_tasks(root: Path) -> Iterator[HostContainer]:
             container = runner.get_wrapped_container()
             container.reload()
             config = container.attrs["HostConfig"]
-            assert config["Memory"] == config["MemorySwap"] == LIMIT
+            assert config["Memory"] == config["MemorySwap"] == limit
             rc, limits = runner.exec(
                 ["cat", "/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory.swap.max"]
             )
-            assert rc == 0 and limits.splitlines() == [str(LIMIT).encode(), b"0"], limits
+            assert rc == 0 and limits.splitlines() == [str(limit).encode(), b"0"], limits
             yield runner
             rc, value = runner.exec(["cat", "/sys/fs/cgroup/memory.peak"])
             assert rc == 0, value
             peak = int(value)
             print(  # noqa: T201 - report measured headroom in the Scale job
                 f"Task container peak {peak / 1024**2:.1f} MiB, "
-                f"{(LIMIT - peak) / 1024**2:.1f} MiB free at peak"
+                f"{(limit - peak) / 1024**2:.1f} MiB free at peak"
             )
-            assert 0 < peak <= LIMIT
+            assert 0 < peak <= limit

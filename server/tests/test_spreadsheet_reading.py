@@ -103,11 +103,33 @@ def test_a_row_is_read_whole_past_the_sample(tmp_path: Path) -> None:
     reads = [f"A280 t{n}" for n in range(1, 65)]
     rows = [*[[f"Read {n}"] for n in range(1, 33)], [*reads, "Label", "Purity (%)"]]
     book = opened(tmp_path, xlsx(("Export", rows)))
-    (sheet,) = book.describe()
+    index = io.BytesIO()
+    (sheet,) = book.describe(index=index)
     assert len(sheet.sample) == 30 and (sheet.rows, sheet.columns) == (33, 66)
-    assert book.row_text("Export", 33)[64:] == ["Label", "Purity (%)"]
-    assert book.row_text("Export", 1) == ["Read 1"]
-    assert book.row_text("Export", 34) == book.row_text("Export", 0) == []
+
+    def header(number: int) -> list[str]:
+        return workbooks.indexed_header(
+            sheet.header_index,
+            sheet.rows,
+            number,
+            lambda offset, length: index.getvalue()[offset : offset + length],
+        )
+
+    assert header(33)[64:] == ["Label", "Purity (%)"]
+    assert header(1) == ["Read 1"]
+    assert header(34) == header(0) == []
+    index.truncate(sheet.header_index)
+    with pytest.raises(Unreadable, match="incomplete"):
+        header(1)
+
+
+def test_header_scratch_is_bounded_across_the_workbook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = opened(tmp_path, xlsx(("One", [["A"]]), ("Two", [["B"]])))
+    monkeypatch.setattr(workbooks, "MAX_UNPACKED", 20)
+    with pytest.raises(Unreadable, match="Split it into smaller workbooks"):
+        book.describe(index=io.BytesIO())
 
 
 def test_hidden_sheets_say_so(tmp_path: Path) -> None:
@@ -241,7 +263,7 @@ def test_a_sheet_spanning_too_many_cells_is_refused_before_calamine_reads_it(
     so a workbook of a few cells far apart is refused as its zip is read."""
     data = xlsx(("Sheet1", []), sheet_xml={0: SHEET.format(rows)})
     assert len(data) < 64 * 1024
-    assert "spans over 10,000,000 cells" in refused(tmp_path, data)
+    assert "spans over 1,000,000 cells" in refused(tmp_path, data)
 
 
 def test_a_sheet_spanning_too_many_cells_is_refused_in_any_part_and_with_any_prefix(
@@ -257,10 +279,58 @@ def test_a_sheet_spanning_too_many_cells_is_refused_in_any_part_and_with_any_pre
         SHEET.format(far).removesuffix("</sheetData></worksheet>"),
     ):
         data = xlsx(("Sheet1", []), sheet_xml={0: sheet})
-        assert "spans over 10,000,000 cells" in refused(tmp_path, data), sheet[:60]
+        assert "spans over 1,000,000 cells" in refused(tmp_path, data), sheet[:60]
     # Wherever the workbook keeps the sheet, under any name.
     elsewhere = xlsx(("Sheet1", [["a"]]), extra={"xl/media/notes.bin": SHEET.format(far).encode()})
-    assert "spans over 10,000,000 cells" in refused(tmp_path, elsewhere)
+    assert "spans over 1,000,000 cells" in refused(tmp_path, elsewhere)
+
+
+def test_shared_values_count_at_each_cell_before_calamine_opens_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import python_calamine
+
+    # A rich string in a table that follows the sheet in the zip. Each reference
+    # costs four bytes in UTF-8. The first cell of SHEET holds one digit.
+    strings = b"<sst><si><r><t>ab</t></r><r><t>&#233;</t></r></si></sst>"
+    value = '<c t="s"><v>0</v></c>'
+    data = xlsx(
+        ("Values", []),
+        sheet_xml={0: SHEET.format(f"<row>{value}{value}</row>")},
+        extra={"xl/sharedStrings.xml": strings},
+    )
+    monkeypatch.setattr(workbooks, "MAX_VALUE_BYTES", 9)
+    assert list(opened(tmp_path, data).rows("Values"))[-1] == ["abé", "abé"]
+    monkeypatch.setattr(workbooks, "MAX_VALUE_BYTES", 8)
+    monkeypatch.setattr(python_calamine, "CalamineWorkbook", None)
+    assert "Split it into smaller workbooks" in refused(tmp_path, data)
+    inline = xlsx(("Values", [["abcd", Formula("A1", "efghi")]]))
+    assert "Split it into smaller workbooks" in refused(tmp_path, inline)
+    unused = xlsx(
+        ("Values", [[1]]), extra={"xl/sharedStrings.xml": b"<sst><si><t>123456789</t></si></sst>"}
+    )
+    assert "Split it into smaller workbooks" in refused(tmp_path, unused)
+
+
+def test_the_table_and_repeated_cell_entries_are_bounded_even_on_a_small_grid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workbooks, "MAX_CELLS", 2)
+    table = b"<sst><si><t>A</t></si><si><t>B</t></si><si><t>C</t></si></sst>"
+    data = xlsx(("Values", [[1]]), extra={"xl/sharedStrings.xml": table})
+    assert "over 2 shared strings" in refused(tmp_path, data)
+    repeated = '<row r="1"><c r="A1"/><c r="A1"/></row>'
+    data = xlsx(("Values", []), sheet_xml={0: SHEET.format(repeated)})
+    assert "over 2 cell entries" in refused(tmp_path, data)
+
+
+def test_samples_fit_together_across_all_sheets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workbooks, "MAX_VALUE_BYTES", 32)
+    data = xlsx(("A", [["123"]]), ("B", [["456"]]))
+    with pytest.raises(Unreadable, match="samples together"):
+        opened(tmp_path, data).describe()
 
 
 def test_a_sheet_of_as_many_cells_as_iki_reads_is_read_beside_binary_parts(
