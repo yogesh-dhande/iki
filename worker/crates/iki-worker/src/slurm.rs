@@ -193,6 +193,25 @@ fn keep(dirs: &Dirs, kept: &Kept) -> Result<(), String> {
         .map_err(|e| format!("Couldn't note the job in its directory: {e}"))
 }
 
+/// The name note already exists. Only give the attempt back as failed if
+/// Slurm accepted cancellation. Otherwise follow the ID we have in memory.
+fn remember_submission(slurm: &Slurm, dirs: &Dirs, kept: &Kept, id: &str) -> Result<(), String> {
+    let submitted = Kept {
+        slurm_id: Some(id.to_owned()),
+        ..kept.clone()
+    };
+    if let Err(error) = keep(dirs, &submitted) {
+        match slurm.cancel(id) {
+            Ok(()) => return Err(format!("{error} Asked Slurm to cancel job {id}.")),
+            Err(cancel) => say::warn(
+                "Couldn't save or cancel the Slurm job. Continuing to follow it.",
+                &[("slurm_job", &id), ("detail", &error), ("cancel", &cancel)],
+            ),
+        }
+    }
+    Ok(())
+}
+
 /// Keeps how far the job's log has reached the server in its directory, before each
 /// chunk is sent.
 fn keep_log_marks(host: &Job, dirs: &Dirs) {
@@ -787,14 +806,7 @@ fn start(
             placed.template
         ))
     })?;
-    keep(
-        dirs,
-        &Kept {
-            slurm_id: Some(id.clone()),
-            ..kept.clone()
-        },
-    )
-    .map_err(failed)?;
+    remember_submission(&cluster.settings.slurm, dirs, kept, &id).map_err(failed)?;
     say::info(
         "Submitted a job to the cluster.",
         &[
@@ -1326,15 +1338,48 @@ fn adopt(cluster: &Arc<Cluster>) -> Vec<thread::JoinHandle<()>> {
     threads
 }
 
+/// While the controller cannot answer, preserve the note and keep asking
+/// Iki about the lease. Even a lost lease needs the ID for cancellation.
+fn find_submission(
+    slurm: &Slurm,
+    api: &Api,
+    kept: &Kept,
+    interrupted: &AtomicBool,
+) -> (Reclaimed, Option<String>) {
+    let mut lease = reclaim(api, kept, interrupted);
+    if kept.slurm_id.is_some() {
+        return (lease, kept.slurm_id.clone());
+    }
+    let mut attempt = 0;
+    loop {
+        if matches!(lease, Reclaimed::Stopping) {
+            return (lease, None);
+        }
+        match slurm.named(&kept.name) {
+            Ok(found) => return (lease, found),
+            Err(error) => {
+                say::warn(
+                    "Couldn't check the job's name with squeue. Trying again.",
+                    &[("job", &kept.job), ("detail", &error)],
+                );
+                attempt += 1;
+                pause(api::backoff(attempt), interrupted);
+                if interrupted.load(Ordering::SeqCst) {
+                    return (Reclaimed::Stopping, None);
+                }
+                if !matches!(lease, Reclaimed::Gone(_)) {
+                    lease = reclaim(api, kept, interrupted);
+                }
+            }
+        }
+    }
+}
+
 fn resume(cluster: &Arc<Cluster>, kept: &Kept) -> Ended {
     let dirs = cluster.dirs(&kept.job);
     let slurm = &cluster.settings.slurm;
-    let found = kept
-        .slurm_id
-        .clone()
-        .or_else(|| slurm.named(&kept.name).ok().flatten());
-    // Whether its lease is still the worker's: only the server can say.
-    let beat = match reclaim(&cluster.api, kept, &cluster.interrupted) {
+    let (lease, found) = find_submission(slurm, &cluster.api, kept, &cluster.interrupted);
+    let beat = match lease {
         Reclaimed::Held(beat) => Some(beat),
         Reclaimed::Unsure => None,
         // It runs on, to be picked up when the worker next starts.
@@ -1501,6 +1546,26 @@ mod tests {
     use super::*;
     use crate::api::{answering, serving};
 
+    /// A script standing in for a tool. A child process writes it, so no thread here holds
+    /// it open for writing when another test's thread forks: running it then would fail
+    /// with "text file busy", and the fake would never run.
+    pub(super) fn fake(dir: &Path, name: &str, script: &str) -> String {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let path = dir.join(name);
+        let mut writer = Command::new("/bin/sh")
+            .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+            .arg(&path)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = writer.stdin.take().unwrap();
+        write!(stdin, "#!/bin/sh\n{script}\n").unwrap();
+        drop(stdin);
+        assert!(writer.wait().unwrap().success());
+        path.to_string_lossy().into_owned()
+    }
+
     fn settings(given: &[(&str, &str)]) -> Result<Option<Settings>, String> {
         let given: BTreeMap<String, String> = given
             .iter()
@@ -1549,6 +1614,75 @@ mod tests {
             slurm_id: Some("42".into()),
             heartbeat_every: 20,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_submission_that_cannot_be_recorded_is_cancelled_by_id() {
+        let bin = std::env::temp_dir().join(format!("iki-cancel-{}", std::process::id()));
+        let dirs = Dirs::at(bin.clone());
+        private_dir(&bin).unwrap();
+        let slurm = Slurm {
+            bin: Some(bin.clone()),
+        };
+        let mut job = kept();
+        job.slurm_id = None;
+        keep(&dirs, &job).unwrap();
+        // The name note is safe, but the atomic replacement cannot be written.
+        std::fs::create_dir(bin.join(KEPT).with_extension("partial")).unwrap();
+        fake(&bin, "scancel", r#"echo "$1" >> "$0.log""#);
+        assert!(remember_submission(&slurm, &dirs, &job, "42").is_err());
+        assert_eq!(
+            std::fs::read_to_string(bin.join("scancel.log")).unwrap(),
+            "42\n"
+        );
+        assert_eq!(
+            serde_json::from_slice::<Kept>(&std::fs::read(bin.join(KEPT)).unwrap()).unwrap(),
+            job
+        );
+        // If the controller refuses cancellation, keep watching the known ID.
+        std::fs::remove_file(bin.join("scancel")).unwrap();
+        assert!(remember_submission(&slurm, &dirs, &job, "42").is_ok());
+        std::fs::remove_dir_all(bin).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_submission_with_only_a_name_waits_for_squeue_to_answer() {
+        let bin = std::env::temp_dir().join(format!("iki-find-{}", std::process::id()));
+        private_dir(&bin).unwrap();
+        let slurm = Slurm {
+            bin: Some(bin.clone()),
+        };
+        fake(
+            &bin,
+            "squeue",
+            r#"if [ ! -e "$0.log" ]; then
+    touch "$0.log"
+    exit 1
+fi
+echo 42"#,
+        );
+        let mut job = kept();
+        job.slurm_id = None;
+        let beat = serde_json::json!({
+            "lease_expires_at": "2026-11-19T10:10:00Z", "cancel_requested": false,
+        });
+        let (api, calls) = answering(vec![(200, beat)]);
+        let (lease, found) = find_submission(&slurm, &api, &job, &AtomicBool::new(false));
+        assert!(matches!(lease, Reclaimed::Held(_)));
+        assert_eq!(found.as_deref(), Some("42"));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // A lost lease stays lost. We still need the ID to cancel the job.
+        std::fs::remove_file(bin.join("squeue.log")).unwrap();
+        let stale = serde_json::json!({"code": "stale_lease", "detail": "Not yours."});
+        let (api, calls) = answering(vec![(409, stale)]);
+        let (lease, found) = find_submission(&slurm, &api, &job, &AtomicBool::new(false));
+        assert!(matches!(lease, Reclaimed::Gone(Error::Stale(_))));
+        assert_eq!(found.as_deref(), Some("42"));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        std::fs::remove_dir_all(bin).unwrap();
     }
 
     #[test]

@@ -211,6 +211,7 @@ fn run(command: &mut Command, what: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::slurm::tests::fake;
     use iki_protocol::{RunInputJobSlurmImagePolicyApprovals, RunInputJobSlurmImagePolicyIki};
 
     fn scratch(name: &str) -> PathBuf {
@@ -218,25 +219,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
-    }
-
-    /// A script standing in for a tool. A child process writes it, so no thread here holds
-    /// it open for writing when another test's thread forks: running it then would fail
-    /// with "text file busy", and the fake would never run.
-    fn fake(dir: &Path, name: &str, script: &str) -> String {
-        use std::io::Write;
-        let path = dir.join(name);
-        let mut writer = Command::new("/bin/sh")
-            .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
-            .arg(&path)
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut stdin = writer.stdin.take().unwrap();
-        write!(stdin, "#!/bin/sh\n{script}\n").unwrap();
-        drop(stdin);
-        assert!(writer.wait().unwrap().success());
-        path.to_string_lossy().into_owned()
     }
 
     fn image() -> String {

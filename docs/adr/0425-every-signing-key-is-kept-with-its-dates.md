@@ -42,6 +42,11 @@ signing key is in the audit log as `signature.key_made`, and retiring one
 as `signature.key_rotated`. So the independent copy of the audit stream
 (ADR 0025) holds each key's dates as well as the database.
 
+For bundles, inspection packs and moves, the manifest's `created_at` is
+the database time when the writer chose the key under the rotation lock.
+A long export can finish later. An inspection's evidence stays frozen at
+the time of its request, recorded in its PDFs and audit events.
+
 **Both kinds are published.** `GET /api/v1/signing-keys` lists the signing
 keys (`keys`) and the bundle keys (`bundle_keys`), each with its dates.
 `iki-server signing_key` and `iki-server bundle_key --history` print them.

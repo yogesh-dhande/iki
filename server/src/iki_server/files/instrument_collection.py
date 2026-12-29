@@ -571,7 +571,9 @@ def parts(upload: Upload, numbers: list[int]) -> list[dict[str, Any]]:
     count = storage.part_count(upload.size, upload.part_size)
     if any(not 1 <= number <= count for number in numbers):
         raise Refused(f"This upload has parts 1 to {count}.", field="numbers")
-    arrived = storage.uploaded_parts(upload.staging_key, upload.multipart_id)
+    arrived = services.arrived_parts(upload)
+    if arrived is None:
+        return []
     needed = [
         n
         for n in numbers

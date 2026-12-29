@@ -23,6 +23,26 @@ from opentelemetry import metrics
 from iki_server.realtime.events import CHANNEL
 from iki_server.realtime.session_checks import SessionChecks
 
+IDLE_SECONDS = 30.0
+REPLY_SECONDS = 5.0
+
+
+async def _command(conn: psycopg.AsyncConnection[Any], query: str) -> None:
+    """Close the dedicated socket on timeout. Cancelling a query first can
+    wait on the same unresponsive database for a cancellation reply."""
+    reply = asyncio.create_task(conn.execute(query))
+    try:
+        done, _ = await asyncio.wait({reply}, timeout=REPLY_SECONDS)
+        if not done:
+            raise TimeoutError("The live updates listener did not answer in time.")
+        reply.result()
+    finally:
+        if not reply.done():
+            await conn.close()
+            reply.cancel()
+            await asyncio.gather(reply, return_exceptions=True)
+
+
 logger = structlog.get_logger("iki.realtime")
 meter = metrics.get_meter("iki.realtime")
 active_streams = meter.create_up_down_counter(
@@ -139,7 +159,7 @@ class Hub:
             try:
                 params = _listen_params()
                 async with await psycopg.AsyncConnection.connect(**params, autocommit=True) as conn:
-                    await conn.execute(f"LISTEN {CHANNEL}")
+                    await _command(conn, f"LISTEN {CHANNEL}")
                     self.listening.set()
                     delay = 1.0
                     # Streams may have missed events while it wasn't listening (after a
@@ -149,8 +169,13 @@ class Hub:
                     self._gave_up = False
                     connected_before = True
                     logger.info("realtime_listening")
-                    async for notify in conn.notifies():
-                        self.deliver(notify.payload)
+                    while not self.closing.is_set():
+                        idle = True
+                        async for notify in conn.notifies(timeout=IDLE_SECONDS, stop_after=1):
+                            idle = False
+                            self.deliver(notify.payload)
+                        if idle:
+                            await _command(conn, "SELECT 1")
             except (psycopg.Error, OSError) as error:
                 logger.warning("realtime_listen_error", error=str(error), retry_in=delay)
             finally:
