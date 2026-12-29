@@ -487,9 +487,9 @@ class DatabaseMemory:
 
     @property
     def work_mem(self) -> int:
-        # Each sort or hash of each connection may use it, hashes twice
-        # (hash_mem_multiplier): bounded so that every connection doing two of each at once
-        # still fits beside shared_buffers (#GUC-WORK-MEM).
+        # Allow four shares per connection, enough for two sorts and one hash at
+        # hash_mem_multiplier=2 (#GUC-WORK-MEM). This estimates typical use. The
+        # 4 MiB floor and plans with more concurrent operations can exceed that budget.
         share = (self.limit - self.shared_buffers) // (4 * MAX_CONNECTIONS) // MIB * MIB
         return max(WORK_MEM_FLOOR, min(share, WORK_MEM_CAP))
 
@@ -554,7 +554,7 @@ def database_memory(total: int) -> DatabaseMemory:
     return DatabaseMemory((total - HEADROOM) // STEP * STEP)
 
 
-def memory_check(total: int, available: int) -> Check:
+def memory_check(total: int, available: int, *, bundled: bool = True) -> Check:
     """The machine's memory sizes Iki's database (ADR 0360); what's available now must
     hold what Iki needs, beside whatever else the machine runs."""
     try:
@@ -569,7 +569,16 @@ def memory_check(total: int, available: int) -> Check:
             f"{detail} Need {MIN_MEMORY_GIB} GiB available: stop what else is running, "
             "or add memory.",
         )
-    return Check("memory", True, f"{detail} {sized.describe()}.")
+    if bundled:
+        detail += f" {sized.describe()}."
+        planned = sized.request + HEADROOM
+        if available < planned:
+            detail += (
+                f" Warning: the PostgreSQL request ({sized.request / GIB:.2f} GiB) plus "
+                f"headroom ({HEADROOM / GIB:.1f} GiB) needs {planned / GIB:.2f} GiB available. "
+                "Free memory before installing to leave room for Iki and its restore test."
+            )
+    return Check("memory", True, detail)
 
 
 def disk_available(path: Path) -> int:
@@ -755,7 +764,9 @@ def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: da
     except OSError:
         checks.append(Check("cpu", False, "Could not check usable CPUs."))
     try:
-        checks.append(memory_check(memory_total(), memory_available()))
+        checks.append(
+            memory_check(memory_total(), memory_available(), bundled=args.database == "bundled")
+        )
     except (OSError, ValueError):
         checks.append(Check("memory", False, "Could not read available memory."))
     try:

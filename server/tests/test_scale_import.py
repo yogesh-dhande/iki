@@ -275,3 +275,84 @@ def test_checking_a_full_upload_fits_the_task_container(
         assert Job.objects.get(run=run).state == JobState.SUCCEEDED
         assert RunImport.objects.get(run=run).created == count
         assert RunEffect.objects.filter(run=run).count() == count
+
+
+def _dense_workbook(kind: str) -> bytes:
+    from workbook_files import MAIN, xlsx
+
+    from iki_server.spreadsheets.workbooks import MAX_CELLS, MAX_VALUE_BYTES
+
+    width = 100
+    extra = {}
+    if kind == "strings":
+        # Fill both limits exactly with a distinct shared string per cell.
+        size, extra_bytes = divmod(MAX_VALUE_BYTES, MAX_CELLS)
+        values = "".join(
+            f"<si><t>{str(i).zfill(size + (i < extra_bytes))}</t></si>" for i in range(MAX_CELLS)
+        )
+        extra["xl/sharedStrings.xml"] = f'<sst xmlns="{MAIN}">{values}</sst>'.encode()
+    attr = ' t="s"' if kind == "strings" else ""
+    rows = "".join(
+        "<row>"
+        + "".join(f"<c{attr}><v>{i}</v></c>" for i in range(start, start + width))
+        + "</row>"
+        for start in range(0, MAX_CELLS, width)
+    )
+    sheet = f'<worksheet xmlns="{MAIN}"><sheetData>{rows}</sheetData></worksheet>'
+    return xlsx(("Values", []), sheet_xml={0: sheet}, extra=extra)
+
+
+@pytest.mark.parametrize("kind", ["numbers", "strings"])
+def test_two_full_workbooks_leave_room_for_a_short_upload(
+    world: World, tmp_path: Path, s3: Any, kind: str
+) -> None:
+    from capped_tasks import capped_tasks
+    from django.tasks.base import TaskResultStatus
+    from test_files import send, start
+    from test_spreadsheet_imports import SAMPLE, workbook
+
+    from iki_server.spreadsheets.models import SpreadsheetImport
+    from iki_server.spreadsheets.workbooks import MAX_CELLS
+    from iki_server.tasks.models import TaskRecord
+
+    api = api_as(world)
+    file_id = workbook(world, _dense_workbook(kind))
+    data = b"short upload"
+    upload = start(api, world, data).json()
+    send(upload, data)
+    ids = []
+    for _ in range(2):
+        response = api.post(
+            f"/projects/{world.project.pk}/spreadsheet-imports", {"file": file_id, "type": SAMPLE}
+        )
+        assert response.status_code == 201, response.content
+        ids.append(response.json()["id"])
+    imports = SpreadsheetImport.objects.filter(pk__in=ids)
+    tasks = TaskRecord.objects.filter(pk__in=imports.values("task_id"))
+    assert tasks.filter(long_running=True).count() == 2
+    with capped_tasks(tmp_path, limit=1024**3) as runner:
+        container = runner.get_wrapped_container()
+        deadline = time.monotonic() + 180
+
+        def wait() -> None:
+            container.reload()
+            assert container.attrs["State"]["Running"], container.attrs["State"]
+            assert time.monotonic() < deadline, list(tasks.values())
+            time.sleep(0.1)
+
+        while tasks.filter(status=TaskResultStatus.RUNNING).count() < 2:
+            wait()
+        path = f"/uploads/{upload['id']}"
+        assert api.post(f"{path}/complete").status_code == 202
+        while api.get(path).json()["state"] in ("checking", "scanning"):
+            wait()
+        assert api.get(path).json()["state"] == "ready"
+        assert tasks.filter(status=TaskResultStatus.RUNNING).count() == 2
+        while imports.filter(state="reading").exists():
+            wait()
+        for found in imports:
+            assert found.state == "mapping", found.error
+            sheet = found.sheets[0]
+            assert sheet["rows"] * sheet["columns"] == MAX_CELLS
+            if kind == "strings":
+                assert int(sheet["sample"][0][1]) == 1 and len(sheet["sample"][0][1]) > 30

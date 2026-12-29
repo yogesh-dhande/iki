@@ -1130,6 +1130,22 @@ def test_a_workbook_that_cant_be_read_fails_with_why(
     assert reason in imported["error"]
 
 
+def test_an_oversized_sheet_ends_its_read_in_one_attempt(world: World) -> None:
+    from iki_server.spreadsheets import services as sheets
+    from iki_server.tasks.models import TaskRecord
+
+    data = xlsx(
+        ("Values", []),
+        sheet_xml={0: '<worksheet><sheetData><row><c r="ALL1001"/></row></sheetData></worksheet>'},
+    )
+    imported = started(world, data)
+    assert imported["state"] == "failed"
+    assert "1,000,000 cells" in imported["error"] and "split" in imported["error"]
+    task = TaskRecord.objects.get(task_path__endswith="read_workbook")
+    assert task.long_running and task.attempts == 1 and task.return_value == "unreadable"
+    assert sheets.recover() == 0
+
+
 # --- Housekeeping ------------------------------------------------------------------------------
 
 
@@ -1346,6 +1362,7 @@ def test_a_preview_retry_keeps_database_errors_out_of_history(
 
     monkeypatch.setattr(sheets, "_advance", unavailable)
     task = TaskRecord.objects.get(task_path__endswith="preview_import")
+    assert task.long_running
     with capture_logs() as logs:
         for _ in range(sheets.MAX_FAILURES):
             TaskRecord.objects.filter(pk=task.pk).update(run_after=timezone.now())

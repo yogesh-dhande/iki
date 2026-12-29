@@ -26,6 +26,10 @@ what this machine's database gets, for example "PostgreSQL gets 7.50 GiB of
 memory, with shared_buffers 1920 MiB" on a 16 GiB server. Each upgrade sizes it again, so a machine
 given more memory gives the database more at its next upgrade.
 
+On a busy machine, preflight warns when the available RAM falls below the
+bundled database's memory request plus the 8.5 GiB reserve. Free memory
+before installing so the other services and the restore test have room to run.
+
 [Deployment cost floors](deployment-costs.md) gives examples of monthly
 charges for a cloud VM and managed Kubernetes deployments.
 

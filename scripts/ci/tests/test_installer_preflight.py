@@ -189,8 +189,7 @@ def test_the_database_is_sized_from_the_machine(
     }
     names = ("shared_buffers", "effective_cache_size", "work_mem", "maintenance_work_mem")
     assert memory.parameters() == dict(zip((*names, "max_wal_size"), settings, strict=True))
-    # What PostgreSQL's guidance ties to the pod: a quarter for shared_buffers below the cap,
-    # and room beside it for every connection's sorts and hashes and for maintenance.
+    # The four-share estimate applies above the work_mem floor.
     buffers = memory.shared_buffers
     assert buffers == min(memory.limit // 4, preflight.SHARED_BUFFERS_CAP)
     assert buffers < memory.effective_cache_size < memory.limit
@@ -237,6 +236,20 @@ def test_preflight_says_what_the_database_gets_or_why_the_machine_is_too_small(
     check = preflight.memory_check(int(total), int(available))
     assert check.id == "memory" and check.passed is passed
     assert detail in check.detail
+
+
+def test_busy_server_warns_for_the_local_request_and_headroom() -> None:
+    total = 64 * GIB
+    planned = preflight.database_memory(total).request + preflight.HEADROOM
+    assert planned == 17 * GIB
+    for available in (10 * GIB, planned - 1):
+        check = preflight.memory_check(total, available)
+        assert check.passed and "Warning" in check.detail
+        assert "8.50 GiB" in check.detail and "17.00 GiB" in check.detail
+    assert "Warning" not in preflight.memory_check(total, planned).detail
+    external = preflight.memory_check(total, 10 * GIB, bundled=False)
+    assert external.passed and "PostgreSQL" not in external.detail
+    assert not preflight.memory_check(total, 9 * GIB, bundled=False).passed
 
 
 def test_postgresql_sizes_read_back() -> None:

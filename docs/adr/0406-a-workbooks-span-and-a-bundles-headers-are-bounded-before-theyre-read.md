@@ -1,6 +1,6 @@
 # 0406. A workbook's span and a bundle's headers are bounded before they're read
 
-- Status: Accepted
+- Status: Accepted (sheet and value limits amended by [0433](0433-workbook-reads-fit-the-task-container.md))
 - Date: 2026-12-25
 - Amends: [0178](0178-spreadsheets-are-imported-by-mapping-previewing-then-one-run.md)
   (a sheet spans at most 10 million cells) and
