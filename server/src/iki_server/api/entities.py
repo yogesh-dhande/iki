@@ -17,6 +17,7 @@
 - Entities you can't read answer 404, as if they didn't exist.
 """
 
+import hashlib
 import json
 import re
 from collections import defaultdict
@@ -25,9 +26,11 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 from decimal import Decimal
+from functools import cache
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import (
@@ -42,6 +45,7 @@ from django.db.models import (
 )
 from django.db.models.functions import JSONObject
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
+from django.utils.cache import get_conditional_response
 from ninja import Field, HeaderEx, P, Query, Router, Schema, Status
 from pydantic import BaseModel, ValidationError, field_serializer
 
@@ -2386,11 +2390,54 @@ def _display(unit: str | None, display_unit: str | None) -> dict[str, float | No
     summary="The installed entity types",
     by_alias=True,
 )
-def list_types(request: HttpRequest, params: Query[PageParams]) -> dict[str, Any]:
-    """Every type the deployment's plugins define, abstract ones included, by name."""
-    caller(request)
+def list_types(
+    request: HttpRequest, params: Query[PageParams], response: HttpResponse
+) -> dict[str, Any] | HttpResponse:
+    """Every type the deployment's plugins define, abstract ones included, by name.
+
+    Each page has an `ETag`. Send it back in `If-None-Match` to get 304 Not Modified while
+    the release and its plugins are unchanged (ADR 0438)."""
+    me = caller(request)
+    tag = _catalogue_tag(me, request)
+    unchanged = get_conditional_response(request, etag=tag)
+    if unchanged is not None:
+        _revalidated(unchanged, tag)
+        return unchanged
+    _revalidated(response, tag)
     found = page_sorted(_types().items(), params, by=("name",), key=lambda t: (t[0],))
     return {**found, "items": [_type_out(t) for _, t in found["items"]]}
+
+
+@cache
+def _catalogue_digest() -> str:
+    """What every description of the installed types says, with the release that wrote it.
+
+    The descriptions come from the plugins' build alone, never the database, so a process
+    works this out once. A new release, a plugin added, upgraded, detached or removed, or
+    a change to a plugin's settings is a new build, and changes it."""
+    described = [_type_out(t) for _, t in sorted(_types().items())]
+    encoded = json.dumps(
+        [settings.IKI_VERSION, settings.IKI_BUILD_REVISION, described],
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def _catalogue_tag(me: User, request: HttpRequest) -> str:
+    """A page of the catalogue's ETag: the catalogue, the page asked for, and who asked.
+    The descriptions are the same for everyone, but one person's copy never answers for
+    another's."""
+    key = f"{_catalogue_digest()}\n{me.pk}\n{request.META.get('QUERY_STRING', '')}"
+    return f'"{hashlib.sha256(key.encode()).hexdigest()[:32]}"'
+
+
+def _revalidated(response: HttpResponse, tag: str) -> None:
+    """Kept only by the browser that asked for it, and checked with Iki on each use: a copy
+    is used only once Iki has signed its reader in and said it's current."""
+    response["ETag"] = tag
+    response["Cache-Control"] = "private, no-cache"
 
 
 @router.get(

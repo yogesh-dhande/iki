@@ -2909,6 +2909,9 @@ export interface paths {
         /**
          * The installed entity types
          * @description Every type the deployment's plugins define, abstract ones included, by name.
+         *
+         *     Each page has an `ETag`. Send it back in `If-None-Match` to get 304 Not Modified while
+         *     the release and its plugins are unchanged (ADR 0438).
          */
         get: operations["list_types"];
         put?: never;
@@ -29654,8 +29657,6 @@ export interface components {
             saved_searches: components["schemas"]["SavedSearchOut"][];
             /** Sent To */
             sent_to: components["schemas"]["ProjectRef"][];
-            /** Types */
-            types: components["schemas"]["EntityTypeOut"][];
             /** Views */
             views: components["schemas"]["ComponentOut"][];
         };

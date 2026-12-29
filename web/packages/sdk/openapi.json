@@ -42143,13 +42143,6 @@
             "title": "Sent To",
             "type": "array"
           },
-          "types": {
-            "items": {
-              "$ref": "#/components/schemas/EntityTypeOut"
-            },
-            "title": "Types",
-            "type": "array"
-          },
           "views": {
             "items": {
               "$ref": "#/components/schemas/ComponentOut"
@@ -42159,7 +42152,6 @@
           }
         },
         "required": [
-          "types",
           "views",
           "saved_searches",
           "sent_to"
@@ -89572,7 +89564,7 @@
     },
     "/api/v1/entity-types": {
       "get": {
-        "description": "Every type the deployment's plugins define, abstract ones included, by name.",
+        "description": "Every type the deployment's plugins define, abstract ones included, by name.\n\nEach page has an `ETag`. Send it back in `If-None-Match` to get 304 Not Modified while\nthe release and its plugins are unchanged (ADR 0438).",
         "operationId": "list_types",
         "parameters": [
           {

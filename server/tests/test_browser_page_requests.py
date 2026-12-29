@@ -179,7 +179,9 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
         ("entry", f"/entities/{written.hrid}/", 14),
         ("working entry", f"/entities/{working.hrid}/", 19),
         ("project", project, 8),
-        ("records list", project + "entities/", 8),
+        # The records list takes the installed types from the catalogue every page shares,
+        # which a page opened again revalidates rather than receives (ADR 0438).
+        ("records list", project + "entities/", 9),
         ("run", f"/runs/{run.hrid}/", 7),
         ("notebook", project + "notebook/", 8),
         # Protocols reads whether the project has chosen how they're approved, to say so.

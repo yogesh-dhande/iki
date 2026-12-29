@@ -8801,7 +8801,6 @@ ProjectCostSummaryOut = TypedDict(
 class ProjectEntitiesOut(TypedDict):
     saved_searches: list[SavedSearchOut]
     sent_to: list[ProjectRef]
-    types: list[EntityTypeOut]
     views: list[ComponentOut]
 
 

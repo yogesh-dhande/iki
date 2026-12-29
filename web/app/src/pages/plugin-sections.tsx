@@ -18,20 +18,12 @@ import { PluginPlace } from "./plugin-place";
 type Kind = "project.page" | "person.home";
 
 export function PluginSections({ kind, project }: { kind: Kind; project?: Project }) {
-  const read = { components: useQuery(componentsQuery), types: useQuery(typesQuery) };
+  const components = useQuery(componentsQuery);
   // Its sections are found once these are in: each then waits on its own search.
-  useSettled(Object.values(read).every((q) => !q.isLoading));
-  const components = read.components.data;
-  const types = read.types.data;
-  if (!components || !types) return null;
-  return sectionsFor(kind, components).map((section) => (
-    <PluginSection
-      key={section.component.name}
-      kind={kind}
-      section={section}
-      project={project}
-      types={types}
-    />
+  useSettled(!components.isLoading);
+  if (!components.data) return null;
+  return sectionsFor(kind, components.data).map((section) => (
+    <PluginSection key={section.component.name} kind={kind} section={section} project={project} />
   ));
 }
 
@@ -39,22 +31,23 @@ function PluginSection({
   kind,
   section,
   project,
-  types,
 }: {
   kind: Kind;
   section: Section;
   project: Project | undefined;
-  types: EntityType[];
 }) {
   const headingId = useId();
   const place =
     kind === "project.page" && project ? { project: project.id } : { home: true as const };
   const data = usePlaceEntities(section.component, place);
-  useSettled(data.settled);
   const { items, refinement } = data.entities;
   // Nothing to show until it's found something; once it's been narrowed, it stays.
-  if (!data.settled) return null;
-  if (!data.problem && !refinement && items.length === 0) return null;
+  const shown = data.settled && (data.problem !== null || refinement !== null || items.length > 0);
+  // Only a section with something to show needs the installed types, to draw it.
+  const installed = useQuery({ ...typesQuery, enabled: shown });
+  useSettled(data.settled && !(shown && installed.isPending));
+  const types: EntityType[] | undefined = installed.data;
+  if (!shown || !types) return null;
   return (
     <section className="card plugin-section" aria-labelledby={headingId}>
       <h2 className="section-title" id={headingId}>
