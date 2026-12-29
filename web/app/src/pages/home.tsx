@@ -16,8 +16,9 @@ const WORK_SHOWN = 5;
 /** The first of what's assigned to you (ADR 0122), soonest due first, if there's any. */
 function YourWork() {
   const work = useInfiniteQuery(workQuery({}));
-  const types = useQuery(typesQuery).data;
   const items = work.data?.pages[0]?.items ?? [];
+  // Only work to list needs the installed types, for its states' labels.
+  const types = useQuery({ ...typesQuery, enabled: items.length > 0 }).data;
   if (!items.length) return null;
   const more = items.length > WORK_SHOWN || Boolean(work.data?.pages[0]?.next_cursor);
   return (

@@ -416,6 +416,18 @@ describe("sections", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("on a person's home, read the installed types only once one has something to show", async () => {
+    const paths = bookingsHome([]);
+    answer(`POST ${paths[0] ?? ""}`, page([]));
+    await renderApp("/");
+    await vi.waitFor(() => {
+      expect(paths.flatMap((path) => calls("POST", path))).toHaveLength(2);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("region", { name: "Your bookings" })).not.toBeInTheDocument();
+    expect(calls("GET", "/api/v1/entity-types")).toHaveLength(0);
+  });
+
   it("say so when their search is refused", async () => {
     onProject();
     answer(
