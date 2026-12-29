@@ -578,7 +578,8 @@ with that datastore copy, as k3s documents its rollback. Then
 readiness checks and confirms the new image serves.
 
 A failure before the Helm upgrade reopens Iki and records
-`deployment.upgrade_stopped`. A failure from the Helm upgrade on rolls back.
+`deployment.upgrade_stopped`. A failure during the Helm upgrade or health
+check rolls back.
 The installer scales Iki's deployments to zero, deletes its jobs and reads
 the audit events written after the point's marker. If a migration began, it
 restores the point's dump into a new database and swaps it in by renaming.
@@ -601,6 +602,14 @@ describes.
   candidate, with a migration started from the report's marker.
 - A rollback or stop needs the source deployment and no migration after the
   marker.
+
+Once the new release is healthy, the installer stages the backup and
+restore-test timers' files in a sibling directory under the installer lock.
+It checks the files, publishes them together with a single rename (Linux
+`RENAME_EXCHANGE` for an existing directory) and saves the staged hashes
+before reporting success and reopening writes. This is part of the resumable
+`finishing` phase. Running the same release again checks the live copy
+against those hashes and reinstalls it if needed.
 
 The installation record keeps the upgrade's phase. A rerun after a crash
 finishes an upgrade that was already healthy, stops one that hadn't reached

@@ -16,6 +16,7 @@ import argparse
 import base64
 import bz2
 import contextlib
+import ctypes
 import fcntl
 import ipaddress
 import json
@@ -78,6 +79,12 @@ RETENTION = {"hourly": 48, "daily": 35, "weekly": 26, "monthly": 24}
 #: schedule's thinning, so each recent release can be returned to from its last point.
 UPGRADE_TAG = "iki-keep=upgrade"
 UPGRADE_POINTS_KEPT = 3
+#: The complete installer subset run by both timers.
+PACKAGE_FILES = (
+    "install.py", "preflight.py", "systemd.py", "apt-lock.sh", "backup.py", "backup_pod.py",
+    "upgrade.py", "change_settings.py", "release.json", "dependencies.json",
+    preflight.RELEASE_MANIFEST, preflight.RELEASE_PROOF,
+)  # fmt: skip
 #: The timers on the schedule; restarting one applies a changed schedule.
 TIMERS = ("iki-backup.timer", "iki-restore-test.timer")
 #: A point soon after the machine starts, in case a shutdown cut the last one off. Never
@@ -526,6 +533,46 @@ RESTORE_WITHOUT_EMAIL = (
 )
 
 
+def _activate(staged: Path, target: Path) -> None:
+    """Publish a complete directory in one rename on the installer's Ubuntu host."""
+    directory = os.open(staged, os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    parent = os.open(target.parent, os.O_DIRECTORY)
+    try:
+        if target.exists() or target.is_symlink():
+            # os.replace cannot replace a populated directory. Linux RENAME_EXCHANGE
+            # leaves the previous copy at the staging name for cleanup.
+            exchange = ctypes.CDLL(None, use_errno=True).renameat2
+            exchange.argtypes = [
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_uint,
+            ]
+            rename_exchange = 2
+            if exchange(
+                parent, os.fsencode(staged.name), parent, os.fsencode(target.name), rename_exchange
+            ):
+                error = ctypes.get_errno()
+                raise OSError(error, os.strerror(error), target)
+        else:
+            staged.replace(target)
+        os.fsync(parent)
+    finally:
+        os.close(parent)
+
+
+def _discard_stage(path: Path) -> None:
+    if not path.is_symlink() and path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
 class Backups(install.ClusterTools):
     """Configure, take and test recovery points for this machine's installation."""
 
@@ -853,7 +900,7 @@ class Backups(install.ClusterTools):
         try:
             with systemd.changes(self.paths, self.run, self.out) as control:
                 changed = True
-                self.install_package()
+                hashes = self.install_package()
                 mount = self.prepare_target(
                     configuration, credentials, args.backup_ca_file, control
                 )
@@ -886,7 +933,7 @@ class Backups(install.ClusterTools):
                 "automatic_updates": control.receipt,
                 "kit_issued_at": issued,
                 "mount": mount,
-                "package": {p.name: install.sha256_file(p) for p in self.copy_files()},
+                "package": hashes,
             }
             self.state.event(
                 "backups_configured", target=target.location, operator=install.operator()
@@ -970,29 +1017,41 @@ class Backups(install.ClusterTools):
         if self.dependencies["restic"]["version"].lstrip("v") not in version:
             raise InstallError("The restic binary isn't the pinned version.")
 
-    def copy_files(self) -> list[Path]:
-        return sorted(p for p in self.copy.iterdir() if p.is_file())
+    def install_package(self) -> dict[str, str]:
+        """Stage and verify the timer files under the installer lock, then publish together."""
+        staged = self.copy.with_name(".installer-staging")
+        # A stopped process can leave a partial stage or the previous complete copy.
+        _discard_stage(staged)
+        staged.mkdir(parents=True, mode=0o700)
+        hashes = {}
+        try:
+            for name in PACKAGE_FILES:
+                payload = (self.package / name).read_bytes()
+                path = staged / name
+                install.write_private(path, payload)
+                hashes[name] = install.sha256_file(path)
+                if hashes[name] != install.sha256_bytes(payload):
+                    raise InstallError(f"The staged copy of {name} differs from the package.")
+            _activate(staged, self.copy)
+            return hashes
+        finally:
+            _discard_stage(staged)
 
-    def install_package(self) -> None:
-        """Copy this verified package where the timers run it from."""
-        names = (
-            "install.py", "preflight.py", "systemd.py", "apt-lock.sh", "backup.py", "backup_pod.py",
-            "upgrade.py", "change_settings.py", "release.json", "dependencies.json",
-            preflight.RELEASE_MANIFEST, preflight.RELEASE_PROOF,
-        )  # fmt: skip
-        if self.copy.exists():
-            shutil.rmtree(self.copy)
-        self.copy.mkdir(parents=True, mode=0o700)
-        for name in names:
-            install.write_private(self.copy / name, (self.package / name).read_bytes(), 0o600)
+    def package_matches(self) -> bool:
+        """Check the timers' own copy even when running from an extracted release."""
+        expected = (self.state.backup or {}).get("package")
+        if not isinstance(expected, dict) or self.copy.is_symlink() or not self.copy.is_dir():
+            return False
+        files = list(self.copy.iterdir())
+        if any(p.is_symlink() or not p.is_file() for p in files):
+            return False
+        return set(expected) == set(PACKAGE_FILES) and expected == {
+            p.name: install.sha256_file(p) for p in files
+        }
 
     def verify_package(self) -> None:
         """The timers' copy is the one configure wrote: refuse one changed since."""
-        expected = (self.state.backup or {}).get("package", {})
-        if self.package.resolve() != self.copy.resolve():
-            return
-        actual = {p.name: install.sha256_file(p) for p in self.copy_files()}
-        if actual != expected:
+        if self.package.resolve() == self.copy.resolve() and not self.package_matches():
             raise InstallError(
                 f"{self.copy} was changed outside the installer. Run backup configure again."
             )

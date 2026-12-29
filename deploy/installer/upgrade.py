@@ -15,8 +15,8 @@ for an install (docs/installer.md). It:
 4. upgrades k3s and the bundled components the release pins anew, if any;
 5. upgrades the Helm release, whose migration Job checks the preflight and the evidence
    again before it changes the database, and waits for Iki to be healthy;
-6. reopens Iki, records the upgrade in its audit log, and takes the first point of the
-   new release.
+6. installs the timers' package, records the upgrade, reopens Iki and takes the first
+   point of the new release.
 
 If the upgrade fails once the migration Job may have run, it is rolled back: Iki's services
 stop, the database is restored from the point when the migration began, the previous
@@ -650,6 +650,7 @@ class Upgrade(install.ClusterTools):
         if release["server_image"] == source["server_image"]:
             if tag != source["tag"]:
                 raise RefusedError(f"This package is {source['tag']}'s build under another name.")
+            self.ensure_timer_package()
             self.say(
                 f"Iki {tag} is already installed at {self.settings.origin}. Nothing to upgrade."
             )
@@ -1347,20 +1348,37 @@ class Upgrade(install.ClusterTools):
         self.record["phase"] = "finishing"
         self.record["candidate_release"] = self.release
         self.save()
+        self.ensure_timer_package()
         recorded = self.tell_iki("upgraded")
         self.reopen(f"Upgraded Iki to {self.release['tag']}")
         self.cleanup()
         self.close("upgraded", recorded)
 
-    def after(self) -> None:
-        """The timers' copy of the installer is the new release's, and its first point."""
+    def ensure_timer_package(self) -> None:
+        """Publish the timers' files and pins before recording success, also on a rerun."""
+        if not self.state.backup:
+            return
         manager = self.backups(installed=False)
-        manager.install_package()
-        assert self.state.backup is not None  # noqa: S101 - checked before the upgrade
-        self.state.backup["package"] = {
-            p.name: install.sha256_file(p) for p in manager.copy_files()
-        }
-        self.state.save(self.paths.state)
+        try:
+            expected = install.sha256_file(self.package / "release.json")
+            if (
+                manager.package_matches()
+                and self.state.backup["package"]["release.json"] == expected
+            ):
+                return
+            self.state.backup["package"] = manager.install_package()
+            self.state.save(self.paths.state)
+        except OSError as error:
+            raise InstallError(
+                "Iki couldn't finish setting up the backup and restore-test timers "
+                f"({error.strerror or type(error).__name__}). Correct the cause and run "
+                "the same upgrade command again."
+            ) from error
+        self.say("Installed the package for the backup and restore-test timers.")
+
+    def after(self) -> None:
+        """Take the first point of the new release."""
+        manager = self.backups(installed=False)
         self.say(
             f"Taking the first recovery point of Iki {self.release['tag']} (a few minutes) ..."
         )
@@ -1572,7 +1590,7 @@ class Upgrade(install.ClusterTools):
         started = local_time(self.record["started_at"])
         self.say(f"An upgrade to Iki {tag} started {started} and didn't finish.")
         if phase == "finishing":
-            # Iki was upgraded and healthy; only reopening and the record remained.
+            # The new build is healthy. Finish its timers, record and reopening.
             if self.release != self.record["candidate_release"]:
                 raise AttentionError(
                     f"Iki {tag} is running, and its upgrade didn't record its end. Run "
