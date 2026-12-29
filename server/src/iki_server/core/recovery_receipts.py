@@ -8,9 +8,10 @@ receipt that can't be read (a version this release doesn't read, a malformed doc
 one whose content doesn't match its key) is :class:`Unreadable`, never absent.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from time import monotonic
 from typing import Literal
 from uuid import UUID
 
@@ -24,6 +25,7 @@ from iki_server.tasks import task
 
 logger = structlog.get_logger("iki.recovery")
 MAX_RECEIPT = 4096
+REPORT_SECONDS = 3.0
 ReceiptResult = Literal["started", "done"]
 
 
@@ -73,6 +75,31 @@ def remember(
             object_id=str(object_id),
             error_type=type(error).__name__,
         )
+
+
+def remember_report(job_id: UUID, members: Sequence[UUID], *, failure: str | None = None) -> None:
+    """Keep independent evidence for the leader first, then its pack, under one deadline."""
+    if not storage.configured():
+        return
+    deadline = monotonic() + REPORT_SECONDS
+    attempts = (job_id, *members)
+    for index, attempt in enumerate(attempts):
+        if monotonic() >= deadline:
+            logger.warning(
+                "recovery_receipt_unavailable",
+                kind=RecoveryKind.JOB,
+                object_id=str(attempt),
+                job_id=str(job_id),
+                error_type="DeadlineExceeded",
+                skipped=len(attempts) - index,
+            )
+            break
+        reference = "worker completion"
+        if failure is not None:
+            reference = f"worker report: {failure}"
+            if index:
+                reference = f"packed {reference}"
+        remember(RecoveryKind.JOB, attempt, reference=reference)
 
 
 def handoff(

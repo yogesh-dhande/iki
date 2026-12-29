@@ -129,7 +129,7 @@ def recovery_receipt_key(
 
 @_backend
 def put_recovery_receipt(key: str, document: bytes) -> None:
-    s3 = client()
+    s3 = _bucket_client(single_attempt=True)
     try:
         s3.put_object(
             Bucket=bucket(),
@@ -259,6 +259,8 @@ def store_unavailable(error: Exception) -> bool:
 # A hold can be waiting for the current cleanup transaction. All its deletes
 # share one budget, including staging objects, versions and multipart aborts.
 _CLEANUP_SECONDS = 3.0
+#: Receipts and cleanup can hold database locks while the store answers.
+SHORT_TIMEOUT = 1.0
 _cleanup_deadline: ContextVar[float | None] = ContextVar("cleanup_deadline", default=None)
 
 
@@ -279,19 +281,23 @@ def cleanup_timeout() -> float | None:
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError("Storage cleanup took too long.")
-    return min(remaining, 1.0)
+    return min(remaining, SHORT_TIMEOUT)
 
 
-def _client(endpoint: str, region: str = "", *, cleanup: bool = False) -> S3Client:
+def _client(endpoint: str, region: str = "", *, single_attempt: bool = False) -> S3Client:
     config = Config(
         signature_version="s3v4",
         # S3-compatible stores are reached by path; AWS by the bucket's own host name.
         s3={"addressing_style": "path" if endpoint else "virtual"},
         retries={"mode": "standard", "max_attempts": 5},
     )
-    if cleanup:
+    if single_attempt:
         config = config.merge(
-            Config(connect_timeout=1, read_timeout=1, retries={"total_max_attempts": 1})
+            Config(
+                connect_timeout=SHORT_TIMEOUT,
+                read_timeout=SHORT_TIMEOUT,
+                retries={"total_max_attempts": 1},
+            )
         )
     return boto3.client(
         "s3",
@@ -304,13 +310,13 @@ def _client(endpoint: str, region: str = "", *, cleanup: bool = False) -> S3Clie
 
 
 @cache
-def _bucket_client(cleanup: bool) -> S3Client:
-    return _client(settings.IKI_FILES_ENDPOINT_URL, cleanup=cleanup)
+def _bucket_client(*, single_attempt: bool) -> S3Client:
+    return _client(settings.IKI_FILES_ENDPOINT_URL, single_attempt=single_attempt)
 
 
 def client() -> S3Client:
     """For the server's own requests to the store."""
-    return _bucket_client(cleanup_timeout() is not None)
+    return _bucket_client(single_attempt=cleanup_timeout() is not None)
 
 
 def _endpoint_for(*, workers: bool) -> str:

@@ -57,7 +57,6 @@ from opentelemetry import metrics
 from iki_server.audit import log as audit
 from iki_server.core import recovery_receipts, standby_drain
 from iki_server.core.ids import uuid_array
-from iki_server.core.models import RecoveryKind
 from iki_server.entities import access, registry
 from iki_server.org import permissions
 from iki_server.org.permissions import Action
@@ -1122,13 +1121,9 @@ def fail(
             "cancelled": JobState.CANCELLED,
         }[reason]
         if reason != "interrupted":
-            recovery_receipts.remember(
-                RecoveryKind.JOB, job.pk, reference=f"worker report: {reason}"
+            recovery_receipts.remember_report(
+                job.pk, list(job.packed.values_list("pk", flat=True)), failure=reason
             )
-            for member in job.packed.values_list("pk", flat=True):
-                recovery_receipts.remember(
-                    RecoveryKind.JOB, member, reference=f"packed worker report: {reason}"
-                )
         return _end_pack(job, state, reason, message[:2000])
 
 
@@ -1164,10 +1159,7 @@ def complete(
             .filter(pk__in=[job.run_id, *(m.run_id for m in members)])
         }
         if "park" not in document:
-            for attempt in (job, *members):
-                recovery_receipts.remember(
-                    RecoveryKind.JOB, attempt.pk, reference="worker completion"
-                )
+            recovery_receipts.remember_report(job.pk, [m.pk for m in members])
         if not members:
             return _commit(job, runs[job.run_id], document)
         attempts = [(job, runs[job.run_id]), *((m, runs[m.run_id]) for m in members)]
