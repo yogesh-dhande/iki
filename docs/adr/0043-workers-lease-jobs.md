@@ -57,7 +57,10 @@ Heartbeats move the job through staging, running and uploading, never
 backwards. They also say when the run has been cancelled, but a cancel
 shouldn't wait 20 seconds: while a job runs, its worker also holds
 `POST /worker/v1/jobs/{id}/watch`, which waits like the lease and answers
-the moment someone cancels the run, through the same `NOTIFY`.
+the moment someone cancels the run, through the same `NOTIFY`. Each lease
+or watch samples the notification generation before checking the database,
+as task runners do (ADR 0030). A watch of several jobs wakes on a change to
+any one of them. The server releases a job's event when its last waiter leaves.
 
 **When an attempt ends badly**, the run is retried as a new job if the
 action's `retries.on` lists the reason and attempts remain. Retries wait 10

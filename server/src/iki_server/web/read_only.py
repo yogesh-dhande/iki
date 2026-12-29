@@ -62,6 +62,8 @@ def _requires_write(request: HttpRequest) -> bool:
 
 
 def problem(why: str) -> Problem:
+    if why is read_only.CHANGING:
+        return Problem(503, why, headers={"Retry-After": "5"})
     return Problem(
         409,
         f"Iki is in read-only mode. {why}",
@@ -79,12 +81,29 @@ def refused(request: HttpRequest, why: str) -> HttpResponse:
         or standby_drain.current() is not None
     ):
         return response(problem(why))
-    return render(request, "web/read_only.html", {"read_only_reason": why}, status=409)
+    refusal = problem(why)
+    result = render(request, "web/read_only.html", {"read_only_reason": why}, status=refusal.status)
+    for header, value in refusal.headers.items():
+        result[header] = value
+    return result
 
 
 def _handle(
     get_response: Callable[[HttpRequest], HttpResponseBase], request: HttpRequest
 ) -> HttpResponseBase:
+    if request.method == "POST" and request.path_info == "/api/v1/moves":
+        # Check for a receipt under an existing freeze. Release shared admission before
+        # dispatch so move starts take the fence exclusively, even when two race.
+        with read_only.background_window() as why:
+            if why:
+                if (
+                    why is read_only.CHANGING
+                    or not request.headers.get("Idempotency-Key")
+                    or standby_drain.current() is not None
+                ):
+                    return refused(request, why)
+                request.iki_replay_only = problem(why)  # type: ignore[attr-defined]
+        return get_response(request)
     # Worker mutations and outside callbacks may change work being reconciled.
     window = (
         recovery_mode.window()
@@ -94,16 +113,6 @@ def _handle(
     )
     with window as paused, read_only.background_window() as why:
         if why:
-            # Starting a move itself closes the write window. Let its caller read
-            # an existing receipt under that fence. A fresh key still gets the refusal.
-            if (
-                request.method == "POST"
-                and request.path_info == "/api/v1/moves"
-                and request.headers.get("Idempotency-Key")
-                and standby_drain.current() is None
-            ):
-                request.iki_replay_only = problem(why)  # type: ignore[attr-defined]
-                return get_response(request)
             return refused(request, why)
         if paused:
             if request.path_info == "/admin/email/" and standby_drain.current() is None:
