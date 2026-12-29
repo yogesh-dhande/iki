@@ -87,6 +87,7 @@ from iki_server.api import (
 from iki_server.api.inputs import strict_queries
 from iki_server.api.problems import Problem, documented, from_validation, response
 from iki_server.api.security import BearerAuth, SessionAuth
+from iki_server.core import read_only
 from iki_server.files.storage import StorageError
 from iki_server.org.services import Refused
 from iki_server.storage.scan_identity import ScanAmbiguous, ScanRefused
@@ -198,6 +199,11 @@ for module in (
     strict_queries(module.router)
     idempotency.install(module.router, replays.CREATIONS)
     api.add_router("", module.router)
+
+
+@api.exception_handler(read_only.SwitchTimeoutError)
+def _switch_timeout(request: HttpRequest, exc: read_only.SwitchTimeoutError) -> HttpResponse:
+    return response(Problem(503, str(exc), headers={"Retry-After": "5"}))
 
 
 @api.exception_handler(Problem)

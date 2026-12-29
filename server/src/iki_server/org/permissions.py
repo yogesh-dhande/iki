@@ -416,11 +416,13 @@ def all_of(who: Principals, held: Callable[[Any], Any]) -> Any:
 def _held_org_roles(user: Any) -> frozenset[OrgRole]:  # noqa: ANN401
     if not _active(user):
         return frozenset()
-    cached: frozenset[OrgRole] | None = getattr(user, "_iki_org_roles", None)
+    # Keep all role caches on the request object that forget() clears. Django's
+    # lazy session user forwards ordinary attribute writes to the wrapped user.
+    cached: frozenset[OrgRole] | None = user.__dict__.get("_iki_org_roles")
     if cached is None:
         roles = OrgRoleAssignment.objects.filter(user=user).values_list("role", flat=True)
         cached = frozenset(OrgRole(r) for r in roles)
-        user._iki_org_roles = cached
+        user.__dict__["_iki_org_roles"] = cached
     return cached
 
 

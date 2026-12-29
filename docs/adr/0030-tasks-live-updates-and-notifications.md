@@ -31,8 +31,9 @@ is already backed up, monitored and qualified.
   change's transaction, so it exists exactly when the change does. That's
   the transactional-outbox guarantee without a separate outbox.
 - **Runners wake at once.** Enqueueing sends `NOTIFY iki_tasks`. Runners
-  `LISTEN`, and also poll every few seconds, so a missed notification only
-  delays a task.
+  `LISTEN`. Each idle thread remembers the notification generation before
+  checking for work. A change during the check sends it straight back to
+  the queue. A poll every few seconds covers a dropped connection.
 - **Claims never collide.** Runners claim rows with `FOR UPDATE SKIP LOCKED`,
   so any number of runners share the queue. The highest priority goes first,
   then what was due first.
@@ -63,7 +64,10 @@ is already backed up, monitored and qualified.
   - A runner with one thread runs everything, in order. A long task there
     holds up what's behind it.
 - **At least once.** Each attempt holds a 60-second lease, renewed every 15
-  seconds and checked with a fencing token. When a runner dies, the lease
+  seconds and checked with a fencing token. Renewal has its own thread and
+  continues during housekeeping. An attempt that finishes releases only
+  its own token, even if this runner has already reclaimed the task.
+  When a runner dies, the lease
   runs out and another runner retries the attempt. Its late result is
   ignored, because the token no longer matches. Tasks must therefore be
   idempotent: the email task, for one, records that it sent.
