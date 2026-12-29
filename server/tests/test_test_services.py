@@ -142,6 +142,37 @@ def test_every_container_the_tests_start_is_on_the_hosts_network() -> None:
     assert not found, f"Start test containers with host_containers.HostContainer: {found}"
 
 
+def test_test_images_use_the_digest_for_lookup_pull_and_start() -> None:
+    repository = "registry.example:5000/iki/service"
+    digest = POSTGRES_IMAGE.split("@")[1]
+    pinned = f"{repository}@{digest}"
+    with (
+        patch("testcontainers.core.container.DockerClient") as docker,
+        patch("host_containers._start_reaper"),
+        patch("host_containers.DockerContainer.start") as start,
+        patch("host_containers.ImageNotFound", LookupError),
+    ):
+        client = docker.return_value.client
+        client.images.get.side_effect = LookupError("cold cache")
+        client.api.pull.return_value = [{"status": "complete"}]
+        container = HostContainer(f"{repository}:release@{digest}")
+        container.start()
+        client.images.get.assert_called_once_with(pinned)
+        client.api.pull.assert_called_once_with(repository, tag=digest, stream=True, decode=True)
+        assert container.image == pinned
+        start.assert_called_once()
+
+        client.api.pull.return_value = [{"error": "registry unavailable"}]
+        with pytest.raises(RuntimeError, match="registry unavailable"):
+            container.start()
+        start.assert_called_once()
+
+        client.images.get.side_effect = None
+        client.api.pull.reset_mock()
+        container.start()
+        client.api.pull.assert_not_called()
+
+
 def test_a_test_container_shares_the_hosts_network() -> None:
     (port,) = host_containers.free_ports(1)
     container = HostContainer(

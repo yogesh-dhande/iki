@@ -21,6 +21,7 @@ import time
 from contextlib import ExitStack
 from typing import Self
 
+from docker.errors import ImageNotFound  # type: ignore[import-untyped]
 from testcontainers.core.config import testcontainers_config
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.labels import LABEL_SESSION_ID, SESSION_ID
@@ -44,12 +45,32 @@ def free_ports(count: int) -> list[int]:
 class HostContainer(DockerContainer):
     """A container on the host's network, removed when it stops or once this process ends."""
 
+    def _prepare_image(self) -> None:
+        """Use the same immutable reference for inspection, pull and container creation."""
+        tagged, separator, digest = self.image.partition("@")
+        if not separator:
+            return
+        # Keep a registry's port when dropping the human-readable tag.
+        registry, slash, name = tagged.rpartition("/")
+        repository = registry + slash + name.partition(":")[0]
+        self.image = f"{repository}@{digest}"
+        client = self.get_docker_client().client
+        try:
+            client.images.get(self.image)
+        except ImageNotFound:
+            # Docker can report a registry error in the progress stream after HTTP 200.
+            # Read it here so the failure names the cause at the point of the pull.
+            for event in client.api.pull(repository, tag=digest, stream=True, decode=True):
+                if error := event.get("error"):
+                    raise RuntimeError(f"Could not pull {self.image}: {error}") from None
+
     def start(self) -> Self:
         if self.ports or self._network is not None:
             raise ValueError(
                 f"{self.image} would need a network of its own: have its program listen "
                 "on 127.0.0.1 on free_ports() instead"
             )
+        self._prepare_image()
         _start_reaper()
         self._kwargs = {**self._kwargs, "network": "host"}
         return super().start()
