@@ -220,6 +220,7 @@ def apply_together(group: list[BundleImport], *, settling: Settling | None = Non
     ``settling`` explains (what earlier imports of the same move brought) don't stop it."""
     with ExitStack() as stack:
         try:
+            _fits(group)
             ready = []
             for made in group:
                 tmp = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="iki-import-")))
@@ -265,6 +266,25 @@ class _Failed(Exception):  # noqa: N818 - carries why an import of a group faile
         super().__init__(message)
         self.made = made
         self.message = message
+
+
+def _fits(group: list[BundleImport]) -> None:
+    """A group's archives are all on the task runner's scratch volume while it's applied,
+    beside one of their files at a time: together they may come to what one bundle may
+    (ADR 0431), as one import's archive does when it's uploaded. Refused before any is
+    downloaded."""
+    together = sum(made.size for made in group)
+    if len(group) == 1 or together <= settings.IKI_BUNDLE_MAX_BYTES:
+        return
+    largest = max(group, key=lambda made: made.size)
+    others = ", ".join(made.project.name for made in group if made.pk != largest.pk)
+    raise _Failed(
+        largest,
+        f"It's applied together with {others}, which refer to each other, and their bundles "
+        f"come to {together:,} bytes: more than the {settings.IKI_BUNDLE_MAX_BYTES:,} Iki "
+        "imports at once here (IKI_BUNDLE_MAX_BYTES). Ask your administrator to raise the "
+        "limit.",
+    )
 
 
 def _prepared(made: BundleImport, writer: _Writer) -> set[uuid.UUID]:

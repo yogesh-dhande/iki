@@ -679,7 +679,8 @@ def test_only_web_pods_reach_the_identity_provider_and_only_public_https() -> No
 
 
 def test_task_runners_have_probes_a_grace_period_and_enough_connections() -> None:
-    docs = manifests({"tasks": {"replicas": 2, "concurrency": 6, "graceSeconds": 40}})
+    values = {"replicas": 2, "concurrency": 6, "graceSeconds": 40, "scratch": {"sizeLimit": "30Gi"}}
+    docs = manifests({"tasks": values})
     tasks = named(docs, "Deployment", "iki-tasks")
     assert tasks["spec"]["replicas"] == 2
     assert tasks["spec"]["strategy"]["rollingUpdate"]["maxUnavailable"] == 0
@@ -700,6 +701,60 @@ def test_task_runners_have_probes_a_grace_period_and_enough_connections() -> Non
     assert container["readinessProbe"]["httpGet"] == {"path": "/healthz/ready", "port": "health"}
     # Nothing in the cluster calls the runners, so no Service, and default-deny ingress applies.
     assert "iki-tasks" not in {s["metadata"]["name"] for s in by_kind(docs, "Service")}
+
+
+def tasks_scratch(docs: list[Manifest]) -> tuple[Manifest, dict[str, Any], dict[str, Any]]:
+    """The task runner's container, its /tmp volume and its environment."""
+    spec = named(docs, "Deployment", "iki-tasks")["spec"]["template"]["spec"]
+    (container,) = spec["containers"]
+    (mount,) = [m for m in container["volumeMounts"] if m["mountPath"] == "/tmp"]  # noqa: S108 - a volume
+    (volume,) = [v for v in spec["volumes"] if v["name"] == mount["name"]]
+    return container, volume, {e["name"]: e.get("value") for e in container["env"]}
+
+
+def test_task_runners_spool_to_a_scratch_volume_that_holds_the_largest_bundles() -> None:
+    """Background work's temporary files go to a volume on the node's disk that holds what
+    every thread may write at once (ADR 0431): 1Gi each, and two of the largest bundle
+    more for each that takes long tasks. The scheduler places it where there's room."""
+    container, volume, env = tasks_scratch(manifests())
+    assert volume == {"name": "tmp", "emptyDir": {"sizeLimit": "20Gi"}}
+    assert container["resources"]["requests"]["ephemeral-storage"] == "20Gi"
+    assert env["TMPDIR"] == "/tmp"  # noqa: S108 - the scratch volume
+    assert env["IKI_BUNDLE_MAX_BYTES"] == str(4 * 1024**3)
+    # Every pod refuses bundles over the same limit: web pods at upload.
+    web = named(manifests(), "Deployment", "iki-web")["spec"]["template"]["spec"]
+    web_env = {e["name"]: e.get("value") for e in web["containers"][0]["env"]}
+    assert web_env["IKI_BUNDLE_MAX_BYTES"] == str(4 * 1024**3)
+    assert {"name": "tmp", "emptyDir": {"sizeLimit": "64Mi"}} in web["volumes"]
+    assert "TMPDIR" not in web_env
+
+    # 6 threads, 3 of which take long tasks, with 10Gi bundles: 6Gi + 3 x 20Gi.
+    values = {
+        "tasks": {"concurrency": 6, "scratch": {"sizeLimit": "66Gi"}},
+        "bundles": {"maxBytes": "10Gi"},
+    }
+    container, volume, env = tasks_scratch(manifests(values))
+    assert volume["emptyDir"]["sizeLimit"] == "66Gi"
+    assert container["resources"]["requests"] == {
+        "cpu": "100m",
+        "memory": "512Mi",
+        "ephemeral-storage": "66Gi",
+    }
+    assert env["IKI_BUNDLE_MAX_BYTES"] == str(10 * 1024**3)
+    smaller = merged(values, {"tasks": {"scratch": {"sizeLimit": "65Gi"}}})
+    error = str(render(smaller, ok=False))
+    assert "tasks.scratch.sizeLimit must be at least 66Gi" in error
+    assert "bundles.maxBytes (10Gi)" in error
+    # One thread runs everything, long tasks too: 1Gi + 2 x 4Gi.
+    one = {"tasks": {"concurrency": 1, "scratch": {"sizeLimit": "9Gi"}}}
+    assert tasks_scratch(manifests(one))[1]["emptyDir"]["sizeLimit"] == "9Gi"
+    raised = merged(one, {"bundles": {"maxBytes": "5Gi"}})
+    assert "at least 11Gi" in str(render(raised, ok=False))
+    # Raising the threads alone needs a larger volume too.
+    assert "at least 30Gi" in str(render({"tasks": {"concurrency": 6}}, ok=False))
+    for wrong in ("4G", "0", "4 Gi"):
+        assert "maxBytes" in str(render({"bundles": {"maxBytes": wrong}}, ok=False))
+        assert "sizeLimit" in str(render({"tasks": {"scratch": {"sizeLimit": wrong}}}, ok=False))
 
 
 def test_task_runners_can_be_turned_off() -> None:

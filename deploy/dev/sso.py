@@ -29,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -2390,6 +2391,156 @@ def sequencing(alice: requests.Session, project: dict[str, Any]) -> None:
         if signature["status"] != "signed" or not signature["set"]:
             fail(f"signing {summary['hrid']} gave {signature}")
     ok(f"{reads['hrid']}: signed quality summary for four public yeast read pairs")
+
+
+#: Past the 64 MiB a pod's /tmp holds: the paired reads' gzipped FASTQs, together, which a
+#: bundle carries as they are.
+LARGE_READS = 72 * 1024 * 1024
+#: Each random byte as a base, and as a Phred+33 quality from 0 to 40.
+BASES = bytes(b"ACGT"[b % 4] for b in range(256))
+QUALITIES = bytes(33 + b % 41 for b in range(256))
+
+
+def synthetic_reads(mate: int, size: int) -> bytes:
+    """A gzipped FASTQ of random 150-base reads, ``size`` bytes or a little more: random
+    bases and qualities compress about as little as a sequencer's do."""
+    gz = zlib.compressobj(6, zlib.DEFLATED, 31)
+    out = bytearray()
+    number = 0
+    while len(out) < size:
+        block = []
+        for _ in range(2000):
+            number += 1
+            block.append(
+                b"@synthetic.%d/%d\n%s\n+\n%s\n"
+                % (
+                    number,
+                    mate,
+                    os.urandom(150).translate(BASES),
+                    os.urandom(150).translate(QUALITIES),
+                )
+            )
+        out += gz.compress(b"".join(block))
+    return bytes(out + gz.flush())
+
+
+def large_bundle(alice: requests.Session, project: dict[str, Any]) -> None:
+    """A project whose paired reads come to more than 64 MiB leaves in its bundle and comes
+    back: the task runner writes the archive, checks it and applies it again on its scratch
+    volume (ADR 0431), whose size the chart ties to the bundle limit."""
+    prefix = "iki/sequencing."
+    # Importing needs an Org Admin who is the project's Admin: bob is the Org Admin.
+    bob = sign_in_as("bob")
+    person = api_call(bob, "GET", "/me").json()["id"]
+    grants = f"/projects/{project['id']}/members/users/{person}"
+    grant = api_call(alice, "PUT", grants, {"role": "admin"})
+    if grant.status_code != 200:
+        fail(f"making bob the project's Admin answered HTTP {grant.status_code}: {grant.text}")
+    run = created(
+        alice,
+        project,
+        prefix + "SequencingRun",
+        {"name": "Synthetic paired-end run", "instrument_model": "Illumina NovaSeq 6000"},
+    )
+    sample = created(alice, project, "iki/inventory.Tube", {"name": "Synthetic library sample"})
+    library = created(
+        alice,
+        project,
+        prefix + "SequencingLibrary",
+        {"name": "Synthetic WGS library", "sample": sample["id"], "strategy": "WGS"},
+    )
+    files = {
+        f"read_{mate}": upload(
+            alice,
+            project,
+            f"synthetic_R{mate}.fastq.gz",
+            synthetic_reads(mate, LARGE_READS // 2),
+            "application/gzip",
+            within=180,
+        )
+        for mate in (1, 2)
+    }
+    created(
+        alice, project, prefix + "ReadSet", {"run": run["id"], "library": library["id"], **files}
+    )
+
+    asked = api_call(
+        alice,
+        "POST",
+        f"/projects/{project['id']}/bundles",
+        {"reason": "Moving the run's reads to the core's deployment", "whole_project": True},
+    )
+    if asked.status_code != 202:
+        fail(f"exporting the project answered HTTP {asked.status_code}: {asked.text[:300]}")
+    written = waited(alice, f"/bundles/{asked.json()['id']}", ("ready", "failed"), 300)
+    if written["state"] != "ready":
+        fail(f"the project's bundle failed: {written['error']}")
+    if written["size"] <= 64 * 1024**2:
+        fail(f"the project's bundle is {written['size']:,} bytes, not over 64 MiB")
+    content = alice.get(
+        f"{IKI}/api/v1/bundles/{written['id']}/content",
+        headers={"Origin": IKI},
+        allow_redirects=False,
+        timeout=30,
+    )
+    if content.status_code != 302:
+        fail(f"downloading the bundle answered HTTP {content.status_code}")
+    archive = requests.get(content.headers["Location"], timeout=300).content
+    sha256 = hashlib.sha256(archive).hexdigest()
+    if sha256 != written["sha256"]:
+        fail(f"the bundle downloads as {sha256}, not the {written['sha256']} it was written as")
+
+    started = api_call(
+        bob,
+        "POST",
+        f"/projects/{project['id']}/imports",
+        {"name": written["file_name"], "size": len(archive), "sha256": sha256},
+    )
+    if started.status_code != 201:
+        fail(f"starting the import answered HTTP {started.status_code}: {started.text[:300]}")
+    made = started.json()
+    offset = 0
+    for part in made["parts"]:
+        sent = requests.put(part["url"], data=archive[offset : offset + part["size"]], timeout=120)
+        if sent.status_code != 200:
+            fail(f"sending the bundle's part {part['number']} answered HTTP {sent.status_code}")
+        offset += part["size"]
+    completed = api_call(bob, "POST", f"/imports/{made['id']}/complete")
+    if completed.status_code not in (200, 202):
+        fail(f"completing the import answered HTTP {completed.status_code}: {completed.text}")
+    path = f"/imports/{made['id']}"
+    planned = waited(bob, path, ("planned", "refused", "failed"), 300)
+    if planned["state"] != "planned" or not planned["plan"]["applicable"]:
+        fail(f"the import is {planned['state']}: {planned['error'] or planned['plan']}")
+    applying = api_call(
+        bob,
+        "POST",
+        f"{path}/apply",
+        {"planned_at": planned["planned_at"], "reason": "The core's copy of the run's reads"},
+    )
+    if applying.status_code != 202:
+        fail(f"applying the import answered HTTP {applying.status_code}: {applying.text[:300]}")
+    applied = waited(bob, path, ("applied", "failed", "planning", "planned"), 300)
+    if applied["state"] != "applied":
+        fail(f"the import is {applied['state']}: {applied['error']}")
+    ok(
+        f"{project['name']}'s bundle of {written['size'] / 1024**2:.0f} MiB was written, "
+        "checked and applied by the task runner"
+    )
+
+
+def waited(
+    session: requests.Session, path: str, states: tuple[str, ...], within: int
+) -> dict[str, Any]:
+    """What ``path`` answers once its state is one of ``states``."""
+    deadline = time.monotonic() + within
+    while True:
+        found: dict[str, Any] = api_call(session, "GET", path).json()
+        if found["state"] in states:
+            return found
+        if time.monotonic() > deadline:
+            fail(f"{path} is still {found['state']} after {within} seconds")
+        time.sleep(2)
 
 
 def sequencing_analysis(alice: requests.Session, project: dict[str, Any]) -> None:
@@ -7461,6 +7612,7 @@ def upload(
     media_type: str = "chemical/x-pdb",
     *,
     expected_scan: str = "clean",
+    within: int = 60,
 ) -> str:
     """A file added as the web app adds one: its parts sent to the URLs Iki signs, then
     checked. Returns its ID."""
@@ -7498,7 +7650,7 @@ def upload(
             fail(f"sending part {part['number']} answered HTTP {sent.status_code}")
         offset += part["size"]
     api_call(alice, "POST", f"/uploads/{made['id']}/complete")
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + within
     while time.monotonic() < deadline:
         made = api_call(alice, "GET", f"/uploads/{made['id']}").json()
         if made["state"] == "ready":
@@ -7509,7 +7661,7 @@ def upload(
         if made["state"] not in ("checking", "scanning"):
             fail(f"the upload of {name} is {made['state']}")
         time.sleep(1)
-    fail(f"the upload of {name} wasn't checked within a minute")
+    fail(f"the upload of {name} wasn't checked within {within} seconds")
 
 
 def _place(
@@ -8551,6 +8703,7 @@ def product(ports: tuple[int, int], *, fixtures: bool) -> list[Scenario]:
         Scenario("sequencing_analysis", sequencing_analysis),
         Scenario("proteomics", proteomics),
         Scenario("whole_plasmid", whole_plasmid),
+        Scenario("large_bundle", large_bundle),
         # The hourly maintenance command it runs acts on every project's records.
         Scenario("reagent_stock", reagent_stock, alone=True),
     ]

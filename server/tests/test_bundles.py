@@ -156,6 +156,35 @@ def test_manifest_and_total_limits_include_the_last_byte(
     assert not over.exists()
 
 
+def test_a_bundles_members_count_against_its_limit_as_they_are_written(
+    lab: dict[str, Any], tmp_path: Path, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Writing a bundle takes at most twice its limit of the task runner's scratch volume
+    (ADR 0431): its members stop at the limit as they're written, before its archive."""
+    exported(lab, tmp_path)
+    with tarfile.open(tmp_path / "bundle.tar.gz") as written:
+        members = sum(
+            m.size for m in written if m.name.endswith(".ndjson") and m.name != reading.CONTENTS
+        )
+    archived: list[Path] = []
+
+    def archive(out: Path, *args: Any, **kwargs: Any) -> None:
+        archived.append(out)
+        out.write_bytes(b"")
+
+    monkeypatch.setattr(export, "_archive", archive)
+    settings.IKI_BUNDLE_MAX_BYTES = members // 2
+    with pytest.raises(export.ExportError, match="IKI_BUNDLE_MAX_BYTES") as failure:
+        exported(lab, tmp_path)
+    assert str(failure.value).startswith("It would come to ")
+    assert not archived
+    # Each write counts its own: the one refused leaves the next its whole limit.
+    assert export._spooled.get() is None
+    settings.IKI_BUNDLE_MAX_BYTES = members * 2
+    exported(lab, tmp_path)
+    assert len(archived) == 1
+
+
 def test_bundle_json_stays_the_same_size_however_many_files_go(
     lab: dict[str, Any], tmp_path: Path, settings: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
