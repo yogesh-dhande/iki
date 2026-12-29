@@ -1208,8 +1208,14 @@ If the upgrade fails at step 6 or 7, the installer rolls back:
    is whole, and records the rollback (`deployment.upgrade_rolled_back`) with
    the failed attempt's audit events, then reopens Iki for changes.
 
-Nothing is lost: Iki accepted no changes from the start of the upgrade, so the
-point holds everything. k3s and the other components stay on the versions the
+The recovery point holds all changes accepted before the upgrade. If the
+installer restores the database, it expires the leases of running jobs and
+setup builds before restarting Iki. The old workers can no longer report
+results. Iki handles those attempts as it would a lost worker, so jobs can
+run again according to their retry policy. If the installer keeps the
+database in place, workers keep their leases through the pause.
+
+k3s and the other components stay on the versions the
 upgrade installed, which the previous release runs on as well.
 
 The message names the step that failed and why. Correct the cause, or send

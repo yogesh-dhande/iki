@@ -519,6 +519,31 @@ def test_a_cluster_with_no_worker_online_says_so(world: World) -> None:
 # --- What Slurm reports ------------------------------------------------------------------------
 
 
+def test_a_write_window_keeps_the_submitted_slurm_job(world: World) -> None:
+    from iki_server.core import read_only
+    from iki_server.core.models import DeploymentMode
+
+    queue_run(world)
+    node = login_node(world)
+    payload = node.lease().json()
+    assert node.report(payload, "slurm", slurm_id="4242", state="PENDING").status_code == 200
+    assert node.report(payload, "heartbeat", state="pending").status_code == 200
+    read_only.set_mode(enabled=True, operator="Ops", explanation="Maintenance")
+    now = timezone.now()
+    DeploymentMode.objects.update(worker_paused_at=now - timedelta(minutes=11))
+    Job.objects.update(lease_expires_at=now - timedelta(minutes=1))
+    job = payload["job"]
+    answer = node.post("/watch?wait=0", {"jobs": {job["id"]: job["lease_token"]}})
+    assert answer.json() == {"stale": [], "cancel_requested": []}
+    problem(node.report(payload, "fail", reason="failed"), 409, "deployment_read_only")
+    read_only.set_mode(enabled=False, operator="Ops", explanation="Ready")
+    assert queue.recover_expired() == 0
+    assert node.report(payload, "slurm", slurm_id="4242", state="FAILED").status_code == 200
+    assert node.report(payload, "fail", reason="failed").status_code == 200
+    assert SlurmJob.objects.get().slurm_id == "4242"
+    assert Job.objects.count() == 1
+
+
 def test_the_worker_says_what_slurm_reports_and_the_run_page_shows_it(world: World) -> None:
     run = queue_run(world)
     node = login_node(world)

@@ -245,24 +245,43 @@ def _install(cursor: ControlCursor, state: Refusal) -> bool:
     return True
 
 
+# A physical seed can carry the trigger for weeks. Only a guard on this
+# postmaster can pause a lease on the source.
+_ARMED_AT = """
+    SELECT CASE WHEN (state->>'postmaster_started_at')::timestamptz = pg_postmaster_start_time()
+                THEN (state->>'armed_at')::timestamptz END
+    FROM (SELECT obj_description(to_regprocedure(%s), 'pg_proc')::jsonb AS state) installed
+"""
+
+
 def _armed_at(cursor: ControlCursor) -> datetime | None:
-    # A physical seed can carry the installed trigger for weeks. That time must
-    # never be credited to task leases when the restored copy starts serving.
-    cursor.execute(
-        """
-        SELECT CASE WHEN (state->>'postmaster_started_at')::timestamptz = pg_postmaster_start_time()
-                    THEN (state->>'armed_at')::timestamptz END
-        FROM (SELECT obj_description(to_regprocedure(%s), 'pg_proc')::jsonb AS state) installed
-        """,
-        [FUNCTION],
-    )
+    cursor.execute(_ARMED_AT, [FUNCTION])
     (armed_at,) = cursor.fetchall()[0]
     return cast(datetime | None, armed_at)
 
 
-def _remove(cursor: ControlCursor) -> None:
+def watch_time() -> datetime:
+    """Sample before reading jobs. A watch crossing reopening can then see only
+    the frozen clock or the extended leases. Reports always check the actual expiry."""
+    with connections[DEFAULT_DB_ALIAS].cursor() as cursor:
+        cursor.execute(
+            sql.SQL(
+                "SELECT COALESCE((SELECT worker_paused_at FROM public.iki_deployment_mode "
+                "WHERE id = 1), ({}), statement_timestamp())"
+            ).format(sql.SQL(_ARMED_AT)),
+            [FUNCTION],
+        )
+        return cast(datetime, cursor.fetchone()[0])
+
+
+def _remove(cursor: ControlCursor, *, temporary: bool = False) -> None:
     limit_lock_wait(cursor)
     if (armed_at := _armed_at(cursor)) is not None:
+        if temporary:
+            # Persistent modes already compensate jobs on their last switch off.
+            from iki_server.core import worker_leases
+
+            worker_leases.extend(cursor, armed_at)
         cursor.execute("SELECT to_regclass('public.iki_task') IS NOT NULL")
         if cursor.fetchall()[0][0]:
             # Lease renewals were fenced. Give attempts that entered with a live
@@ -336,9 +355,19 @@ def window(reason: str, *, using: str = DEFAULT_DB_ALIAS) -> Iterator[None]:
             previous = _installed(cursor)
             if not _install(cursor, previous or Refusal(reason)):
                 raise ValueError("Configure a source publication before draining writes.")
+            # A move can already have paused the job clock without a publication guard.
+            cursor.execute(
+                "SELECT EXISTS (SELECT FROM public.iki_deployment_mode "
+                "WHERE id = 1 AND worker_paused_at IS NOT NULL)"
+            )
+            paused = cursor.fetchall()[0][0]
+            if previous is None and not paused and (since := _armed_at(cursor)) is not None:
+                from iki_server.core import worker_leases
+
+                worker_leases.warn(cursor, since)
         try:
             yield
         finally:
             if previous is None:
                 with database.transaction(), database.cursor() as cursor:
-                    _remove(cursor)
+                    _remove(cursor, temporary=not paused)

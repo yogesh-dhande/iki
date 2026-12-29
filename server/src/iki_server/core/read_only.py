@@ -12,7 +12,7 @@ from django.db import OperationalError, connection, transaction
 from psycopg.errors import LockNotAvailable
 
 from iki_server.audit import log as audit
-from iki_server.core import fence, standby_drain
+from iki_server.core import fence, standby_drain, worker_leases
 from iki_server.core.models import DeploymentMode
 
 # Separate from migration, provisioning, quota and storage locks. PostgreSQL queues an
@@ -79,7 +79,7 @@ def set_mode(
         if previous == current:
             standby_drain.synchronize_modes()
             return False
-        _switch(current, explanation, previous, data={"operator": operator})
+        _switch(current, explanation, previous, data={"operator": operator}, progress=progress)
         standby_drain.synchronize_modes()
     return True
 
@@ -166,8 +166,11 @@ def _switch(
     *,
     actor: Any = audit.UNSET,  # noqa: ANN401 - a User, or the command line's operator
     data: dict[str, Any],
+    progress: Callable[[str], None] | None = None,
 ) -> None:
+    standby_drain.lock_control()
     mode, _ = DeploymentMode.objects.update_or_create(pk=1, defaults={"reason": current})
+    worker_leases.synchronize(progress)
     audit.record(
         "deployment.read_only_enabled" if current else "deployment.read_only_disabled",
         actor=actor,

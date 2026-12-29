@@ -79,6 +79,7 @@ class Command(BaseCommand):
                     restored_at=options["restored_at"],
                     operator=options["operator"],
                     explanation=options["reason"],
+                    warn=self.stderr.write,
                 )
             except ValueError as error:
                 raise CommandError(str(error)) from None

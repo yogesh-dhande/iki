@@ -1751,10 +1751,14 @@ fn finish(job: &Job, report: Option<Report>) -> Ended {
                 execution: job.execution(),
                 message: Some(clip(&message, 2000)),
             };
-            api::retrying(deadline, || {
-                job.api
-                    .post::<_, FailOut>(&job.path(paths::JOBS_FAIL), &body)
-            })
+            api::reporting(
+                deadline,
+                || job.is_lost(),
+                || {
+                    job.api
+                        .post::<_, FailOut>(&job.path(paths::JOBS_FAIL), &body)
+                },
+            )
             .map(|out| {
                 let status = out.map(|o| o.run_status).unwrap_or_default();
                 say::info(
@@ -1774,10 +1778,14 @@ fn finish(job: &Job, report: Option<Report>) -> Ended {
                 execution: job.execution(),
                 output,
             };
-            api::retrying(deadline, || {
-                job.api
-                    .post::<_, CompleteOut>(&job.path(paths::JOBS_COMPLETE), &body)
-            })
+            api::reporting(
+                deadline,
+                || job.is_lost(),
+                || {
+                    job.api
+                        .post::<_, CompleteOut>(&job.path(paths::JOBS_COMPLETE), &body)
+                },
+            )
             .map(|out| {
                 let out = out.unwrap_or(CompleteOut {
                     code: None,
@@ -1832,7 +1840,11 @@ pub(crate) fn unreadable(api: &Api, raw: &serde_json::Value, error: &str) -> End
             2000,
         )),
     };
-    match api.post::<_, FailOut>(&fill(paths::JOBS_FAIL, &[id]), &body) {
+    match api::reporting(
+        Instant::now() + REPORT_FOR,
+        || false,
+        || api.post::<_, FailOut>(&fill(paths::JOBS_FAIL, &[id]), &body),
+    ) {
         Err(Error::Unauthorized(_)) => Ended::Unauthorized,
         _ => Ended::Done,
     }
@@ -1841,6 +1853,66 @@ pub(crate) fn unreadable(api: &Api, raw: &serde_json::Value, error: &str) -> End
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_write_window_keeps_the_same_final_report() {
+        for (path, report, code) in [
+            (
+                "/complete",
+                Report::Complete(serde_json::Map::new()),
+                "deployment_read_only",
+            ),
+            (
+                "/fail",
+                Report::Fail(FailInReason::Failed, "command failed".into()),
+                "deployment_recovery_mode",
+            ),
+        ] {
+            let reports = Arc::new(Mutex::new(Vec::new()));
+            let sent = Arc::clone(&reports);
+            let (api, _) = api::serving(move |url, body| {
+                if url.ends_with(path) {
+                    let mut rows = sent.lock().unwrap();
+                    rows.push(body.clone());
+                    if rows.len() == 1 {
+                        return (409, serde_json::json!({"code":code}));
+                    }
+                    return (200, serde_json::json!({"run_status":"done"}));
+                }
+                (409, serde_json::json!({"code":code}))
+            });
+            let held = Held::start(&api, "j", "original", HeartbeatInState::Running, 20, false);
+            assert_eq!(held.end(Some(report)), Ended::Done);
+            let rows = reports.lock().unwrap();
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0]["lease_token"], "original");
+            assert_eq!(rows[0], rows[1]);
+        }
+    }
+
+    #[test]
+    fn a_restored_copy_holding_the_job_ends_the_write_window_retry() {
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let sent = Arc::clone(&reports);
+        let (api, _) = api::serving(move |path, body| {
+            if path.ends_with("/complete") {
+                let mut rows = sent.lock().unwrap();
+                rows.push(body.clone());
+                if rows.len() > 1 {
+                    return (409, serde_json::json!({"code":"stale_lease"}));
+                }
+            }
+            (409, serde_json::json!({"code":"deployment_recovery_mode"}))
+        });
+        let held = Held::start(&api, "j", "original", HeartbeatInState::Running, 20, false);
+        assert_eq!(
+            held.end(Some(Report::Complete(serde_json::Map::new()))),
+            Ended::Done
+        );
+        let rows = reports.lock().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0], rows[1]);
+    }
 
     fn input(command: &[&str]) -> RunInput {
         serde_json::from_value(serde_json::json!({

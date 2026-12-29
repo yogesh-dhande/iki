@@ -1,6 +1,6 @@
 """The deployment-wide pause for scheduling, maintenance and outside effects."""
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from datetime import datetime
@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from iki_server.audit import log as audit
 from iki_server.audit.models import AuditEvent
-from iki_server.core import fence, read_only, standby_drain
+from iki_server.core import fence, read_only, standby_drain, worker_leases
 from iki_server.core.models import RecoverySession
 
 if TYPE_CHECKING:
@@ -120,6 +120,7 @@ def enable(
     explanation: str,
     restored_at: datetime | None = None,
     promotion: "Promotion | None" = None,
+    warn: Callable[[str], None] | None = None,
 ) -> RecoverySession:
     from iki_server.core import recovery_reconcile
 
@@ -152,6 +153,7 @@ def enable(
             previous.reason = data["reason"]
             previous.save(update_fields=["restored", "restored_at", "reason"])
             session = previous
+        worker_leases.synchronize(warn)
         if restored:
             recovery_reconcile.capture(session)
         evidence: dict[str, object] = {**data, "restored": restored}
@@ -183,5 +185,6 @@ def disable(*, operator: str, explanation: str, accept: set[UUID] | None = None)
             recovery_reconcile.finish(session, accept or set(), data)
         session.ended_at = timezone.now()
         session.save(update_fields=["ended_at"])
+        worker_leases.synchronize()
         audit.record("deployment.recovery_mode_disabled", target=session, data=data)
         standby_drain.synchronize_modes()

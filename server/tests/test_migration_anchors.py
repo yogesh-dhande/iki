@@ -122,6 +122,7 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
     statistics = ("iki_core", "0014_analyze_import")
     receipts = ("iki_core", "0015_idempotency_receipt")
     unreadable_receipts = ("iki_core", "0016_unreadable_receipts")
+    worker_pause = ("iki_core", "0017_worker_paused_at")
     recorder = MigrationRecorder(connection)
     anchor = migration_api.anchors()[-1].key
     with connection.schema_editor() as editor:
@@ -143,6 +144,7 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
         editor.delete_model(RecoverySeedMarker)
         editor.remove_field(UsageJournal, UsageJournal._meta.get_field("storage_through"))
         editor.delete_model(UsageStorageOpening)
+    recorder.record_unapplied(*worker_pause)
     recorder.record_unapplied(*unreadable_receipts)
     recorder.record_unapplied(*receipts)
     recorder.record_unapplied(*statistics)
@@ -174,9 +176,10 @@ def test_deploy_runs_a_new_dependency_of_an_already_applied_development_anchor()
         statistics,
         receipts,
         unreadable_receipts,
+        worker_pause,
         anchor,
     }.issubset(recorder.applied_migrations())
-    assert DeploymentMode.objects.count() == 0
+    assert list(DeploymentMode.objects.values_list("worker_paused_at", flat=True)) == []
     assert UsageStorageOpening.objects.count() == 0
     assert list(BackupHealth.objects.values_list("locked_files_lag_seconds", flat=True)) == []
     assert BackupAlert.objects.count() == 0

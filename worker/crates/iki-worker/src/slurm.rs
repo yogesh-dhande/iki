@@ -945,9 +945,14 @@ fn report_state(state: &str) -> Option<SlurmInState> {
 fn report(host: &Job, body: &SlurmIn) {
     let path = fill(paths::JOBS_SLURM, &[&host.id]);
     let deadline = Instant::now() + Duration::from_secs(60);
-    match api::retrying(deadline, || {
-        host.api().post::<_, serde_json::Value>(&path, body)
-    }) {
+    let send = || host.api().post::<_, serde_json::Value>(&path, body);
+    // Preserve final accounting across a pause. Polls can supply fresh intermediate states.
+    let result = if body.usage.is_some() {
+        api::reporting(deadline, || host.is_lost(), send)
+    } else {
+        api::retrying(deadline, send)
+    };
+    match result {
         Ok(_) => {}
         Err(error @ (Error::Stale(_) | Error::Unauthorized(_))) => host.lost(&error),
         Err(error) => say::warn(
@@ -1615,6 +1620,49 @@ mod tests {
             thread::sleep(Duration::from_millis(50));
         }
         false
+    }
+
+    #[test]
+    fn a_write_window_keeps_the_slurm_attempt_and_its_accounting() {
+        let kept = kept();
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let sent = Arc::clone(&reports);
+        let (api, _) = serving(move |path, body| {
+            if path.ends_with("/slurm") || path.ends_with("/fail") {
+                let mut rows = sent.lock().unwrap();
+                rows.push((path.to_owned(), body.clone()));
+                if rows.len().is_multiple_of(2) {
+                    return (200, serde_json::json!({"run_status":"failed"}));
+                }
+            }
+            (409, serde_json::json!({"code":"deployment_recovery_mode"}))
+        });
+        let held = Held::start(
+            &api,
+            &kept.job,
+            &kept.lease_token,
+            HeartbeatInState::Running,
+            20,
+            false,
+        );
+        let mut end = report_for(&kept.lease_token);
+        end.usage = Some(SlurmUsageIn {
+            elapsed: Some(42),
+            alloc: None,
+            cpu_seconds: None,
+            max_rss: None,
+        });
+        report(&held.job, &end);
+        held.end(Some(Report::Fail(
+            FailInReason::Failed,
+            "Slurm job failed".into(),
+        )));
+        let rows = reports.lock().unwrap();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0], rows[1]);
+        assert_eq!(rows[2], rows[3]);
+        assert_eq!(rows[0].1["lease_token"], kept.lease_token);
+        assert_eq!(rows[2].1["lease_token"], kept.lease_token);
     }
 
     #[test]

@@ -560,10 +560,14 @@ fn report(job: &Job, finish: Option<Finish>, succeeded_file: Option<&Path>) -> E
         data_version: Some(finish.data_version.clone()).filter(|v| !v.is_empty()),
         volumes: Some(finish.volumes.clone()).filter(|v| !v.is_empty()),
     };
-    match api::retrying(deadline, || {
-        job.api
-            .post::<_, SetupFinishOut>(&job.path(paths::SETUPS_FINISH), &body)
-    }) {
+    match api::reporting(
+        deadline,
+        || job.is_lost(),
+        || {
+            job.api
+                .post::<_, SetupFinishOut>(&job.path(paths::SETUPS_FINISH), &body)
+        },
+    ) {
         Ok(out) => {
             let state = out.map(|o| o.state).unwrap_or_default();
             say::info(
@@ -628,7 +632,11 @@ fn unreadable(api: &Api, raw: &serde_json::Value, error: &str) -> Ended {
         data_version: None,
         volumes: None,
     };
-    match api.post::<_, SetupFinishOut>(&fill(paths::SETUPS_FINISH, &[id]), &body) {
+    match api::reporting(
+        Instant::now() + REPORT_FOR,
+        || false,
+        || api.post::<_, SetupFinishOut>(&fill(paths::SETUPS_FINISH, &[id]), &body),
+    ) {
         Err(Error::Unauthorized(_)) => Ended::Unauthorized,
         _ => Ended::Done,
     }
@@ -953,6 +961,31 @@ mod tests {
             dir,
             "acme/prediction.alphafold-gpu",
         )
+    }
+
+    #[test]
+    fn a_setup_build_retries_the_same_finish_across_a_write_window() {
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let sent = Arc::clone(&reports);
+        let (api, _) = api::serving(move |path, body| {
+            assert!(path.ends_with("/finish"));
+            let mut rows = sent.lock().unwrap();
+            rows.push(body.clone());
+            if rows.len() == 1 {
+                return (409, serde_json::json!({"code":"deployment_read_only"}));
+            }
+            (200, serde_json::json!({"state":"failed"}))
+        });
+        let mut setup = job();
+        Arc::get_mut(&mut setup).unwrap().api = api;
+        assert_eq!(
+            report(&setup, Some(Finish::failed("failed")), None),
+            Ended::Done
+        );
+        let rows = reports.lock().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["lease_token"], "secret-token");
+        assert_eq!(rows[0], rows[1]);
     }
 
     #[test]
