@@ -8,7 +8,7 @@ import logging
 import re
 import sys
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import datetime, timedelta
 from typing import Any, ClassVar
 
@@ -35,7 +35,7 @@ from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.runs import catalog, leases, queue, workers
 from iki_server.runs.lease_reads import JobRead, Key
 from iki_server.runs.models import ActionRun, Job, JobLog, JobState, Worker
-from iki_server.runs.wakeup import waker
+from iki_server.runs.wakeup import Waker, waker
 from iki_spec import schemas
 
 pytestmark = pytest.mark.django_db
@@ -1080,41 +1080,141 @@ def test_a_watch_of_many_jobs_takes_as_many_queries_as_of_a_few(world: World) ->
     assert counted[0] == counted[1], counted
 
 
-@pytest.mark.django_db(transaction=True)
-async def test_a_watch_of_several_jobs_is_woken_when_any_is_cancelled() -> None:
+@pytest.fixture
+async def listening() -> AsyncIterator[Waker]:
     wakes = waker()
-    job_id = uuid.uuid4()
-    keys = [queue.watch_key(uuid.uuid4()), queue.watch_key(job_id)]
-    watching = asyncio.ensure_future(wakes.wait_any(keys, 5))
-    other = asyncio.ensure_future(wakes.wait_any([queue.watch_key(uuid.uuid4())], 0.5))
-    await asyncio.wait_for(wakes.listening.wait(), 5)
+    wakes.listen()
+    try:
+        await asyncio.wait_for(wakes.listening.wait(), 5)
+        yield wakes
+    finally:
+        await wakes.close()
 
+
+async def notify(key: str) -> None:
     def send() -> None:
         with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_notify(%s, %s)", [queue.CHANNEL, queue.watch_key(job_id)])
+            cursor.execute("SELECT pg_notify(%s, %s)", [queue.CHANNEL, key])
 
     await sync_to_async(send)()
-    assert await asyncio.wait_for(watching, 5) is True
-    assert await other is False
-    await wakes.close()
 
 
 @pytest.mark.django_db(transaction=True)
-async def test_a_watch_is_woken_when_its_job_is_cancelled() -> None:
-    wakes = waker()
-    job_id = uuid.uuid4()
-    watching = asyncio.ensure_future(wakes.wait(queue.watch_key(job_id), 5))
-    other = asyncio.ensure_future(wakes.wait(queue.watch_key(uuid.uuid4()), 0.5))
-    await asyncio.wait_for(wakes.listening.wait(), 5)
+@pytest.mark.parametrize("kind", ["lease", "watch", "watch_jobs"])
+async def test_workers_wake_for_their_tier_or_any_watched_job(listening: Waker, kind: str) -> None:
+    key = "backend" if kind == "lease" else queue.watch_key(uuid.uuid4())
+    other = "vm" if kind == "lease" else queue.watch_key(uuid.uuid4())
+    keys = [queue.watch_key(uuid.uuid4()), key] if kind == "watch_jobs" else [key]
+    with listening.observe(keys) as seen, listening.observe([other]) as unrelated:
+        watching = asyncio.create_task(listening.wait(seen, 5))
+        await notify(key)
+        assert await asyncio.wait_for(watching, 5) is True
+        assert await listening.wait(unrelated, 0) is False
+    assert not listening.events
 
-    def send() -> None:
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_notify(%s, %s)", [queue.CHANNEL, queue.watch_key(job_id)])
 
-    await sync_to_async(send)()
-    assert await asyncio.wait_for(watching, 5) is True
-    assert await other is False
-    await wakes.close()
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("kind", ["lease", "watch", "watch_jobs"])
+async def test_notify_after_an_empty_check_reaches_the_long_poll(
+    listening: Waker, kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hold the database reply until the listener has delivered the notification."""
+    from django.http import HttpResponse
+    from django.test import RequestFactory
+
+    from iki_server.api import worker as api
+
+    job = uuid.uuid4()
+    token = str(uuid.uuid4())
+    machine = Worker(tier="backend")
+    key = machine.tier if kind == "lease" else queue.watch_key(job)
+    delivered = asyncio.Event()
+    signal = listening.wake
+    checks = 0
+
+    def wake(channel: str | None) -> None:
+        signal(channel)
+        if channel == key:
+            delivered.set()
+
+    async def check(fn: Any, *args: Any) -> Any:
+        nonlocal checks
+        if fn is api._authenticate:
+            return machine
+        checks += 1
+        # Exercise the first lease (which also authenticates) and the following one.
+        if checks <= 2:
+            delivered.clear()
+            await notify(key)
+            await asyncio.wait_for(delivered.wait(), 5)
+        if fn is api._first_lease:
+            return machine, args[1](), None
+        if fn is api._lease:
+            return {"job": "ready"} if checks == 3 else None
+        if fn is queue.cancel_requested:
+            return checks == 3
+        assert fn is queue.watched
+        return queue.Watched([job] if checks == 3 else [], [])
+
+    monkeypatch.setattr(listening, "wake", wake)
+    monkeypatch.setattr(api, "db", check)
+    monkeypatch.setattr(api, "RECHECK", 60.0)
+    body = {"lease_token": token, "jobs": {str(uuid.uuid4()): token, str(job): token}}
+    request = RequestFactory().post("/?wait=30", data=body, content_type="application/json")
+    expected: dict[str, Any]
+    async with asyncio.timeout(10):
+        if kind == "lease":
+            reply = await api.lease(request)
+            expected = {"job": "ready"}
+        elif kind == "watch":
+            reply = await api.watch(request, job)
+            expected = {"cancel_requested": True}
+        else:
+            reply = await api.watch_jobs(request)
+            expected = {"cancel_requested": [str(job)], "stale": []}
+    assert isinstance(reply, HttpResponse) and reply.status_code == 200
+    assert json.loads(reply.content) == expected
+    assert checks == 3 and not listening.events
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_watch_lifetime_follows_the_last_waiter(listening: Waker) -> None:
+    key = queue.watch_key(uuid.uuid4())
+    started = asyncio.Event()
+
+    async def watch() -> bool:
+        with listening.observe([key]) as seen:
+            started.set()
+            return await listening.wait(seen, 30)
+
+    first = asyncio.create_task(watch())
+    await started.wait()
+    with listening.observe([key]) as second:
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        listening.wake(key)
+        with listening.observe([key]) as third:
+            assert await listening.wait(second, 0)
+            assert not await listening.wait(third, 0)
+            listening.wake(None)
+            assert await listening.wait(third, 0)
+    assert not listening.events
+    started.clear()
+    last = asyncio.create_task(watch())
+    await started.wait()
+    await listening.close()
+    assert not await asyncio.wait_for(last, 5)
+    assert not listening.events
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_finished_watches_release_all_job_keys(listening: Waker) -> None:
+    for start in range(0, 10_000, queue.MAX_WATCHED):
+        keys = [queue.watch_key(uuid.UUID(int=start + i)) for i in range(queue.MAX_WATCHED)]
+        with listening.observe(keys) as seen:
+            assert not await listening.wait(seen, 0)
+        assert not listening.events
 
 
 # --- Recovery ----------------------------------------------------------------------------------
@@ -1221,23 +1321,6 @@ def test_a_job_recovery_cant_end_doesnt_keep_the_others_from_ending(
 
 
 # --- Waiting for work --------------------------------------------------------------------------
-
-
-@pytest.mark.django_db(transaction=True)
-async def test_waiting_workers_are_woken_when_a_job_is_queued_on_their_tier() -> None:
-    wakes = waker()
-    backend = asyncio.ensure_future(wakes.wait("backend", 5))
-    vm = asyncio.ensure_future(wakes.wait("vm", 0.5))
-    await asyncio.wait_for(wakes.listening.wait(), 5)
-
-    def send() -> None:
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT pg_notify(%s, %s)", [queue.CHANNEL, "backend"])
-
-    await sync_to_async(send)()
-    assert await asyncio.wait_for(backend, 5) is True
-    assert await vm is False
-    await wakes.close()
 
 
 def test_lease_takes_post_and_a_wait_of_up_to_30_seconds(world: World) -> None:

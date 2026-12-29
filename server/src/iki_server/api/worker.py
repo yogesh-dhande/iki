@@ -75,7 +75,7 @@ from iki_server.runs import (
     worker_federation,
     workers,
 )
-from iki_server.runs.models import Launch, RegistrationToken, Worker, WorkerFederation
+from iki_server.runs.models import TIERS, Launch, RegistrationToken, Worker, WorkerFederation
 from iki_server.usage import execution as usage_execution
 from iki_server.web.ratelimit import RateLimiter, client_key
 from iki_server.web.read_only import problem as read_only_problem
@@ -1356,18 +1356,19 @@ async def watch(request: HttpRequest, job_id: UUID) -> HttpResponseBase:
     loop_time = asyncio.get_running_loop().time
     deadline = loop_time() + wait
     while True:
-        try:
-            cancelled = await db(queue.cancel_requested, worker, job_id, token)
-        except leases.Stale as stale:
-            return _stale(request, stale)
-        left = deadline - loop_time()
-        if cancelled or left <= 0 or waker.closing.is_set():
-            return _no_store(
-                HttpResponse(
-                    json.dumps({"cancel_requested": cancelled}), content_type="application/json"
+        with waker.observe([queue.watch_key(job_id)]) as seen:
+            try:
+                cancelled = await db(queue.cancel_requested, worker, job_id, token)
+            except leases.Stale as stale:
+                return _stale(request, stale)
+            left = deadline - loop_time()
+            if cancelled or left <= 0 or waker.closing.is_set():
+                return _no_store(
+                    HttpResponse(
+                        json.dumps({"cancel_requested": cancelled}), content_type="application/json"
+                    )
                 )
-            )
-        await waker.wait(queue.watch_key(job_id), min(left, RECHECK))
+            await waker.wait(seen, min(left, RECHECK))
 
 
 def _leases(request: HttpRequest) -> dict[UUID, UUID]:
@@ -1418,15 +1419,16 @@ async def watch_jobs(request: HttpRequest) -> HttpResponseBase:
     loop_time = asyncio.get_running_loop().time
     deadline = loop_time() + wait
     while True:
-        found = await db(queue.watched, worker, leases)
-        left = deadline - loop_time()
-        if found.cancel_requested or found.stale or left <= 0 or waker.closing.is_set():
-            answer = {
-                "cancel_requested": [str(j) for j in found.cancel_requested],
-                "stale": [str(j) for j in found.stale],
-            }
-            return _no_store(HttpResponse(json.dumps(answer), content_type="application/json"))
-        await waker.wait_any(keys, min(left, RECHECK))
+        with waker.observe(keys) as seen:
+            found = await db(queue.watched, worker, leases)
+            left = deadline - loop_time()
+            if found.cancel_requested or found.stale or left <= 0 or waker.closing.is_set():
+                answer = {
+                    "cancel_requested": [str(j) for j in found.cancel_requested],
+                    "stale": [str(j) for j in found.stale],
+                }
+                return _no_store(HttpResponse(json.dumps(answer), content_type="application/json"))
+            await waker.wait(seen, min(left, RECHECK))
 
 
 @csrf_exempt
@@ -1443,14 +1445,23 @@ async def lease(request: HttpRequest) -> HttpResponseBase:
     loop_time = asyncio.get_running_loop().time
     try:
         wait = _wait(request)
-        worker, began, found = await db(_first_lease, request, loop_time)
-        deadline = began + wait
-        while found is None:
-            left = deadline - loop_time()
-            if left <= 0 or waker.closing.is_set():
-                return _no_store(HttpResponse(status=204))
-            await waker.wait(worker.tier, min(left, RECHECK))
-            found = await db(_lease, worker)
+        # Authentication and the first claim share a connection. Only then do we
+        # know which tier's generation matters.
+        tier = None
+        while True:
+            with waker.observe(TIERS if tier is None else [tier]) as seen:
+                if tier is None:
+                    worker, began, found = await db(_first_lease, request, loop_time)
+                    tier = worker.tier
+                    deadline = began + wait
+                else:
+                    found = await db(_lease, worker)
+                if found is not None:
+                    break
+                left = deadline - loop_time()
+                if left <= 0 or waker.closing.is_set():
+                    return _no_store(HttpResponse(status=204))
+                await waker.wait({tier: seen[tier]}, min(left, RECHECK))
     except Problem as problem:
         return response(problem)
     return _no_store(

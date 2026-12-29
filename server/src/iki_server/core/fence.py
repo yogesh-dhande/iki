@@ -8,10 +8,22 @@ from psycopg import sql
 
 
 @contextmanager
-def background(lock: int, *also: int, exclusive: bool = False) -> Iterator[None]:
-    """Hold the session locks in the caller's order until the admitted operation ends."""
+def background(
+    lock: int, *also: int, exclusive: bool = False, try_last: bool = False
+) -> Iterator[bool]:
+    """Hold session locks in order. With try_last, yield False if the last one is busy."""
     locks = [lock, *also]
-    acquire = "pg_advisory_lock" if exclusive else "pg_advisory_lock_shared"
+    acquire: sql.Composable = sql.SQL(
+        "pg_advisory_lock(key)" if exclusive else "pg_advisory_lock_shared(key)"
+    )
+    if try_last:
+        if exclusive:
+            raise ValueError("Only shared admission supports try_last.")
+        # Keep recovery before read-only in one round trip. Only the last lock can refuse.
+        acquire = sql.SQL(
+            "CASE WHEN position = {} THEN pg_try_advisory_lock_shared(key) "
+            "ELSE pg_advisory_lock_shared(key) IS NOT NULL END"
+        ).format(sql.Literal(len(locks)))
     release = "pg_advisory_unlock" if exclusive else "pg_advisory_unlock_shared"
     with connection.cursor() as cursor:
         physical = connection.connection
@@ -19,21 +31,25 @@ def background(lock: int, *also: int, exclusive: bool = False) -> Iterator[None]
         try:
             cursor.execute(
                 sql.SQL(
-                    "SELECT {}(key) FROM unnest(%s::bigint[])"
+                    "SELECT {} FROM unnest(%s::bigint[])"
                     " WITH ORDINALITY AS locks(key, position) ORDER BY position"
-                ).format(sql.Identifier(acquire)),
+                ).format(acquire),
                 [locks],
             )
+            admitted = not try_last or cursor.fetchall()[-1][0]
+            if not admitted:
+                locks.pop()
             try:
-                yield
+                yield admitted
             finally:
-                cursor.execute(
-                    sql.SQL(
-                        "SELECT {}(key) FROM unnest(%s::bigint[])"
-                        " WITH ORDINALITY AS locks(key, position) ORDER BY position DESC"
-                    ).format(sql.Identifier(release)),
-                    [locks],
-                )
+                if locks:
+                    cursor.execute(
+                        sql.SQL(
+                            "SELECT {}(key) FROM unnest(%s::bigint[])"
+                            " WITH ORDINALITY AS locks(key, position) ORDER BY position DESC"
+                        ).format(sql.Identifier(release)),
+                        [locks],
+                    )
                 reusable = True
         finally:
             if not reusable:
