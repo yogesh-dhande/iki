@@ -189,8 +189,9 @@ def kept_key(kind: str, upload_id: Any) -> str:  # noqa: ANN401 - a UUID
 
 
 def spreadsheet_key(import_id: Any, round_: int) -> str:  # noqa: ANN401 - a UUID
-    """Where a spreadsheet import keeps its rows as it read them, to check (ADR 0178), until
-    it's committed or discarded."""
+    """A draft's header index (round zero), then each preview's rows (ADR 0434)."""
+    if round_ == 0:
+        return _key(Root.SPREADSHEETS, f"{import_id}.headers")
     return _key(Root.SPREADSHEETS, f"{import_id}.{round_}.ndjson")
 
 

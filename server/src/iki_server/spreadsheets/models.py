@@ -122,8 +122,7 @@ class SpreadsheetImport(models.Model):
     sheet = models.CharField(max_length=100, blank=True, default="")
     #: The row its columns' headers are in, from 1; 0 when it has none.
     header_row = models.PositiveIntegerField(default=1)
-    #: That row's text, a cell a column, read from the workbook at its full width when
-    #: the row is chosen: a sheet's sample holds only its first rows and columns.
+    #: The chosen row's full width from the draft's header index (ADR 0434).
     headers = models.JSONField(default=list)
     #: The rows imported, from ``first_row`` to ``last_row`` (its last, if none).
     first_row = models.PositiveIntegerField(default=2)
@@ -206,7 +205,8 @@ class SpreadsheetImport(models.Model):
 
 
 class PreviewCleanup(models.Model):
-    """A retired round stays due until both its rows and its stored copy are gone."""
+    """Round zero holds the draft's header index. Each preview uses the next round.
+    A retired round stays due until both its rows and its stored copy are gone."""
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     spreadsheet_import = models.ForeignKey(

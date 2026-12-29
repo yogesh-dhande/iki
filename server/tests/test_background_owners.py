@@ -306,7 +306,7 @@ def test_spreadsheet_cleanup_follows_each_superseded_and_discarded_round(world: 
     sheets.settle()
     made = SpreadsheetImport.objects.get(pk=data["id"])
     services.discard(world.users["editor"], made, expected_revision=made.revision)
-    assert set(PreviewCleanup.objects.values_list("round", flat=True)) == {1, 2}
+    assert set(PreviewCleanup.objects.values_list("round", flat=True)) == {0, 1, 2}
     services.expire()
     sheets.settle()
     assert not PreviewCleanup.objects.exists()

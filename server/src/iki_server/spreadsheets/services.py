@@ -75,10 +75,11 @@ from iki_server.spreadsheets.models import (
     SpreadsheetImport,
 )
 from iki_server.spreadsheets.workbooks import (
-    SAMPLE_COLUMNS,
+    Sheet,
     Unreadable,
     Workbook,
     from_json,
+    indexed_header,
     open_workbook,
     text_of,
 )
@@ -254,19 +255,25 @@ def read(import_id: str) -> str:
         return "done"
     try:
         with _workbook(found.file) as book:
-            sheets = book.describe()
-            found.kind, found.encoding, found.separator = book.kind, book.encoding, book.separator
-            chosen = next((s for s in sheets if not s.hidden and s.rows), None) or sheets[0]
-            header_row = _header_of(chosen.sample)
-            headers = book.row_text(chosen.name, header_row)
+            path = book.path.with_suffix(".headers")
+            with path.open("wb") as index:
+                sheets = book.describe(index=index)
+            return _publish_read(found.pk, book, sheets, path)
     except (Unreadable, Problem) as error:
         _fail(found, str(error))
         return "unreadable"
+
+
+def _publish_read(import_id: uuid.UUID, book: Workbook, sheets: list[Sheet], path: Path) -> str:
+    chosen = next((s for s in sheets if not s.hidden and s.rows), None) or sheets[0]
     with transaction.atomic():
-        locked = SpreadsheetImport.objects.select_for_update().get(pk=found.pk)
-        if locked.state != ImportState.READING or not ownership.owns(locked.task_id, lock=True):
+        locked = SpreadsheetImport.objects.select_for_update().get(pk=import_id)
+        if locked.state != ImportState.READING or not ownership.owns(locked.task_id):
             return "done"
-        locked.kind, locked.encoding, locked.separator = found.kind, found.encoding, found.separator
+        # Hold the draft against discard while publishing its index. The
+        # task can renew its lease throughout the upload.
+        storage.upload_file(path, storage.spreadsheet_key(locked.pk, 0), "application/octet-stream")
+        locked.kind, locked.encoding, locked.separator = book.kind, book.encoding, book.separator
         locked.sheets = [
             {
                 "name": s.name,
@@ -275,14 +282,18 @@ def read(import_id: str) -> str:
                 "hidden": s.hidden,
                 "sample": s.sample,
                 "cells": s.cells,
+                "header_index": s.header_index,
             }
             for s in sheets
         ]
         locked.sheet = chosen.name
-        locked.header_row, locked.headers = header_row, headers
+        locked.header_row = _header_of(chosen.sample)
+        locked.headers = _header_text(locked)
         locked.first_row = locked.header_row + 1
         locked.last_row = None
         locked.columns = [c.as_json() for c in _suggested(locked)]
+        if not ownership.owns(locked.task_id, lock=True):
+            return "done"
         locked.state = ImportState.MAPPING
         # Iki's reading is what it imports to start with: a revision of its own.
         locked.revision += 1
@@ -325,36 +336,21 @@ def headers_of(imported: SpreadsheetImport) -> list[str]:
     return mapping.headers_of(row, int(sheet_of(imported).get("columns") or 0))
 
 
-def _header_text(imported: SpreadsheetImport, sheet_name: str, header_row: int) -> list[str]:
-    """A sheet's row's text, every column of it, to be its header row: from its sample if
-    the sample holds all of it, else read from the workbook. Raises :class:`Refused` if
-    the workbook can't be read now."""
-    if header_row < 1:
+def _header_text(imported: SpreadsheetImport) -> list[str]:
+    """Read only the chosen row from the draft's private index (round zero)."""
+    if not imported.header_row:
         return []
-    sheet: dict[str, Any] = next((s for s in imported.sheets if s["name"] == sheet_name), {})
-    sample: list[list[str]] = sheet.get("sample", [])
-    if header_row <= len(sample) and int(sheet.get("columns") or 0) <= SAMPLE_COLUMNS:
-        return list(sample[header_row - 1])
-    try:
-        with _workbook(imported.file) as opened:
-            return opened.row_text(sheet_name, header_row)
-    except Unreadable as error:
-        raise Refused(f"Iki couldn't read its row {header_row}: {error}") from None
-
-
-def _chosen_header(imported: SpreadsheetImport, choice: Choice) -> tuple[str, int]:
-    """The sheet and header row ``choice`` would leave it with, as :func:`change` finds
-    them: a header row given, else another sheet's first row with anything in it."""
-    sheet_name = imported.sheet
-    header_row = imported.header_row
-    names = [s["name"] for s in imported.sheets]
-    if choice.sheet is not None and choice.sheet != imported.sheet and choice.sheet in names:
-        sheet_name = choice.sheet
-        found = next(s for s in imported.sheets if s["name"] == sheet_name)
-        header_row = _header_of(found.get("sample", []))
-    if choice.header_row is not None:
-        header_row = choice.header_row
-    return sheet_name, header_row
+    scan_state.require_usable(imported.file.blob)
+    sheet = sheet_of(imported)
+    if "header_index" not in sheet:
+        raise Unreadable("Start a new import to index the workbook's headers.")
+    uri = storage.uri(storage.spreadsheet_key(imported.pk, 0))
+    return indexed_header(
+        sheet["header_index"],
+        sheet["rows"],
+        imported.header_row,
+        lambda offset, length: storage.read_range(uri, "", offset, length),
+    )
 
 
 @dataclass(frozen=True)
@@ -388,13 +384,6 @@ def change(
     :class:`Invalid` with what's wrong, by where, or :class:`Refused`. Nothing is
     changed unless all of it is."""
     _may_write(user, imported.project, imported.type)
-    # A header row the sample doesn't hold all of is read from the workbook, before its
-    # lock is taken: reading far into a large sheet takes a while.
-    wanted = _chosen_header(imported, choice)
-    height = next((int(s.get("rows") or 0) for s in imported.sheets if s["name"] == wanted[0]), 0)
-    read: tuple[tuple[str, int], list[str]] | None = None
-    if wanted != (imported.sheet, imported.header_row) and 0 <= wanted[1] <= max(height, 1):
-        read = (wanted, _header_text(imported, *wanted))
     with transaction.atomic():
         imported = _locked(imported, expected_revision)
         if imported.state not in (
@@ -425,12 +414,14 @@ def change(
                 imported.header_row = choice.header_row
                 remap = True
         if remap and not errors:
-            chosen = (imported.sheet, imported.header_row)
-            imported.headers = (
-                read[1]
-                if read is not None and read[0] == chosen
-                else _header_text(imported, *chosen)
-            )
+            try:
+                imported.headers = _header_text(imported)
+            except Unreadable as error:
+                raise Refused(f"Iki couldn't read its row {imported.header_row}: {error}") from None
+            except storage.CLEANUP_ERRORS:
+                raise Refused(
+                    "Iki couldn't read the header from storage. Try again or start a new import."
+                ) from None
         if choice.first_row is not None:
             imported.first_row = choice.first_row
         elif remap:
@@ -606,7 +597,7 @@ def _reset(imported: SpreadsheetImport) -> None:
     rows as read."""
 
     if imported.round:
-        _retire(imported)
+        _retire(imported, imported.round)
     imported.state = ImportState.MAPPING
     imported.phase = ""
     imported.progress = 0.0
@@ -844,7 +835,7 @@ def expire() -> int:
         with transaction.atomic():
             kept = done.select_for_update(skip_locked=True).filter(pk=pk).first()
             if kept is not None:
-                _retire(kept)
+                _retire(kept, kept.round)
     maintenance.reconcile(PreviewCleanup.objects.all(), _queue_clear)
     count = 0
     for pk in stale:
@@ -1603,10 +1594,8 @@ def _add_problems(
     )
 
 
-def _retire(imported: SpreadsheetImport) -> None:
-    due, created = PreviewCleanup.objects.get_or_create(
-        spreadsheet_import=imported, round=imported.round
-    )
+def _retire(imported: SpreadsheetImport, round_: int) -> None:
+    due, created = PreviewCleanup.objects.get_or_create(spreadsheet_import=imported, round=round_)
     if created:
         _queue_clear(due)
 
@@ -1825,6 +1814,7 @@ def _commit_confirmed(found: SpreadsheetImport) -> str:
         )
         locked.run = run
         locked.state = ImportState.COMMITTED
+        _retire(locked, 0)
         locked.committed_at = timezone.now()
         locked.updated_at = timezone.now()
         locked.save()
@@ -1910,7 +1900,8 @@ def _discarded(imported: SpreadsheetImport) -> None:
     if imported.state == ImportState.DISCARDED:
         return
     if imported.round:
-        _retire(imported)
+        _retire(imported, imported.round)
+    _retire(imported, 0)
     imported.state = ImportState.DISCARDED
     imported.updated_at = timezone.now()
     imported.save(update_fields=["state", "updated_at"])

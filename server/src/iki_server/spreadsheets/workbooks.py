@@ -16,6 +16,8 @@ included). Workbooks are untrusted, so before anything parses one:
 - In the same pass, its XML is parsed for how far each part's cells reach, as calamine
   places them, so a sheet spanning over :data:`MAX_CELLS` cells is refused before
   calamine builds the whole grid of it in memory, however few cells it holds.
+  The same pass counts the bytes of each sheet's values and of the shared string
+  table, including the cost of copying a shared string to each cell that uses it.
 
 Then `python-calamine` (Rust's calamine) reads the cells. A sheet has at most
 :data:`MAX_ROWS` rows, :data:`MAX_COLUMNS` columns and :data:`MAX_CELLS` cells from its
@@ -33,19 +35,23 @@ import csv
 import datetime as dt
 import functools
 import io
+import json
 import re
+import struct
 import zipfile
-from collections.abc import Iterator
+from array import array
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from pyexpat import ExpatError, ParserCreate
-from typing import IO, Any
+from typing import IO, Any, BinaryIO
 
 __all__ = [
     "MAX_CELLS",
     "MAX_COLUMNS",
     "MAX_ROWS",
     "MAX_SIZE",
+    "MAX_VALUE_BYTES",
     "SAMPLE_COLUMNS",
     "SAMPLE_ROWS",
     "Sheet",
@@ -53,6 +59,7 @@ __all__ = [
     "Workbook",
     "as_json",
     "from_json",
+    "indexed_header",
     "kind_of",
     "open_workbook",
     "text_of",
@@ -71,9 +78,11 @@ MAX_PARTS = 10_000
 MAX_ROWS = 1_000_000
 #: The most columns: more than any table of records has.
 MAX_COLUMNS = 1_000
-#: The most cells a sheet may span, its rows times its columns from A1 to its last cell:
-#: calamine holds them all in memory, empty ones too, at 32 bytes each.
-MAX_CELLS = 10_000_000
+#: Two full reads and a short upload peaked at 666 MiB in the 1 GiB runner (ADR 0434).
+#: Bound both the grid from A1 and the values calamine copies into it. A shared
+#: string costs its UTF-8 size in the table and again at every cell that uses it.
+MAX_CELLS = 1_000_000
+MAX_VALUE_BYTES = 32 * 1024 * 1024
 #: The longest cell, as Excel allows.
 MAX_CELL = 32_767
 #: The most sheets a workbook may have.
@@ -82,6 +91,10 @@ MAX_SHEETS = 1_000
 #: columns. What it imports, its header row among it, is read from the workbook.
 SAMPLE_ROWS = 30
 SAMPLE_COLUMNS = 60
+_TEXT_CHARS = 200
+# Each sheet ends with the starts of its rows and one final end offset.
+_OFFSET = struct.Struct(">I")
+_BOUNDS = struct.Struct(">II")
 
 _ZIP = b"PK\x03\x04"
 #: In a part's bytes as they are: the start of a row's or a cell's tag, prefixed or not; an
@@ -117,6 +130,8 @@ class Sheet:
     #: And as the workbook holds them, as JSON (:func:`as_json`): to show how they read.
     cells: list[list[Any]] = field(default_factory=list)
     hidden: bool = False
+    #: Start of this sheet's row offsets in the draft's header index.
+    header_index: int = 0
 
 
 def kind_of(head: bytes, name: str) -> str:
@@ -272,40 +287,87 @@ class Workbook:
     # --- Both ---------------------------------------------------------------------------------
 
     def describe(
-        self, sample_rows: int = SAMPLE_ROWS, sample_columns: int = SAMPLE_COLUMNS
+        self,
+        sample_rows: int = SAMPLE_ROWS,
+        sample_columns: int = SAMPLE_COLUMNS,
+        *,
+        index: BinaryIO | None = None,
     ) -> list[Sheet]:
         """Each sheet, read through: how many rows and columns, and its first rows."""
         out = []
+        sample_bytes = 0
         for name in self.sheet_names:
             sheet = Sheet(name, hidden=self.hidden(name))
+            offsets = bytearray()
             for number, row in enumerate(self.rows(name), start=1):
                 used = _width(row)
+                if index is not None:
+                    # Stream full-width header text to disk and keep one offset
+                    # per row in memory until this sheet ends.
+                    offsets.extend(_OFFSET.pack(index.tell()))
+                    values = [text_of(c)[:_TEXT_CHARS] for c in row[:used]]
+                    index.write(
+                        json.dumps(values, ensure_ascii=False, separators=(",", ":")).encode()
+                    )
+                    if index.tell() + len(offsets) + _OFFSET.size > MAX_UNPACKED:
+                        raise Unreadable(
+                            f"Its rows need over {MAX_UNPACKED // 1024**2} MiB for headers. "
+                            "Split it into smaller workbooks."
+                        )
                 if used:
                     sheet.rows = number
                     sheet.columns = max(sheet.columns, used)
                 if number <= sample_rows:
-                    sheet.sample.append([text_of(c)[:200] for c in row[:sample_columns]])
+                    sheet.sample.append([text_of(c)[:_TEXT_CHARS] for c in row[:sample_columns]])
                     sheet.cells.append([as_json(c) for c in row[:sample_columns]])
+            if index is not None:
+                sheet.header_index = index.tell()
+                if offsets:
+                    index.write(offsets)
+                    index.write(_OFFSET.pack(sheet.header_index))
             # Its sample ends at its last row with anything in it.
             del sheet.sample[sheet.rows :]
             del sheet.cells[sheet.rows :]
+            # The samples are kept together in one JSON field across all sheets.
+            sample_bytes += len(json.dumps([sheet.sample, sheet.cells]))
+            if sample_bytes > MAX_VALUE_BYTES:
+                raise Unreadable(
+                    f"The sheets' samples together take over {MAX_VALUE_BYTES // (1024**2)} MiB. "
+                    "Split the sheets between smaller workbooks."
+                )
             out.append(sheet)
         return out
-
-    def row_text(self, sheet: str, number: int) -> list[str]:
-        """A row's text, every column of it, as a sample keeps a cell's: its header row's,
-        say. Empty for a row past the sheet's last, or for row 0."""
-        if number < 1:
-            return []
-        for at, row in enumerate(self.rows(sheet), start=1):
-            if at == number:
-                return [text_of(c)[:200] for c in row[: _width(row)]]
-        return []
 
     def close(self) -> None:
         if self._book is not None:
             self._book.close()
             self._book = None
+
+
+def indexed_header(
+    index: int, rows: int, number: int, read: Callable[[int, int], bytes]
+) -> list[str]:
+    """Two adjacent offsets locate the complete row, even for the last row."""
+    if not 1 <= number <= rows:
+        return []
+    bounds = read(index + (number - 1) * _OFFSET.size, _BOUNDS.size)
+    if len(bounds) != _BOUNDS.size:
+        raise Unreadable("Its header index is incomplete.")
+    start, end = _BOUNDS.unpack(bounds)
+    # A JSON string can take six bytes per character plus quotes and a separator.
+    if not 0 <= start < end <= index or end - start > MAX_COLUMNS * (_TEXT_CHARS * 6 + 3) + 1:
+        raise Unreadable("Its header index has invalid row offsets.")
+    try:
+        values = json.loads(read(start, end - start))
+    except ValueError as error:
+        raise Unreadable("Its header row is incomplete.") from error
+    if (
+        not isinstance(values, list)
+        or len(values) > MAX_COLUMNS
+        or not all(isinstance(value, str) and len(value) <= _TEXT_CHARS for value in values)
+    ):
+        raise Unreadable("Its header row has invalid values.")
+    return values
 
 
 def open_workbook(path: Path, name: str) -> Workbook:
@@ -326,7 +388,7 @@ def open_workbook(path: Path, name: str) -> Workbook:
 def as_json(value: Cell) -> Any:  # noqa: ANN401 - JSON
     """A cell's value as JSON keeps it, typed: :func:`from_json` reads it back."""
     if isinstance(value, str):
-        return value[:200]
+        return value[:_TEXT_CHARS]
     if isinstance(value, dt.datetime):
         return {"datetime": value.isoformat()}
     if isinstance(value, dt.date):
@@ -407,7 +469,12 @@ def _check_zip(path: Path) -> None:
                 "It's an Excel Binary Workbook (.xlsb): save it as an Excel Workbook (.xlsx)."
             )
         unpacked = 0
-        for part in parts:
+        # Keep only the byte lengths. The table can follow its users in the archive.
+        lengths = array("I")
+        shared = "xl/sharedstrings.xml"
+        if sum(p.filename.lower() == shared for p in parts) > 1:
+            raise Unreadable("It has multiple shared string tables. Save it again as .xlsx.")
+        for part in sorted(parts, key=lambda p: p.filename.lower() != shared):
             if part.flag_bits & 0x1:
                 raise Unreadable("Its parts are encrypted: remove the password and save it again.")
             if part.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
@@ -420,7 +487,8 @@ def _check_zip(path: Path) -> None:
             tail = b""
             # Every part, whatever its name: calamine reads a sheet wherever the workbook
             # says it is.
-            extent = _Extent()
+            table = part.filename.lower() == shared
+            extent = _Extent(lengths, table=table)
             try:
                 with archive.open(part) as stream:
                     while block := stream.read(_READ):
@@ -446,6 +514,10 @@ def _check_zip(path: Path) -> None:
                             reach.feed(block)
                     if reach.cells() > MAX_CELLS:
                         raise _too_many_cells()
+                    if table or reach.sheet:
+                        raise Unreadable(
+                            "Its cell values have damaged XML. Save it again as .xlsx."
+                        )
             except (zipfile.BadZipFile, EOFError, OSError, ValueError) as error:
                 raise Unreadable(f"It's damaged: {_first(error)}") from None
             except RuntimeError as error:  # an encrypted part, as zipfile says it
@@ -458,7 +530,13 @@ class _Extent:
     row. Raises :class:`Unreadable` once they span over :data:`MAX_CELLS`, for a part that's
     well-formed XML; one that isn't is measured by :class:`_Reach`."""
 
-    def __init__(self) -> None:
+    def __init__(self, lengths: array[int], *, table: bool) -> None:
+        self._lengths = lengths
+        self._table = table
+        self._bytes = 0
+        self._cells = 0
+        self._cell_type: str | None = None
+        self._index: str | None = None
         self.row = -1
         self.column = -1
         self.rows = 0
@@ -466,6 +544,7 @@ class _Extent:
         self._parser: Any = ParserCreate()
         self._parser.buffer_text = True
         self._parser.StartElementHandler = self._start
+        self._parser.EndElementHandler = self._end
         self._parser.StartDoctypeDeclHandler = self._doctype
         self._well_formed = True
 
@@ -483,20 +562,35 @@ class _Extent:
                 self._parser.Parse(b"", True)
             except ExpatError:
                 self._well_formed = False
+        # Release Expat's input buffer with this part, including its bound handlers.
+        self._parser = None
         return self._well_formed
 
     def _doctype(self, *_: object) -> None:
         raise Unreadable(_DOCTYPE)
 
     def _start(self, name: str, attributes: dict[str, str]) -> None:
-        # calamine finds cells by their local names, whatever their prefix, and reads only
-        # an unprefixed `r`. This runs for every element, so it's quick for the rest.
-        if name != "c" and name != "row":
-            if ":" not in name:
-                return
-            name = name.rpartition(":")[2]
-            if name != "c" and name != "row":
-                return
+        # calamine uses local element names and unprefixed attributes.
+        name = name.rpartition(":")[2]
+        if name == "si" and self._table:
+            if len(self._lengths) >= MAX_CELLS:
+                raise Unreadable(
+                    f"It has over {MAX_CELLS:,} shared strings. Split it into smaller workbooks."
+                )
+            self._lengths.append(0)
+        if name in ("v", "t") and (self._table or self._cell_type is not None):
+            if name == "v" and self._cell_type == "s":
+                self._index = ""
+            self._parser.CharacterDataHandler = self._value
+        if name == "c":
+            self._cell_type = attributes.get("t", "n")
+            self._cells += 1
+            if self._cells > MAX_CELLS:
+                raise Unreadable(
+                    f"A sheet has over {MAX_CELLS:,} cell entries. Split it into smaller sheets."
+                )
+        elif name != "row":
+            return
         found = attributes.get("r", "")
         letters = found.rstrip("0123456789")
         number = found[len(letters) :]
@@ -514,6 +608,38 @@ class _Extent:
             if self.rows * self.columns > MAX_CELLS:
                 raise _too_many_cells()
 
+    def _value(self, text: str) -> None:
+        if self._index is not None:
+            if len(self._index) + len(text) > 20:
+                raise Unreadable("A cell has an invalid shared string number.")
+            self._index += text
+        else:
+            size = len(text.encode())
+            self._count(size)
+            if self._table and self._lengths:
+                self._lengths[-1] += size
+
+    def _end(self, name: str) -> None:
+        name = name.rpartition(":")[2]
+        if name == "c":
+            self._cell_type = None
+        elif name in ("v", "t"):
+            self._parser.CharacterDataHandler = None
+            if self._index is not None:
+                if not self._index.isdecimal() or int(self._index) >= len(self._lengths):
+                    raise Unreadable("A cell refers to a missing shared string.")
+                self._count(self._lengths[int(self._index)])
+                self._index = None
+
+    def _count(self, size: int) -> None:
+        self._bytes += size
+        if self._bytes > MAX_VALUE_BYTES:
+            source = "Its shared string table" if self._table else "A sheet"
+            raise Unreadable(
+                f"{source} holds over {MAX_VALUE_BYTES // (1024**2)} MiB of cell values. "
+                "Split it into smaller workbooks."
+            )
+
 
 class _Reach:
     """The most rows and columns a part's cells could reach, read from its bytes as they
@@ -522,12 +648,15 @@ class _Reach:
 
     def __init__(self) -> None:
         self.row = self.column = self.row_tags = self.cell_tags = 0
+        self.sheet = False
         self._tail: bytes | None = b""
 
     def feed(self, block: bytes) -> None:
         if self._tail is None:
             return
         found = self._tail + block
+        if b"<sheetData" in found or b":sheetData" in found:
+            self.sheet = True
         # What may go on in the next block is read again with it: a tag's last bytes, or an
         # `r` whose value hasn't ended yet, unless it's longer than any workbook's would be.
         open_reference = _OPEN_REFERENCE.search(found)
@@ -536,7 +665,7 @@ class _Reach:
             self.row = self.column = MAX_CELLS
             self._tail = None
             return
-        held = max(0, min(references_end, len(found) - 4))
+        held = max(0, min(references_end, len(found) - len(b"sheetData")))
         tags = _ROW_OR_CELL_TAG.findall(found, 0, held + 4)
         rows = tags.count(b"row")
         self.row_tags += rows

@@ -2,13 +2,13 @@ from iki_server.spreadsheets import services
 from iki_server.tasks import task
 
 
-@task(max_attempts=3)
+@task(max_attempts=3, long=True)
 def read_workbook(import_id: str) -> str:
     """Reads a workbook's sheets and their first rows (ADR 0178). Safe to run twice."""
     return services.read(import_id)
 
 
-@task(max_attempts=services.MAX_FAILURES + 1)
+@task(max_attempts=services.MAX_FAILURES + 1, long=True)
 def preview_import(import_id: str, round_: int) -> str:
     """Works on a preview for a while; enqueues itself again until it's done. Only one task
     works on a preview at a time."""
