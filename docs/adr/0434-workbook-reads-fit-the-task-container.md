@@ -1,4 +1,4 @@
-# 0433. Workbook reads fit the task container
+# 0434. Workbook reads fit the task container
 
 - Status: Accepted
 - Date: 2026-12-28
@@ -25,9 +25,21 @@ the zip. A sheet can span 1,000,000 cells from A1 and hold up to 1,000,000
 cell entries. The shared string table can hold 1,000,000 entries. The
 limit for values is 32 MiB per sheet and 32 MiB for the table, measured
 in UTF-8. Iki reads the table first and keeps the length of each string
-so every reference counts its full value. As Iki reads the sheets, it keeps up to
-32 MiB of samples in JSON across the workbook. CSV rows stream as Iki
-reads them.
+so every reference counts its full value. The combined JSON samples
+can take up to 32 MiB. CSV rows stream as Iki reads them.
+
+A person can choose any row as the header, across the full width of
+the sheet. During the same pass over CSV or Excel rows, the read task
+writes each row's header text (up to 200 characters per cell) followed
+by a directory of byte offsets for each sheet. The index takes at most
+512 MiB of scratch alongside the 100 MiB upload. It lives in private
+object storage as round zero of the draft. Commit and discard retire
+it through the same cleanup queue as preview rows.
+
+After checking access, the revision and the file's scan status, the web
+request reads two adjacent offsets and just the chosen row. At 1,000
+columns even the longest JSON escapes fit in 1.2 MiB. The task pod
+handles all workbook downloads.
 
 The one-machine installer sizes PostgreSQL from total RAM. On first
 install it warns when available RAM falls below the bundled database's
@@ -41,7 +53,9 @@ importing it sees which limit applies and how to split the workbook.
 
 The Scale import tests run two concurrent reads of a 10,000 by 100 sheet
 in the default 1 GiB task container with swap off. A small upload finishes
-while both reads are running. Including the header reread, the cgroup
-peaked at 445.5 MiB for numbers and 637.5 MiB for distinct shared strings
-filling the 32 MiB allowance in each workbook. That leaves 386.5 MiB
+while both reads are running. The numeric file exceeds the web pod's
+64 MiB scratch space, and the test selects a header near its end.
+Including index creation and header selection, the cgroup
+peaked at 545.1 MiB for numbers and 666.0 MiB for distinct shared strings
+filling the 32 MiB allowance in each workbook. That leaves 358.0 MiB
 at the higher peak for other work and variation between runs.

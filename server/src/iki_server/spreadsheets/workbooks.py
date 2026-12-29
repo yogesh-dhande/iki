@@ -16,7 +16,7 @@ included). Workbooks are untrusted, so before anything parses one:
 - In the same pass, its XML is parsed for how far each part's cells reach, as calamine
   places them, so a sheet spanning over :data:`MAX_CELLS` cells is refused before
   calamine builds the whole grid of it in memory, however few cells it holds.
-  The same pass counts the bytes of each sheet's values and of the shared strings
+  The same pass counts the bytes of each sheet's values and of the shared string
   table, including the cost of copying a shared string to each cell that uses it.
 
 Then `python-calamine` (Rust's calamine) reads the cells. A sheet has at most
@@ -37,13 +37,14 @@ import functools
 import io
 import json
 import re
+import struct
 import zipfile
 from array import array
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from pyexpat import ExpatError, ParserCreate
-from typing import IO, Any
+from typing import IO, Any, BinaryIO
 
 __all__ = [
     "MAX_CELLS",
@@ -58,6 +59,7 @@ __all__ = [
     "Workbook",
     "as_json",
     "from_json",
+    "indexed_header",
     "kind_of",
     "open_workbook",
     "text_of",
@@ -76,7 +78,7 @@ MAX_PARTS = 10_000
 MAX_ROWS = 1_000_000
 #: The most columns: more than any table of records has.
 MAX_COLUMNS = 1_000
-#: Two full reads and a short upload peaked at 638 MiB in the 1 GiB runner (ADR 0433).
+#: Two full reads and a short upload peaked at 666 MiB in the 1 GiB runner (ADR 0434).
 #: Bound both the grid from A1 and the values calamine copies into it. A shared
 #: string costs its UTF-8 size in the table and again at every cell that uses it.
 MAX_CELLS = 1_000_000
@@ -89,6 +91,10 @@ MAX_SHEETS = 1_000
 #: columns. What it imports, its header row among it, is read from the workbook.
 SAMPLE_ROWS = 30
 SAMPLE_COLUMNS = 60
+_TEXT_CHARS = 200
+# Each sheet ends with the starts of its rows and one final end offset.
+_OFFSET = struct.Struct(">I")
+_BOUNDS = struct.Struct(">II")
 
 _ZIP = b"PK\x03\x04"
 #: In a part's bytes as they are: the start of a row's or a cell's tag, prefixed or not; an
@@ -124,6 +130,8 @@ class Sheet:
     #: And as the workbook holds them, as JSON (:func:`as_json`): to show how they read.
     cells: list[list[Any]] = field(default_factory=list)
     hidden: bool = False
+    #: Start of this sheet's row offsets in the draft's header index.
+    header_index: int = 0
 
 
 def kind_of(head: bytes, name: str) -> str:
@@ -279,21 +287,44 @@ class Workbook:
     # --- Both ---------------------------------------------------------------------------------
 
     def describe(
-        self, sample_rows: int = SAMPLE_ROWS, sample_columns: int = SAMPLE_COLUMNS
+        self,
+        sample_rows: int = SAMPLE_ROWS,
+        sample_columns: int = SAMPLE_COLUMNS,
+        *,
+        index: BinaryIO | None = None,
     ) -> list[Sheet]:
         """Each sheet, read through: how many rows and columns, and its first rows."""
         out = []
         sample_bytes = 0
         for name in self.sheet_names:
             sheet = Sheet(name, hidden=self.hidden(name))
+            offsets = bytearray()
             for number, row in enumerate(self.rows(name), start=1):
                 used = _width(row)
+                if index is not None:
+                    # Stream full-width header text to disk and keep one offset
+                    # per row in memory until this sheet ends.
+                    offsets.extend(_OFFSET.pack(index.tell()))
+                    values = [text_of(c)[:_TEXT_CHARS] for c in row[:used]]
+                    index.write(
+                        json.dumps(values, ensure_ascii=False, separators=(",", ":")).encode()
+                    )
+                    if index.tell() + len(offsets) + _OFFSET.size > MAX_UNPACKED:
+                        raise Unreadable(
+                            f"Its rows need over {MAX_UNPACKED // 1024**2} MiB for headers. "
+                            "Split it into smaller workbooks."
+                        )
                 if used:
                     sheet.rows = number
                     sheet.columns = max(sheet.columns, used)
                 if number <= sample_rows:
-                    sheet.sample.append([text_of(c)[:200] for c in row[:sample_columns]])
+                    sheet.sample.append([text_of(c)[:_TEXT_CHARS] for c in row[:sample_columns]])
                     sheet.cells.append([as_json(c) for c in row[:sample_columns]])
+            if index is not None:
+                sheet.header_index = index.tell()
+                if offsets:
+                    index.write(offsets)
+                    index.write(_OFFSET.pack(sheet.header_index))
             # Its sample ends at its last row with anything in it.
             del sheet.sample[sheet.rows :]
             del sheet.cells[sheet.rows :]
@@ -307,20 +338,36 @@ class Workbook:
             out.append(sheet)
         return out
 
-    def row_text(self, sheet: str, number: int) -> list[str]:
-        """A row's text, every column of it, as a sample keeps a cell's: its header row's,
-        say. Empty for a row past the sheet's last, or for row 0."""
-        if number < 1:
-            return []
-        for at, row in enumerate(self.rows(sheet), start=1):
-            if at == number:
-                return [text_of(c)[:200] for c in row[: _width(row)]]
-        return []
-
     def close(self) -> None:
         if self._book is not None:
             self._book.close()
             self._book = None
+
+
+def indexed_header(
+    index: int, rows: int, number: int, read: Callable[[int, int], bytes]
+) -> list[str]:
+    """Two adjacent offsets locate the complete row, even for the last row."""
+    if not 1 <= number <= rows:
+        return []
+    bounds = read(index + (number - 1) * _OFFSET.size, _BOUNDS.size)
+    if len(bounds) != _BOUNDS.size:
+        raise Unreadable("Its header index is incomplete.")
+    start, end = _BOUNDS.unpack(bounds)
+    # A JSON string can take six bytes per character plus quotes and a separator.
+    if not 0 <= start < end <= index or end - start > MAX_COLUMNS * (_TEXT_CHARS * 6 + 3) + 1:
+        raise Unreadable("Its header index has invalid row offsets.")
+    try:
+        values = json.loads(read(start, end - start))
+    except ValueError as error:
+        raise Unreadable("Its header row is incomplete.") from error
+    if (
+        not isinstance(values, list)
+        or len(values) > MAX_COLUMNS
+        or not all(isinstance(value, str) and len(value) <= _TEXT_CHARS for value in values)
+    ):
+        raise Unreadable("Its header row has invalid values.")
+    return values
 
 
 def open_workbook(path: Path, name: str) -> Workbook:
@@ -341,7 +388,7 @@ def open_workbook(path: Path, name: str) -> Workbook:
 def as_json(value: Cell) -> Any:  # noqa: ANN401 - JSON
     """A cell's value as JSON keeps it, typed: :func:`from_json` reads it back."""
     if isinstance(value, str):
-        return value[:200]
+        return value[:_TEXT_CHARS]
     if isinstance(value, dt.datetime):
         return {"datetime": value.isoformat()}
     if isinstance(value, dt.date):

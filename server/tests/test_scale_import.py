@@ -278,6 +278,8 @@ def test_checking_a_full_upload_fits_the_task_container(
 
 
 def _dense_workbook(kind: str) -> bytes:
+    import zipfile
+
     from workbook_files import MAIN, xlsx
 
     from iki_server.spreadsheets.workbooks import MAX_CELLS, MAX_VALUE_BYTES
@@ -299,7 +301,18 @@ def _dense_workbook(kind: str) -> bytes:
         for start in range(0, MAX_CELLS, width)
     )
     sheet = f'<worksheet xmlns="{MAIN}"><sheetData>{rows}</sheetData></worksheet>'
-    return xlsx(("Values", []), sheet_xml={0: sheet}, extra=extra)
+    if kind == "numbers":
+        # A workbook larger than the web pod's scratch volume.
+        extra["xl/media/image1.bin"] = bytes(48 * 1024**2)
+    data = xlsx(
+        ("Values", []),
+        sheet_xml={0: sheet},
+        extra=extra,
+        compression=zipfile.ZIP_STORED if kind == "numbers" else zipfile.ZIP_DEFLATED,
+    )
+    if kind == "numbers":
+        assert len(data) > 64 * 1024**2
+    return data
 
 
 @pytest.mark.parametrize("kind", ["numbers", "strings"])
@@ -309,7 +322,7 @@ def test_two_full_workbooks_leave_room_for_a_short_upload(
     from capped_tasks import capped_tasks
     from django.tasks.base import TaskResultStatus
     from test_files import send, start
-    from test_spreadsheet_imports import SAMPLE, workbook
+    from test_spreadsheet_imports import SAMPLE, change, workbook
 
     from iki_server.spreadsheets.models import SpreadsheetImport
     from iki_server.spreadsheets.workbooks import MAX_CELLS
@@ -356,3 +369,10 @@ def test_two_full_workbooks_leave_room_for_a_short_upload(
             assert sheet["rows"] * sheet["columns"] == MAX_CELLS
             if kind == "strings":
                 assert int(sheet["sample"][0][1]) == 1 and len(sheet["sample"][0][1]) > 30
+            response = change(
+                world,
+                {"id": str(found.pk), "revision": found.revision},
+                {"header_row": sheet["rows"] - 1},
+            )
+            assert response.status_code == 200, response.content
+            assert int(response.json()["columns"][0]["header"]) == MAX_CELLS - 2 * sheet["columns"]

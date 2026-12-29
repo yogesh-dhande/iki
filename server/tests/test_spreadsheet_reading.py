@@ -103,11 +103,33 @@ def test_a_row_is_read_whole_past_the_sample(tmp_path: Path) -> None:
     reads = [f"A280 t{n}" for n in range(1, 65)]
     rows = [*[[f"Read {n}"] for n in range(1, 33)], [*reads, "Label", "Purity (%)"]]
     book = opened(tmp_path, xlsx(("Export", rows)))
-    (sheet,) = book.describe()
+    index = io.BytesIO()
+    (sheet,) = book.describe(index=index)
     assert len(sheet.sample) == 30 and (sheet.rows, sheet.columns) == (33, 66)
-    assert book.row_text("Export", 33)[64:] == ["Label", "Purity (%)"]
-    assert book.row_text("Export", 1) == ["Read 1"]
-    assert book.row_text("Export", 34) == book.row_text("Export", 0) == []
+
+    def header(number: int) -> list[str]:
+        return workbooks.indexed_header(
+            sheet.header_index,
+            sheet.rows,
+            number,
+            lambda offset, length: index.getvalue()[offset : offset + length],
+        )
+
+    assert header(33)[64:] == ["Label", "Purity (%)"]
+    assert header(1) == ["Read 1"]
+    assert header(34) == header(0) == []
+    index.truncate(sheet.header_index)
+    with pytest.raises(Unreadable, match="incomplete"):
+        header(1)
+
+
+def test_header_scratch_is_bounded_across_the_workbook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = opened(tmp_path, xlsx(("One", [["A"]]), ("Two", [["B"]])))
+    monkeypatch.setattr(workbooks, "MAX_UNPACKED", 20)
+    with pytest.raises(Unreadable, match="Split it into smaller workbooks"):
+        book.describe(index=io.BytesIO())
 
 
 def test_hidden_sheets_say_so(tmp_path: Path) -> None:
