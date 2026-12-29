@@ -69,8 +69,10 @@ is already backed up, monitored and qualified.
   its own token, even if this runner has already reclaimed the task.
   When a runner dies, the lease
   runs out and another runner retries the attempt. Its late result is
-  ignored, because the token no longer matches. Tasks must therefore be
-  idempotent: the email task, for one, records that it sent.
+  ignored, because the token no longer matches. Tasks must allow for retries.
+  Notification mail locks the notification and skips a send already recorded.
+  If the mail server accepts a message and the transaction then rolls back,
+  a retry can deliver another copy with the same Message-ID.
 - **Retries back off.** Retries back off exponentially from 30 seconds,
   doubling to at most an hour, with jitter. A task can raise `Retry(after=…)`
   to choose its own delay, or `GiveUp` to fail at once (a 5xx from the mail
@@ -92,7 +94,9 @@ view, served by the same uvicorn processes as the rest of Iki.
   `pg_notify('iki_events', …)` in their transaction, so an event is only
   sent once the change commits. Each web process holds a single `LISTEN`
   and fans events out to its open streams. A stream holds no database
-  connection while it waits.
+  connection while it waits. After 30 seconds without events, the listener
+  checks its connection with a query. If PostgreSQL takes more than five
+  seconds to answer, the hub reconnects and tells streams to resync.
 - **Events carry identifiers, never content.** They say _that_ something
   changed, and each one is checked against the caller's access before it's
   sent. The client then reads the change through the API, with the API's

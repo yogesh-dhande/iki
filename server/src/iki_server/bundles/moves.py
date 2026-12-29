@@ -192,12 +192,12 @@ def _seal(move: OutgoingMove, made: list[BundleExport]) -> None:
         {pk: e.project.name for pk, e in projects.items()},
     )
     here = identity.current()
-    signing = bundle_signing.key()
+    signing, created_at = bundle_signing.key()
     manifest: dict[str, Any] = {
         "apiVersion": "iki/v1",
         "kind": "Move",
         "id": str(move.pk),
-        "created_at": timezone.now().isoformat(),
+        "created_at": created_at.isoformat(),
         "source": {
             "deployment": here.name,
             "deployment_id": here.id,

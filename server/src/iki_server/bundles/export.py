@@ -278,7 +278,7 @@ def write(
         )
     if not can(by, Action.PROJECT_MANAGE, project):
         raise ExportError(f"Exporting from {project.name} needs its Admin role.")
-    signing = bundle_signing.key()
+    signing, created_at = bundle_signing.key()
     bundle_id = uuid.uuid4()
     # Which deployment this is, read before the read-only snapshot: the first read may
     # have to write the ID down (ADR 0380).
@@ -296,6 +296,7 @@ def write(
                 reason,
                 selection,
                 signing,
+                created_at,
                 bundle_id,
                 work,
                 here,
@@ -420,6 +421,7 @@ def _collect(
     reason: str,
     selection: str,
     signing: Ed25519PrivateKey,
+    created_at: dt.datetime,
     bundle_id: uuid.UUID,
     work: Path,
     here: identity.Identity,
@@ -587,7 +589,7 @@ def _collect(
         "kind": "Bundle",
         "format": reading.FORMAT,
         "id": str(bundle_id),
-        "created_at": dt.datetime.now(dt.UTC).isoformat(),
+        "created_at": created_at.isoformat(),
         "source": {
             "deployment": settings.IKI_ENVIRONMENT,
             # Which deployment it is (ADR 0380): imports match it to earlier ones by this.

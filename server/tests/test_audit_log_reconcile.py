@@ -8,6 +8,8 @@ import json
 import subprocess
 import sys
 from collections.abc import Callable
+from contextlib import closing
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -75,6 +77,24 @@ def test_a_line_digests_its_event_as_the_database_and_a_bundle_hold_it(
     # Worked out again from the line alone.
     assert reconcile.digest(reconcile.from_log(line)) == line["event_sha256"]
     assert reconcile.from_log(line) == reconcile.document(row.pk, row)
+
+
+def test_every_copy_of_a_repeated_id_has_to_match_in_any_order(
+    caplog: pytest.LogCaptureFixture, django_capture_on_commit_callbacks: Callable[..., Any]
+) -> None:
+    with django_capture_on_commit_callbacks(execute=True):
+        event = audit.record("project.updated", actor=None, data={"wells": 96})
+    [line] = logged(caplog)
+    events = [reconcile.document(event.pk, event)]
+    scope = reconcile.Scope(dt.datetime.now(dt.UTC), everything=True)
+    with closing(reconcile.compare([line, line], events, scope)) as same:
+        assert same.reconciled and same.matched == 1
+    partial = {**line, "data": {}}
+    for third in (line, {**line, "event_sha256": "0" * 64}):
+        for copies in permutations([line, partial, third]):
+            with closing(reconcile.compare(copies, events, scope)) as found:
+                assert found.matched == 0
+                assert found.counts["changed"] == 1
 
 
 def test_a_copy_reconciles_with_the_database(

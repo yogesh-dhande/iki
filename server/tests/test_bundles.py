@@ -8,6 +8,8 @@ import re
 import tarfile
 import threading
 import tracemalloc
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -16,7 +18,9 @@ import bundle_archives
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import ProgrammingError, connection, transaction
+from django.db import ProgrammingError, connection, connections, transaction
+from django.test import override_settings
+from django.utils import timezone
 from scan_fixtures import clean_blob
 
 from iki_server.accounts.models import User
@@ -127,6 +131,7 @@ def test_manifest_and_total_limits_include_the_last_byte(
         "Résumé",
         "Structures",
         signing,
+        timezone.now(),
         uuid4(),
         tmp_path,
         identity.current(),
@@ -200,6 +205,7 @@ def test_bundle_json_stays_the_same_size_however_many_files_go(
         "Moving the structures",
         "Structures",
         signing,
+        timezone.now(),
         uuid4(),
         tmp_path,
         identity.current(),
@@ -714,6 +720,43 @@ def test_a_bundle_from_an_untrusted_key_reads_but_isnt_trusted(
     # A trusted key for another deployment doesn't make it trusted as this one.
     assert reading.read(out, {"staging": (public,)}, limit=LIMIT).trusted_as is None
     assert reading.read(out, {"test": (TEST_KEY, public)}, limit=LIMIT).trusted_as == "test"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_rotation_during_export_keeps_the_creation_time_inside_the_key_period(
+    lab: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    select = signing.key
+    select()
+    other, _ = keys.generate()
+
+    def rotate() -> None:
+        try:
+            with override_settings(IKI_BUNDLE_SIGNING_KEY=other):
+                select()
+        finally:
+            connections.close_all()
+
+    def pause() -> Any:
+        selected = select()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(rotate).result(timeout=10)
+        return selected
+
+    with monkeypatch.context() as patching:
+        patching.setattr(signing, "key", pause)
+        _, out = exported(lab, tmp_path)
+    first, second = signing.history()
+    bundle = reading.read(out, TRUSTED, limit=LIMIT)
+    created = datetime.fromisoformat(bundle.manifest["created_at"])
+    assert bundle.manifest["source"]["key"] == first["key"]
+    assert first["first_signed_at"] <= created < first["retired_at"] == second["first_signed_at"]
+    _, again = exported(lab, tmp_path)
+    new = reading.read(again, TRUSTED, limit=LIMIT)
+    assert (
+        datetime.fromisoformat(new.manifest["created_at"])
+        == signing.history()[-1]["first_signed_at"]
+    )
 
 
 def test_each_bundle_key_is_recorded_with_its_dates_and_kept(

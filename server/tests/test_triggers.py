@@ -2,7 +2,7 @@
 Admins turn them on, as the Admin who did; what a triggered run writes fires nothing
 (ADR 0080)."""
 
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -959,6 +959,46 @@ def test_scheduled_runs_never_overlap_and_carry_on_from_the_last_success(world: 
     assert job["run"]["trigger"]["since"] == first_at.isoformat()
     # Every run starts afresh: an identical earlier one's results aren't reused.
     assert third.run is not None and third.run.reused_from_id is None
+
+
+@pytest.mark.parametrize("offset", [-1, 1])
+def test_a_faulty_schedule_leaves_only_itself_due(
+    world: World, monkeypatch: pytest.MonkeyPatch, offset: int
+) -> None:
+    scheduled_on(world, robot(world))
+    row = due(world)
+    at = row.next_run_at
+    assert at is not None
+    other = ProjectTrigger.objects.create(
+        project=Project.objects.create(team=world.team, name="Other"),
+        trigger=row.trigger,
+        enabled_at=row.enabled_at,
+        enabled_by=row.enabled_by,
+        run_as=row.run_as,
+        next_run_at=at + timedelta(seconds=offset),
+    )
+    now = at + timedelta(seconds=2)
+    schedule = triggers._schedule
+
+    def interrupt(current: ProjectTrigger, due_at: datetime, when: datetime) -> None:
+        schedule(current, due_at, when)
+        if current.pk == other.pk:
+            raise RuntimeError("Interrupted after enqueue")
+
+    with monkeypatch.context() as patching, capture_logs() as records:
+        patching.setattr(triggers, "_schedule", interrupt)
+        assert triggers.tick(now) == 1
+        assert triggers.tick(now) == 0
+    assert TriggerFiring.objects.get().trigger_id == row.pk
+    other.refresh_from_db()
+    assert other.next_run_at == at + timedelta(seconds=offset)
+    assert [r["trigger"] for r in records if r["event"] == "trigger_schedule_failed"] == [
+        str(other.pk),
+        str(other.pk),
+    ]
+    assert triggers.tick(now) == 1
+    assert triggers.tick(now) == 0
+    assert other.firings.get().scheduled_for == at + timedelta(seconds=offset)
 
 
 def test_missed_times_run_once(world: World) -> None:

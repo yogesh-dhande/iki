@@ -292,29 +292,64 @@ def _part_size(upload: Upload, number: int, count: int) -> int:
     return upload.part_size if number < count else upload.size - upload.part_size * (count - 1)
 
 
+def _require_staged(upload: Upload, error: ClientError | storage.StorageError) -> None:
+    """A lost completion reply consumes the multipart ID. The unique staging
+    key and size let us proceed to the ordinary hash check and scan."""
+    code = (
+        error.response.get("Error", {}).get("Code")
+        if isinstance(error, ClientError)
+        else error.code
+    )
+    if code != "NoSuchUpload":
+        raise error
+    staged = storage.head(storage.bucket(), upload.staging_key)
+    if staged is None or staged["size"] != upload.size:
+        raise Refused(
+            "The store has no complete file of the expected size. Start a new upload."
+        ) from error
+
+
+def arrived_parts(upload: Upload) -> dict[int, list[tuple[int, str]]] | None:
+    """Return None when the completed object is already staged."""
+    try:
+        return storage.uploaded_parts(upload.staging_key, upload.multipart_id)
+    except (ClientError, storage.StorageError) as error:
+        _require_staged(upload, error)
+        return None
+
+
+def _assemble(upload: Upload) -> None:
+    count = storage.part_count(upload.size, upload.part_size)
+    arrived = arrived_parts(upload)
+    if arrived is None:
+        return
+    missing = [n for n in range(1, count + 1) if n not in arrived]
+    if missing:
+        raise Refused(f"Some parts haven't arrived yet: {_numbers(missing)}.")
+    etags: dict[int, str] = {}
+    for n in range(1, count + 1):
+        needed = _part_size(upload, n, count)
+        etag = next((e for size, e in arrived[n] if size == needed), None)
+        if etag is not None:
+            etags[n] = etag
+    wrong = [n for n in range(1, count + 1) if n not in etags]
+    if wrong:
+        raise Refused(
+            f"Some parts aren't the size this upload needs: {_numbers(wrong)}. Send them again."
+        )
+    try:
+        storage.complete_multipart(upload.staging_key, upload.multipart_id, etags)
+    except (ClientError, storage.StorageError) as error:
+        _require_staged(upload, error)
+
+
 def complete(upload: Upload) -> Upload:
     """Assembles the parts once all have arrived, and has a task check the bytes."""
     with transaction.atomic():
         locked = Upload.objects.select_for_update().get(pk=upload.pk)
         if locked.state != UploadState.PENDING:
             return locked
-        count = storage.part_count(locked.size, locked.part_size)
-        arrived = storage.uploaded_parts(locked.staging_key, locked.multipart_id)
-        missing = [n for n in range(1, count + 1) if n not in arrived]
-        if missing:
-            raise Refused(f"Some parts haven't arrived yet: {_numbers(missing)}.")
-        etags: dict[int, str] = {}
-        for n in range(1, count + 1):
-            needed = _part_size(locked, n, count)
-            etag = next((e for size, e in arrived[n] if size == needed), None)
-            if etag is not None:
-                etags[n] = etag
-        wrong = [n for n in range(1, count + 1) if n not in etags]
-        if wrong:
-            raise Refused(
-                f"Some parts aren't the size this upload needs: {_numbers(wrong)}. Send them again."
-            )
-        storage.complete_multipart(locked.staging_key, locked.multipart_id, etags)
+        _assemble(locked)
         locked.state = UploadState.CHECKING
         locked.save(update_fields=["state"])
         from iki_server.files.tasks import check_upload
@@ -331,6 +366,9 @@ def cancel(upload: Upload) -> Upload:
             return locked
         if locked.state == UploadState.PENDING:
             storage.abort_multipart(locked.staging_key, locked.multipart_id)
+            # Completion may have reached storage before its reply was lost.
+            if storage.exists(locked.staging_key):
+                storage.delete(locked.staging_key)
         else:
             storage.delete(locked.staging_key)
             if locked.kind != UploadKind.FILE:
