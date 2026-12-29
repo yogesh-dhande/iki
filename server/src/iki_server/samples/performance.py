@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
@@ -92,8 +92,12 @@ class Loaded:
 
 
 @transaction.atomic
-def load(person: User) -> Loaded:
-    """Populate once, then give the selected person access to the same four projects."""
+def load(person: User, *, archive_rows: int = ARCHIVE.rows) -> Loaded:
+    """Populate once, then give the selected person access to the same four projects.
+
+    ``archive_rows`` sizes the archive's cohort, which also makes the protein its tubes
+    hold a record that many others refer to.
+    """
     if settings.IKI_ENVIRONMENT not in {"dev", "test"}:
         raise ValueError("Performance data can only be loaded in a dev or test deployment.")
     required = {TUBE, BOX, PLATE, PROTEIN, REQUEST}
@@ -123,7 +127,8 @@ def load(person: User) -> Loaded:
     pilot, screen, archive, service = projects
     if created:
         with log.cli(), pipeline.quietly():
-            for cohort, project in zip((PILOT, SCREEN, ARCHIVE), projects, strict=False):
+            cohorts = (PILOT, SCREEN, replace(ARCHIVE, rows=archive_rows))
+            for cohort, project in zip(cohorts, projects, strict=False):
                 _write_cohort(cohort, project, service, person)
     return Loaded(pilot, screen, archive, service, created)
 
@@ -162,7 +167,11 @@ def _copy_id(cohort: Cohort, kind: int) -> sql.Composable:
 
 
 def _numbered(label: str) -> sql.Composable:
-    return sql.SQL("{} || lpad(n::text, 5, '0')").format(sql.Literal(label))
+    """``label`` and the copy's number, five digits or as many as it has: lpad would cut
+    100000 to 10000."""
+    return sql.SQL("{} || lpad(n::text, greatest(length(n::text), 5), '0')").format(
+        sql.Literal(label)
+    )
 
 
 def _record_copies(
@@ -256,7 +265,7 @@ def _notebooks(cohort: Cohort, project: Project, person: User) -> None:
             "qa": "iki/core.notebook_qa",
         },
     )
-    label = "Development batch " if cohort == ARCHIVE else "Screen batch "
+    label = "Development batch " if cohort.key == ARCHIVE.key else "Screen batch "
     notes = _create(person, project, notebooks.ENTRY, title=f"{label}00001", body=_body(3))
     _record_copies(notes, cohort, 2, cohort.rows, {"title": _numbered(label)})
     target = _copy_id(cohort, 2)
@@ -274,7 +283,7 @@ def _notebooks(cohort: Cohort, project: Project, person: User) -> None:
     if cohort == PILOT:
         return
     # A long current notebook and ordinary, individually attributable historical revisions.
-    for number in range(2, 121 if cohort == ARCHIVE else 11):
+    for number in range(2, 121 if cohort.key == ARCHIVE.key else 11):
         saved = services.update(
             person,
             entry,
@@ -294,7 +303,8 @@ def _notebooks(cohort: Cohort, project: Project, person: User) -> None:
 
 def _write_cohort(cohort: Cohort, project: Project, service: Project, person: User) -> None:
     protein = _create(person, project, PROTEIN, name="Myoglobin control", sequence=PROTEIN_SEQUENCE)
-    label = "Development retain " if cohort == ARCHIVE else "Assay aliquot "
+    # Within a container name's 40 characters at every number up to 999,999, both words too.
+    label = "Development stock " if cohort.key == ARCHIVE.key else "Assay aliquot "
     tube = _create(
         person,
         project,

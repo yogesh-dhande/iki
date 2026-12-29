@@ -13,7 +13,8 @@ __all__ = ["database"]
 pytestmark = pytest.mark.performance
 
 
-def test_load_the_shared_performance_seed(database: str, tmp_path: Path) -> None:
+def deployment(database: str, tmp_path: Path) -> Path:
+    """The seed's first-party plugins, built, migrated and synced into ``database``."""
     installed = tmp_path / "plugins"
     built = iki(
         "plugin",
@@ -26,13 +27,18 @@ def test_load_the_shared_performance_seed(database: str, tmp_path: Path) -> None
     assert built.returncode == 0, built.stdout + built.stderr
     migrate(installed, database)
     sync(installed, database)
+    return installed
+
+
+def test_load_the_shared_performance_seed(database: str, tmp_path: Path) -> None:
     result = django(
-        installed,
+        deployment(database, tmp_path),
         database,
         "-c",
         "import django; django.setup(); "
         "from test_performance_seed import check_seed; check_seed(); "
         "from performance_queries import check_queries; check_queries(); "
+        "from performance_first_pages import check_first_pages; check_first_pages(); "
         "from test_performance_seed import check_word_index; check_word_index()",
     )
     assert result.returncode == 0, result.stdout + result.stderr

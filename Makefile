@@ -242,7 +242,7 @@ check-ui-timing: ## Check the web app's nightly timing budgets on the large seed
 	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 -s --performance server/tests/test_browser_performance.py -k timing_budgets
 
 .PHONY: check-scale
-check-scale: check-scale-publish-search check-scale-import check-scale-grid check-scale-queue check-scale-files check-scale-notebook-search check-scale-realtime check-scale-bundles ## Load tests for imports, grid, queue, files, notebook search, live updates and bundles
+check-scale: check-scale-publish-search check-scale-import check-scale-grid check-scale-queue check-scale-files check-scale-notebook-search check-scale-realtime check-scale-bundles check-scale-first-pages ## Load tests for imports, grid, queue, files, notebook search, live updates, bundles and first pages
 
 .PHONY: check-scale-import
 check-scale-import: test-wasm ## Load test: import 10M entities, interrupted halfway (IKI_SCALE_RECORDS sets how many)
@@ -275,6 +275,10 @@ check-scale-realtime: test-wasm ## Load test: live updates for 5,000 signed-in u
 .PHONY: check-scale-bundles
 check-scale-bundles: test-wasm ## Load test: export, verify and plan the import of a project with 1M revisions in bounded memory (IKI_SCALE_BUNDLE_RECORDS and IKI_SCALE_BUNDLE_REVISIONS set its size)
 	uv run --locked pytest server/tests/test_scale_bundles.py --scale -s -n 0
+
+.PHONY: check-scale-first-pages
+check-scale-first-pages: test-wasm ## Load test: first pages in a deployment with a 100k-record project, a quiet one beside it, and a protein 100k tubes hold (IKI_SCALE_FIRST_PAGE_ROWS sets the size)
+	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest server/tests/test_scale_first_pages.py --scale -s -n 0
 
 .PHONY: check-pdfa
 check-pdfa: test-wasm ## Validate one-page and multi-page inspection copies as PDF/A-2b with veraPDF (scripts/ci/install-tools.sh verapdf installs it)

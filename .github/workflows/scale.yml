@@ -11,7 +11,7 @@ on:
         required: false
         default: all
         type: choice
-        options: [all, import, grid, publish-search, queue, files, notebook-search]
+        options: [all, import, grid, publish-search, queue, files, notebook-search, first-pages]
 
 permissions: {}
 
@@ -191,3 +191,27 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Backfill and search 100k notebook entries
         run: make check-scale-notebook-search
+
+  first-pages:
+    name: First pages beside a 100k-record project
+    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'first-pages' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install (locked)
+        run: uv sync --locked
+      - name: Install the pinned Rust toolchain
+        working-directory: worker
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Time the first pages of a large project, a quiet one and a shared protein
+        run: make check-scale-first-pages

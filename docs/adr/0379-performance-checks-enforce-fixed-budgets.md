@@ -1,6 +1,6 @@
 # 0379. Performance checks enforce fixed budgets
 
-- Status: Accepted
+- Status: Accepted (amended 2026-12-29: first pages are timed beside a 100,000-record project)
 - Date: 2026-12-11
 
 ## Context
@@ -78,3 +78,44 @@ work has legitimately changed, put the old and proposed limits and representativ
 measurements in the pull request, leave headroom for ordinary runner variation,
 and review the new limits with the maintainers. Record a change to the decision
 in a superseding ADR.
+
+## Amendment, 2026-12-29: first pages beside a 100,000-record project
+
+The two cohorts show whether a read grows with the rows on its page. A
+deployment also grows in ways they don't show: a project of 100,000 records, a
+quiet project beside it, and one record that every tube refers to. The Scale
+workflow's `first-pages` job (`make check-scale-first-pages`) loads the same
+seed with its archive project at 100,000 records. Its copies are numbered with
+five digits, or as many as they need, so a cohort can hold up to 999,999. In
+that deployment the 10-record pilot project is the quiet project, and the
+Myoglobin control protein, which about 100,000 tubes hold, is the shared
+record.
+
+Each first page a person opens is timed in the database, as the median of
+three requests after a warm-up, and must take at most 300 ms. That covers the
+record list, a record search for a word in 1% of names, the notebook entries,
+the Overview, the Entities tab, the entity types, a tube, the assay plate, the
+long notebook draft, request lines, runs and the audit trail of the large
+project, and the same project pages of the quiet one, and the MCP record
+search and run list.
+
+Each read below has a target too. The check prints its measurement against
+the target, and fails on it once its `Budget` in
+`server/tests/performance_first_pages.py` is held:
+
+| Read                                           | Target |
+| ---------------------------------------------- | -----: |
+| The shared protein's record page               | 300 ms |
+| The palette's search for a common word         |    1 s |
+| The quiet project's audit trail                | 100 ms |
+| The quiet project's audit trail for one person | 100 ms |
+| The quiet project's Overview                   | 100 ms |
+| The large project's header                     | 300 ms |
+| The large project's record counts              | 300 ms |
+| The large project's folder contents            | 300 ms |
+| A search for the name every tube has           | 300 ms |
+| The MCP notebook list of the large project     | 300 ms |
+
+`make check-performance` runs the same reads on the seed's 12,000-record
+archive with every pull request, so each is known to answer before the
+nightly run times it.
