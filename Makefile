@@ -239,7 +239,7 @@ check-ui-performance: ## Check the web app's main thread and list bounds on the 
 
 .PHONY: check-ui-timing
 check-ui-timing: ## Check the web app's nightly timing budgets on the large seed (run make test-wasm and make web first)
-	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 -s --performance server/tests/test_browser_performance.py -k timing_budgets
+	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 -s --performance server/tests/test_browser_performance.py -k "timing_budgets or slow_link"
 
 .PHONY: check-scale
 check-scale: check-scale-publish-search check-scale-import check-scale-grid check-scale-queue check-scale-files check-scale-notebook-search check-scale-realtime check-scale-bundles check-scale-first-pages ## Load tests for imports, grid, queue, files, notebook search, live updates, bundles and first pages

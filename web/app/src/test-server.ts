@@ -390,8 +390,7 @@ async function projectRecordsFixture(
   id: string,
 ): Promise<Schemas["ProjectEntitiesOut"]> {
   const get = resourceFixture(call);
-  const [types, views, searches, services] = await Promise.all([
-    get<{ items: Schemas["EntityTypeOut"][] }>("/api/v1/entity-types"),
+  const [views, searches, services] = await Promise.all([
     get<{ items: Schemas["ComponentOut"][] }>("/api/v1/components"),
     get<{ items: Schemas["SavedSearchOut"][] }>(
       "/api/v1/saved-searches",
@@ -400,7 +399,6 @@ async function projectRecordsFixture(
     get<{ items: Schemas["ProjectRef"][] }>(`/api/v1/projects/${id}/sent-to`),
   ]);
   return {
-    types: types?.items ?? [],
     views: views?.items ?? [],
     saved_searches: searches?.items ?? [],
     sent_to: services?.items ?? [],

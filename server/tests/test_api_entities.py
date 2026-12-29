@@ -1,19 +1,22 @@
 """The entities API: types and their schemas, creating, reading, changing, history, projects."""
 
+from collections.abc import Iterator
 from typing import Any
 from uuid import UUID
 
 import jsonschema
 import pytest
 from api_client import Api, problem
+from django.conf import settings
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world
 from test_oauth import bearer, signed_in_token
 from test_webhooks import make
 
+from iki_server.api import entities as entities_api
 from iki_server.api.problems import Problem
-from iki_server.entities import resolve
+from iki_server.entities import registry, resolve
 from iki_server.entities.models import Entity
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.webhooks import services as webhooks
@@ -91,6 +94,68 @@ def test_types_come_with_a_schema_of_their_values(world: World) -> None:
     assert sequence["annotations"] == {}
     assert sequence["abstract"] and "acme/protein.Protein" in sequence["subtypes"]
     problem(api.get("/entity-types/acme/dna.Nothing"), 404, "not_found")
+
+
+@pytest.fixture
+def described() -> Iterator[None]:
+    """The catalogue worked out afresh, as a new process would, and again after the test."""
+    entities_api._catalogue_digest.cache_clear()
+    yield
+    entities_api._catalogue_digest.cache_clear()
+
+
+def test_the_type_catalogue_is_revalidated_not_sent_again(
+    world: World, described: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    viewer = api_as(world, "viewer")
+    first = viewer.get("/entity-types", limit=2)
+    assert first.status_code == 200
+    tag = first["ETag"]
+    assert tag.startswith('"') and tag.endswith('"')
+    # Kept only by the browser that asked, and checked with Iki before each use.
+    assert first["Cache-Control"] == "private, no-cache"
+
+    def again(api: Api, **query: Any) -> Any:
+        return api.call("GET", "/entity-types", headers={"If-None-Match": tag}, **query)
+
+    unchanged = again(viewer, limit=2)
+    assert unchanged.status_code == 304
+    assert unchanged.content == b""
+    assert unchanged["ETag"] == tag
+    assert unchanged["Cache-Control"] == "private, no-cache"
+    # Each page is its own: the next one isn't the first's.
+    following = first.json()["next_cursor"]
+    assert following
+    assert again(viewer, limit=2, cursor=following).status_code == 200
+    # One person's copy never answers for another's, nor for no one.
+    other = again(api_as(world, "editor"), limit=2)
+    assert other.status_code == 200
+    assert other["ETag"] != tag
+    assert other.json()["items"] == first.json()["items"]
+    problem(again(Api(), limit=2), 401, "not_authenticated")
+
+    # A new release says it again.
+    entities_api._catalogue_digest.cache_clear()
+    monkeypatch.setattr(settings, "IKI_BUILD_REVISION", "2" * 40)
+    released = again(viewer, limit=2)
+    assert released.status_code == 200
+    assert released["ETag"] != tag
+
+    # So does a change to the plugins: here, one detached.
+    tag = released["ETag"]
+    entities_api._catalogue_digest.cache_clear()
+    monkeypatch.setattr(registry, "detached", lambda: frozenset({"acme/dna"}))
+    changed = again(viewer, limit=2)
+    assert changed.status_code == 200
+    assert changed["ETag"] != tag
+
+
+def test_the_type_catalogue_is_the_builds_alone(described: None) -> None:
+    """What the catalogue says comes from the plugins' build and the release, never the
+    database: so its ETag is worked out once per process, and stays true."""
+    with CaptureQueriesContext(connection) as queries:
+        entities_api._catalogue_digest()
+    assert len(queries) == 0, [q["sql"] for q in queries]
 
 
 def test_a_name_in_a_path_can_have_its_slash_escaped(world: World) -> None:

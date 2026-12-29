@@ -25,7 +25,7 @@ from django.conf import settings
 from psycopg import sql
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, Frame, Page
+    from playwright.sync_api import Browser, Frame, Page, Request
     from real_server import Server
 
 #: Budgets (ADR 0381). Responsiveness: each interaction's next paint, INP's "good".
@@ -39,6 +39,20 @@ LONG_TASK_BUDGET_MS = 200.0
 QUIET_MS = 300.0
 #: The timed runs of each flow; a budget holds for their median.
 RUNS = 3
+#: The type catalogue (ADR 0438): what a page opened in a browser that holds the current
+#: catalogue receives of it, in bytes on the wire. It revalidates its copy instead.
+CATALOGUE_AGAIN_BYTES = 0
+#: A first visit to the record list, with nothing cached, over a slow link (ADR 0438):
+#: its time to usable.
+SLOW_LINK_BUDGET_MS = 2_000.0
+#: That link, as a VPN or a site's line to a hosted deployment: 20 Mbit/s down and
+#: 10 up, with 40 ms between a request and its response.
+SLOW_LINK = {
+    "offline": False,
+    "latency": 40,
+    "downloadThroughput": 20_000_000 / 8,
+    "uploadThroughput": 10_000_000 / 8,
+}
 
 #: Observed on the test VM at the original 4× slowdown.
 NOTEBOOK_CPU_TARGET_MS = 104.0
@@ -347,15 +361,61 @@ class Measured:
     long_tasks: dict[str, tuple[float, str]] = field(default_factory=dict)
     #: What each bounded list or grid rendered, against its bound.
     rendered: dict[str, tuple[int, int]] = field(default_factory=dict)
+    #: The bytes of the type catalogue each page opened received on the wire.
+    catalogue: dict[str, int] = field(default_factory=dict)
+
+
+def lists_types(value: Any) -> bool:
+    """Whether a response holds a list of type descriptions: the catalogue, or part of it.
+    One type's description, as a record's page has its own, isn't the catalogue."""
+    if isinstance(value, list):
+        return any(isinstance(v, dict) and "values_schema" in v for v in value) or any(
+            lists_types(v) for v in value
+        )
+    if isinstance(value, dict):
+        return any(lists_types(v) for v in value.values())
+    return False
+
+
+def catalogue_bytes(request: Request) -> int:
+    """What ``request`` received of the type catalogue on the wire: its whole body, if
+    that lists types. A copy revalidated with 304 Not Modified receives none."""
+    if request.method != "GET" or not urlsplit(request.url).path.startswith("/api/"):
+        return 0
+    response = request.response()
+    received = request.sizes()["responseBodySize"]
+    if response is None or response.status != 200 or received <= 0:
+        return 0
+    body = response.body()
+    if b'"values_schema"' not in body or not lists_types(json.loads(body)):
+        return 0
+    return received
 
 
 class Watched:
     """A page whose loads and interactions are measured into :class:`Measured`. Times are
-    by the page's own clock: ms since its navigation started."""
+    by the page's own clock: ms since its navigation started. With ``catalogue``, what it
+    receives of the type catalogue too, by the page it opened."""
 
-    def __init__(self, page: Page, measured: Measured) -> None:
+    def __init__(self, page: Page, measured: Measured, *, catalogue: bool = False) -> None:
         self.page = page
         self.measured = measured
+        self._finished: list[Request] = []
+        self._visit: str | None = None
+        if catalogue:
+            page.on("requestfinished", self._finished.append)
+
+    def take(self) -> None:
+        """Counts what the requests finished since the last count received of the type
+        catalogue, for the page opened last."""
+        finished = list(self._finished)
+        self._finished.clear()
+        if self._visit is None:
+            return
+        received = sum(catalogue_bytes(request) for request in finished)
+        self.measured.catalogue[self._visit] = (
+            self.measured.catalogue.get(self._visit, 0) + received
+        )
 
     def clock(self) -> float:
         value: float = self.page.evaluate("performance.now()")
@@ -366,8 +426,11 @@ class Watched:
 
     def open(self, name: str, path: str, ready: str) -> None:
         """Navigates to ``path``; its load ends when ``ready`` holds and the page is usable."""
+        self.take()
         self.page.goto(path, wait_until="commit")
+        self._visit = name
         self.measured.loads[name] = self.usable_after(self.painted(ready))
+        self.take()
 
     def act[T](
         self,
@@ -393,6 +456,7 @@ class Watched:
         longest = self.longest_task(since)
         if longest[0] >= self.measured.long_tasks.get(name, (0.0, ""))[0]:
             self.measured.long_tasks[name] = longest
+        self.take()
         return result
 
     def count(self, name: str, selector: str, bound: int) -> None:

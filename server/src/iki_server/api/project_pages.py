@@ -145,7 +145,6 @@ def project_overview(
 
 
 class ProjectEntitiesOut(Schema):
-    types: list[entities.EntityTypeOut]
     views: list[components.ComponentOut]
     saved_searches: list[searches.SavedSearchOut]
     sent_to: list[ProjectRef]
@@ -165,7 +164,6 @@ def project_entities(
     response["Cache-Control"] = "no-store"
     sent_to = Request.objects.filter(entity__owner_project=found).values("service_id")
     return {
-        "types": [entities._type_out(t) for _, t in sorted(entities._types().items())],
         "views": [
             components._out(component)
             for _, component in sorted(installed_components().items())

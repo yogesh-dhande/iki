@@ -7,6 +7,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 
+import { typesQuery } from "../entities";
 import { sentToField } from "../filters";
 import { usePageTitle } from "../layout";
 import { EntityGrid } from "./entity-grid";
@@ -20,13 +21,16 @@ export function ProjectEntities() {
   const search = useSearch({ from: "/projects/$slug/entities" });
   const navigate = useNavigate({ from: "/projects/$slug/entities" });
   const grid = useQuery({ ...projectRecordsQuery(project.id), enabled: project.can.read });
-  const types = grid.data?.types ?? [];
+  // The installed types, as every page has them: this tab's own read is the project's.
+  const installed = useQuery(typesQuery);
+  const types = installed.data ?? [];
   const type = types.find((t) => t.name === search.type);
   usePageTitle(`${type ? type.label_plural : "Entities"} · ${project.name}`);
   if (!project.can.read)
     return <p className="empty">Only its members can see this project’s entities.</p>;
   if (grid.isError) return <ProblemAlert problem={problemOf(grid.error)} />;
-  if (!grid.data) return <Loading label="Opening its table…" />;
+  if (installed.isError) return <ProblemAlert problem={problemOf(installed.error)} />;
+  if (!grid.data || !installed.data) return <Loading label="Opening its table…" />;
   const sentTo = grid.data.sent_to;
   const requests = type ? Boolean(type.request) : types.some((t) => t.request);
   return (

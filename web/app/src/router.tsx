@@ -440,10 +440,16 @@ const projectEntitiesRoute = createRoute({
   // ?type=iki/dna.DNASequence: one type and its subtypes; ?show=archived|all.
   validateSearch: validateEntitySearch,
   // Keep the grid's toolbar stable as the first page opens.
-  loader: async ({ context, params }) => {
-    const { project } = await context.queryClient.query(projectPageQuery(params.slug));
-    if (project.can.read) await context.queryClient.query(projectRecordsQuery(project.id));
-  },
+  // The installed types don't wait for the project: both reads start at once.
+  loader: ({ context, params }) =>
+    Promise.all([
+      context.queryClient.query(typesQuery),
+      context.queryClient
+        .query(projectPageQuery(params.slug))
+        .then(({ project }) =>
+          project.can.read ? context.queryClient.query(projectRecordsQuery(project.id)) : null,
+        ),
+    ]),
   component: ProjectEntities,
 });
 

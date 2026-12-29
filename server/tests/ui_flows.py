@@ -86,6 +86,13 @@ def records(w: Watched, pages: dict[str, str]) -> None:
     assert page.evaluate("customElements.get('iki-sequence-viewer') === undefined")
 
 
+def first_visit(w: Watched, pages: dict[str, str]) -> None:
+    """The archive's record list, opened by someone new to Iki, with nothing cached."""
+    w.open(
+        "Record list (33,000 records), first visit over a slow link", pages["records"], GRID_READY
+    )
+
+
 def edit_notebook(w: Watched, pages: dict[str, str]) -> None:
     """The archive's long notebook entry: 200 blocks at its 121st revision. Write in one of
     its blocks and wait for the draft to save."""
