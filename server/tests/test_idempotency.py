@@ -1,6 +1,10 @@
 """POST receipts bind a submission to the identities it created (ADR 0414)."""
 
+import json
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
 from threading import Event
 from typing import Any
 
@@ -14,6 +18,7 @@ from django.utils import timezone
 from org_world import build_world
 
 from iki_server.api.replays import CREATIONS
+from iki_server.core import read_only
 from iki_server.core.models import IdempotencyReceipt
 from iki_server.org import services
 from iki_server.org.models import Project, ProjectMembership, Team, TeamMembership
@@ -128,10 +133,19 @@ def test_a_concurrent_submission_never_waits_for_the_first(monkeypatch: pytest.M
     assert Team.objects.filter(name="A").count() == 1
 
 
+def _logged_error(case: str, driver: type[psycopg.OperationalError]) -> psycopg.OperationalError:
+    """PostgreSQL 18 errors with the database and relation numbers removed."""
+    logged = json.loads((Path(__file__).parent / "data/postgres_errors.json").read_text())[case]
+    assert f"{driver.__module__}.{driver.__name__}" == logged["driver"]
+    assert driver.sqlstate == logged["sqlstate"]
+    return driver(logged["message"])
+
+
 @pytest.mark.parametrize(
     "lost",
     [
-        psycopg.OperationalError("consuming input failed: server closed the connection"),
+        _logged_error("kill", psycopg.OperationalError),
+        _logged_error("full", psycopg.errors.DiskFull),
         psycopg_pool.PoolTimeout("couldn't get a connection after 10.00 sec"),
         psycopg.errors.AdminShutdown("terminating connection due to administrator command"),
         psycopg.errors.ConnectionFailure("connection to server was lost"),
@@ -153,7 +167,10 @@ def test_a_database_outage_is_unavailable_and_the_same_key_makes_it_once(
 
     monkeypatch.setattr(services, "create_team", outage)
     refused = api.post("/teams", {"name": "A"}, headers=KEY)
-    problem(refused, 503, "unavailable")
+    body = problem(refused, 503, "unavailable")
+    assert str(lost) not in body["detail"]
+    if isinstance(lost, psycopg.errors.DiskFull):
+        assert "disk space" in body["detail"] and "base/" not in body["detail"]
     assert refused["Retry-After"] == "10"
     assert not Team.objects.filter(name="A").exists()
     assert not IdempotencyReceipt.objects.exists()
@@ -163,6 +180,37 @@ def test_a_database_outage_is_unavailable_and_the_same_key_makes_it_once(
     again = api.post("/teams", {"name": "A"}, headers=KEY)
     assert again["Idempotent-Replayed"] == "true" and again.json()["id"] == made.json()["id"]
     assert Team.objects.filter(name="A").count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("committed", [False, True])
+def test_connection_lost_taking_or_releasing_the_write_lock(
+    monkeypatch: pytest.MonkeyPatch, committed: bool
+) -> None:
+    world = build_world()
+    api = Api(world.browser("org_admin"))
+    window = read_only.background_window
+
+    @contextmanager
+    def disconnected() -> Iterator[str]:
+        if committed:
+            with window() as why:
+                yield why
+        lost = _logged_error("kill", psycopg.OperationalError)
+        raise OperationalError(str(lost)) from lost
+
+    with monkeypatch.context() as patch:
+        patch.setattr(read_only, "background_window", disconnected)
+        failed = api.post("/teams", {"name": "A"}, headers=KEY)
+    problem(failed, 503, "unavailable")
+    assert failed["Retry-After"] == "10"
+    assert Team.objects.filter(name="A").exists() is committed
+    assert IdempotencyReceipt.objects.exists() is committed
+
+    made = api.post("/teams", {"name": "A"}, headers=KEY)
+    assert made.status_code == 201
+    assert ("Idempotent-Replayed" in made) is committed
+    assert str(Team.objects.get(name="A").pk) == made.json()["id"]
 
 
 @pytest.mark.parametrize(

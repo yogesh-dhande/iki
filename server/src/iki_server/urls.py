@@ -3,13 +3,15 @@
 from django.urls import URLPattern, URLResolver, include, path
 
 from iki_server.accounts import views as accounts
-from iki_server.api import worker
+from iki_server.api import middleware, worker
 from iki_server.api.v1 import api as api_v1
 from iki_server.components import views as components
 from iki_server.mcp import views as mcp
 from iki_server.realtime import views as realtime
 from iki_server.web import admin_area, viewers
 from iki_server.web import views as web
+
+handler500 = middleware.server_error
 
 urlpatterns: list[URLPattern | URLResolver] = [
     path("", web.home, name="home"),

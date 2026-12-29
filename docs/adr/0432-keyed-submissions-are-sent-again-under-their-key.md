@@ -16,7 +16,7 @@ A submission meets the same transient failures as a read:
 
 - a dropped connection, whether it drops before Iki commits or after;
 - a proxy's 502 or 504 while Iki restarts;
-- a 503 while Iki can't reach its database;
+- a 503 while the database is unreachable or out of disk space;
 - `in_progress` while the first copy of the submission is still running.
 
 Each of these leaves the program unsure whether the work was made. Only
@@ -59,15 +59,20 @@ The key a submission was sent with is part of the error that ends it:
 A program can send the submission again with that key, later or after a
 restart. Iki then makes it at most once.
 
-The API answers a request whose database connection failed with 503
-`unavailable` and `Retry-After: 10`. psycopg's error decides. It is one of
-these:
+The API answers a database outage with 503 `unavailable` and
+`Retry-After: 10`. Django handles the error across the whole request,
+including taking and releasing the write lock. A connection can drop
+while releasing that lock after the submission has committed.
 
-- an error with no SQLSTATE, meaning the server was never reached or the
-  connection was lost (including a pool with no connection free in time);
-- a connection exception (class 08);
-- a server shutting down or starting up (57P01 to 57P03);
-- a server with no connections to spare (53300).
+These operational errors from the driver identify an outage.
+
+- An error with no SQLSTATE, meaning the server was never reached or the
+  connection was lost (including a pool with no connection free in time).
+- A connection exception (class 08).
+- A server shutting down or starting up (57P01 to 57P03).
+- A server with no connections to spare (53300).
+- A database out of disk space (53100). The answer tells the caller
+  that an administrator can free space.
 
 Any other database error is still a 500. In either case the request's
 transaction rolls back along with the key's receipt, or it commits with
