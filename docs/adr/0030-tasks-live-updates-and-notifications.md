@@ -107,8 +107,14 @@ view, served by the same uvicorn processes as the rest of Iki.
   Streams end after 30 minutes anyway, so they spread across pods. Holding a
   stream open isn't activity, so it doesn't extend the session's idle
   timeout (21 CFR Part 11 §11.10(d)).
-- **Streams are limited.** A person can have 20 at once on each process, and
-  a process holds at most 2000. Hidden browser tabs close theirs after five
+- **Streams share the web container's memory.** At startup each process
+  takes an equal share of the cgroup v2 memory limit, reserves 450 MiB for
+  the application and ordinary requests and allows 0.3 MiB per stream,
+  rounding the count down. A process with only enough room for the reserve
+  serves ordinary HTTP and refuses streams. Each process holds at most
+  2,000 streams, including where the system reports no limit. At capacity,
+  a new stream gets 503 with `Retry-After: 5`. A person can have 20 streams
+  at once on each process. Hidden browser tabs close theirs after five
   minutes. The meter reports the number open in `iki.realtime.streams.open`
   and refusals by reason in `iki.realtime.streams.refused`.
 - **A page can follow one thing.** `/api/v1/runs/{ref}/events` streams one
@@ -137,6 +143,12 @@ resident memory per web process across both phases. The cloud production
 overlays request 896 MiB and limit each web pod to 1 GiB. The test checks
 the peak against that limit. Additional tabs and record-specific streams
 count toward the same budget.
+
+The same test runs a single web process with swap disabled at the chart's
+768 MiB limit (1,060 streams) and the production 1 GiB limit (1,913).
+At each limit it checks the next stream gets 503 while signed-in HTTP
+requests and heartbeats succeed. It closes and reconnects a group of
+streams, repeats the checks and records peak container memory.
 
 The browser's app-wide and page streams use the same connection hook. It
 handles reconnects, hidden tabs, navigation and sign-out. Each caller names

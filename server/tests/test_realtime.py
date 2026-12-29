@@ -4,16 +4,20 @@ import asyncio
 import contextlib
 import http.client
 import json
+import os
 import signal
 import time
 from collections.abc import Iterator
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import psycopg
 import pytest
 from asgiref.sync import sync_to_async
 from django.conf import settings
+from django.core.management import call_command
 from django.db import connection
 from django.test import AsyncClient, Client
 from django.utils import timezone
@@ -425,14 +429,37 @@ async def test_no_stream_keeps_the_session_alive(world: World, path: str) -> Non
     assert await sync_to_async(last_seen)() == 0
 
 
+def test_workers_inherit_the_count_passed_to_serve(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("IKI_WEB_WORKERS", "4")
+    with patch("iki_server.core.management.commands.serve.uvicorn.run") as run:
+        call_command("serve", "--workers", "2", skip_checks=True)
+        assert run.call_args.kwargs["workers"] == int(os.environ["IKI_WEB_WORKERS"]) == 2
+        call_command("serve", "--reload", "--workers", "2", skip_checks=True)
+        assert run.call_args.kwargs["workers"] == int(os.environ["IKI_WEB_WORKERS"]) == 1
+
+
+def test_streams_share_memory_after_each_process_reserves_room_for_http(tmp_path: Path) -> None:
+    limit = tmp_path / "memory.max"
+    assert views.stream_limit(limit, 1) == 2000
+    limit.write_text("max\n")
+    assert views.stream_limit(limit, 1) == 2000
+    limit.write_text(str(1536 * 1024**2))
+    assert views.stream_limit(limit, 1) == 2000
+    assert views.stream_limit(limit, 2) == 1060
+    assert views.stream_limit(limit, 4) == 0
+    limit.write_text(str(1024**3))
+    assert views.stream_limit(limit, 1) == 1913
+    assert views.stream_limit(limit, 2) == 206
+
+
 @pytest.mark.parametrize(
     ("limit", "status", "retry_after"),
-    [("MAX_STREAMS_PER_USER", 429, "30"), ("MAX_STREAMS", 503, "5")],
+    [("MAX_STREAMS_PER_USER", 429, "30"), ("process_limit", 503, "5")],
 )
 async def test_the_stream_limit_refuses_new_clients_until_one_leaves(
     world: World, monkeypatch: pytest.MonkeyPatch, limit: str, status: int, retry_after: str
 ) -> None:
-    monkeypatch.setattr(views, limit, 1)
+    monkeypatch.setattr(views, limit, (lambda: 1) if limit == "process_limit" else 1)
     client = await signed_in(world.users["viewer"])
     events = await open_stream(client)
     try:
