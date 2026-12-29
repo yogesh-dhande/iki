@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from api_client import problem
 from django.apps import apps as django_apps
+from django.core.management import call_command
 from django.db import connection
 from org_world import World
 from test_api_entities import api_as, create, patch
@@ -192,6 +193,14 @@ def test_a_deploy_records_its_evaluator_once_and_names_it() -> None:
         "module_sha256": wasm.module_sha256(),
         "semantics": spec_rules.SEMANTICS,
     }
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_flush_records_this_builds_evaluator_again() -> None:
+    # A flush sends post_migrate without the migrated state: the evaluator is recorded
+    # from this build's tables, as every test after a transactional one needs it.
+    call_command("flush", interactive=False, verbosity=0)
+    assert _this_evaluator().recorded_at is not None
 
 
 @pytest.fixture
