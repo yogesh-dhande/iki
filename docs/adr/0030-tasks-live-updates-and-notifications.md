@@ -37,11 +37,11 @@ is already backed up, monitored and qualified.
 - **Claims never collide.** Runners claim rows with `FOR UPDATE SKIP LOCKED`,
   so any number of runners share the queue. The highest priority goes first,
   then what was due first.
-- **Long tasks leave room for short ones.** A task that can run for more
-  than about a minute is declared `long`. At most half of a runner's threads,
-  rounded down but at least one, take long tasks. The others never do, so
-  emails, webhooks and file checks start while large exports and imports run.
-  Any thread takes a short task.
+- **Long tasks leave room for short ones.** Tasks that can run for more
+  than about a minute and webhook deliveries (ADR 0435) are declared `long`.
+  At most half of a runner's threads, rounded down but at least one, take
+  long tasks. The others stay free for email and small file checks while
+  exports, imports and webhook sends run. Any thread takes a short task.
   - The length is settled when the task is enqueued, from its declaration.
     Nothing that enqueues it has to say. When the length depends on the input,
     the declaration is a rule on a size the server knows. A file of 1 GiB or

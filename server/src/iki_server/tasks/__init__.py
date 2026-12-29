@@ -11,8 +11,8 @@ Declare tasks with :func:`task`, Django's ``@task`` plus ``max_attempts`` and ``
 
     send_email.enqueue(str(notification.pk))  # in the change's transaction
 
-Declare a task that can run for more than about a minute ``long=True``: a runner keeps
-threads that never take those, so shorter work isn't held up behind them. When it depends
+Use ``long=True`` for tasks that can run for more than about a minute and for webhook
+sends. The runner reserves threads for short work. When the choice depends
 on the input, ``long`` is a function of the task's arguments that says so for each one
 enqueued, from a size the server knows (never one a client only claims)::
 
@@ -82,7 +82,7 @@ def task(
     takes_context: bool = False,
 ) -> Callable[[Callable[..., Any]], Task[Any, Any]]:
     """Declares a task. ``max_attempts`` above 1 retries failures with backoff. ``long``
-    says it can run for more than about a minute, or tells from its arguments."""
+    selects the threads that take long work, directly or from the arguments."""
 
     def declare(function: Callable[..., Any]) -> Task[Any, Any]:
         options: dict[str, Any] = {

@@ -31,7 +31,7 @@ SCHEDULE = [
 ATTEMPTS = len(SCHEDULE) + 1
 
 
-@task(takes_context=True, max_attempts=ATTEMPTS)
+@task(takes_context=True, max_attempts=ATTEMPTS, long=True)
 def deliver(context: TaskContext[Any, Any], delivery_id: str) -> str:
     """Sends one message. Running twice is safe: a delivered message isn't sent again,
     and receivers deduplicate on ``webhook-id`` anyway."""
@@ -54,7 +54,7 @@ def deliver(context: TaskContext[Any, Any], delivery_id: str) -> str:
     result = sender.post(webhook.url, body, headers)
     if result.ok:
         recovery_receipts.remember(RecoveryKind.WEBHOOK, delivery.pk, reference=delivery.message_id)
-    services.record_attempt(delivery_id, result, final=final)
+    recorded = services.record_attempt(delivery_id, result, final=final)
     logger.info(
         "webhook_attempt",
         delivery=delivery_id,
@@ -65,8 +65,8 @@ def deliver(context: TaskContext[Any, Any], delivery_id: str) -> str:
         ok=result.ok,
         duration_ms=result.duration_ms,
     )
-    if result.ok:
+    if recorded.status == DeliveryStatus.SUCCEEDED:
         return "delivered"
-    if final:
+    if recorded.status == DeliveryStatus.FAILED:
         return "failed"
     raise Retry(result.error or "failed", after=SCHEDULE[context.attempt - 1])

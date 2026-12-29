@@ -28,7 +28,7 @@
         "iki_spreadsheets": "0007_background_work",
         "iki_storage": "0007_receipt_and_movement_privacy",
         "iki_tasks": "0002_long_tasks",
-        "iki_webhooks": "0004_payload_version"
+        "iki_webhooks": "0006_pending_deliveries"
       }
     }
   ],
