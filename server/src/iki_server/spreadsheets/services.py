@@ -42,7 +42,7 @@ from typing import Any, cast
 import structlog
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Q, QuerySet
+from django.db.models import F, Q, QuerySet
 from django.db.models.functions import Lower
 from django.utils import timezone
 
@@ -67,6 +67,7 @@ from iki_server.spreadsheets import cells, mapping
 from iki_server.spreadsheets.cells import Column, Locale, Reference
 from iki_server.spreadsheets.models import (
     ImportState,
+    PreviewCleanup,
     PreviewPhase,
     PreviewRow,
     RowOutcome,
@@ -81,6 +82,7 @@ from iki_server.spreadsheets.workbooks import (
     open_workbook,
     text_of,
 )
+from iki_server.tasks import maintenance, ownership
 from iki_spec import units
 from iki_spec.model import Action as SpecAction
 from iki_spec.model import Creates, Field
@@ -116,8 +118,6 @@ BLOCK_ROWS = 2_000
 MAX_ROW_PROBLEMS = 20
 #: Steps that fail unexpectedly, in a row, before a preview gives up.
 MAX_FAILURES = 5
-#: A preview that hasn't moved for this long gets another step (its runner died).
-STALLED_AFTER = timedelta(minutes=10)
 #: An import nobody has touched for this long, uncommitted, is discarded.
 ABANDONED_AFTER = timedelta(days=14)
 
@@ -240,7 +240,8 @@ def start(user: User, project: Project, file_id: uuid.UUID, type_name: str) -> S
             requested_by=user,
             agent=audit.current_agent(),
         )
-        tasks.read_workbook.enqueue(str(made.pk))
+        made.task_id = uuid.UUID(tasks.read_workbook.enqueue(str(made.pk)).id)
+        made.save(update_fields=["task_id"])
     return made
 
 
@@ -263,7 +264,7 @@ def read(import_id: str) -> str:
         return "unreadable"
     with transaction.atomic():
         locked = SpreadsheetImport.objects.select_for_update().get(pk=found.pk)
-        if locked.state != ImportState.READING:
+        if locked.state != ImportState.READING or not ownership.owns(locked.task_id, lock=True):
             return "done"
         locked.kind, locked.encoding, locked.separator = found.kind, found.encoding, found.separator
         locked.sheets = [
@@ -603,10 +604,9 @@ def _check_rows(imported: SpreadsheetImport, rows: int, errors: dict[str, list[s
 def _reset(imported: SpreadsheetImport) -> None:
     """Back to choosing: its preview's rows go (a batch at a time, by a task), and its
     rows as read."""
-    from iki_server.spreadsheets import tasks
 
     if imported.round:
-        tasks.clear_rows.enqueue(str(imported.pk), imported.round)
+        _retire(imported)
     imported.state = ImportState.MAPPING
     imported.phase = ""
     imported.progress = 0.0
@@ -741,15 +741,16 @@ def preview(
         imported.progress_message = "Reading its rows."
         imported.schema = imports._schema()
         imported.failures = 0
+        imported.task_id = uuid.UUID(
+            tasks.preview_import.enqueue(str(imported.pk), imported.round).id
+        )
         imported.save()
-        tasks.preview_import.enqueue(str(imported.pk), imported.round)
     return imported
 
 
 def step(import_id: str, round_: int) -> str:
     """Works on a preview for a while, then hands on to another task if it isn't done.
     Only one works on a preview at a time."""
-    from iki_server.spreadsheets import tasks
     from iki_server.tasks.backend import Retry
 
     try:
@@ -761,18 +762,19 @@ def step(import_id: str, round_: int) -> str:
         if _stumbled(uuid.UUID(import_id), round_, safe):
             return "gave up"
         raise Retry(f"The preview failed for now: {safe}") from safe
-    if done:
-        return "ended"
-    with transaction.atomic():
-        tasks.preview_import.enqueue(import_id, round_)
-    return "continues"
+    return "ended" if done else "continues"
 
 
 def _stumbled(import_id: uuid.UUID, round_: int, error: BaseException) -> bool:
     logger.error("spreadsheet_preview_failed", import_id=str(import_id), exc_info=error)
     with transaction.atomic():
         found = SpreadsheetImport.objects.select_for_update().filter(pk=import_id).first()
-        if found is None or found.round != round_ or found.state != ImportState.PREVIEWING:
+        if (
+            found is None
+            or found.round != round_
+            or found.state != ImportState.PREVIEWING
+            or not ownership.owns(found.task_id, lock=True)
+        ):
             return True
         found.failures += 1
         found.updated_at = timezone.now()
@@ -787,27 +789,42 @@ def _stumbled(import_id: uuid.UUID, round_: int, error: BaseException) -> bool:
 
 
 def recover() -> int:
-    """Gives previews and commits whose runner went away another step. The task runner's
-    housekeeping calls it. Returns how many it moved on."""
+    """A pending retry owns its request, however long the queue takes."""
     from iki_server.spreadsheets import tasks
+    from iki_server.tasks.models import TaskRecord
 
-    moved = 0
-    with transaction.atomic():
-        stalled = SpreadsheetImport.objects.select_for_update(skip_locked=True).filter(
-            state__in=[ImportState.READING, ImportState.PREVIEWING, ImportState.COMMITTING],
-            updated_at__lt=timezone.now() - STALLED_AFTER,
-        )[:100]
-        for found in stalled:
-            found.updated_at = timezone.now()
-            found.save(update_fields=["updated_at"])
-            if found.state == ImportState.READING:
-                tasks.read_workbook.enqueue(str(found.pk))
-            elif found.state == ImportState.PREVIEWING:
-                tasks.preview_import.enqueue(str(found.pk), found.round)
-            else:
-                tasks.commit_import.enqueue(str(found.pk))
-            moved += 1
-    return moved
+    def end(found: SpreadsheetImport) -> bool:
+        if found.state == ImportState.PREVIEWING:
+            # A missing step can resume at its saved offset. Bound consecutive losses
+            # by the same progress counter as failures in the step itself.
+            found.failures += 1
+            if found.failures < MAX_FAILURES and (
+                found.task_id is None or not TaskRecord.objects.filter(pk=found.task_id).exists()
+            ):
+                found.task_id = uuid.UUID(
+                    tasks.preview_import.enqueue(str(found.pk), found.round).id
+                )
+                found.save(update_fields=["task_id", "failures"])
+                return True
+            found.state = ImportState.MAPPING
+            found.phase = ""
+            found.error = "Checking the rows stopped. Check them again."
+        else:
+            found.error = (
+                "Reading the workbook stopped. Start a new import."
+                if found.state == ImportState.READING
+                else "The import stopped before its run started. Start a new import."
+            )
+            found.state = ImportState.FAILED
+        found.save(update_fields=["state", "phase", "error", "failures"])
+        return True
+
+    return maintenance.reconcile(
+        SpreadsheetImport.objects.filter(
+            state__in=[ImportState.READING, ImportState.PREVIEWING, ImportState.COMMITTING]
+        ),
+        end,
+    )
 
 
 def expire() -> int:
@@ -821,14 +838,14 @@ def expire() -> int:
     done = SpreadsheetImport.objects.filter(
         state=ImportState.COMMITTED,
         rows_cleared=False,
-        committed_at__lt=timezone.now() - ABANDONED_AFTER,
-    )[:500]
-    from iki_server.spreadsheets import tasks
-
-    for kept in done:
+        committed_at__lt=cutoff,
+    ).exclude(cleanups__round=F("round"))
+    for pk in list(done.values_list("pk", flat=True)[:500]):
         with transaction.atomic():
-            tasks.clear_rows.enqueue(str(kept.pk), kept.round)
-            SpreadsheetImport.objects.filter(pk=kept.pk).update(rows_cleared=True)
+            kept = done.select_for_update(skip_locked=True).filter(pk=pk).first()
+            if kept is not None:
+                _retire(kept)
+    maintenance.reconcile(PreviewCleanup.objects.all(), _queue_clear)
     count = 0
     for pk in stale:
         with transaction.atomic():
@@ -859,12 +876,17 @@ def _advance(import_id: uuid.UUID, round_: int) -> bool:
     while True:
         with transaction.atomic():
             found = (
-                SpreadsheetImport.objects.select_for_update(skip_locked=True, of=("self",))
+                SpreadsheetImport.objects.select_for_update(of=("self",))
                 .select_related("project", "requested_by", "file__blob")
                 .filter(pk=import_id)
                 .first()
             )
-            if found is None or found.round != round_ or found.state != ImportState.PREVIEWING:
+            if (
+                found is None
+                or found.round != round_
+                or found.state != ImportState.PREVIEWING
+                or not ownership.owns(found.task_id)
+            ):
                 return True
             if found.phase == PreviewPhase.READING:
                 _read_rows(found)
@@ -874,13 +896,22 @@ def _advance(import_id: uuid.UUID, round_: int) -> bool:
                 _resolve(found)
             else:
                 return True
+            if not ownership.owns(found.task_id, lock=True):
+                transaction.set_rollback(True)
+                return True
             found.failures = 0
             found.updated_at = timezone.now()
             found.save()
             if found.state != ImportState.PREVIEWING:
                 return True
-        if time.monotonic() > deadline:
-            return False
+            if time.monotonic() > deadline:
+                from iki_server.spreadsheets import tasks
+
+                found.task_id = uuid.UUID(
+                    tasks.preview_import.enqueue(str(found.pk), found.round).id
+                )
+                found.save(update_fields=["task_id"])
+                return False
 
 
 @contextlib.contextmanager
@@ -1572,12 +1603,32 @@ def _add_problems(
     )
 
 
-def clear_rows(import_id: str, round_: int) -> str:
-    """Deletes a round's rows, a batch at a time, and its rows as read. Enqueues itself
-    again until they're gone."""
+def _retire(imported: SpreadsheetImport) -> None:
+    due, created = PreviewCleanup.objects.get_or_create(
+        spreadsheet_import=imported, round=imported.round
+    )
+    if created:
+        _queue_clear(due)
+
+
+def _queue_clear(due: PreviewCleanup) -> bool:
     from iki_server.spreadsheets import tasks
 
+    due.task_id = uuid.UUID(tasks.clear_rows.enqueue(str(due.spreadsheet_import_id), due.round).id)
+    due.save(update_fields=["task_id"])
+    return True
+
+
+def clear_rows(import_id: str, round_: int) -> str:
+    """A round stays due across task expiry and failures in either store."""
     with transaction.atomic(), connection.cursor() as cursor:
+        due = (
+            PreviewCleanup.objects.select_for_update()
+            .filter(spreadsheet_import_id=uuid.UUID(import_id), round=round_)
+            .first()
+        )
+        if due is None or not ownership.owns(due.task_id):
+            return "done"
         cursor.execute(
             "DELETE FROM iki_spreadsheet_row WHERE (spreadsheet_import_id, round, row) IN ("
             " SELECT spreadsheet_import_id, round, row FROM iki_spreadsheet_row"
@@ -1585,11 +1636,17 @@ def clear_rows(import_id: str, round_: int) -> str:
             [import_id, round_],
         )
         more = cursor.rowcount == 50000
+        if not ownership.owns(due.task_id, lock=True):
+            transaction.set_rollback(True)
+            return "done"
         if more:
-            tasks.clear_rows.enqueue(import_id, round_)
-    if not more:
-        with contextlib.suppress(Exception):
+            _queue_clear(due)
+        else:
             storage.delete_for_good(storage.spreadsheet_key(import_id, round_))
+            SpreadsheetImport.objects.filter(
+                pk=import_id, round=round_, state=ImportState.COMMITTED
+            ).update(rows_cleared=True)
+            due.delete()
     return "continues" if more else "cleared"
 
 
@@ -1653,24 +1710,31 @@ def commit(
         )
         imported.progress, imported.progress_message = 0.0, "Starting the import."
         imported.updated_at = timezone.now()
+        imported.task_id = uuid.UUID(tasks.commit_import.enqueue(str(imported.pk)).id)
         imported.save()
-        tasks.commit_import.enqueue(str(imported.pk))
     return imported
 
 
 def _blocked_commit(imported: SpreadsheetImport, problem: Problem) -> str:
     from iki_server.spreadsheets import tasks
 
-    active = SpreadsheetImport.objects.filter(pk=imported.pk, state=ImportState.COMMITTING)
-    if problem.code == "file_scanning":
-        with transaction.atomic():
-            now = timezone.now()
-            if active.update(progress_message=problem.detail, updated_at=now):
-                tasks.commit_import.using(run_after=now + timedelta(seconds=30)).enqueue(
-                    str(imported.pk)
-                )
-        return "scanning"
-    active.update(state=ImportState.FAILED, error=problem.detail)
+    with transaction.atomic():
+        locked = SpreadsheetImport.objects.select_for_update().get(pk=imported.pk)
+        if locked.state != ImportState.COMMITTING or not ownership.owns(locked.task_id, lock=True):
+            return "done"
+        if problem.code == "file_scanning":
+            locked.updated_at = timezone.now()
+            locked.progress_message = problem.detail
+            locked.task_id = uuid.UUID(
+                tasks.commit_import.using(run_after=locked.updated_at + timedelta(seconds=30))
+                .enqueue(str(locked.pk))
+                .id
+            )
+            locked.save(update_fields=["task_id", "updated_at", "progress_message"])
+            return "scanning"
+        locked.state = ImportState.FAILED
+        locked.error = problem.detail
+        locked.save(update_fields=["state", "error"])
     return "refused"
 
 
@@ -1681,7 +1745,7 @@ def committing(import_id: str) -> str:
         .filter(pk=import_id)
         .first()
     )
-    if found is None or found.state != ImportState.COMMITTING:
+    if found is None or found.state != ImportState.COMMITTING or not ownership.owns(found.task_id):
         return "done"
     with audit.confirmed(found.confirmation, found.requested_by_id):
         return _commit_confirmed(found)
@@ -1696,13 +1760,15 @@ def _commit_confirmed(found: SpreadsheetImport) -> str:
         try:
             file = _creates_file(found)
         except imports.LineTooLongError as error:
-            SpreadsheetImport.objects.filter(
-                pk=found.pk, state=ImportState.COMMITTING, creates_id__isnull=True
-            ).update(state=ImportState.FAILED, error=str(error), updated_at=timezone.now())
+            _fail(found, str(error))
             return "refused"
         with transaction.atomic():
             locked = SpreadsheetImport.objects.select_for_update().get(pk=found.pk)
-            if locked.state != ImportState.COMMITTING or locked.creates_id is not None:
+            if (
+                locked.state != ImportState.COMMITTING
+                or not ownership.owns(locked.task_id, lock=True)
+                or locked.creates_id is not None
+            ):
                 return "done"
             locked.creates = file
             locked.save(update_fields=["creates"])
@@ -1713,7 +1779,11 @@ def _commit_confirmed(found: SpreadsheetImport) -> str:
             .select_related("project", "requested_by", "creates")
             .get(pk=found.pk)
         )
-        if locked.state != ImportState.COMMITTING or locked.creates is None:
+        if (
+            locked.state != ImportState.COMMITTING
+            or not ownership.owns(locked.task_id, lock=True)
+            or locked.creates is None
+        ):
             return "done"
         user, project = locked.requested_by, locked.project
         if (
@@ -1828,27 +1898,32 @@ def discard(user: User, imported: SpreadsheetImport, *, expected_revision: int) 
     as discarded."""
     with transaction.atomic():
         locked = _locked(imported, expected_revision)
-        if locked.state in (ImportState.COMMITTING, ImportState.COMMITTED):
-            raise Refused("It's been imported: its run's records are the project's now.")
+        if locked.state == ImportState.COMMITTING:
+            raise Refused("Iki is starting the import. Wait for the run to start.")
+        if locked.state == ImportState.COMMITTED:
+            raise Refused("This import already has a run. Check the run for its progress.")
         _discarded(locked)
 
 
 def _discarded(imported: SpreadsheetImport) -> None:
-    from iki_server.spreadsheets import tasks
 
     if imported.state == ImportState.DISCARDED:
         return
     if imported.round:
-        tasks.clear_rows.enqueue(str(imported.pk), imported.round)
+        _retire(imported)
     imported.state = ImportState.DISCARDED
     imported.updated_at = timezone.now()
     imported.save(update_fields=["state", "updated_at"])
 
 
 def _fail(imported: SpreadsheetImport, why: str) -> None:
-    SpreadsheetImport.objects.filter(pk=imported.pk, state=ImportState.READING).update(
-        state=ImportState.FAILED, error=why[:2000], updated_at=timezone.now()
-    )
+    with transaction.atomic():
+        locked = SpreadsheetImport.objects.select_for_update().get(pk=imported.pk)
+        if locked.state == imported.state and ownership.owns(locked.task_id, lock=True):
+            locked.state = ImportState.FAILED
+            locked.error = why[:2000]
+            locked.updated_at = timezone.now()
+            locked.save(update_fields=["state", "error", "updated_at"])
 
 
 # --- Reading -----------------------------------------------------------------------------------

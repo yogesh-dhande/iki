@@ -449,7 +449,7 @@ def test_projects_applied_together_fit_the_bundle_limit_together(
     trust(settings, moved)
     status = import_move(Api(world.browser("admin")), world, moved)
     ids = [p["bundle_import"]["id"] for p in status["projects"]]
-    BundleImport.objects.filter(pk__in=ids).update(state=ImportState.APPLYING)
+    BundleImport.objects.filter(pk__in=ids).update(state=ImportState.APPLYING, task_id=None)
     group = list(BundleImport.objects.filter(pk__in=ids).select_related("project"))
     together = sum(made.size for made in group)
     assert len(group) > 1 and max(made.size for made in group) < together - 1
