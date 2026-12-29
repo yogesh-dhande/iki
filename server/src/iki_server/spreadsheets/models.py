@@ -88,6 +88,8 @@ class SpreadsheetImport(models.Model):
     columns mapped, every row checked, then written by a run (ADR 0178)."""
 
     id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    # Queue history expires independently of the request (ADR 0430).
+    task_id = models.UUIDField(null=True, editable=False)
     project = models.ForeignKey(Project, on_delete=models.PROTECT, related_name="+")
     type = models.CharField(max_length=112, db_comment="The entity type its rows become.")
     #: The workbook, kept as it was added (ADR 0036): every record names it as its origin.
@@ -201,6 +203,25 @@ class SpreadsheetImport(models.Model):
 
     def __str__(self) -> str:
         return f"{self.file_id} into {self.project_id}"
+
+
+class PreviewCleanup(models.Model):
+    """A retired round stays due until both its rows and its stored copy are gone."""
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    spreadsheet_import = models.ForeignKey(
+        SpreadsheetImport, on_delete=models.CASCADE, related_name="cleanups"
+    )
+    round = models.PositiveIntegerField()
+    task_id = models.UUIDField(null=True, editable=False)
+
+    class Meta:
+        db_table = "iki_spreadsheet_cleanup"
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["spreadsheet_import", "round"], name="iki_sheet_cleanup_round"
+            )
+        ]
 
 
 class RowOutcome(models.TextChoices):

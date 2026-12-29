@@ -412,6 +412,8 @@ def _artifacts() -> Generator[Stored]:
 
 def _retained_rows() -> list[tuple[str, Callable[[Any], str], QuerySet[Any]]]:
     """Downloadable exports and active checkpoints, until the matching record expires."""
+    from django.db.models.functions import Coalesce
+
     from iki_server.bundles.models import BundleExport, ExportState
     from iki_server.entities.models import EntityExport, EntityExportState
     from iki_server.files.models import UploadState
@@ -430,7 +432,7 @@ def _retained_rows() -> list[tuple[str, Callable[[Any], str], QuerySet[Any]]]:
             storage.bundle_key,
             BundleExport.objects.filter(state=ExportState.READY)
             .order_by("pk")
-            .values_list("pk", "size", "sha256"),
+            .values_list(Coalesce("archive_id", "pk"), "size", "sha256"),
         ),
         (
             "Record export",
