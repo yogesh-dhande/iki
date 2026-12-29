@@ -30,6 +30,7 @@ class Command(BaseCommand):
                 enabled=mode == "enable",
                 explanation=options["reason"] or "",
                 operator=options["operator"] or "",
+                progress=self.stderr.write,
             )
         except ValueError as error:
             raise CommandError(str(error)) from None

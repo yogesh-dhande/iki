@@ -62,7 +62,7 @@ from iki_server.bundles.review import Settled
 from iki_server.core import identity, read_only
 from iki_server.entities.models import Entity
 from iki_server.org.models import Project, Team
-from iki_server.org.permissions import Action, can
+from iki_server.org.permissions import Action, can, forget, principals
 from iki_server.org.services import Refused
 from iki_server.tasks import maintenance, ownership, task
 from iki_spec import releases, schemas
@@ -90,31 +90,12 @@ def start(by: User, *, reason: str) -> OutgoingMove:
             "This deployment has no bundle signing key, so it can't export: set "
             "IKI_BUNDLE_SIGNING_KEY (make one with `iki-server bundle_key`)."
         )
-    from iki_server import samples
-
-    moving, skipped = [], []
-    for project in Project.objects.select_related("team").order_by("team__name", "name"):
-        if samples.is_sample(project):
-            skipped.append({"id": str(project.pk), "name": project.name, "why": "sample"})
-        else:
-            moving.append(project)
-    if not moving:
-        raise Refused("There's nothing to move: this deployment has no projects but samples.")
-    if missing := [p.name for p in moving if not can(by, Action.PROJECT_EXPORT, p)]:
-        named = ", ".join(missing[:5]) + (
-            f" and {len(missing) - 5:,} more" if len(missing) > 5 else ""
-        )
-        raise Refused(
-            f"Moving every project needs its Admin role, and you aren't the Admin of {named}. "
-            "An Org Admin can add themselves to a project's members as its Admin first."
-        )
     with transaction.atomic():
         move = OutgoingMove(
             started_by=by,
             agent=audit.current_agent(),
             via=audit.current_via(),
             reason=reason,
-            skipped=skipped,
         )
         move.read_only_reason = (
             f"This deployment's work is moving to another (move {move.pk}, started by "
@@ -126,6 +107,11 @@ def start(by: User, *, reason: str) -> OutgoingMove:
             raise Refused(
                 f"Iki is read-only already ({already}): a move starts only when it isn't."
             ) from None
+        # Roles may have changed while we waited for admitted writers to finish.
+        for principal in principals(by):
+            principal.refresh_from_db(fields=["is_active"])
+        forget(by)
+        moving, move.skipped = _inventory(by)
         move.save(force_insert=True)
         for project in moving:
             made = exports.start(
@@ -143,10 +129,35 @@ def start(by: User, *, reason: str) -> OutgoingMove:
                 "move": str(move.pk),
                 "reason": reason,
                 "projects": [str(p.pk) for p in moving],
-                "skipped": skipped,
+                "skipped": move.skipped,
             },
         )
     return move
+
+
+def _inventory(by: User) -> tuple[list[Project], list[dict[str, str]]]:
+    """List the projects and check authority under the move's exclusive fence."""
+    from iki_server import samples
+
+    if not can(by, Action.ORG_MANAGE):
+        raise Refused("Moving this deployment's work needs an Org Admin.")
+    moving, skipped = [], []
+    for project in Project.objects.select_related("team").order_by("team__name", "name"):
+        if samples.is_sample(project):
+            skipped.append({"id": str(project.pk), "name": project.name, "why": "sample"})
+        else:
+            moving.append(project)
+    if not moving:
+        raise Refused("There's nothing to move: this deployment has no projects but samples.")
+    if missing := [p.name for p in moving if not can(by, Action.PROJECT_EXPORT, p)]:
+        named = ", ".join(missing[:5]) + (
+            f" and {len(missing) - 5:,} more" if len(missing) > 5 else ""
+        )
+        raise Refused(
+            f"Moving every project needs its Admin role, and you aren't the Admin of {named}. "
+            "An Org Admin can add themselves to a project's members as its Admin first."
+        )
+    return moving, skipped
 
 
 def export_finished(export_id: uuid.UUID) -> None:

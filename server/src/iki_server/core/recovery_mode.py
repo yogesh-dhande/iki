@@ -49,7 +49,10 @@ def window() -> Iterator[str]:
 @contextmanager
 def background_writes() -> Iterator[tuple[str, str]]:
     """Hold both fences while an admitted operation may write in several transactions."""
-    with fence.background(LOCK, read_only.LOCK):
+    with fence.background(LOCK, read_only.LOCK, try_last=True) as admitted:
+        if not admitted:
+            yield "", read_only.CHANGING
+            return
         # Read in a new statement after the locks. It must see any operator's change we
         # waited for, even when the lock acquisition began before that transaction ended.
         with connection.cursor() as cursor:

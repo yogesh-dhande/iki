@@ -13,10 +13,16 @@ kubectl -n iki exec deploy/iki-web -c web -- iki-server read_only_mode disable \
   --operator "Release engineering" --reason "Validation complete"
 ```
 
-After the enable command returns, new changes through Iki are refused with
+While the command waits for admitted writes to finish, new writes get
+HTTP 503 with a `Retry-After` header. Reads and searches continue. The
+command reports its progress every five seconds. After one minute, or
+sooner if your database sets a shorter lock timeout, the command stops
+waiting and leaves the mode unchanged. Check the status and try again
+when the work has finished.
+
+After the enable command succeeds, new changes through Iki are refused with
 the problem code `deployment_read_only`. This applies to web changes, REST,
-MCP tools, SCIM provisioning, and worker results. The command waits for
-application requests and background tasks that already have write admission.
+MCP tools, SCIM provisioning, and worker results.
 Scheduled triggers retain their due time. The runner resumes queued work
 when writes reopen. Workers that lose their lease follow the normal
 recovery path after the window.

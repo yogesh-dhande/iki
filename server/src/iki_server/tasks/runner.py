@@ -146,7 +146,7 @@ class Runner:
             fence.background(standby_drain.LOCK),
             transaction.atomic(),
         ):
-            if standby_drain.current() is not None:
+            if why is read_only.CHANGING or standby_drain.current() is not None:
                 return None
             ready = TaskRecord.objects.select_for_update(skip_locked=True).filter(
                 queue_name__in=self.queues, status=TaskResultStatus.READY, run_after__lte=now
@@ -462,6 +462,7 @@ class Runner:
             with recovery_mode.background_writes() as (paused, why):
                 if (
                     paused
+                    or why is read_only.CHANGING
                     or (why and (not read_allowed or why == read_only.DEPOSED_REASON))
                     or standby_drain.current()
                 ):
