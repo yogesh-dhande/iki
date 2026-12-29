@@ -268,14 +268,19 @@ def _seed_after_flush(sender: Any, app_config: Any, **kwargs: Any) -> None:
     emptied every table: flush sends post_migrate after it. Run one at a time,
     pytest-django puts those tests last. In parallel, a file's tests run together, so
     other files' tests follow them on the same worker. The plugins' baseline, which a
-    sync keeps, is kept again too: a plugin's preflight compares against it (ADR 0181).
+    sync keeps, is kept again too: a plugin's preflight compares against it (ADR 0181),
+    and so is what each type was last checked by, so a deploy's recheck finds nothing new.
 
     So is the usage journal's one row, which holds this deployment's ID (ADR 0380): without
     it, reading the ID refuses, as it does in a deployment that hasn't migrated."""
     if app_config.label == "iki_plugins":
+        from iki_server.entities import breaches
         from iki_server.plugins import baseline
 
         baseline.keep()
+        # What each type's rules and computed values were last checked by, as the sync at
+        # the start wrote it: with no records yet, it checks nothing and records no event.
+        breaches.recheck()
         return
     if app_config.label == "iki_core":
         from iki_server.core.models import UsageJournal

@@ -1,4 +1,4 @@
-# 0435. Worker reports across write windows
+# 0436. Worker reports across write windows
 
 - Status: Accepted
 - Date: 2026-12-28

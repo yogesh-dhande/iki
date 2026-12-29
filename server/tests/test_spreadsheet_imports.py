@@ -922,9 +922,21 @@ def test_a_header_past_the_sample_is_read_through_to_the_committed_run(world: Wo
     """The header row and its columns are read from the workbook, not from the rows Iki
     shows as a sample (30 rows, 60 columns): row 33's headings, and columns 65 and 66,
     map their fields, and the run says them."""
+    from unittest.mock import patch
+
+    from iki_server.files import storage as store
+
     imported = started(world, xlsx(("Export", _plate_reader_export())))
     assert imported["header_row"] == 1
-    chose = change(world, imported, {"header_row": 33})
+    key = store.spreadsheet_key(imported["id"], 0)
+    with (
+        patch.object(store, "open_object", side_effect=AssertionError("whole workbook")),
+        patch.object(store, "read_range", wraps=store.read_range) as reads,
+    ):
+        chose = change(world, imported, {"header_row": 33})
+    assert reads.call_count == 2
+    assert all(call.args[0] == store.uri(key) for call in reads.call_args_list)
+    assert sum(call.args[3] for call in reads.call_args_list) < 1024
     assert chose.status_code == 200, chose.content
     body = chose.json()
     assert (body["header_row"], body["first_row"]) == (33, 34)
@@ -957,11 +969,26 @@ def test_a_header_past_the_sample_is_read_through_to_the_committed_run(world: Wo
         (65, "Purity (%)"),
     ]
     run = ActionRun.objects.get(pk=done["run"]["id"])
+    assert not store.exists(key)
     assert run.params["header_row"] == 33
     assert [c["header"] for c in run.params["columns"]] == ["Label", "Purity (%)"]
     made = records(world)
     assert list(made) == ["ABL1-KD-001", "EGFR-KD-001"]
     assert values(made["ABL1-KD-001"])["purity"] == 98.5
+
+
+def test_a_csv_header_can_be_chosen_again_after_a_storage_error(world: World) -> None:
+    from unittest.mock import patch
+
+    from iki_server.files import storage as store
+
+    imported = started(world, b"Instrument,Run\nLabel,Purity (%)\nS-1,95\n", name="export.csv")
+    with patch.object(store, "read_range", side_effect=OSError("unavailable")):
+        failed = change(world, imported, {"header_row": 2})
+    assert "Try again" in problem(failed, 409, "refused")["detail"]
+    changed = change(world, imported, {"header_row": 2})
+    assert changed.status_code == 200, changed.content
+    assert mapped(changed.json()) == {"Label": "label", "Purity (%)": "purity"}
 
 
 def test_a_wide_sheets_headers_are_read_past_its_sampled_columns(world: World) -> None:
@@ -1130,10 +1157,28 @@ def test_a_workbook_that_cant_be_read_fails_with_why(
     assert reason in imported["error"]
 
 
+def test_an_oversized_sheet_ends_its_read_in_one_attempt(world: World) -> None:
+    from iki_server.spreadsheets import services as sheets
+    from iki_server.tasks.models import TaskRecord
+
+    data = xlsx(
+        ("Values", []),
+        sheet_xml={0: '<worksheet><sheetData><row><c r="ALL1001"/></row></sheetData></worksheet>'},
+    )
+    imported = started(world, data)
+    assert imported["state"] == "failed"
+    assert "1,000,000 cells" in imported["error"] and "split" in imported["error"]
+    task = TaskRecord.objects.get(task_path__endswith="read_workbook")
+    assert task.long_running and task.attempts == 1 and task.return_value == "unreadable"
+    assert sheets.recover() == 0
+
+
 # --- Housekeeping ------------------------------------------------------------------------------
 
 
 def test_a_discarded_import_keeps_nothing_of_its_preview(world: World) -> None:
+    from iki_server.files import storage as store
+
     checked = previewed(world, started(world, xlsx(("Samples", MANIFEST))))
     assert PreviewRow.objects.filter(spreadsheet_import_id=checked["id"]).count() == 3
     url = f"/spreadsheet-imports/{checked['id']}"
@@ -1142,6 +1187,7 @@ def test_a_discarded_import_keeps_nothing_of_its_preview(world: World) -> None:
     settle()
     assert not PreviewRow.objects.filter(spreadsheet_import_id=checked["id"]).exists()
     assert SpreadsheetImport.objects.get(pk=checked["id"]).state == "discarded"
+    assert not store.exists(store.spreadsheet_key(checked["id"], 0))
     # The workbook stays in the project.
     assert api_as(world).get(f"/files/{checked['file']['id']}").status_code == 200
 
@@ -1346,6 +1392,7 @@ def test_a_preview_retry_keeps_database_errors_out_of_history(
 
     monkeypatch.setattr(sheets, "_advance", unavailable)
     task = TaskRecord.objects.get(task_path__endswith="preview_import")
+    assert task.long_running
     with capture_logs() as logs:
         for _ in range(sheets.MAX_FAILURES):
             TaskRecord.objects.filter(pk=task.pk).update(run_after=timezone.now())

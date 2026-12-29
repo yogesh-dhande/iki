@@ -1,4 +1,4 @@
-"""The lease clock for worker jobs during a write pause (ADR 0435)."""
+"""The lease clock for worker jobs during a write pause (ADR 0436)."""
 
 from collections.abc import Callable, Iterator
 from datetime import datetime

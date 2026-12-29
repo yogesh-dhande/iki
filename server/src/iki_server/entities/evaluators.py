@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from django.apps import apps as global_apps
 from django.db import connection
 
 from iki_server.entities import computing
@@ -50,8 +51,11 @@ def record(**kwargs: Any) -> None:  # noqa: ANN401 - Django's signal
     found = identity()
     if found is None:
         return
+    # ``migrate`` passes the state it migrated to; ``flush`` sends no ``apps``, and its
+    # tables are this build's.
+    registry = kwargs.get("apps", global_apps)
     try:
-        model = kwargs["apps"].get_model("iki_entities", "Evaluator")
+        model = registry.get_model("iki_entities", "Evaluator")
     except LookupError:
         return  # migrated to before the table
     model._default_manager.using(kwargs.get("using", "default")).get_or_create(
