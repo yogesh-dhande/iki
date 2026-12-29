@@ -56,7 +56,7 @@ from google.auth.transport.requests import AuthorizedSession
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from iki_server.files.storage import StorageError, cleanup_timeout
+from iki_server.files.storage import SHORT_TIMEOUT, StorageError, cleanup_timeout
 from iki_server.google_http import credential_request, restrict_google_session
 
 if TYPE_CHECKING:
@@ -395,7 +395,11 @@ def abort_multipart(key: str, multipart_id: str) -> None:
 def put_recovery_receipt(key: str, document: bytes) -> None:
     with contextlib.suppress(google_errors.PreconditionFailed):
         _ours().blob(key).upload_from_string(
-            document, content_type="application/json", if_generation_match=0
+            document,
+            content_type="application/json",
+            if_generation_match=0,
+            timeout=SHORT_TIMEOUT,
+            retry=None,
         )
 
 

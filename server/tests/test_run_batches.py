@@ -37,7 +37,8 @@ NAMES = ("kit", "met", "ret", "egfr", "alk")
 def batch(world: World, count: int = 3, *, first: int = 0, reason: str = "") -> dict[str, Any]:
     """A batch of acme/protein.compute_properties (``batchable: 100``) on `count` proteins."""
     editor = api_as(world, "editor")
-    made = [protein(editor, world.project, name) for name in NAMES[first : first + count]]
+    names = [NAMES[n] if n < len(NAMES) else _sequence(n) for n in range(first, first + count)]
+    made = [protein(editor, world.project, name) for name in names]
     launched = editor.post(
         f"/actions/{COMPUTE}/runs/batch",
         {
