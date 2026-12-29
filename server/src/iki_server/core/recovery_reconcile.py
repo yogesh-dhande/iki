@@ -111,6 +111,13 @@ def _candidates(session: RecoverySession) -> Generator[RecoveryItem]:
 
 
 def capture(session: RecoverySession) -> None:
+    # The copy inherits the attempts for reconciliation, never the source workers' rights.
+    Job.objects.filter(state__in=HELD, lease_token__isnull=False).update(
+        lease_token=None, lease_expires_at=None
+    )
+    SetupBuild.objects.filter(lease_token__isnull=False).update(
+        lease_token=None, lease_expires_at=None
+    )
     # Capture before exposing the restore, so queued work created during recovery
     # does not need evidence about a time before it existed.
     batch = []

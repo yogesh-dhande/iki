@@ -57,6 +57,12 @@ OPERATOR = backup.OPERATOR
 #: The database a rollback restores into, and the name the failed one is kept under until
 #: the rollback has checked the restored one.
 ROLLBACK_DATABASE = "iki_rollback"
+EXPIRE_RESTORED_LEASES = """
+UPDATE public.iki_job SET lease_token = NULL, lease_expires_at = statement_timestamp()
+WHERE lease_token IS NOT NULL;
+UPDATE public.iki_setup_build SET lease_token = NULL, lease_expires_at = statement_timestamp()
+WHERE lease_token IS NOT NULL;
+"""
 FAILED_DATABASE = "iki_failed_upgrade"
 PREFLIGHT_POD = "iki-upgrade-preflight"
 #: Cron jobs that write: held while the upgrade runs, like the backups.
@@ -1821,6 +1827,12 @@ class Upgrade(install.ClusterTools):
         revision = self.record.get("helm_revision")
         if revision is None:
             raise InstallError("The upgrade didn't record Iki's previous Helm release.")
+        if self.record["rollback"]["database"] == "restored":
+            # Repeated on resume, even after the swap. Only the restored database
+            # loses its tokens. Leave the attempts for the usual expiry sweep.
+            target = self.record["rollback"].get("into")
+            with self.database(target=target) as database:
+                database.sql(EXPIRE_RESTORED_LEASES, database="target" if target else None)
         self.helm(
             "rollback", RELEASE, str(revision), "--namespace", NAMESPACE, "--no-hooks", "--wait",
             "--timeout", "20m", "--force-conflicts", timeout=1300,
@@ -1896,10 +1908,15 @@ class Upgrade(install.ClusterTools):
             return bytes(found.script(sql, **variables))
 
     def exec_web(self, *args: str, stdin: bytes | None = None, timeout: float = 600) -> bytes:
-        return self.kubectl(
+        result = self.kubectl(
             "exec", "-i", "-n", NAMESPACE, f"deploy/{RELEASE}-web", "-c", "web", "--",
             "iki-server", *args, stdin=stdin, timeout=timeout,
-        ).stdout  # fmt: skip
+        )  # fmt: skip
+        if args[:2] == ("read_only_mode", "enable"):
+            for line in result.stderr.decode(errors="replace").splitlines():
+                if re.match(r"Warning: [0-9]+ running jobs?\.", line):
+                    self.say(line)
+        return result.stdout
 
 
 def main(args: argparse.Namespace, package: Path) -> int:

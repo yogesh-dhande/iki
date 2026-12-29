@@ -15,6 +15,8 @@ from unittest.mock import patch
 
 import pytest
 from api_client import problem
+from deploy.installer.upgrade import EXPIRE_RESTORED_LEASES
+from django.db import connection
 from django.utils import timezone
 from org_world import World, build_world
 from structlog.testing import capture_logs
@@ -26,7 +28,9 @@ from test_workers import WorkerClient, worker
 
 from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
+from iki_server.core import read_only
 from iki_server.core.ids import uuid7
+from iki_server.core.models import DeploymentMode
 from iki_server.entities import registry
 from iki_server.org.models import OrgRole, OrgRoleAssignment
 from iki_server.runs import catalog, egress, leases, provisioner, services, setups
@@ -338,6 +342,34 @@ def test_a_volume_setup_and_waiting_run_keep_the_customer_image(
     assert lease.status_code == 200, lease.content
     assert lease.json()["run"]["hrid"] == run["hrid"]
     assert lease.json()["volumes"]["af-db"]["hrid"] == build["hrid"]
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_setup_report_across_a_write_window(world: World, restore: bool) -> None:
+    approve(world, ask(world))
+    cluster = FakeCluster()
+    provisioner.tick(cluster)
+    name, _ = setup_pod(cluster)
+    pod = WorkerClient(register(cluster.token(name), name=f"{name}-x1y2z").json()["id"])
+    given = pod.lease().json()
+    path = f"/setups/{given['setup']['id']}/finish"
+    report = {"lease_token": given["job"]["lease_token"], "outcome": "failed"}
+    read_only.set_mode(enabled=True, explanation="Upgrade", operator="Operator")
+    problem(pod.post(path, report), 409, "deployment_read_only")
+    if restore:
+        with connection.cursor() as cursor:
+            cursor.execute(EXPIRE_RESTORED_LEASES)
+    else:
+        now = timezone.now()
+        DeploymentMode.objects.update(worker_paused_at=now - timedelta(seconds=90))
+        SetupBuild.objects.update(lease_expires_at=now - timedelta(seconds=30))
+    read_only.set_mode(enabled=False, explanation="Upgrade", operator="Operator")
+    if restore:
+        problem(pod.post(path, report), 409, "stale_lease")
+        assert setups.recover_expired() == 1
+    else:
+        assert setups.recover_expired() == 0
+        assert pod.post(path, report).status_code == 200
 
 
 def test_its_machine_fills_a_fresh_disk_and_its_worker_runs_only_the_setup(world: World) -> None:

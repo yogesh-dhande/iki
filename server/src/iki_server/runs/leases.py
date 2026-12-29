@@ -64,14 +64,16 @@ class LogGap(Exception):  # noqa: N818 - reads as "there's a gap in the log"
 # --- A worker's reports ----------------------------------------------------------------
 
 
-def fenced[L: (Job, SetupBuild)](found: L | None, token: uuid.UUID, holding: Collection[str]) -> L:
+def fenced[L: (Job, SetupBuild)](
+    found: L | None, token: uuid.UUID, holding: Collection[str], *, at: datetime | None = None
+) -> L:
     """`found`, if the worker reporting on it holds it by `token`: in one of the `holding`
     states, with that lease token, unexpired. Raises :class:`Stale` otherwise: it ended,
     or its lease ran out and another worker may hold it now. Every report a worker sends
     passes here, so a worker presumed lost can't change what replaced it."""
     if found is None or found.state not in holding or found.lease_token != token:
         raise Stale
-    if found.lease_expires_at is None or found.lease_expires_at <= timezone.now():
+    if found.lease_expires_at is None or found.lease_expires_at <= (at or timezone.now()):
         raise Stale
     return found
 

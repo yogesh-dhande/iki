@@ -421,8 +421,8 @@ tasks:
   enabled: true
   replicas: 1
   # Tasks each runner runs at once. At most half of them, but at least one, are
-  # long ones (large exports, imports and files), so the rest leave room for email,
-  # webhooks and other short work. With 1, a long task holds up everything behind it.
+  # long ones (large exports, imports, files and webhook sends), so the rest have
+  # room for email and other short work. With 1, a long task holds up everything behind it.
   concurrency: 4
   # Seconds running tasks get to finish on shutdown before another runner
   # retries them.

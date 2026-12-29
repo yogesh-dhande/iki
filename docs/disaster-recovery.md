@@ -202,6 +202,9 @@ banner and the separate read-only banner both appear after a page load.
 
 Run these commands inside a web pod using the restored database. The
 restored copy must remain isolated from source writers and workers.
+Starting recovery with `--restored-at` clears source job and setup leases as Iki
+captures the attempts for review. Jobs approved to run again receive new
+lease tokens when a worker takes them.
 
 ```console
 iki-server recovery_mode reconcile --operator "$OPERATOR" --reason "Compare outside receipts"

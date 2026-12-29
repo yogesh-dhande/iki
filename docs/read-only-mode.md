@@ -24,8 +24,15 @@ After the enable command succeeds, new changes through Iki are refused with
 the problem code `deployment_read_only`. This applies to web changes, REST,
 MCP tools, SCIM provisioning, and worker results.
 Scheduled triggers retain their due time. The runner resumes queued work
-when writes reopen. Workers that lose their lease follow the normal
-recovery path after the window.
+when writes reopen.
+
+If jobs are running, the command warns you how many have a live lease.
+Allow them to finish before a long pause when possible. A worker with a
+final result or failure to report retries it for up to five minutes.
+When writes resume, each job keeps the lease time it had left at the start
+of the pause. This includes setup builds and Slurm jobs. The command's own
+time limit continues to run. If the worker stops or its reporting time runs
+out, the usual lease recovery and retry policy applies. A job may run again.
 
 People with an account can still sign in, read, search, and create and download exports,
 including bundles and inspection packs. Sign-in and token renewal, audit

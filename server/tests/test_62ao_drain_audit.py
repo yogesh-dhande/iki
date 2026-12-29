@@ -82,7 +82,7 @@ from iki_server.oauth import services as grants
 from iki_server.oauth.models import Consent, GrantRestriction
 from iki_server.plugins.models import PluginMigration
 from iki_server.runs import catalog, endings, triggers
-from iki_server.runs.models import ActionRun, TriggerFiring, Worker, WorkerProof
+from iki_server.runs.models import ActionRun, Job, TriggerFiring, Worker, WorkerProof
 from iki_server.tasks.models import TaskRecord
 from iki_server.tasks.runner import Runner
 
@@ -485,11 +485,16 @@ def test_a_due_schedule_runs_once_after_the_drain() -> None:
 
 @pytest.mark.parametrize("local", [True, False], ids=["local", "physical-copy"])
 def test_only_a_local_drain_pauses_the_lease_clock(local: bool) -> None:
+    world = build_world()
+    queued(world)
+    client = worker(world)
+    lease = client.lease().json()
     runner = Runner(queues=["default"])
     result = write_cutoff_row.enqueue(str(uuid4()))
     assert runner.claim() is not None
     now = timezone.now()
     deadline = now - timedelta(seconds=30)
+    Job.objects.update(lease_expires_at=deadline)
     TaskRecord.objects.filter(pk=result.id).update(lease_expires_at=deadline)
     with standby_drain.window(EXPLANATION):
         with connection.cursor() as cursor:
@@ -510,12 +515,17 @@ def test_only_a_local_drain_pauses_the_lease_clock(local: bool) -> None:
     claimed = TaskRecord.objects.get(pk=result.id)
     assert claimed.status == TaskResultStatus.RUNNING
     assert claimed.attempts == 1 and not claimed.errors
+    job = Job.objects.get()
     if local:
+        assert job.lease_expires_at is not None and job.lease_expires_at > now
+        assert client.report(lease, "fail", reason="failed").status_code == 200
         assert claimed.lease_expires_at is not None and claimed.lease_expires_at > now
         with _application():
             assert runner.recover_expired() == 0
     else:
         assert claimed.lease_expires_at == deadline
+        assert job.lease_expires_at == deadline
+        problem(client.report(lease, "fail", reason="failed"), 409, "stale_lease")
 
 
 @pytest.mark.usefixtures("s3")

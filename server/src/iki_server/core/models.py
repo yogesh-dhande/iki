@@ -132,6 +132,8 @@ class DeploymentMode(models.Model):
     authority_readable = models.BooleanField(default=False)
     authority_standby = models.JSONField(default=dict)
     deposed_generation = models.CharField(max_length=128, blank=True, default="")
+    #: The beginning of the continuous pause across read-only and recovery modes.
+    worker_paused_at = models.DateTimeField(null=True)
 
     class Meta:
         db_table = "iki_deployment_mode"
