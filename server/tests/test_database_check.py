@@ -11,12 +11,14 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import psycopg
 import pytest
 from conftest import POSTGRES_IMAGE
+from host_containers import HostContainer, free_ports
 
 from iki_server import database_check
 
@@ -78,7 +80,7 @@ client_tls_sslmode = require
 client_tls_cert_file = /fixture/server.crt
 client_tls_key_file = /fixture/server.key
 INI
-  pgbouncer -q "/tmp/$name.ini" &
+  pgbouncer "/tmp/$name.ini" &
 done
 wait
 """
@@ -87,7 +89,7 @@ wait
 @dataclass(frozen=True)
 class Servers:
     ca: Path
-    password: str
+    password: str = field(repr=False)
     ports: dict[str, int]
 
     def uri(self, server: str, role: str = "iki_runtime", password: str | None = None) -> str:
@@ -97,8 +99,6 @@ class Servers:
 
 @pytest.fixture(scope="module")
 def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
-    from host_containers import HostContainer, free_ports
-
     fixture = tmp_path_factory.mktemp("servers")
     password = secrets.token_hex(16)
     subprocess.run(  # noqa: S603 - fixed argv
@@ -112,39 +112,101 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
     for path in (fixture, *fixture.iterdir()):
         path.chmod(0o755 if path.is_dir() else 0o644)
     names = (PRIMARY, REPLICA, COPY, *POOLERS.values())
-    found = Servers(
-        fixture / "server.crt", password, dict(zip(names, free_ports(len(names)), strict=True))
-    )
-    postgres = (
-        HostContainer(POSTGRES_IMAGE)
-        .with_env("PASSWORD", password)
-        .with_envs(**{name.upper(): str(found.ports[name]) for name in (PRIMARY, REPLICA, COPY)})
-        .with_volume_mapping(str(fixture), "/fixture", "ro")
-        .with_kwargs(entrypoint=["bash", "-c", SERVERS])
-    )
-    pooler = (
-        HostContainer(PGBOUNCER_IMAGE)
-        .with_env("PRIMARY", str(found.ports[PRIMARY]))
-        .with_env("POOLERS", " ".join(f"{m}:{found.ports[n]}" for m, n in POOLERS.items()))
-        .with_volume_mapping(str(fixture), "/fixture", "ro")
-        .with_kwargs(entrypoint=["sh", "-c", POOLER])
-    )
-    with postgres, pooler:
-        wait_until_ready(found)
-        yield found
+    # A worker can claim a port between free_ports and pg_ctl, particularly while
+    # two base backups run before the copy binds. Only retry a confirmed collision.
+    for attempt in range(3):
+        found = Servers(
+            fixture / "server.crt", password, dict(zip(names, free_ports(len(names)), strict=True))
+        )
+        postgres = (
+            HostContainer(POSTGRES_IMAGE)
+            .with_env("PASSWORD", password)
+            .with_envs(
+                **{name.upper(): str(found.ports[name]) for name in (PRIMARY, REPLICA, COPY)}
+            )
+            .with_volume_mapping(str(fixture), "/fixture", "ro")
+            .with_kwargs(entrypoint=["bash", "-c", SERVERS])
+        )
+        pooler = (
+            HostContainer(PGBOUNCER_IMAGE)
+            .with_env("PRIMARY", str(found.ports[PRIMARY]))
+            .with_env("POOLERS", " ".join(f"{m}:{found.ports[n]}" for m, n in POOLERS.items()))
+            .with_volume_mapping(str(fixture), "/fixture", "ro")
+            .with_kwargs(entrypoint=["sh", "-c", POOLER])
+        )
+        with postgres, pooler:
+            try:
+                wait_until_ready(found, postgres, pooler)
+            except PortInUseError:
+                if attempt == 2:
+                    raise
+                continue
+            yield found
+            return
 
 
-def wait_until_ready(servers: Servers) -> None:
-    deadline = time.monotonic() + 90
-    for server in (COPY, POOLERS["session"], POOLERS["transaction"], POOLERS["one"]):
+class PortInUseError(RuntimeError):
+    """Another listener took a selected port before the server could bind."""
+
+
+def startup_log(container: HostContainer, password: str) -> str:
+    try:
+        text = b"\n".join(container.get_logs()).decode(errors="replace")
+    except Exception as error:
+        text = f"Could not read logs: {error}"
+    return f"{container.image} ({container.status})\n{text.replace(password, '[redacted]')}"
+
+
+def wait_until_ready(servers: Servers, *containers: HostContainer, timeout: float = 90) -> None:
+    deadline = time.monotonic() + timeout
+    # The copy starts last. Check every pooler's listener with a plain TLS login,
+    # including the one whose job is to refuse Iki's startup options.
+    for server in (COPY, *POOLERS.values()):
         while True:
             try:
-                database_check.connect(servers.uri(server), str(servers.ca)).close()
+                psycopg.connect(
+                    servers.uri(server),
+                    sslmode="verify-full",
+                    sslrootcert=str(servers.ca),
+                    connect_timeout=5,
+                ).close()
                 break
-            except psycopg.Error:
-                if time.monotonic() > deadline:
+            except psycopg.Error as error:
+                for container in containers:
+                    container.reload()
+                if time.monotonic() > deadline or any(c.status == "exited" for c in containers):
+                    where = f"Waiting for {server} on port {servers.ports[server]}"
+                    error.add_note(where)
+                    logs = [startup_log(c, servers.password) for c in containers]
+                    for log in logs:
+                        error.add_note(log)
+                    if any("address already in use" in log.lower() for log in logs):
+                        raise PortInUseError(where) from error
                     raise
                 time.sleep(0.5)
+
+
+def test_startup_failure_names_the_server_and_includes_both_logs(tmp_path: Path) -> None:
+    found = Servers(tmp_path, "fixture-secret", {COPY: 5432})
+    postgres = Mock(image="postgres", status="running")
+    postgres.get_logs.return_value = (b"starting", b"copy stalled fixture-secret")
+    pooler = Mock(image="pgbouncer", status="running")
+    pooler.get_logs.return_value = (b"pool ready", b"")
+    with patch.object(psycopg, "connect", side_effect=psycopg.OperationalError):
+        with pytest.raises(psycopg.OperationalError) as timeout:
+            wait_until_ready(found, postgres, pooler, timeout=0)
+        notes = "\n".join(timeout.value.__notes__)
+        assert "copy on port 5432" in notes
+        assert "copy stalled" in notes and "pool ready" in notes
+        assert found.password not in notes
+
+        postgres.status = "exited"
+        postgres.get_logs.return_value = (
+            b"",
+            b"could not bind IPv4 address: Address already in use",
+        )
+        with pytest.raises(PortInUseError):
+            wait_until_ready(found, postgres, pooler)
 
 
 @pytest.fixture
