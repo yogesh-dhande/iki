@@ -82,8 +82,11 @@ get every event.
   Iki turns the webhook off and tells its managers. Events that happen while
   a webhook is off are not sent later.
 - **What's recorded.** Each attempt records the status code, the error and
-  the duration, never the response body. The log keeps 30 days, and
-  deliveries still pending after 2 days are closed.
+  the duration, never the response body. The first terminal result stands.
+  The log keeps deliveries for 30 days after they settle (ADR 0435).
+- **Queued retries keep their place.** Maintenance closes abandoned
+  deliveries while writes are open, two days after the latest attempt
+  or scheduled send, whichever comes later.
 - **Managers can act on it.** They see each delivery's body and attempts,
   can send any delivery again, and can send a test message (`ping`).
 
