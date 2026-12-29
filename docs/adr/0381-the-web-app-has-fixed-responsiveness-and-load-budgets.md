@@ -1,6 +1,6 @@
 # 0381. The web app has fixed responsiveness and load budgets
 
-- Status: Accepted
+- Status: Accepted (the type catalogue's budgets added by [0438](0438-the-type-catalogue-is-read-once-and-revalidated.md))
 - Date: 2026-12-11
 
 ## Context

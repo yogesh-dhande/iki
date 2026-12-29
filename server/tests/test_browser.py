@@ -35,6 +35,7 @@ from playwright.sync_api import (
     Page,
     Playwright,
     Request,
+    Response,
     Route,
     expect,
     sync_playwright,
@@ -1611,6 +1612,58 @@ def test_a_projects_tabs_stay_put_while_its_records_load(open_as: Any, world: Wo
     assert entities.get_attribute("aria-current") == "page"
     assert strip.evaluate("(nav) => nav.isConnected")
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
+    assert_clean(page)
+    page.context.close()
+
+
+def test_a_projects_records_take_the_installed_types_from_the_shared_catalogue(
+    open_as: Any, world: World, server: Server
+) -> None:
+    """The Entities tab reads the type catalogue every page shares, once, and its own
+    response holds only what's the project's (ADR 0438). Opened again, the browser checks
+    its copy of the catalogue with Iki, which answers that it's current."""
+    catalogue = re.compile(r"/api/v1/entity-types(\?|$)")
+    grid = re.compile(r"/api/v1/projects/[^/]+/entities-page$")
+    page: Page = open_as("admin", "/")
+    page.get_by_role("heading", level=1).wait_for()
+    seen: list[Response] = []
+    page.on("response", lambda r: seen.append(r) if "/api/v1/" in r.url else None)
+    pills = page.get_by_role("group", name="Type")
+
+    def opened() -> list[Response]:
+        seen.clear()
+        page.goto(f"/projects/{world.project.slug}/entities/")
+        pills.get_by_role("button", name=re.compile(r"^All types")).wait_for()
+        return [r for r in seen if catalogue.search(urllib.parse.urlsplit(r.url).path + "?")]
+
+    first = opened()
+    assert len(first) == 1, [r.url for r in first]
+    assert first[0].header_value("cache-control") == "private, no-cache"
+    tag = first[0].header_value("etag")
+    assert tag
+    (own,) = [r for r in seen if grid.search(r.url)]
+    assert "types" not in own.json()
+
+    since = len(server.output)
+    again = opened()
+    assert len(again) == 1, [r.url for r in again]
+
+    def answers() -> list[str]:
+        return [
+            status
+            for line in server.output[since:]
+            if '"path": "/api/v1/entity-types"' in line
+            for status in re.findall(r'"status": (\d+)', line)
+        ]
+
+    # Iki told the browser its copy is current, and sent none of the catalogue again.
+    # Playwright's WebKit keeps no HTTP cache for a page's fetches, as a private window
+    # doesn't: it asks for the catalogue afresh.
+    deadline = time.monotonic() + 10
+    while not answers() and time.monotonic() < deadline:
+        page.wait_for_timeout(100)
+    engine = page.context.browser.browser_type.name if page.context.browser else ""
+    assert answers() == ["200" if engine == "webkit" else "304"], answers()
     assert_clean(page)
     page.context.close()
 

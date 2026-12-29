@@ -336,6 +336,17 @@ describe("home", () => {
     ).toHaveAttribute("href", "/projects/new/");
   });
 
+  it("opens Home without the installed types while nothing on it needs them", async () => {
+    signedIn();
+    answer("GET /api/v1/projects", page([PROJECT]));
+    answer("GET /api/v1/me/work-items", page([]));
+    await renderApp("/");
+    expect(await pageBody().findByText("Kinase Atlas")).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls("GET", "/api/v1/me/work-items")).toHaveLength(1);
+    expect(calls("GET", "/api/v1/entity-types")).toHaveLength(0);
+  });
+
   it("opens a project named Others from an Org Admin's home page", async () => {
     // Whether there are others to see is cached beside each project: a project whose slug
     // is "others" is a project, not that answer.
