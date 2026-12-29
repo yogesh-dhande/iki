@@ -9,8 +9,14 @@
   with a bearer token, and where to find the authorization server (RFC 9728).
 """
 
+import sys
+
+import psycopg
+import structlog
+from django.db import OperationalError
 from django.http import HttpRequest, HttpResponse
 from django.utils.deprecation import MiddlewareMixin
+from django.views import defaults
 
 from iki_server.api import deprecation, problems
 from iki_server.api.security import bearer_challenge, rate_limit_headers
@@ -20,6 +26,37 @@ PREFIX = "/api/"
 WORKER_PREFIX = "/worker/"
 #: Headers worth keeping when an error response is replaced.
 _KEEP = ("Allow", "Retry-After", "WWW-Authenticate")
+
+
+# A connection lost or refused (class 08), a server shutting down or starting up,
+# or one with no connection to spare. A lost connection can also lack a SQLSTATE.
+_UNREACHABLE = ("08", "57P01", "57P02", "57P03", "53300")
+
+
+def server_error(request: HttpRequest) -> HttpResponse:
+    """Django's error view covers admission, the operation and releasing the write lock.
+
+    A disconnect at any of these points can leave the caller unsure whether the
+    transaction committed. Its Idempotency-Key stays safe to resend (ADR 0432).
+    """
+    exc = sys.exception()
+    if not request.path.startswith((PREFIX, WORKER_PREFIX)) or not isinstance(
+        exc, OperationalError
+    ):
+        return defaults.server_error(request)
+    cause = exc.__cause__
+    if not isinstance(cause, psycopg.OperationalError):
+        return defaults.server_error(request)
+    if cause.sqlstate == "53100":
+        detail = "Iki’s database is out of disk space. Ask your administrator to free space."
+    elif cause.sqlstate is None or cause.sqlstate.startswith(_UNREACHABLE):
+        detail = "Iki can’t reach its database right now. Try again shortly."
+    else:
+        return defaults.server_error(request)
+    structlog.get_logger("iki.api").error("database_unavailable", sqlstate=cause.sqlstate)
+    return problems.response(
+        problems.Problem(503, detail, code="unavailable", headers={"Retry-After": "10"})
+    )
 
 
 class ApiResponseMiddleware(MiddlewareMixin):

@@ -1,0 +1,12 @@
+{
+  "kill": {
+    "driver": "psycopg.OperationalError",
+    "sqlstate": null,
+    "message": "the connection is lost"
+  },
+  "full": {
+    "driver": "psycopg.errors.DiskFull",
+    "sqlstate": "53100",
+    "message": "could not extend file \"base/N/N\": No space left on device"
+  }
+}
