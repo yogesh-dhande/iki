@@ -163,6 +163,7 @@ class Host:
         self.calls: list[tuple[str, ...]] = []
         self.stdin: list[bytes | None] = []
         self.rules: list[tuple[tuple[str, ...], Any]] = []
+        self.pause_warnings = b""
 
     def on(self, *words: str) -> Callable[[Reply], Reply]:
         def register(reply: Reply) -> Reply:
@@ -190,6 +191,8 @@ class Host:
                 if code and check:
                     raise install.InstallError(f"{Path(command[0]).name} failed: {out.decode()}")
                 return subprocess.CompletedProcess(command, code, out, b"")
+        if "read_only_mode" in command and "enable" in command:
+            return subprocess.CompletedProcess(command, 0, b"", self.pause_warnings)
         if "get" in command:  # kubectl get of something that isn't there
             return subprocess.CompletedProcess(command, 1, b"", b"NotFound")
         return subprocess.CompletedProcess(command, 0, b"", b"")
@@ -765,6 +768,7 @@ def test_a_failed_external_upgrade_restores_into_the_operators_database_and_move
         host.index("scale", "--replicas=0"),
         host.index("stdin:iki_audit_event"),
         host.index("apply"),
+        host.index(upgrade.EXPIRE_RESTORED_LEASES),
         host.index("helm", "rollback"),
         host.index("check_restore"),
     ]
@@ -982,7 +986,10 @@ def test_same_release_repairs_the_timer_package(machine: Machine, damage: str) -
 
 def test_an_upgrade_pauses_iki_proves_its_point_then_migrates_from_it(machine: Machine) -> None:
     out = io.StringIO()
+    machine.host.pause_warnings = b"Other stderr output.\nWarning: 2 running jobs. Workers retry.\n"
     assert machine.subject(out).run_command() == 0
+    assert "Warning: 2 running jobs. Workers retry." in out.getvalue()
+    assert "Other stderr output." not in out.getvalue()
     host = machine.host
     # Writes pause before the point is taken; the point's test passes before Iki changes.
     assert host.index("read_only_mode", "enable") < host.index("helm", "upgrade")
@@ -1209,6 +1216,7 @@ def test_a_failed_upgrade_rolls_back_to_its_point_and_keeps_the_attempt_on_recor
         host.index("scale", "--replicas=0"),
         host.index("stdin:iki_audit_event"),
         host.index("ALLOW_CONNECTIONS false"),
+        host.index(upgrade.EXPIRE_RESTORED_LEASES),
         host.index("helm", "rollback"),
         host.index("check_restore"),
         host.index("record_upgrade"),
@@ -1246,6 +1254,7 @@ def test_a_migration_that_never_began_leaves_the_database_as_it_was(machine: Mac
     with pytest.raises(upgrade.RolledBackError, match="its data unchanged: the migration never"):
         machine.subject().run_command()
     assert not machine.piped and not machine.host.ran("RENAME TO")
+    assert not machine.host.ran(upgrade.EXPIRE_RESTORED_LEASES)
     assert not machine.host.ran("record_backup")
     [told] = machine.told
     assert told["stage"] == "iki" and told["database_restored"] is False
@@ -1279,17 +1288,33 @@ def test_an_interrupted_upgrade_is_rolled_back_by_the_next_run(machine: Machine)
     assert machine.told[-1]["result"] == "rolled_back" and machine.state().upgrade is None
 
 
-def test_a_rollback_that_stops_keeps_iki_paused_and_resumes(machine: Machine) -> None:
+@pytest.mark.parametrize("external", [False, True])
+def test_a_rollback_that_stops_keeps_iki_paused_and_resumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, external: bool
+) -> None:
+    machine = (
+        external_machine(tmp_path, monkeypatch) if external else Machine(tmp_path, monkeypatch)
+    )
+    options = TARGET if external else {}
     machine.host.on("helm", "upgrade")((1, "pre-upgrade hooks failed"))
+    expiry = upgrade.EXPIRE_RESTORED_LEASES
+    destination = "$IKI_DB_TARGET" if external else "--dbname=iki"
+    machine.host.on(expiry)((1, "the database is unavailable"))
+    with pytest.raises(upgrade.AttentionError, match="Iki stays paused"):
+        machine.subject(**options).run_command()
+    assert not machine.host.ran("helm", "rollback")
+    machine.host.on(expiry)("")
     machine.host.on("helm", "rollback")((1, "the cluster is unreachable"))
     with pytest.raises(upgrade.AttentionError, match="Iki stays paused") as stopped:
-        machine.subject().run_command()
+        machine.subject(**options).run_command()
     assert stopped.value.exit_code == 3
     assert not machine.host.ran("read_only_mode", "disable")
     assert machine.state().upgrade["phase"] == "rolling_back"  # type: ignore[index]
     machine.host.on("helm", "rollback")(machine.helm_rollback)
     with pytest.raises(upgrade.RolledBackError):
-        machine.subject().run_command()
+        machine.subject(**options).run_command()
+    assert len(machine.piped) == 1
+    assert len(machine.host.ran(expiry, destination)) == 3
     assert machine.host.ran("read_only_mode", "disable")
 
 

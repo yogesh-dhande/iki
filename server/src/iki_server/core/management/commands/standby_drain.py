@@ -79,6 +79,7 @@ class Command(BaseCommand):
                         explanation=reason,
                         restored_at=promotion.data_until,
                         promotion=promotion,
+                        warn=self.stderr.write,
                     )
                 elif action == "begin":
                     if session is not None and session.restored:
@@ -86,7 +87,12 @@ class Command(BaseCommand):
                     prior = read_only.reason()
                     if prior and prior != reason:
                         raise ValueError("Resolve the existing read-only mode first.")
-                    read_only.set_mode(enabled=True, explanation=reason, operator=operator)
+                    read_only.set_mode(
+                        enabled=True,
+                        explanation=reason,
+                        operator=operator,
+                        progress=self.stderr.write,
+                    )
                     recovery_mode.enable(explanation=reason, operator=operator)
                     if standby_drain.current() is None:
                         raise ValueError(

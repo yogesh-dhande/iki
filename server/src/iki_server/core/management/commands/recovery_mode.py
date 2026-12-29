@@ -36,7 +36,9 @@ class Command(BaseCommand):
             raise CommandError("--restored-at is only valid when enabling recovery mode.")
         try:
             if mode == "enable":
-                recovery_mode.enable(**data, restored_at=options["restored_at"])
+                recovery_mode.enable(
+                    **data, restored_at=options["restored_at"], warn=self.stderr.write
+                )
             elif mode == "reconcile":
                 recovery_reconcile.reconcile(**data)
             elif mode == "settle":

@@ -1,13 +1,23 @@
 """The operator's pause composes with read-only mode and leaves export tasks available."""
 
+from datetime import timedelta
+from io import StringIO
+from uuid import uuid4
+
 import pytest
 from api_client import Api, problem
+from deploy.installer.upgrade import EXPIRE_RESTORED_LEASES
 from django.core.management import call_command
+from django.db import connection
+from django.utils import timezone
 from org_world import build_world
 from test_bundle_exports import made, run_tasks
+from test_run_results import output, weight
 from test_workers import queued, worker
 
 from iki_server.audit.models import AuditEvent
+from iki_server.core.models import DeploymentMode
+from iki_server.runs import queue
 from iki_server.runs.models import Job, JobState
 from iki_server.tasks.models import TaskRecord
 
@@ -17,6 +27,97 @@ WHY = "Checking the restored deployment"
 
 def enable() -> None:
     call_command("recovery_mode", "enable", "--reason", WHY, "--operator", "Operator")
+
+
+def _switch(command: str, action: str) -> str:
+    warnings = StringIO()
+    call_command(command, action, operator="Operator", reason=WHY, stderr=warnings)
+    return warnings.getvalue()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "command,code",
+    [
+        ("read_only_mode", "deployment_read_only"),
+        ("recovery_mode", "deployment_recovery_mode"),
+    ],
+)
+@pytest.mark.parametrize("outcome", ["complete", "fail"])
+def test_a_write_window_preserves_the_attempt(command: str, code: str, outcome: str) -> None:
+    world = build_world()
+    run = queued(world)
+    pod = worker(world)
+    lease = pod.lease().json()
+    job = Job.objects.get()
+    assert pod.report(lease, "heartbeat", state="running").status_code == 200
+    body = (
+        {"output": output(updates=weight(run))} if outcome == "complete" else {"reason": "failed"}
+    )
+    assert "1 running job" in _switch(command, "enable")
+    problem(pod.report(lease, outcome, **body), 409, code)
+
+    # Move the pause and lease back together, past the original expiry.
+    now = timezone.now()
+    DeploymentMode.objects.update(worker_paused_at=now - timedelta(seconds=90))
+    Job.objects.update(lease_expires_at=now - timedelta(seconds=50))
+    assert pod.report(lease, "watch?wait=0").json() == {"cancel_requested": False}
+    problem(
+        pod.post(f"/jobs/{job.pk}/watch?wait=0", {"lease_token": str(uuid4())}), 409, "stale_lease"
+    )
+    _switch(command, "disable")
+    job.refresh_from_db()
+    assert job.lease_expires_at is not None and job.lease_expires_at > now + timedelta(seconds=39)
+    assert queue.recover_expired() == 0
+    answer = pod.report(lease, outcome, **body)
+    assert answer.status_code == 200
+    assert answer.json()["run_status"] == ("succeeded" if outcome == "complete" else "failed")
+    problem(pod.report(lease, outcome, **body), 409, "stale_lease")
+    assert Job.objects.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_rollback_expires_the_restored_attempt_before_reopening() -> None:
+    world = build_world()
+    pod = worker(world)
+    queued(world)
+    lease = pod.lease().json()
+    _switch("read_only_mode", "enable")
+    with connection.cursor() as cursor:
+        cursor.execute(EXPIRE_RESTORED_LEASES)
+        expired = Job.objects.get().lease_expires_at
+        cursor.execute(EXPIRE_RESTORED_LEASES)
+    _switch("read_only_mode", "disable")
+    job = Job.objects.get()
+    assert job.lease_token is None and job.lease_expires_at == expired
+    problem(pod.report(lease, "fail", reason="failed"), 409, "stale_lease")
+    assert queue.recover_expired() == 1
+    job.refresh_from_db()
+    assert job.error and job.error["code"] == "worker_lost"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_overlapping_windows_credit_a_live_lease_once() -> None:
+    world = build_world()
+    pod = worker(world)
+    queued(world)
+    queued(world)
+    expired = pod.lease().json()
+    live = pod.lease().json()
+    now = timezone.now()
+    deadline = now - timedelta(minutes=3)
+    Job.objects.filter(pk=expired["job"]["id"]).update(lease_expires_at=deadline)
+    assert "1 running job" in _switch("read_only_mode", "enable")
+    DeploymentMode.objects.update(worker_paused_at=now - timedelta(seconds=90))
+    Job.objects.filter(pk=live["job"]["id"]).update(lease_expires_at=now - timedelta(seconds=50))
+    _switch("recovery_mode", "enable")
+    _switch("read_only_mode", "disable")
+    assert Job.objects.get(pk=live["job"]["id"]).lease_expires_at == now - timedelta(seconds=50)
+    _switch("recovery_mode", "disable")
+    expires = Job.objects.get(pk=live["job"]["id"]).lease_expires_at
+    assert expires and timedelta(seconds=39) < expires - timezone.now() <= timedelta(seconds=40)
+    assert Job.objects.get(pk=expired["job"]["id"]).lease_expires_at == deadline
+    problem(pod.report(expired, "fail", reason="failed"), 409, "stale_lease")
 
 
 @pytest.mark.django_db(transaction=True)
@@ -141,6 +242,7 @@ def test_reports_and_delivery_receipts_survive_a_database_rewind(
     delivery.refresh_from_db()
     assert job.state == JobState.REJECTED
     assert job.error and job.error["code"] == "recovery_replay_held"
+    problem(registered.report(lease, "complete", output={}), 409, "stale_lease")
     event = AuditEvent.objects.get(action="run.ended", target_id=str(job.run_id))
     assert event.data["error_code"] == "recovery_replay_held"
     assert delivery.status == DeliveryStatus.SUCCEEDED
@@ -164,6 +266,8 @@ def test_resume_requires_dispositions_and_releases_only_work_proven_safe() -> No
     queued(world)
     second = Job.objects.exclude(pk=first.pk).get()
     session = recovery_mode.enable(restored_at=timezone.now(), explanation=WHY, operator="Operator")
+    problem(registered.report(lease, "complete", output={}), 409, "deployment_recovery_mode")
+    problem(registered.report(lease, "watch?wait=0"), 409, "stale_lease")
     recovery_reconcile.reconcile(operator="Operator", explanation="No authoritative receipts")
     assert session.items.filter(outcome=RecoveryOutcome.UNRESOLVED).count() == 2
     with pytest.raises(ValueError, match="explicitly accepted"):
@@ -190,7 +294,10 @@ def test_resume_requires_dispositions_and_releases_only_work_proven_safe() -> No
     )
     second.refresh_from_db()
     assert second.state == JobState.REJECTED
-    assert registered.lease().json()["job"]["id"] == str(first.pk)
+    replacement = registered.lease().json()
+    assert replacement["job"]["id"] == str(first.pk)
+    assert replacement["job"]["lease_token"] != lease["job"]["lease_token"]
+    problem(registered.report(lease, "fail", reason="failed"), 409, "stale_lease")
     settled = AuditEvent.objects.get(
         action="deployment.recovery_item_settled", data__object=str(second.pk)
     )

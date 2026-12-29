@@ -37,6 +37,35 @@ pub fn retrying<T>(
     }
 }
 
+/// Retry only the same report, with the same lease token. A watch or heartbeat
+/// can learn that the attempt ended while we were backing off.
+pub(crate) fn reporting<T>(
+    deadline: Instant,
+    lost: impl Fn() -> bool,
+    mut send: impl FnMut() -> Result<T, Error>,
+) -> Result<T, Error> {
+    retrying(deadline, || {
+        if lost() {
+            return Err(Error::Stale("The worker no longer holds this job.".into()));
+        }
+        match send() {
+            Err(Error::Refused {
+                status: 409,
+                code,
+                detail,
+                ..
+            }) if matches!(
+                code.as_str(),
+                "deployment_read_only" | "deployment_recovery_mode"
+            ) =>
+            {
+                Err(Error::Transient(detail))
+            }
+            result => result,
+        }
+    })
+}
+
 /// A stand-in server for tests: it answers each request with what `answer` says for its
 /// path and JSON body (a status and a JSON body), and counts them.
 #[cfg(test)]
@@ -129,6 +158,44 @@ mod tests {
         });
         assert_eq!(result, Err(Error::Stale("gone".into())));
         assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn a_write_window_cannot_extend_the_report_deadline_or_revive_a_lost_lease() {
+        let paused = Error::Refused {
+            status: 409,
+            code: "deployment_read_only".into(),
+            detail: "paused".into(),
+            body: serde_json::Value::Null,
+        };
+        let deadline = Instant::now();
+        let error = reporting::<()>(deadline, || false, || Err(paused.clone())).unwrap_err();
+        assert!(matches!(error, Error::Transient(_)));
+        let later = deadline + Duration::from_secs(60);
+        let error = reporting(later, || true, || Ok(())).unwrap_err();
+        assert!(matches!(error, Error::Stale(_)));
+        for error in [
+            Error::Stale("gone".into()),
+            Error::Unauthorized("revoked".into()),
+            Error::Refused {
+                status: 409,
+                code: "refused".into(),
+                detail: "invalid".into(),
+                body: serde_json::Value::Null,
+            },
+        ] {
+            let mut calls = 0;
+            let result = reporting::<()>(
+                later,
+                || false,
+                || {
+                    calls += 1;
+                    assert_eq!(calls, 1);
+                    Err(error.clone())
+                },
+            );
+            assert_eq!(result, Err(error));
+        }
     }
 
     #[test]

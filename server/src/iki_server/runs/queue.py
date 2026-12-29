@@ -55,7 +55,7 @@ from django.utils import timezone
 from opentelemetry import metrics
 
 from iki_server.audit import log as audit
-from iki_server.core import recovery_receipts
+from iki_server.core import recovery_receipts, standby_drain
 from iki_server.core.ids import uuid_array
 from iki_server.core.models import RecoveryKind
 from iki_server.entities import access, registry
@@ -967,7 +967,8 @@ def held(worker: Worker, job_id: uuid.UUID, token: uuid.UUID) -> Job:
 def cancel_requested(worker: Worker, job_id: uuid.UUID, token: uuid.UUID) -> bool:
     """Whether the job's run was cancelled, if this worker holds its lease. Reads only:
     it doesn't renew the lease, as heartbeats do."""
-    job = leases.fenced(Job.objects.filter(pk=job_id, worker=worker).first(), token, HELD)
+    at = standby_drain.watch_time()
+    job = leases.fenced(Job.objects.filter(pk=job_id, worker=worker).first(), token, HELD, at=at)
     return _cancelled(_in_scope(worker, job))
 
 
@@ -989,12 +990,13 @@ def watched(worker: Worker, tokens: Mapping[uuid.UUID, uuid.UUID]) -> Watched:
     """Of the jobs in `tokens` (each with the lease token the worker holds it by), those
     whose runs were cancelled and those it doesn't hold, as :func:`cancel_requested` says of
     one, in as many queries however many there are. Reads only."""
+    at = standby_drain.watch_time()
     found = {j.pk: j for j in Job.objects.filter(pk__in=tokens, worker=worker)}
     held: list[Job] = []
     stale: list[uuid.UUID] = []
     for job_id, token in tokens.items():
         try:
-            held.append(leases.fenced(found.get(job_id), token, HELD))
+            held.append(leases.fenced(found.get(job_id), token, HELD, at=at))
         except Stale:
             stale.append(job_id)
     if worker.tier == workers.SELF_HOSTED and held:
