@@ -56,6 +56,7 @@ def _warm_record_types() -> None:
 
 async def _lifespan(receive: Any, send: Any) -> None:  # noqa: ANN401 - ASGI callables
     from iki_server.mcp import runtime
+    from iki_server.realtime.views import process_limit
     from iki_spec import wasm
 
     async with AsyncExitStack() as stack:
@@ -68,6 +69,7 @@ async def _lifespan(receive: Any, send: Any) -> None:  # noqa: ANN401 - ASGI cal
                     await stack.enter_async_context(runtime.running())
                     # `serve` has loaded the URLs by now, but a worker process of its own hasn't.
                     import_module(settings.ROOT_URLCONF)
+                    process_limit()
                     _warm_record_types()
                     _freeze_startup_objects()
                 except Exception as exc:
