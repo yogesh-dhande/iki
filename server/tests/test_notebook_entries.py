@@ -670,6 +670,23 @@ def test_a_tombstone_leaves_the_notebook_order(world: World) -> None:
     assert_notebook_order()
 
 
+def test_cutover_compares_the_notebook_order(world: World) -> None:
+    from iki_server.core import cutover_data
+    from iki_server.core.models import UsageJournal
+    from iki_server.entities.models import NotebookLastEdit
+
+    UsageJournal.objects.get_or_create(pk=1)
+    entry = make(world, title="Monday", body=[section()])
+    with cutover_data.read_snapshot(60):
+        source = cutover_data.capture()
+    NotebookLastEdit.objects.filter(pk=entry["id"]).delete()
+    with cutover_data.read_snapshot(60):
+        copy = cutover_data.capture()
+    table = NotebookLastEdit._meta.db_table
+    assert source.tables[table].rows == copy.tables[table].rows + 1
+    assert source.tables[table].sha256 != copy.tables[table].sha256
+
+
 def test_existing_entries_get_the_same_order_at_upgrade(world: World) -> None:
     from importlib import import_module
 

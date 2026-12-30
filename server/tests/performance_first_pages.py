@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import statistics
+import time
 import traceback
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -109,14 +110,25 @@ class Result:
 
 
 def check_first_pages(rows: int = performance.ARCHIVE.rows) -> None:
+    began = time.perf_counter()
+
+    def stage(message: str) -> None:
+        print(f"First pages +{time.perf_counter() - began:.1f}s: {message}", flush=True)  # noqa: T201
+
+    def loading(cohort: performance.Cohort) -> None:
+        stage(f"Loading {cohort.label} ({cohort.rows:,})")
+
+    stage("Preparing the lab")
     world = build_world("first-pages-")
     person = world.users["editor"]
-    seed = performance.load(person, archive_rows=rows)
+    seed = performance.load(person, archive_rows=rows, progress=loading)
+    stage("Checking the archive and collecting statistics")
     archive = Entity.objects.filter(owner_project=seed.archive, type=performance.TUBE)
     assert archive.count() == rows, f"The archive has {archive.count():,} tubes, not {rows:,}."
     with connection.cursor() as cursor:
         # As autovacuum leaves a deployment some time after a bulk load.
         cursor.execute("VACUUM (ANALYZE)")
+    stage("Preparing first-page requests")
     large, quiet = _targets(seed.archive.pk), _targets(seed.pilot.pk)
     hub = Entity.objects.get(owner_project=seed.archive, type=performance.PROTEIN).pk
     api = Api(world.browser("editor"))

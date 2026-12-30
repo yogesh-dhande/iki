@@ -164,6 +164,7 @@ def test_a_signed_import_carries_the_first_checkpoint(world: World, tmp_path: Pa
     assert made["plan"]["applicable"], made["plan"]["problems"]
     finished = bundles.applied(api, made)
     assert finished["state"] == "applied", finished.get("error")
+    assert_notebook_order()
     edit = NotebookEdit.objects.get(entity_id=first["entity"], sequence=1)
     assert edit.body == first["body"] and edit.changes == first["changes"]
     assert edit.user == world.users["editor"] and edit.agent
@@ -187,6 +188,7 @@ def test_a_batch_writes_many_first_checkpoints_with_the_queries_of_one(
     assert bulk.finished(world, {"id": str(run.pk)})["status"] == "succeeded"
     (many, first), (one, last) = batches
     assert (many, one) == (32, 1)
+    assert_notebook_order()
     assert first == last
     assert (
         NotebookEdit.objects.filter(sequence=1, agent=run.agent, user=run.requested_by).count()
@@ -237,6 +239,7 @@ def test_the_checkpoint_moves_with_the_project(world: World, tmp_path: Path, set
     moves.run_tasks()
     current = api.get(url).json()
     assert current["state"] == "complete", current.get("error")
+    assert_notebook_order()
     edit = NotebookEdit.objects.get(sequence=1, revision=1)
     assert edit.user == world.users["editor"] and edit.agent
     assert NotebookSearchDocument.objects.filter(entity=edit.entity, sequence=1).exists()
