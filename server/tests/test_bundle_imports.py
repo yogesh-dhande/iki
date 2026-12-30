@@ -202,6 +202,49 @@ def test_a_taken_hrid_is_renumbered_and_shared_values_are_conflicts(
     assert "2 entities are in conflict" in made["plan"]["problems"][0]
 
 
+def test_plan_accepts_a_unique_value_released_in_another_batch(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = world.users["admin"]
+    first = protein(world, "MKVLAAGG", lims_id="LIMS-1")
+    second = protein(world, "MKVLCCDD", lims_id="LIMS-2")
+
+    def swapped() -> list[Entity]:
+        services.update(admin, first, {"lims_id": None}, expected_revision=1)
+        services.update(admin, second, {"lims_id": "LIMS-1"}, expected_revision=1)
+        services.update(
+            admin, Entity.objects.get(pk=first.pk), {"lims_id": "LIMS-2"}, expected_revision=2
+        )
+        return [first, second]
+
+    path = bundle_of(world, tmp_path, swapped)
+    monkeypatch.setattr(imports, "BATCH", 1)
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    assert made["plan"]["counts"]["update"] == 2
+    assert made["plan"]["counts"]["conflict"] == 0
+
+
+def test_only_the_taken_registry_value_conflicts_and_its_holder_stays_private(
+    world: World, tmp_path: Path
+) -> None:
+    path = bundle_of(
+        world,
+        tmp_path,
+        lambda: [
+            protein(world, "MKVLAAGG", chembl_target="CHEMBL42"),
+            protein(world, "MKVLCCDD", chembl_target="CHEMBL43"),
+        ],
+    )
+    holder = protein(world, "MKVLEEFF", chembl_target="CHEMBL42")
+    api = Api(world.browser("admin"))
+    made = upload(api, world.project, path)
+    assert made["plan"]["counts"]["new"] == 1
+    (row,) = entities_of(api, made, action="conflict")
+    assert "CHEMBL42 is another registry entry's here already" in row["why"]
+    assert holder.hrid not in row["why"]
+
+
 def registry_lines(path: Path) -> list[dict[str, Any]]:
     from iki_spec.bundles import reading
 

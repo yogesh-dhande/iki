@@ -173,22 +173,23 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
     project = f"/projects/{world.project.slug}/"
     # A record's page reads its discussion's threads (ADR 0362), to say how many there are:
     # one request more than without it. The rest of the discussion, and its stream, wait
-    # until it's opened.
+    # until it's opened. A project's pages read its count for their tabs, beside its header,
+    # which counts nothing (ADR 0176).
     for name, path, budget in (
         ("record", f"/entities/{record.hrid}/?project={world.project.slug}", 9),
         ("entry", f"/entities/{written.hrid}/", 14),
         ("working entry", f"/entities/{working.hrid}/", 19),
-        ("project", project, 8),
+        ("project", project, 9),
         # The records list takes the installed types from the catalogue every page shares,
         # which a page opened again revalidates rather than receives (ADR 0438).
-        ("records list", project + "entities/", 9),
+        ("records list", project + "entities/", 10),
         ("run", f"/runs/{run.hrid}/", 7),
-        ("notebook", project + "notebook/", 8),
+        ("notebook", project + "notebook/", 9),
         # Protocols reads whether the project has chosen how they're approved, to say so.
-        ("protocols", project + "notebook/protocols/", 9),
-        ("templates", project + "notebook/templates/", 8),
-        ("inspection", project + "inspection/", 8),
-        ("inspection export", project + f"inspection/{copy.pk}/", 7),
+        ("protocols", project + "notebook/protocols/", 10),
+        ("templates", project + "notebook/templates/", 9),
+        ("inspection", project + "inspection/", 9),
+        ("inspection export", project + f"inspection/{copy.pk}/", 8),
     ):
         with browser.new_context(base_url=server.url) as context:
             context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
@@ -297,8 +298,8 @@ def test_requests_on_fresh_template_edition_loads(
     for name, path, budget in (
         # What every project page reads, then the edition and its editions; comparing
         # reads the earlier edition too.
-        ("template", f"{templates}{second.hrid}/", 10),
-        ("compare", f"{templates}{second.hrid}/compare/?from={first.hrid}", 11),
+        ("template", f"{templates}{second.hrid}/", 11),
+        ("compare", f"{templates}{second.hrid}/compare/?from={first.hrid}", 12),
     ):
         with browser.new_context(base_url=server.url) as context:
             context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
@@ -354,9 +355,9 @@ def test_requests_on_fresh_retired_template_loads(
     templates = f"/projects/{world.project.slug}/notebook/templates/"
     for name, path, budget in (
         # What every project page reads, then the list.
-        ("retired", f"{templates}?show=retired", 9),
+        ("retired", f"{templates}?show=retired", 10),
         # What every project page reads, then the edition and its editions.
-        ("template", f"{templates}{retired.hrid}/", 10),
+        ("template", f"{templates}{retired.hrid}/", 11),
     ):
         with browser.new_context(base_url=server.url) as context:
             context.add_cookies([{"name": "iki_session", "value": cookie, "url": server.url}])
@@ -462,7 +463,7 @@ def test_requests_on_a_fresh_collection_rules_load(
         rules = [r for r in asked if "/collection-rules" in r]
         assert rules == [f"GET /api/v1/projects/{world.project.pk}/collection-rules?limit=100"]
         assert not any("/collection-workers" in r for r in asked), asked
-        assert asked.total() <= 7 + project_lookup(asked, world.project.slug), asked
+        assert asked.total() <= 8 + project_lookup(asked, world.project.slug), asked
 
         page = context.new_page()
         editions = page.get_by_role("region", name="Editions").get_by_text("Current")
@@ -474,7 +475,7 @@ def test_requests_on_a_fresh_collection_rules_load(
         sections = sorted(r.split("?")[0].rsplit("/", 1)[-1] for r in asked if str(made.pk) in r)
         assert sections == sorted(["files", "flags", "preview", "versions", str(made.pk)]), asked
         assert not any("/collection-workers" in r for r in asked), asked
-        assert asked.total() <= 12 + project_lookup(asked, world.project.slug), asked
+        assert asked.total() <= 13 + project_lookup(asked, world.project.slug), asked
 
 
 def test_requests_on_fresh_review_list_loads(
@@ -534,8 +535,8 @@ def test_requests_on_fresh_review_stages_loads(
     lab(world)
     project = f"/projects/{world.project.slug}/settings/review-stages/{PURITY}/"
     for who, path, shown, budget in (
-        ("admin", project, "As Iki will enforce it.", 9),
-        ("viewer", project, "Only Kinase Atlas’s Admins change how its records are reviewed.", 9),
+        ("admin", project, "As Iki will enforce it.", 10),
+        ("viewer", project, "Only Kinase Atlas’s Admins change how its records are reviewed.", 10),
         ("org_admin", f"/admin/review-procedures/stages/{PURITY}/", "No review is chosen", 7),
     ):
         with browser.new_context(base_url=server.url) as context:

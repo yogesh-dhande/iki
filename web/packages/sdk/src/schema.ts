@@ -6228,7 +6228,10 @@ export interface paths {
         };
         /**
          * A project's page header
-         * @description The project, tab counts, and the caller's role. Project data is for members.
+         * @description The project, the caller's role and what its tabs are. Project data is for members.
+         *
+         *     It counts no records: the tabs' counts are ``GET /entities/counts?project=``, read
+         *     beside it, so the header doesn't wait for a count however large the project.
          */
         get: operations["project_page"];
         put?: never;
@@ -29863,7 +29866,6 @@ export interface components {
         ProjectPageOut: {
             /** Can Choose Notifications */
             can_choose_notifications: boolean;
-            counts: components["schemas"]["CountsOut"] | null;
             /** Has Admin */
             has_admin: boolean;
             /** Has Stock */
@@ -29876,8 +29878,6 @@ export interface components {
             project: components["schemas"]["ProjectOut"];
             /** Receives Requests */
             receives_requests: boolean;
-            /** Request Count */
-            request_count: number | null;
             role: components["schemas"]["ProjectRoleOut"] | null;
             /** Sends Requests */
             sends_requests: boolean;

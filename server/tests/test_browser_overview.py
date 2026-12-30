@@ -8,6 +8,7 @@ pressed. By role, never by label (Firefox; see test_browser.py)."""
 import re
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from org_world import World
@@ -180,4 +181,96 @@ def test_a_press_in_one_card_ends_where_it_began_as_a_slow_card_fills_in(
     page.go_back()
     changes.get_by_role("list", name="Recent changes").wait_for()
     assert page.locator(".reserve").count() == 0
+    assert_clean(page)
+
+
+def project_counts(request: Request) -> bool:
+    """The count of one project's records, which its tabs and its Overview's card share."""
+    url = urlsplit(request.url)
+    return (
+        request.method == "GET"
+        and url.path == "/api/v1/entities/counts"
+        and "project" in parse_qs(url.query)
+    )
+
+
+def a_project_with_records(world: World) -> Project:
+    """Kinase Atlas with two samples of its own, as Editor reads it."""
+    from iki_server.entities import services as entities
+
+    editor = world.users["editor"]
+    for label in ("Lot 7", "Lot 8"):
+        entities.create(editor, "acme/protein.Sample", world.project, {"label": label})
+    return world.project
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_header_is_drawn_before_its_counts_and_a_press_on_a_tab_ends_where_it_began(
+    open_as: Any, world: World, width: int
+) -> None:
+    """The project's header and tabs don't wait for its records to be counted: they're
+    drawn without the Entities tab's count, and the Overview's card holds its place. A tab
+    to the right of it is pressed as the count comes: it doesn't move under the press, which
+    opens that tab, and the count is drawn once the press is let go."""
+    project = a_project_with_records(world)
+    page: Page = open_as("editor", f"/projects/{project.slug}/")
+    page.set_viewport_size({"width": width, "height": 844})
+    page.get_by_role("list", name="Recent changes").wait_for()
+    held = hold(page, project_counts)
+    tabs = page.get_by_role("navigation", name="Project")
+    entities = tabs.get_by_role("link", name="Entities", exact=True)
+    entities.wait_for()
+    assert page.get_by_role("heading", level=1, name=project.name).is_visible()
+    card = page.locator(
+        "section", has=page.get_by_role("heading", name="Entities in this project", exact=True)
+    )
+    card.get_by_text("Counting its entities…").wait_for()
+    assert held, "the project's count wasn't asked for"
+    assert_clean(page)
+
+    runs = tabs.get_by_role("link", name="Runs", exact=True)
+    press_while(page, runs, held, card.get_by_role("link", name="Sample 2"))
+    page.wait_for_url(re.compile(rf"/projects/{project.slug}/runs/$"))
+    assert runs.get_attribute("aria-current") == "page"
+    tabs.get_by_role("link", name=re.compile(r"^Entities \d+$")).wait_for()
+    assert_clean(page)
+
+
+def test_a_count_that_times_out_is_left_out_of_the_header_and_its_card(
+    open_as: Any, world: World
+) -> None:
+    """The database can't count the project's records within the count's time limit (its
+    links are locked meanwhile): the header was drawn without waiting, the Entities tab goes
+    without a count, and the Overview's card lists each type uncounted rather than a wrong
+    number."""
+    from django.db import connection, transaction
+
+    from iki_server.entities import counts
+    from iki_server.entities.models import ProjectLink
+
+    project = a_project_with_records(world)
+    page: Page = open_as("editor", f"/projects/{project.slug}/")
+    page.get_by_role("list", name="Recent changes").wait_for()
+    held = hold(page, project_counts)
+    tabs = page.get_by_role("navigation", name="Project")
+    tabs.get_by_role("link", name="Entities", exact=True).wait_for()
+    page.get_by_role("list", name="Recent changes").wait_for()
+    assert held, "the project's count wasn't asked for"
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(f"LOCK TABLE {ProjectLink._meta.db_table} IN ACCESS EXCLUSIVE MODE")
+        with page.expect_response(
+            lambda response: project_counts(response.request),
+            timeout=counts.TIME_LIMIT_MS + 15_000,
+        ) as answered:
+            for route in held:
+                route.continue_()
+        assert answered.value.json()["total"] is None
+    card = page.locator(
+        "section", has=page.get_by_role("heading", name="Entities in this project", exact=True)
+    )
+    card.get_by_role("link", name="Sample not counted").wait_for()
+    page.evaluate(NEXT_FRAMES)
+    tab = tabs.get_by_role("link", name="Entities", exact=True)
+    assert tab.is_visible()
+    assert tab.locator(".tab-count").count() == 0
     assert_clean(page)
