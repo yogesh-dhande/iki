@@ -107,10 +107,12 @@ tab and runs. The entity types are timed once.
 
 A project's header counts no records (ADR 0176), so it must take at most
 50 ms in either project. The quiet project's record counts must take at most
-100 ms, must be counted rather than left out, and Postgres must plan to read
-at most 20 rows for each of the quiet cohort's rows to count them: a count
-planned by the deployment's records rather than the project's would leave a
-small project uncounted in a deployment of millions.
+100 ms and must be counted rather than left out. Postgres must also plan to
+read at most a tenth of the million rows past which a count is left out, so
+the quiet project would still be counted in a deployment ten times the size:
+a plan that read every record in the deployment, rather than the project's,
+would pass the million there. Beside the 100,000-record project it plans to
+read a few dozen rows.
 
 Each read below has a target too. The check prints its measurement against
 the target, and fails on it once its `Budget` in

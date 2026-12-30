@@ -31,9 +31,9 @@ if TYPE_CHECKING:
 
 #: Timed requests per read, after one that warms caches and the connection.
 RUNS = 3
-#: The most rows counting the quiet project may read, by Postgres's estimate, for each of
-#: its cohort's rows: each has its own records, links and history besides.
-QUIET_ROWS_READ = 20
+#: How many times larger a deployment may grow and still count the quiet project: counting
+#: it may plan to read at most this fraction of the most a count may read.
+GROWTH = 10
 
 
 @dataclass(frozen=True)
@@ -238,15 +238,16 @@ def check_first_pages(rows: int = performance.ARCHIVE.rows) -> None:
         if result.over and budget.held:
             slowest = max(result.samples, key=lambda sample: sample.milliseconds).slowest
             failures.append(f"{result.line()}. Slowest: {slowest}")
-    # Postgres plans the quiet project's count by its own records, not the deployment's: in
-    # a deployment of millions it's still counted, rather than left out as too slow.
-    reads_at_most = QUIET_ROWS_READ * performance.PILOT.rows
+    # In a deployment ten times this one, the quiet project is still counted, not left out
+    # as too slow: a plan that reads every record would read ten times as many there.
+    reads_at_most = counts.COUNT_MAX // GROWTH
     estimate = counts.rows_read(person, quiet.project)
     print(f"Counting the quiet project reads at most {estimate:,.0f} rows", flush=True)  # noqa: T201
     if estimate > reads_at_most:
         failures.append(
             f"Counting the quiet project reads {estimate:,.0f} rows by Postgres's estimate, "
-            f"past {reads_at_most:,}: it grows with the deployment, not the project."
+            f"past {reads_at_most:,}: in a deployment {GROWTH} times this one, it wouldn't "
+            "be counted."
         )
     assert not failures, "\n".join(failures)
 
