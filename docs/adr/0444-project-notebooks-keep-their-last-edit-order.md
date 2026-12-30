@@ -29,9 +29,20 @@ record's time, project or archive state updates its position. The shared
 a blank entry, renaming a record and moving it between projects also
 affect the list, each without appending a save. The trigger covers all of
 these writes and removes an entry's key when it becomes a tombstone.
-The history remains the source
-for reconstructing the keys. Its index by entity still serves reads of
-an entry's edits.
+The history remains the source for reconstructing the keys. Its index
+by entity still serves reads of an entry's edits.
+
+Each statement supplies its changed rows in a PostgreSQL transition
+table. The trigger plans one upsert for the batch, once the keys are
+known. Distinct entry IDs let a batch include several saves of one entry.
+This keeps a plan made when the lab had a handful of records from
+scanning the growing table for each new entry during a large import.
+
+A full database copy carries the ordering rows along with the records.
+The standby publication includes the ordering table, so logical apply
+carries the same changes even while subscriber triggers are inactive.
+After promotion, new writes maintain the order on the promoted database.
+Bundle imports rebuild the order through their entry and edit inserts.
 
 The list seeks by project, archive state, effective time and UUID, using
 the same UUID order as [0103](0103-the-grid-answers-a-page-in-the-same-time-at-any-size.md). The cursor carries

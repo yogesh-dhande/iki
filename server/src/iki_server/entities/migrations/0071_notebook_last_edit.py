@@ -7,42 +7,51 @@ ORDER = """
 CREATE FUNCTION iki_order_notebook_entry() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
-    target uuid;
+    records text;
 BEGIN
-    IF TG_TABLE_NAME = 'iki_entity' THEN
-        target := NEW.id;
-        IF NEW.purged_at IS NOT NULL THEN
-            DELETE FROM public.iki_notebook_last_edit WHERE entity_id = target;
-            RETURN NULL;
-        END IF;
-        IF NOT EXISTS (SELECT FROM public.iki__core_notebookentry WHERE entity_id = target) THEN
-            RETURN NULL;
-        END IF;
+    IF TG_OP = 'UPDATE' THEN
+        DELETE FROM public.iki_notebook_last_edit k USING changed e
+        WHERE e.purged_at IS NOT NULL AND k.entity_id = e.id;
+        records := $records$
+            SELECT e.id, e.owner_project_id, e.archived_at, e.updated_at
+            FROM changed e WHERE e.purged_at IS NULL
+            AND EXISTS (SELECT FROM public.iki__core_notebookentry WHERE entity_id = e.id)
+        $records$;
     ELSE
-        target := NEW.entity_id;
+        -- One insert can save several edits of the same entry.
+        records := $records$
+            SELECT e.* FROM (SELECT DISTINCT entity_id FROM changed) keys
+            CROSS JOIN LATERAL (
+                SELECT id, owner_project_id, archived_at, updated_at
+                FROM public.iki_entity WHERE id = keys.entity_id AND purged_at IS NULL LIMIT 1
+            ) e
+        $records$;
     END IF;
-    -- All saves of one entry in a single INSERT see the same final sequence.
-    INSERT INTO public.iki_notebook_last_edit AS stored
-        (entity_id, project_id, archived, edited_at)
-    SELECT e.id, e.owner_project_id, e.archived_at IS NOT NULL,
-           greatest(e.updated_at, (SELECT created_at FROM public.iki_notebook_edit
-                                   WHERE entity_id = target ORDER BY sequence DESC LIMIT 1))
-    FROM public.iki_entity e WHERE e.id = target AND e.purged_at IS NULL
-    ON CONFLICT (entity_id) DO UPDATE SET
-        project_id = excluded.project_id, archived = excluded.archived, edited_at = excluded.edited_at
-    WHERE (stored.project_id, stored.archived, stored.edited_at)
-       IS DISTINCT FROM (excluded.project_id, excluded.archived, excluded.edited_at);
+    -- Plan once for this statement's keys. A cached scan chosen for the
+    -- first few records can otherwise run for every key in a large import.
+    EXECUTE format($order$
+        INSERT INTO public.iki_notebook_last_edit AS stored
+            (entity_id, project_id, archived, edited_at)
+        SELECT e.id, e.owner_project_id, e.archived_at IS NOT NULL,
+               greatest(e.updated_at, (SELECT created_at FROM public.iki_notebook_edit
+                                       WHERE entity_id = e.id ORDER BY sequence DESC LIMIT 1))
+        FROM (%s) e
+        ON CONFLICT (entity_id) DO UPDATE SET
+            project_id = excluded.project_id, archived = excluded.archived,
+            edited_at = excluded.edited_at
+        WHERE (stored.project_id, stored.archived, stored.edited_at)
+           IS DISTINCT FROM (excluded.project_id, excluded.archived, excluded.edited_at)
+    $order$, records);
     RETURN NULL;
 END
 $$;
 
 CREATE TRIGGER iki_order_entry AFTER INSERT ON iki__core_notebookentry
-FOR EACH ROW EXECUTE FUNCTION iki_order_notebook_entry();
+REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION iki_order_notebook_entry();
 CREATE TRIGGER iki_order_edit AFTER INSERT ON iki_notebook_edit
-FOR EACH ROW EXECUTE FUNCTION iki_order_notebook_entry();
-CREATE TRIGGER iki_order_record
-AFTER UPDATE OF updated_at, owner_project_id, archived_at, purged_at ON iki_entity
-FOR EACH ROW EXECUTE FUNCTION iki_order_notebook_entry();
+REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION iki_order_notebook_entry();
+CREATE TRIGGER iki_order_record AFTER UPDATE ON iki_entity
+REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION iki_order_notebook_entry();
 """
 
 REVERSE = """
