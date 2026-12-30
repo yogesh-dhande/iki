@@ -366,12 +366,15 @@ Sign in, then run the following with your email address.
 kubectl -n iki exec deploy/iki-web -c web -- iki-server load_performance_seed --for you@example.org
 ```
 
-The JSON output names the four project IDs. Open **Screen assay validation** for
+The JSON output names the five project IDs. Open **Screen assay validation** for
 1,000 assay tubes, 1,000 runs, a 384-well plate, a 1,000-line request, and a notebook
 with 200 blocks. **Assay development archive** has 12,000 tubes, 12,000 short notebook
 entries, 12,000 runs, and a notebook with 121 revisions. **Pilot assay validation**
 has 10 tubes, runs, and lines on its validation request. **Performance assay service**
-is the receiving project for the submitted requests.
+is the receiving project for the submitted requests. **Purification notebook** has 240
+notebook entries written as a lab writes them: quick notes, bench logs and long
+write-ups that mention its 60 tubes, show them as record blocks and in working tables,
+and attach instrument files, each saved many times between checkpoints.
 
 Reloading grants the named person access to the existing projects. Use a fresh
 development database when the checks need the original dataset. On a test VM,

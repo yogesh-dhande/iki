@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied
 from django.db import connection
-from django.db.models import Exists, F, OuterRef, Q, QuerySet
+from django.db.models import Exists, OuterRef, Q, QuerySet
 
-from iki_server.core.postgresql import cursors
 from iki_server.entities import access, notebook_references, notebooks
-from iki_server.entities.models import Entity, NotebookEdit
+from iki_server.entities.models import Entity, NotebookEdit, NotebookFileBlock
 from iki_server.entities.values import RowProblems, media_type_allowed
 from iki_server.files.scan_state import status_for
 from iki_server.org.services import Refused
@@ -62,7 +61,9 @@ def source_files(record: Entity) -> QuerySet[RunFile]:
 
 
 def backlinks(user: User, record: Entity) -> list[dict[str, Any]]:
-    """Find a block even after it is replaced. Owners can read draft-only attachments."""
+    """The file blocks that held a file the record was imported from, even after it was
+    replaced: each with the latest numbered revision that held it, or for the entry's
+    project's readers, the latest draft edit, when no revision did."""
     ids = set(
         ExternalOrigin.objects.filter(entity=record, revision=1)
         .exclude(file=None)
@@ -71,41 +72,73 @@ def backlinks(user: User, record: Entity) -> list[dict[str, Any]]:
     ids.update(source_files(record).values_list("file_id", flat=True))
     if not ids:
         return []
-    file_ids = {
-        str(pk)
-        for pk in access.readable_files(user).filter(pk__in=ids).values_list("pk", flat=True)
-    }
+    file_ids = list(access.readable_files(user).filter(pk__in=ids).values_list("pk", flat=True))
     if not file_ids:
         return []
-    contains = Q()
-    for pk in file_ids:
-        contains |= Q(body__contains=[{"kind": "file", "file": pk}])
-    edits = (
-        NotebookEdit.objects.filter(contains, entity_id__in=access.readable(user).values("pk"))
+    blocks = (
+        NotebookFileBlock.objects.filter(
+            file_id__in=file_ids, entity_id__in=access.readable(user).values("pk")
+        )
         .filter(
             Q(revision__isnull=False)
             | Q(entity__owner_project_id__in=access.readable_projects(user).values("pk"))
         )
-        .select_related("entity")
-        .order_by("entity_id", F("revision").desc(nulls_last=True), "-sequence")
+        .values_list(
+            "entity_id", "entity__hrid", "block_id", "file_id", "revision", "edit", "draft"
+        )
     )
-    found: dict[tuple[UUID, str, str], dict[str, Any]] = {}
-    with cursors.rows(edits) as scan:
-        for edit in scan:
-            for block in edit.body:
-                if block["kind"] == "file" and (file_id := block["file"]) in file_ids:
-                    found.setdefault(
-                        (edit.entity_id, block["block_id"], file_id),
-                        {
-                            "entry_id": edit.entity_id,
-                            "entry_hrid": edit.entity.hrid,
-                            "block_id": block["block_id"],
-                            "file_id": file_id,
-                            "revision": edit.revision,
-                            "edit": edit.sequence,
-                        },
-                    )
-    return list(found.values())
+    return [
+        {
+            "entry_id": entry_id,
+            "entry_hrid": hrid,
+            "block_id": str(block_id),
+            "file_id": str(file_id),
+            "revision": revision,
+            "edit": draft if edit is None else edit,
+        }
+        for entry_id, hrid, block_id, file_id, revision, edit, draft in blocks
+    ]
+
+
+def record(edits: Iterable[NotebookEdit]) -> None:
+    """Record where new edits' file blocks hold their files, in the edits' transaction:
+    the latest numbered revision and the latest autosave of each block's each file."""
+    held: dict[tuple[UUID, str, str], tuple[int | None, int | None, int | None]] = {}
+    for edit in edits:
+        for block in edit.body if isinstance(edit.body, list) else ():
+            if not isinstance(block, dict) or block.get("kind") != "file":
+                continue
+            if not block.get("file") or not block.get("block_id"):
+                continue
+            key = (edit.entity_id, str(block["block_id"]), str(block["file"]))
+            revision, numbered, draft = held.get(key, (None, None, None))
+            if edit.revision is None:
+                draft = max(draft or 0, edit.sequence)
+            elif numbered is None or edit.sequence > numbered:
+                revision, numbered = edit.revision, edit.sequence
+            held[key] = (revision, numbered, draft)
+    if not held:
+        return
+    keys, values = list(held), list(held.values())
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO iki_notebook_file_block AS t "
+            "(entity_id, block_id, file_id, revision, edit, draft) "
+            "SELECT * FROM unnest(%s::uuid[], %s::uuid[], %s::uuid[], %s::int[], %s::int[], "
+            "%s::int[]) "
+            "ON CONFLICT (entity_id, block_id, file_id) DO UPDATE SET "
+            "revision = CASE WHEN EXCLUDED.edit > coalesce(t.edit, 0) "
+            "THEN EXCLUDED.revision ELSE t.revision END, "
+            "edit = greatest(t.edit, EXCLUDED.edit), draft = greatest(t.draft, EXCLUDED.draft)",
+            [
+                [key[0] for key in keys],
+                [key[1] for key in keys],
+                [key[2] for key in keys],
+                [value[0] for value in values],
+                [value[1] for value in values],
+                [value[2] for value in values],
+            ],
+        )
 
 
 def versions(user: User, entry: Entity, block_id: UUID) -> list[dict[str, Any]]:

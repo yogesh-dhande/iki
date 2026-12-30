@@ -26,6 +26,7 @@ from iki_server.entities import holds as rule_holds
 from iki_server.entities import registry, services, standing
 from iki_server.entities.models import (
     Entity,
+    NotebookFileBlock,
     NotebookSearchDocument,
     NotebookSearchValue,
     ProjectLink,
@@ -112,8 +113,9 @@ def _references(plugin: str, found: QuerySet[Entity, Any]) -> list[dict[str, Any
             getattr(field.remote_field, "parent_link", False)
             # The graph's edges (ADR 0123) are kept from the rows counted here.
             or model in (ProjectLink, Revision, Edge)
-            # The search index is rebuilt in the background, and goes with the entities.
-            or model in (NotebookSearchDocument, NotebookSearchValue)
+            # The search index is rebuilt in the background, and goes with the entities,
+            # as what their file blocks held does.
+            or model in (NotebookSearchDocument, NotebookSearchValue, NotebookFileBlock)
             or model._meta.app_label == plugin
             # A record's entry, and the entry that superseded another, are the plugin's own.
             or (model is Entity and field.name in ("entry", "superseded_by"))
@@ -360,6 +362,7 @@ def _tombstone_batch(scheduled: PluginPurge) -> int:
         ids = [e.pk for e in batch]
         Entity.objects.filter(pk__in=ids).update(purged_at=now)
         NotebookSearchDocument.objects.filter(entity_id__in=ids).delete()
+        NotebookFileBlock.objects.filter(entity_id__in=ids).delete()
         # Captured values read from the purged results and entries (ADR 0363).
         NotebookSearchValue.objects.filter(Q(entity_id__in=ids) | Q(entry_id__in=ids)).delete()
         # The standing guards of the records they referred to (ADR 0320): their sets no

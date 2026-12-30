@@ -175,15 +175,19 @@ def mentioning(ids: Collection[UUID], limit: int | None = None) -> list[tuple[UU
         for span in prose or ():
             if (named := span.get("mention")) in wanted:
                 found[writer, UUID(named)] = None
+    # A working table's are found through the index of the records its cells name
+    # (migration 0020), then read from the tables that name them.
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT b.entity_id, c.value->>'record_id' "
             "FROM iki__core_notebookentry__body b "
             "CROSS JOIN LATERAL jsonb_array_elements(b.working_table->'rows') r "
             "CROSS JOIN LATERAL jsonb_each(r->'cells') c "
-            "WHERE b.kind = 'working_table' AND jsonb_typeof(c.value) = 'object' "
+            "WHERE b.kind = 'working_table' "
+            "AND jsonb_path_query_array(b.working_table, '$.rows[*].cells.*.record_id') ?| %s "
+            "AND jsonb_typeof(c.value) = 'object' "
             "AND c.value->>'record_id' = ANY(%s) ORDER BY b.entity_id LIMIT %s",
-            [text, None if limit is None else limit + 1],
+            [text, text, None if limit is None else limit + 1],
         )
         for table, cell in cursor.fetchall():
             found[table, UUID(cell)] = None

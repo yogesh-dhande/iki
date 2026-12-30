@@ -30,6 +30,7 @@ from iki_server.org.models import Project, ProjectMembership, ProjectRole, Team
 from iki_server.reviews import choices
 from iki_server.runs import catalog
 from iki_server.runs.models import ActionRun, RunInput, RunStatus
+from iki_server.samples import notebook_writing
 from iki_server.storage.models import Container, Place
 from iki_spec.model import action_to_dict
 
@@ -67,6 +68,7 @@ class Cohort:
 PILOT = Cohort(1, "Pilot assay validation", 10)
 SCREEN = Cohort(2, "Screen assay validation", 1_000)
 ARCHIVE = Cohort(3, "Assay development archive", 12_000)
+WRITING = Cohort(5, "Purification notebook", notebook_writing.ENTRIES)
 
 
 def _id(cohort: int, kind: int, number: int) -> UUID:
@@ -79,6 +81,7 @@ class Loaded:
     screen: Project
     archive: Project
     service: Project
+    writing: Project
     created: bool
 
     def as_json(self) -> dict[str, str | bool]:
@@ -87,13 +90,14 @@ class Loaded:
             "screen": str(self.screen.pk),
             "archive": str(self.archive.pk),
             "service": str(self.service.pk),
+            "writing": str(self.writing.pk),
             "created": self.created,
         }
 
 
 @transaction.atomic
 def load(person: User, *, archive_rows: int = ARCHIVE.rows) -> Loaded:
-    """Populate once, then give the selected person access to the same four projects.
+    """Populate once, then give the selected person access to the same five projects.
 
     ``archive_rows`` sizes the archive's cohort, which also makes the protein its tubes
     hold a record that many others refer to.
@@ -116,7 +120,7 @@ def load(person: User, *, archive_rows: int = ARCHIVE.rows) -> Loaded:
             pk=cohort.project_id,
             defaults={"team": team, "name": cohort.label, "created_by": person},
         )[0]
-        for cohort in (PILOT, SCREEN, ARCHIVE, Cohort(4, "Performance assay service", 0))
+        for cohort in (PILOT, SCREEN, ARCHIVE, Cohort(4, "Performance assay service", 0), WRITING)
     ]
     for project in projects:
         ProjectMembership.objects.get_or_create(
@@ -124,13 +128,14 @@ def load(person: User, *, archive_rows: int = ARCHIVE.rows) -> Loaded:
             user=person,
             defaults={"role": ProjectRole.ADMIN, "added_by": person},
         )
-    pilot, screen, archive, service = projects
+    pilot, screen, archive, service, writing = projects
     if created:
         with log.cli(), pipeline.quietly():
             cohorts = (PILOT, SCREEN, replace(ARCHIVE, rows=archive_rows))
             for cohort, project in zip(cohorts, projects, strict=False):
                 _write_cohort(cohort, project, service, person)
-    return Loaded(pilot, screen, archive, service, created)
+            _write_notebook(writing, person)
+    return Loaded(pilot, screen, archive, service, writing, created)
 
 
 def _copy(
@@ -252,7 +257,7 @@ def _body(sections: int, *, assay: str = "Assay") -> list[dict[str, object]]:
     return blocks
 
 
-def _notebooks(cohort: Cohort, project: Project, person: User) -> None:
+def _review_notebooks(project: Project, person: User) -> None:
     choices.choose(
         person,
         project=project,
@@ -265,6 +270,10 @@ def _notebooks(cohort: Cohort, project: Project, person: User) -> None:
             "qa": "iki/core.notebook_qa",
         },
     )
+
+
+def _notebooks(cohort: Cohort, project: Project, person: User) -> None:
+    _review_notebooks(project, person)
     label = "Development batch " if cohort.key == ARCHIVE.key else "Screen batch "
     notes = _create(person, project, notebooks.ENTRY, title=f"{label}00001", body=_body(3))
     _record_copies(notes, cohort, 2, cohort.rows, {"title": _numbered(label)})
@@ -350,6 +359,29 @@ def _write_cohort(cohort: Cohort, project: Project, service: Project, person: Us
 
     _requests(cohort, project, service, person, tube)
     _runs_and_audit(cohort, project, person, protein)
+
+
+def _write_notebook(project: Project, person: User) -> None:
+    """A project whose notebook is written as a lab writes one, about its own stocks."""
+    protein = _create(person, project, PROTEIN, name="Reference protein", sequence=PROTEIN_SEQUENCE)
+    tube = _create(
+        person,
+        project,
+        TUBE,
+        name="Purified stock 00001",
+        barcode="PERF-5-00001",
+        contents=str(protein.pk),
+        concentration={"value": 2.5, "unit": "mg/mL"},
+        prepared_on="2026-03-02",
+    )
+    names = {"name": _numbered("Purified stock "), "barcode": _numbered("PERF-5-")}
+    _record_copies(tube, WRITING, 1, notebook_writing.TUBES, names)
+    copies = Entity.objects.in_bulk(
+        [_id(WRITING.key, 1, n) for n in range(2, notebook_writing.TUBES + 1)]
+    )
+    tubes = [tube, *(copies[_id(WRITING.key, 1, n)] for n in range(2, notebook_writing.TUBES + 1))]
+    _review_notebooks(project, person)
+    notebook_writing.write(project, person, tubes)
 
 
 def _requests(

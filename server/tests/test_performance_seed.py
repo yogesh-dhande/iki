@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 from time import perf_counter
+from typing import Any
 
 import pytest
 from first_party_dependencies import PLUGINS, build_order
@@ -79,10 +80,51 @@ def check_seed() -> None:
     assert deep is not None
     assert Revision.objects.filter(entity=deep).count() == 121
     assert len(notebooks.draft(deep)[1]) == 200
+    _check_writing(seed)
     plates = Entity.objects.filter(owner_project=seed.screen, type=performance.PLATE)
     assert any(
         len(values.get("assignments", [])) == 384
         for values in services.current_values_of(list(plates)).values()
+    )
+
+
+def _check_writing(seed: Any) -> None:
+    from django.db import connection
+
+    from iki_server.entities import notebooks
+    from iki_server.entities.models import Entity, NotebookEdit
+    from iki_server.samples import notebook_writing
+
+    entries = Entity.objects.filter(owner_project=seed.writing, type=notebooks.ENTRY)
+    assert entries.count() == notebook_writing.ENTRIES
+    edits = NotebookEdit.objects.filter(entity__in=entries)
+    # An editor's last save before an ordinary checkpoint holds what the checkpoint published.
+    published = 0
+    ordinary = edits.filter(kind="checkpoint", sequence__gt=1)
+    for entity_id, sequence in ordinary.values_list("entity_id", "sequence"):
+        before, after = (
+            edits.filter(entity_id=entity_id, sequence__in=[sequence - 1, sequence])
+            .order_by("sequence")
+            .values_list("kind", "body")
+        )
+        assert before[0] == "autosave" and before[1] == after[1], (entity_id, sequence)
+        published += 1
+    assert published >= notebook_writing.ENTRIES, published
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT count(*) FILTER (WHERE e.revision IS NULL), count(*) FILTER (WHERE e.revision "
+            "IS NOT NULL), sum(pg_column_size(e.body)), percentile_cont(0.5) WITHIN GROUP "
+            "(ORDER BY octet_length(e.body::text)), max(octet_length(e.body::text)), "
+            "pg_total_relation_size('iki_notebook_edit') FROM iki_notebook_edit e "
+            "JOIN iki_entity n ON n.id = e.entity_id WHERE n.owner_project_id = %s",
+            [seed.writing.pk],
+        )
+        saves, numbered, stored, middle, largest, table = cursor.fetchone()
+    sys.stdout.write(
+        f"Notebook writing: {notebook_writing.ENTRIES} entries, {saves:,} autosaves, "
+        f"{numbered:,} numbered edits, {stored / 2**20:.1f} MiB stored bodies, median "
+        f"document {middle / 1024:.1f} KiB, largest {largest / 1024:.1f} KiB; "
+        f"iki_notebook_edit {table / 2**20:.1f} MiB in all.\n"
     )
 
 
