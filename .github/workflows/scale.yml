@@ -1,9 +1,10 @@
 name: Scale
 
-# Load tests take too long for every push: they run nightly, and on demand.
+# Each load test runs nightly or weekly and can also run on demand.
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 3 * * 1-6"
+    - cron: "17 3 * * 0" # Sunday includes live updates and bundles.
   workflow_dispatch:
     inputs:
       only:
@@ -11,7 +12,19 @@ on:
         required: false
         default: all
         type: choice
-        options: [all, import, grid, publish-search, queue, files, notebook-search, first-pages]
+        options:
+          [
+            all,
+            import,
+            grid,
+            publish-search,
+            queue,
+            files,
+            notebook-search,
+            first-pages,
+            realtime,
+            bundles,
+          ]
 
 permissions: {}
 
@@ -215,3 +228,51 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Time the first pages of a large project, a quiet one and a shared protein
         run: make check-scale-first-pages
+
+  realtime:
+    name: Live updates for 5,000 users through a process loss
+    if: ${{ github.event.schedule == '17 3 * * 0' || inputs.only == 'all' || inputs.only == 'realtime' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install (locked)
+        run: uv sync --locked
+      - name: Install the pinned Rust toolchain
+        working-directory: worker
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Check stream capacity and failover
+        run: make check-scale-realtime
+
+  bundles:
+    name: Export, verify and plan a million revisions
+    if: ${{ github.event.schedule == '17 3 * * 0' || inputs.only == 'all' || inputs.only == 'bundles' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install (locked)
+        run: uv sync --locked
+      - name: Install the pinned Rust toolchain
+        working-directory: worker
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Check bundle memory, planning time and SQL growth
+        run: make check-scale-bundles

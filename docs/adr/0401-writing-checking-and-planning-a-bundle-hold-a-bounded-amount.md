@@ -79,10 +79,12 @@ go to the planner's own SQLite file. Records are planned in batches of 500,
 or of as many as hold 50,000 revisions if that's fewer, so long-lived
 records plan in what new ones do. A batch's records are held without their
 history's values: each revision's ID, the values now, and which revisions'
-notebook bodies need their numbered edits. A registry entry is held without its history, with its
-number of revisions. A unique value another record here holds is a
-conflict unless that record is one of the bundle's. That is checked
-against the bundle's IDs, whichever order the bundle lists its records in.
+notebook bodies need their numbered edits. A registry entry is held with
+its revision count. Each batch looks up the holders of unique values once
+per field. A project value held by another record is a conflict unless
+that record belongs to the bundle. The planner checks the whole bundle's
+IDs, including later batches. For a registry value it reports only that
+the value is taken. Conflicts follow field declaration order.
 
 **The same everywhere.** The spool is a file in the process's temporary
 folder, so it works the same on a laptop, on either cloud and on a standby.
@@ -115,8 +117,11 @@ snapshot.
   bundle's signatures, files' lines and registry entries' histories.
 - Reading a bundle in the format's order makes one more pass over the
   archive, for its signatures. Each pass reads forward once.
-- `make check-scale-bundles` exports, verifies and plans a project of a
-  million revisions, and fails if a step's peak memory rises by more than
-  256 MiB. `test_bundle_memory` checks on every run that ten times the
+- Each week Scale runs `make check-scale-bundles` and reports the time and
+  peak memory of export, offline verification and import planning. For
+  100,000 tubes with ten revisions each, every step stays within 256 MiB of
+  its starting memory and planning has 1,000 seconds. Planning 1,000 tubes
+  takes at most 100 SQL statements and at most 20 more than planning 100.
+  `test_bundle_memory` checks on every run that ten times the
   revisions leave each step's peak where it was, and that ten times the
   records raise it by no more than their IDs.
