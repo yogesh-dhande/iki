@@ -452,7 +452,8 @@ short or project-scoped searches and `project` otherwise. The hint
 depends only on the request. It reveals no counts, matches or project
 identities. A text page that reaches the statement limit receives the
 same problem. A predicted unindexed sort remains `search_too_slow`.
-The palette keeps its capped counts and partial results (ADR 0176).
+Searching everything (ADR 0176) reads its groups with the same bounds.
+A group past them shows no count, as one that runs out of time does.
 
 On the same ten million proteins and 12,001 notebook entries, the
 replay checked IDs, order and continuation. The last two columns
@@ -708,3 +709,55 @@ pair, about 1.5% more. These are medians of ten 10,000-pair batches per
 layout on the same database, excluding commit and foreign key checks.
 The ascending 32,768-key HRID window went from 3.7 to 4.4 ms and
 retained its index-only scan.
+
+## Amendment of 2026-12-29 — Notebook text starts from the next entries
+
+Searching everything asks each group for 1,001 keys in creation order,
+to count up to 1,000. On the performance seed with a 100,000-record
+project, 209,097 records in all, `aliquot` is in every one of the
+101,013 notebook entries. The records group took 1,679 ms of the
+search's 1,771 ms in the database. Two parts did most of the work:
+
+- The name window looked each of its 32,768 keys up in every
+  registry's entry table, whatever the key's type: 843 ms for two hits.
+- The notebook part read all 303,232 matching passages and grouped them
+  into 101,013 entries, to keep the first 1,001: 807 ms.
+
+**A key looks up only its own type's entries.** A registry entry's title
+is checked only for records of that type, as a record's own title
+fields are. The window took 223 ms for the same keys.
+
+**Check the next notebook entries by key before reading every hit.** In
+creation or ID order, take the next 4,096 indexed entries past the
+cursor, and find their hits as a small scope finds its own. Each hit's
+document is checked for being current in the page's batches, as a wide
+page checks it. If the window yields the page and its look-ahead, or
+holds every entry left, it is the answer. Otherwise read the indexed
+hits beyond its last entry, and take the rest of the page from them.
+Both parts run in the page's snapshot. A phrase in a quarter of the entries fills
+1,001 keys from the window. Rarer text reads at most 4,096 entries by
+key before its indexed hits. HRID order still reads every hit.
+
+On the same seed (test VM, one slot, median of three warm calls, in the
+database):
+
+| Search                                   | Before (ms) | After (ms) |
+| ---------------------------------------- | ----------: | ---------: |
+| Everything, `aliquot`                    |       1,771 |        497 |
+| Everything, `development`                |         654 |        262 |
+| Everything, `kinase`                     |       1,011 |        483 |
+| Everything, `globulin`                   |       1,079 |        557 |
+| Everything, `retain` (no match)          |       1,001 |        469 |
+| Records of every type, `aliquot`, 1 page |         794 |        138 |
+
+The groups, their counts, their first results and their order were the
+same. With a 121,000-record project, 251,097 records in all, searching
+everything for `aliquot` took 511 ms. A window of 8,192 entries took 40
+to 70 ms more on each search. The Scale workflow's first pages check
+holds searching everything for a word in every entry at one second, with
+its records counted as "1,000+" (`make check-scale-first-pages`).
+
+**Searching everything shares the name budget.** Its groups read at most
+250,000 hits beyond the name window, as the grid does. A word in
+millions of names hidden from the reader answers at once, without a
+count, rather than reading them until the time limit.

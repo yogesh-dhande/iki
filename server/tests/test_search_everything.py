@@ -447,6 +447,26 @@ def test_a_kind_too_slow_to_search_says_so_and_the_rest_still_answer(
     assert titles(body, "saved_views") == ["Lysozyme work"]
 
 
+def test_hidden_names_past_the_grids_budget_leave_the_group_without_a_count(
+    world: World, foreign: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Searching everything reads no further than the grid would (ADR 0103)."""
+    from iki_server.entities import search
+
+    for i in range(4):
+        protein(foreign.users["editor"], foreign.project, f"Lysozyme hidden {i}")
+    protein(world.users["editor"], world.project, "Lysozyme shown")
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    monkeypatch.setattr(search, "_NAME_WINDOW", 1)
+    reader = Api(world.browser("viewer"))
+    monkeypatch.setattr(search, "_CONTINUATION_HITS", 100)
+    assert group(searched(reader, q="lysozyme"), "entities")["total"] == 1
+    monkeypatch.setattr(search, "_CONTINUATION_HITS", 2)
+    body = searched(reader, q="lysozyme")
+    assert group(body, "entities")["total"] is None
+    assert group(body, "entities")["results"] == []
+
+
 def test_comments_are_found_on_records_their_caller_reads(world: World, foreign: World) -> None:
     editor = Api(world.browser("editor"))
     record = protein(world.users["editor"], world.project, "Lysozyme C")
