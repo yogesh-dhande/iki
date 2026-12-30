@@ -497,8 +497,8 @@ def record_graph(
     me: User, root: Entity, params: GraphParams, *, preview: bool = False
 ) -> dict[str, Any]:
     kinds = queries.kinds_of(params.edges)
-    # A preview walks from one record and displays a bounded group of its neighbours.
-    # Key lookups keep both the walk and those neighbours' visibility checks local.
+    # A preview reads a bounded group of one record's neighbours, one step each way.
+    # Key lookups keep both the read and those neighbours' visibility checks local.
     with _limited(indexed_joins=max(params.up, params.down) <= 1):
         drawn = queries.graph(
             me,

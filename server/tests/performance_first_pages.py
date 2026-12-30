@@ -66,7 +66,7 @@ BUDGETS = {
     "GET /entity-types": Budget(300),
     "GET /entities/{ref}/page (large project's tube)": Budget(300),
     "GET /entities/{ref}/page (large project's assay plate)": Budget(300),
-    "GET /entities/{ref}/page (the shared protein)": Budget(300, held=False),
+    "GET /entities/{ref}/page (the shared protein)": Budget(300),
     "GET /notebook-entries/{ref}/draft (large project)": Budget(300),
     "GET /entities/{ref}/request/lines (large project)": Budget(300),
     "GET /runs (large project)": Budget(300),

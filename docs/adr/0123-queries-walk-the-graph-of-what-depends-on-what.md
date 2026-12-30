@@ -125,6 +125,11 @@ nothing a caller sends is in it.
   Downstream, as a tree (an ARIA tree you can walk with the keyboard), a
   list (the impact list, with why each is there, filters and export) or a
   graph.
+- Each record's page previews one step each way. It reads up to 200
+  neighbours you can read, in ID order, with each one's entry or records,
+  along each kind of edge's index. What you can't read is passed over and
+  never takes a place, so a reagent that 100,000 tubes refer to costs what
+  200 neighbours do. Within those 200 it finds what a one-step walk does.
 
 **Triggers walk it too.** A trigger can give its action's other inputs
 what's related to the entity that fired it (`related: {aliquots:
