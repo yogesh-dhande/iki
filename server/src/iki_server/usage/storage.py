@@ -9,6 +9,7 @@ import structlog
 from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 from django.db import DatabaseError, connection, transaction
+from django.db.models import Exists, Q
 from django.utils import timezone
 
 from iki_server.core.models import UsageJournal, UsageRevision, UsageStorageOpening
@@ -130,6 +131,17 @@ def publish(today: date) -> int:
     stream.storage_through = days[-1]
     stream.save(update_fields=["storage_through"])
     return count
+
+
+def due(now: datetime) -> Q:
+    """A journal with a completed day to publish or today's opening to schedule."""
+    today = now.date()
+    pending = Q(storage_through__lt=today - timedelta(days=1)) | Q(
+        storage_through__isnull=True, opened_on__lt=today
+    )
+    if _window(now):
+        pending |= ~Q(Exists(UsageStorageOpening.objects.filter(pk=today)))
+    return pending
 
 
 def tick() -> int:

@@ -47,7 +47,9 @@ from iki_server.runs import scan_waits as runs_scan_waits
 from iki_server.runs import setups as runs_setups
 from iki_server.runs import triggers as runs_triggers
 from iki_server.runs import workflows as runs_workflows
+from iki_server.runs.models import WorkerProof
 from iki_server.spreadsheets import services as spreadsheets
+from iki_server.tasks import housekeeping
 from iki_server.tasks import runner as runner_module
 from iki_server.tasks.backend import CHANNEL, IkiTask, PostgresBackend, load_task
 from iki_server.tasks.models import TaskRecord
@@ -295,6 +297,7 @@ def test_a_housekeeping_sweep_that_fails_doesnt_keep_the_others_from_running(
     }
     for (module, name), label in sweeps.items():
         monkeypatch.setattr(module, name, sweep(label, ended=2 if label == "setups" else 0))
+    monkeypatch.setattr(housekeeping, "candidates", lambda sweeps: (False, sweeps))
     housekeeper = runner()
     housekeeper.last_workflows = housekeeper.last_budgets = float("-inf")
     with capture_logs() as logs:
@@ -303,6 +306,40 @@ def test_a_housekeeping_sweep_that_fails_doesnt_keep_the_others_from_running(
     (failed,) = [e for e in logs if e["log_level"] == "error"]
     assert (failed["event"], failed["sweep"]) == ("housekeeping_sweep_failed", "jobs_recovered")
     assert {"event": "setups_recovered", "count": 2, "log_level": "info"} in logs
+
+
+@pytest.mark.django_db(transaction=True)
+def test_housekeeping_rechecks_after_a_failed_guard_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failed(_sweeps: Any) -> None:
+        raise DatabaseError("the connection was lost")
+
+    monkeypatch.setattr(housekeeping, "candidates", failed)
+    WorkerProof.objects.create(pk="spent", expires_at=timezone.now())
+    run = runner()
+    run.last_workflows = float("-inf")
+    with capture_logs() as logs:
+        run.housekeep()
+    assert any(e["event"] == "housekeeping_candidates_failed" for e in logs)
+    assert not WorkerProof.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_staggered_runners_each_check_for_new_work() -> None:
+    first, second = runner(), runner()
+    first.last_workflows = second.last_workflows = float("-inf")
+    result = flaky.enqueue(fail_times=0)
+    assert first.claim() is not None
+    WorkerProof.objects.create(pk="first", expires_at=timezone.now())
+    first.housekeep()
+    assert not WorkerProof.objects.exists()
+    assert TaskRecord.objects.get(pk=result.id).status == TaskResultStatus.RUNNING
+    TaskRecord.objects.filter(pk=result.id).update(lease_expires_at=timezone.now())
+    WorkerProof.objects.create(pk="later", expires_at=timezone.now())
+    second.housekeep()
+    assert not WorkerProof.objects.exists()
+    assert TaskRecord.objects.get(pk=result.id).status == TaskResultStatus.READY
 
 
 def test_a_runner_that_lost_its_lease_cant_record_an_outcome() -> None:
@@ -706,6 +743,34 @@ def test_enqueueing_wakes_idle_runners_at_once(monkeypatch: pytest.MonkeyPatch) 
         assert run.alive()
     finally:
         assert run.stop(grace=5) == []
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_lost_wake_still_reaches_a_slot_that_can_run_the_task(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Both listeners are disconnected. Only the shared poll can find the work.
+    monkeypatch.setattr(Runner, "_listen", lambda self: self.stopping.wait(20))
+    monkeypatch.setattr(runner_module, "POLL_EVERY", 0.1)
+    first, second = runner(), runner()
+    idle = {r.worker_id: threading.Barrier(r.concurrency + 1, timeout=10) for r in (first, second)}
+    wait = Runner._wait
+    local = threading.local()
+
+    def waiting(self: Runner, seen: int) -> None:
+        if not hasattr(local, "idle"):
+            local.idle = True
+            idle[self.worker_id].wait()
+        wait(self, seen)
+
+    monkeypatch.setattr(Runner, "_wait", waiting)
+    with running(first):
+        idle[first.worker_id].wait()
+        with running(second):
+            idle[second.worker_id].wait()
+            result = long_wait.enqueue("missed")
+            eventually(lambda: states(long_wait) == ["RUNNING"], 5)
+            assert TaskRecord.objects.get(pk=result.id).attempts == 1
 
 
 @pytest.mark.django_db(transaction=True)
