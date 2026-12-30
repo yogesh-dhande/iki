@@ -51,6 +51,12 @@ the requested order. Median wall time over three distinct selections after
 warm-up must be at most one second. The clock stops when the API answers
 that the export is queued. The background task writes the file separately.
 
+The server check gives two idle four-slot task runners staggered starts.
+Each runner makes one queue query per idle poll and zero further claims
+until work is available. Eight housekeeping passes over a simulated minute
+make eight shared candidate queries. Each runner checks backup alerts once
+in that minute. The daily storage check can also be due at midnight UTC.
+
 Startup's objects are also kept out of the web process's garbage collections, which
 stop every request, and a test checks this by counting objects.
 

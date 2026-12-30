@@ -271,6 +271,23 @@ def test_late_slurm_accounting_publishes_only_when_the_allocation_is_known(
 
 
 @pytest.mark.django_db
+def test_storage_check_includes_the_opening_window_and_each_unpublished_day(
+    stream: UsageJournal,
+) -> None:
+    now = timezone.now().replace(hour=0, minute=0, second=0) - timedelta(days=2)
+    stream.opened_on = now.date()
+    stream.save(update_fields=["opened_on"])
+    assert UsageJournal.objects.filter(storage.due(now)).exists()
+    UsageStorageOpening.objects.create(day=now.date())
+    assert not UsageJournal.objects.filter(storage.due(now)).exists()
+    tomorrow = now + timedelta(days=1, hours=1)
+    assert UsageJournal.objects.filter(storage.due(tomorrow)).exists()
+    assert storage.publish(tomorrow.date()) == 1
+    assert not UsageJournal.objects.filter(storage.due(tomorrow)).exists()
+    assert UsageJournal.objects.filter(storage.due(tomorrow + timedelta(days=1))).exists()
+
+
+@pytest.mark.django_db
 def test_storage_waits_for_day_end_and_keeps_missing_measurements(
     stream: UsageJournal,
 ) -> None:

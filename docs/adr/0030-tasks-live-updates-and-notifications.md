@@ -33,7 +33,18 @@ is already backed up, monitored and qualified.
 - **Runners wake at once.** Enqueueing sends `NOTIFY iki_tasks`. Runners
   `LISTEN`. Each idle thread remembers the notification generation before
   checking for work. A change during the check sends it straight back to
-  the queue. A poll every few seconds covers a dropped connection.
+  the queue. Idle threads share a ten-second check per runner for scheduled
+  tasks and work missed while disconnected. One thread checks whether
+  anything is due, including work only a long-task slot can take. A positive
+  result wakes every slot through the same generation counter. Notifications
+  keep waking threads while that query runs.
+- **Each runner checks for recovery work every 15 seconds.** It checks for
+  expired task leases and reads the other sweeps' candidate flags together,
+  including the minute checks when due. Each selected sweep takes its own
+  write permissions and locks and checks its rows again. A failed candidate
+  read leaves every sweep to check for itself. Backup health is checked each
+  minute because a reading can expire as time passes. Two runners can check
+  at different times and each pick up newly due work.
 - **Claims never collide.** Runners claim rows with `FOR UPDATE SKIP LOCKED`,
   so any number of runners share the queue. The highest priority goes first,
   then what was due first.
