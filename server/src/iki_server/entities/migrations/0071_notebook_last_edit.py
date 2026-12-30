@@ -56,7 +56,7 @@ DROP FUNCTION iki_order_notebook_entry();
 class Migration(migrations.Migration):
     dependencies = [
         ("iki__core", "0019_remove_view_iki__core_view__viewers__item_values_and_more"),
-        ("iki_entities", "0068_evaluator"),
+        ("iki_entities", "0070_notebook_file_block_backfill"),
         ("iki_org", "0012_regulated_projects"),
     ]
 

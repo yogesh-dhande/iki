@@ -6,7 +6,7 @@
       "migration": "0001_iki_0_1",
       "lts": false,
       "after": {
-        "iki__core": "0019_remove_view_iki__core_view__viewers__item_values_and_more",
+        "iki__core": "0020_notebook_working_table_records",
         "iki_accounts": "0014_user_scim_token",
         "iki_amounts": "0006_project_calendar",
         "iki_audit": "0010_activity_batches",

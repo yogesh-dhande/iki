@@ -24,9 +24,12 @@ order.
 One PostgreSQL trigger function maintains the key in the writer's
 transaction. Every subtype creates a base notebook entry row. Inserts
 there start the key, appending a save updates it, and changing the
-record's time, project or archive state updates its position. The
-editor, file imports and bundle apply use different writers, including
-bulk inserts. They all write these tables. The history remains the source
+record's time, project or archive state updates its position. The shared
+`notebooks.append` writer handles saves, including bulk inserts. Creating
+a blank entry, renaming a record and moving it between projects also
+affect the list, each without appending a save. The trigger covers all of
+these writes and removes an entry's key when it becomes a tombstone.
+The history remains the source
 for reconstructing the keys. Its index by entity still serves reads of
 an entry's edits.
 

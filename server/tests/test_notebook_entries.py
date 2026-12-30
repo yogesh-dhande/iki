@@ -647,7 +647,7 @@ def test_last_edit_uses_the_last_sequence_and_tracks_the_record(world: World) ->
         edit.created_at = start + timedelta(hours=4 - number)
         edit.kind = "autosave"
         edit.revision = None
-        edit.save(force_insert=True)
+        notebooks.append([edit])
         assert_notebook_order()
     new_time = start + timedelta(days=1)
     with transaction.atomic():

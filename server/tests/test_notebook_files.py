@@ -21,6 +21,7 @@ from test_notebook_entries import (
     make,
     prose,
     response,
+    save,
 )
 from test_oauth import bearer
 from test_registrations import CSV, lab, put, register, run_tasks
@@ -30,11 +31,13 @@ from test_states import roles
 from test_token_reach import token_for
 from test_workers import queued
 
+from iki_server.accounts.models import User
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import notebook_search
+from iki_server.entities.models import NotebookEdit, NotebookFileBlock, ProjectLink
 from iki_server.files.models import File
 from iki_server.org import permissions
-from iki_server.org.models import ProjectMembership, ProjectRole
+from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.runs import triggers
 from iki_server.runs.models import (
     EffectKind,
@@ -221,6 +224,93 @@ def test_file_search_history_backlink_and_signature_keep_the_original(world: Wor
     assert content["files"] == {str(original.pk): original.sha256}
     assert content["values"]["body"][0]["file_records"][0]["record_id"] == record["id"]
     assert all(check.ok for check in signing.verify(signature))
+
+
+def _held_by_scanning() -> set[tuple[Any, ...]]:
+    """What every stored edit's file blocks hold, read from the edits themselves."""
+    held: dict[tuple[Any, ...], tuple[Any, Any, Any]] = {}
+    for edit in NotebookEdit.objects.order_by("entity_id", "sequence"):
+        for block in edit.body:
+            if block["kind"] != "file":
+                continue
+            key = (edit.entity_id, UUID(block["block_id"]), UUID(block["file"]))
+            revision, numbered, draft = held.get(key, (None, None, None))
+            if edit.revision is None:
+                draft = edit.sequence
+            else:
+                revision, numbered = edit.revision, edit.sequence
+            held[key] = (revision, numbered, draft)
+    return {(*key, *value) for key, value in held.items()}
+
+
+def test_backlinks_name_the_latest_revision_or_draft_and_only_entries_the_reader_can_read(
+    world: World,
+) -> None:
+    api = Api(world.browser("editor"))
+    export = fixture_file(world, "text/csv", "e")
+    record = proteins(world)["ABL1"]
+    run = queued(world)
+    ExternalOrigin.objects.create(
+        run_id=run["id"],
+        entity_id=record["id"],
+        revision=1,
+        source="Plate reader",
+        identifier="A1",
+        file=export,
+    )
+    sources = f"/entities/{record['id']}/notebook-file-sources"
+
+    def found(reader: Api) -> list[tuple[str, str, int | None, int]]:
+        return sorted(
+            (row["entry_hrid"], row["block_id"], row["revision"], row["edit"])
+            for row in reader.every(sources)
+        )
+
+    kept = make(world, title="Lysate clarification")
+    url = draft_path(kept)
+    initial = response(api.get(url + "/draft"))
+    held = response(attach(api, url, initial, str(export.pk), caption="Plate reader export"))
+    block = held["body"][0]["block_id"]
+    # Only a draft holds it: the draft edit that last did.
+    assert found(api) == [(kept["hrid"], block, None, held["edit"])]
+    numbered = checkpoint(api, url, held)
+    later = response(save(api, url, numbered, [*numbered["body"], prose("Pooled 4 to 9.")]))
+    assert later["edit"] > numbered["edit"]
+    # A numbered revision that held it comes first, even with drafts since.
+    assert found(api) == [(kept["hrid"], block, numbered["revision"], numbered["edit"])]
+    response(save(api, url, later, later["body"][1:]))
+    assert found(api) == [(kept["hrid"], block, numbered["revision"], numbered["edit"])]
+
+    tried = make(world, title="Second clarification attempt")
+    tried_url = draft_path(tried)
+    start = response(api.get(tried_url + "/draft"))
+    first = response(attach(api, tried_url, start, str(export.pk), caption="Repeat export"))
+    tried_block = first["body"][0]["block_id"]
+    again = response(save(api, tried_url, first, [*first["body"], prose("Repeat spin.")]))
+    response(save(api, tried_url, again, again["body"][1:]))
+    expected = [
+        (kept["hrid"], block, numbered["revision"], numbered["edit"]),
+        (tried["hrid"], tried_block, None, again["edit"]),
+    ]
+    assert found(api) == sorted(expected)
+
+    # A reader of the records and entries through another project, not through theirs:
+    # the numbered revision, never the draft only the entry's project can read.
+    outsider = User.objects.create_user("outsider@example.org", "Outsider")
+    shared = Project.objects.create(team=world.team, name="Shared purification methods")
+    ProjectMembership.objects.create(project=shared, user=outsider, role=ProjectRole.VIEWER)
+    for entity in (record["id"], kept["id"], tried["id"]):
+        ProjectLink.objects.create(entity_id=entity, project=shared)
+    world.users["outsider"] = outsider
+    assert found(Api(world.browser("outsider"))) == [expected[0]]
+    # Someone who can read neither entry finds neither.
+    foreign = build_world("Foreign ")
+    problem(Api(foreign.browser("editor")).get(sources), 404, "not_found")
+
+    rows = NotebookFileBlock.objects.values_list(
+        "entity_id", "block_id", "file_id", "revision", "edit", "draft"
+    )
+    assert set(rows) == _held_by_scanning()
 
 
 def test_a_replaced_files_earlier_files_stay_listed_with_the_block(world: World) -> None:

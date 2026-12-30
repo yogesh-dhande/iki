@@ -145,6 +145,7 @@ REBUILT: dict[str, str] = {
     "iki_entities.UniqueValue": "kept by the type tables' triggers as records are written",
     "iki_entities.RangeValue": "kept by the type tables' triggers as records are written",
     "iki_graph.Edge": "the dependency graph is worked out from the carried values and runs",
+    "iki_entities.NotebookFileBlock": "recorded again as applying writes each entry's edits",
     "iki_entities.NotebookLastEdit": "the entry and its edits determine its place in the notebook",
     "iki_entities.NotebookSearchDocument": "an entry's search document is indexed again",
     "iki_entities.NotebookSearchPassage": "with its entry's search document",
