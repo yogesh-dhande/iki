@@ -306,8 +306,8 @@ COLUMNS: dict[str, Columns] = {
             "bundle_import": _IMPORT,
             "history_seen": "rebuilt: an import writes it in its fields' names now "
             "(`renamed`), as of this deployment's migrations",
-            "project": "rebuilt: an entry's revision made through the bundle's project is made "
-            "through the one it's imported into",
+            "project": "rebuilt: the destination project for records and entry changes "
+            "made through the source project",
             "evaluator": "deployment: the evaluator build a deploy here recorded; an import "
             "works the records' computed values out again here, naming this deployment's",
         },

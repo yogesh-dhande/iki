@@ -4501,11 +4501,14 @@ def project_changes(
 
 
 def recent_project_changes(me: User, project_id: UUID, params: PageParams) -> dict[str, Any]:
-    records = search.queryset(me, search.Search(project=project_id)).values("pk")
-    # Revisions' IDs are UUIDv7, in the order they were made, imported ones' included:
-    # newest first by the primary key's index, without sorting the project's history.
+    # Membership today includes records shared into the project. Expose the project
+    # link directly to the revision query and check each candidate's visibility by
+    # key before the page cut. The cursor stays the revision UUID, including imports.
+    links = ProjectLink.objects.filter(project_id=project_id).values("entity_id")
+    visible = access.visible(me).filter(pk=OuterRef("entity_id")).values("pk")[:1]
+    changes = Revision.objects.filter(entity_id__in=links).alias(readable=Subquery(visible))
     paged = page(
-        Revision.objects.filter(entity__in=records).select_related("user", "agent", "entity"),
+        changes.filter(readable__isnull=False).select_related("user", "agent", "entity"),
         params,
         newest_first=True,
     )

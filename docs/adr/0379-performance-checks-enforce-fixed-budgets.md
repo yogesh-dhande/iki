@@ -117,7 +117,9 @@ project that covers the record list, the Overview, the Entities tab, a tube,
 the assay plate, the long notebook draft, request lines, runs, the audit trail,
 the record counts and the MCP run list. In the quiet project it covers the
 record list and its search, the folder contents, notebook entries, Entities
-tab and runs. The entity types are timed once.
+tab and runs. The entity types are timed once. The quiet project's audit
+trail, its audit trail narrowed to one person and its Overview each have
+a 100 ms budget ([0439](0439-revisions-keep-their-project.md)).
 
 A project's header counts no records (ADR 0176), so it must take at most
 50 ms in either project. The quiet project's record counts must take at most
@@ -132,19 +134,16 @@ Each read below has a target too. The check prints its measurement against
 the target, and fails on it once its `Budget` in
 `server/tests/performance_first_pages.py` is held:
 
-| Read                                           | Target |
-| ---------------------------------------------- | -----: |
-| The shared protein's record page               | 300 ms |
-| The palette's search for a common word         |    1 s |
-| The quiet project's audit trail                | 100 ms |
-| The quiet project's audit trail for one person | 100 ms |
-| The quiet project's Overview                   | 100 ms |
-| The large project's folder contents            | 300 ms |
-| The large project's notebook entries           | 300 ms |
-| A search for the name every tube has           | 300 ms |
-| A search for a word in 1% of the tubes' names  | 300 ms |
-| The MCP record search of the large project     | 300 ms |
-| The MCP notebook list of the large project     | 300 ms |
+| Read                                          | Target |
+| --------------------------------------------- | -----: |
+| The shared protein's record page              | 300 ms |
+| The palette's search for a common word        |    1 s |
+| The large project's folder contents           | 300 ms |
+| The large project's notebook entries          | 300 ms |
+| A search for the name every tube has          | 300 ms |
+| A search for a word in 1% of the tubes' names | 300 ms |
+| The MCP record search of the large project    | 300 ms |
+| The MCP notebook list of the large project    | 300 ms |
 
 `make check-performance` runs the same reads on the seed's 12,000-record
 archive with every pull request, so each is known to answer before the

@@ -608,6 +608,7 @@ def commit_alike(
                 user=user,
                 user_name=user.name if user else "",
                 user_email=user.email if user else "",
+                project_id=r.owner_project_id,
                 project_name=projects[r.owner_project_id] if r.owner_project_id else "",
                 via=current_via() if user is not None else "system",
                 client=current_oauth_client() if user is not None else "",
@@ -920,6 +921,7 @@ def _revise(plan: Plan, changed: list[str]) -> Revision:
             {"reason": ["Give a reason for editing this record after its lock was lifted."]}
         )
     number = current.revision + 1
+    place = plan.through or plan.project or entity.owner_project
     revision = Revision.objects.create(
         entity_id=entity.pk,
         number=number,
@@ -928,14 +930,12 @@ def _revise(plan: Plan, changed: list[str]) -> Revision:
         user=plan.user,
         user_name=plan.user.name if plan.user else "",
         user_email=plan.user.email if plan.user else "",
-        project_name=place.name
-        if (place := plan.through or plan.project or entity.owner_project)
-        else "",
+        project=place,
+        project_name=place.name if place else "",
         via=plan.via or current_via(),
         client=current_oauth_client(),
         agent=current_agent(),
         reason=plan.reason.strip(),
-        project=plan.through,
         moved_from_id=plan.moved_from,
         signatures=list(plan.signatures),
         submitted=plan.submitted,

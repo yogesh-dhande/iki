@@ -104,7 +104,7 @@ from iki_server.accounts.models import User
 from iki_server.core.ids import uuid_array
 from iki_server.core.snapshots import snapshot
 from iki_server.entities import access, registry, words
-from iki_server.entities.models import Entity, ProjectLink
+from iki_server.entities.models import Entity, NotebookSearchDocument, ProjectLink
 from iki_server.entities.page_order import RecordOrder
 from iki_server.entities.values import FOREIGN_KEYS, Shape, row_tables, shape, subtypes
 from iki_server.org.calendar import Evaluation
@@ -1511,7 +1511,10 @@ def _titles(
         for model, text in held.items():
             entries = model._default_manager.filter(text).values("pk")
             if link_first:
-                direct |= Q(entry_id=Subquery(entries.filter(pk=OuterRef("entry_id"))[:1]))
+                # Only this type's records look up its entries: unguarded, each
+                # key probed every registry's entry table (ADR 0103).
+                hit = Q(entry_id=Subquery(entries.filter(pk=OuterRef("entry_id"))[:1]))
+                direct |= Q(type=name) & hit if len(type_names) > 1 else hit
             else:
                 parts.append(Entity.objects.filter(entry_id__in=entries).values("pk"))
     # An inherited field can supply titles for several types. Search it once,
@@ -1548,14 +1551,43 @@ class _Window:
 
 
 @dataclass(frozen=True)
+class _Documents:
+    """Notebook text hits in a wide page, past a cursor and within some entries if given."""
+
+    user: User
+    text: str
+    project: uuid.UUID | None
+    by_hrid: bool
+    descending: bool
+
+    def candidates(
+        self,
+        cursor: uuid.UUID | None,
+        *,
+        links: QuerySet[Any] | None = None,
+        window: QuerySet[Any] | None = None,
+    ) -> tuple[str, tuple[Any, ...]] | None:
+        from iki_server.entities import notebook_search
+
+        page = notebook_search.DocumentPage(self.by_hrid, self.descending, cursor, links, window)
+        try:
+            return notebook_search.page_candidates(self.user, self.text, self.project, page)
+        except EmptyResultSet:
+            return None
+
+
+@dataclass(frozen=True)
 class _TextHits:
     links: access.PageLinks
     names: _Window
-    documents: tuple[str, tuple[Any, ...]] | None
+    documents: _Documents | None
 
 
 # 128 fits a 100-row page and its look-ahead, with a quarter of the keys per lookup of 512.
 _HIT_BATCH = 128
+# Entries checked by key, in order, before reading every notebook hit: enough
+# for a palette's 1,001 keys from a phrase in a quarter of the entries.
+_DOCUMENT_WINDOW = 4_096
 # 4,096 missed the first matching name after the notebooks. Even 16,384
 # left some one-in-a-hundred searches doing a full index lookup (ADR 0103).
 _NAME_WINDOW = 32_768
@@ -1704,7 +1736,6 @@ def _text_page(
 ) -> QuerySet[Entity]:
     """Combine up to count visible names and documents in the page snapshot."""
     fields = ("sort_value", "pk") if by_hrid else ("pk",)
-    columns = "hrid, entity_id" if by_hrid else "entity_id"
     try:
         lookup, params = _batch_sql(ordered, *fields, links=hits.links)
         titles, title_params = _window_sql(
@@ -1721,11 +1752,83 @@ def _text_page(
         if None in ids:
             raise TooSlow
         titles, title_params = "SELECT unnest(%s::uuid[])", (uuid_array(ids),)
-    if hits.documents is None:
+    documents = _document_sql(hits, count, by_hrid, descending, position, lookup, params)
+    if documents is None:
         return ordered.filter(access.by_keys(RawSQL(f"ARRAY({titles})", title_params)))[:count]  # noqa: S611
+    doc_sql, doc_params = documents
+    # Build one array of at most two pages including look-ahead. IN (subquery)
+    # let PostgreSQL walk the HRID index and rescan both pages for each row.
+    # The final lookup counts a record found by both its title and its body once.
+    page_ids = RawSQL(  # noqa: S611 - compiled queries
+        f"ARRAY(({titles}) UNION ALL ({doc_sql}))",
+        (*title_params, *doc_params),
+        output_field=ArrayField(UUIDField()),
+    )
+    return ordered.filter(access.by_keys(page_ids))[:count]
+
+
+def _document_sql(
+    hits: _TextHits,
+    count: int,
+    by_hrid: bool,
+    descending: bool,
+    position: tuple[Any, uuid.UUID] | None,
+    lookup: str,
+    params: tuple[Any, ...],
+) -> tuple[str, tuple[Any, ...]] | None:
+    """Up to count visible entries with notebook hits past the cursor, in order.
+
+    In an ID order the next entries are checked by key first, as the name
+    window checks records (ADR 0103). A phrase in many entries fills the page
+    there, without reading its hits in every other entry. Only a full window
+    that leaves the page short reads the indexed hits beyond its last entry.
+    """
+    documents = hits.documents
+    if documents is None:
+        return None
+    if by_hrid:
+        found = documents.candidates(None)
+        return _documents_page(found, hits, count, by_hrid, descending, position, lookup, params)
+    cursor = position[1] if position is not None else None
+    entries = NotebookSearchDocument.objects.order_by(
+        "-entity_id" if descending else "entity_id"
+    ).values_list("entity_id", flat=True)
+    if cursor is not None:
+        entries = entries.filter(**{"entity_id__lt" if descending else "entity_id__gt": cursor})
+    ids: list[uuid.UUID] = []
+    window = documents.candidates(cursor, window=entries[:_DOCUMENT_WINDOW])
+    page = _documents_page(window, hits, count, by_hrid, descending, None, lookup, params)
+    if page is not None:
+        with connection.cursor() as each:
+            each.execute(*page)
+            ids = [row[0] for row in each.fetchall()]
+    edge = list(entries[_DOCUMENT_WINDOW - 1 : _DOCUMENT_WINDOW]) if len(ids) < count else []
+    if edge:
+        rest = documents.candidates(edge[0])
+        beyond = _documents_page(rest, hits, count, by_hrid, descending, None, lookup, params)
+        if beyond is not None:
+            with connection.cursor() as each:
+                each.execute(*beyond)
+                ids += [row[0] for row in each.fetchall()][: count - len(ids)]
+    return "SELECT unnest(%s::uuid[])", (uuid_array(ids),)
+
+
+def _documents_page(
+    found: tuple[str, tuple[Any, ...]] | None,
+    hits: _TextHits,
+    count: int,
+    by_hrid: bool,
+    descending: bool,
+    position: tuple[Any, uuid.UUID] | None,
+    lookup: str,
+    params: tuple[Any, ...],
+) -> tuple[str, tuple[Any, ...]] | None:
+    """The first count visible entries of these notebook hits, in order."""
     from iki_server.entities import notebook_search
 
-    documents, args = hits.documents
+    if found is None:
+        return None
+    documents, args = found
     hrids = RecordOrder(descending=descending)
     predicate = ""
     if position is not None and by_hrid:
@@ -1735,18 +1838,16 @@ def _text_page(
     # The normal access and filter query decides every result before the page cut.
     # OFFSET 0 keeps the lookup on the entity side of each batch.
     keys = "hrid, id" if by_hrid else "id"
+    columns = "hrid, entity_id" if by_hrid else "entity_id"
     direction = "DESC" if descending else "ASC"
     sort = hrids.sql() if by_hrid else f"id {direction}"
     # Grouping consecutive hits preserves their global order. The last
     # batch may supply only part of the page, so order its visible rows too.
-    # Both branches take the page and look-ahead in the same order. The
-    # final lookup counts a record found by both its title and its body once.
-    # Build one array of at most two pages including look-ahead. IN (subquery)
-    # let PostgreSQL walk the HRID index and rescan both pages for each row.
+    # Both branches take the page and look-ahead in the same order.
     # A readable note is independent of the document. Keep that fact when
     # the same entry also matches in an out-of-date document.
-    page_ids = RawSQL(  # noqa: S611 - compiled queries, fixed columns and directions
-        f"""ARRAY(({titles}) UNION ALL (SELECT checked.id FROM (
+    return (
+        f"""SELECT checked.id FROM (
             SELECT number, array_agg(id) AS ids, array_agg(id) FILTER (WHERE note) AS notes FROM (
                 SELECT (row_number() OVER (ORDER BY {sort}) - 1) / %s AS number, id, note
                 FROM ({documents} SELECT {columns}, bool_or(note) FROM matches{predicate}
@@ -1762,18 +1863,15 @@ def _text_page(
             ) links WHERE entity_id = ANY(hits.notes) OR {notebook_search.CURRENT_IN_BATCH}
         ) batch
         CROSS JOIN LATERAL ({lookup} OFFSET 0) checked({keys})
-        ORDER BY hits.number, {sort} LIMIT %s))""",  # noqa: S608
+        ORDER BY hits.number, {sort} LIMIT %s""",  # noqa: S608 - compiled queries, fixed columns and directions
         (
-            *title_params,
             max(count, _HIT_BATCH),
             *args,
             uuid_array(hits.links.projects),
             *params,
             count,
         ),
-        output_field=ArrayField(UUIDField()),
     )
-    return ordered.filter(access.by_keys(page_ids))[:count]
 
 
 _SALT = "iki.entities.search"
@@ -1868,7 +1966,7 @@ def _plain_page(
     *,
     keys_only: bool,
 ) -> tuple[list[Entity], str | None]:
-    from iki_server.entities import notebook_search, notebooks
+    from iki_server.entities import notebooks
 
     project = search.project
     has_documents = any(notebooks.is_entry(name) for name in types)
@@ -1893,7 +1991,6 @@ def _plain_page(
         linked is None
         and text
         and not looks_like_hrid(text)
-        and not keys_only
         and not (search.where or search.collection or search.run)
     ):
         if len(text) < 3:
@@ -1917,23 +2014,18 @@ def _plain_page(
         candidates = candidates.select_related(None).prefetch_related(None).only("pk")
     documents = None
     if has_documents:
-        links = None
-        if linked is not None:
-            readable = _readable_links(scope.projects, project)
-            links = readable.values("entity_id").distinct()
-        position = _decode(cursor, (search.sort, search.descending))[1] if cursor else None
-        doc_page = notebook_search.DocumentPage(
-            search.sort == "hrid", bool(search.sort) and search.descending, position, links
+        documents = _Documents(
+            user, text, project, search.sort == "hrid", bool(search.sort) and search.descending
         )
-        try:
-            documents = notebook_search.page_candidates(user, text, project, doc_page)
-        except EmptyResultSet:
-            documents = None
     if linked is not None:
         condition = _text_condition(user, text, types, project, Q(), documents=False)
         if documents is not None:
-            sql, params = documents
-            condition |= Q(pk__in=RawSQL(sql + "SELECT entity_id FROM matches", params))  # noqa: S608, S611
+            position = _decode(cursor, (search.sort, search.descending))[1] if cursor else None
+            readable = _readable_links(scope.projects, project)
+            found = documents.candidates(position, links=readable.values("entity_id").distinct())
+            if found is not None:
+                sql, params = found
+                condition |= Q(pk__in=RawSQL(sql + "SELECT entity_id FROM matches", params))  # noqa: S608, S611
         return page(candidates.filter(linked, condition), search, cursor, limit)
     _, parts = _text_sources(user, text, types, None, by_key=False, documents=False)
     direct, _ = _titles(

@@ -113,6 +113,14 @@ def visible_to(user: User | AnonymousUser, events: QuerySet[AuditEvent]) -> Quer
     )
 
 
+def _by_address(address: str, *, partial: bool) -> Q:
+    """Use the recorded address. For history without one, match the people once
+    by ID so the database can filter revisions before loading their authors."""
+    lookup = "icontains" if partial else "iexact"
+    people = User.objects.filter(**{f"email__{lookup}": address}).values("pk")
+    return Q(**{f"user_email__{lookup}": address}) | Q(user_email="", user_id__in=people)
+
+
 def filtered(form: FilterForm) -> tuple[QuerySet[AuditEvent], QuerySet[Revision]]:
     events = AuditEvent.objects.select_related("project", "team", "agent", "actor")
     changes = activity.revisions()
@@ -131,9 +139,7 @@ def filtered(form: FilterForm) -> tuple[QuerySet[AuditEvent], QuerySet[Revision]
         changes = (
             changes.filter(user_id=actor_id)
             if actor_id
-            else changes.filter(
-                Q(user_email__iexact=actor) | Q(user_email="", user__email__iexact=actor)
-            )
+            else changes.filter(_by_address(actor, partial=False))
         )
         events = (
             events.filter(actor_id=actor_id)
@@ -149,17 +155,12 @@ def filtered(form: FilterForm) -> tuple[QuerySet[AuditEvent], QuerySet[Revision]
         events = events.filter(target_id=target)
         changes = changes.filter(entity_id=pk) if (pk := as_uuid(target)) else changes.none()
     if data["person"]:
-        changes = changes.filter(
-            Q(user_email__icontains=data["person"])
-            | Q(user_email="", user__email__icontains=data["person"])
-        )
+        changes = changes.filter(_by_address(data["person"], partial=True))
         events = events.filter(
             Q(actor_label__icontains=data["person"]) | Q(target_label__icontains=data["person"])
         )
     if place := data["project"]:
-        changes = changes.filter(
-            Q(project=place) | Q(project__isnull=True, entity__owner_project=place)
-        )
+        changes = changes.filter(project=place)
         events = events.filter(
             Q(project=place)
             | Q(
@@ -170,10 +171,7 @@ def filtered(form: FilterForm) -> tuple[QuerySet[AuditEvent], QuerySet[Revision]
         )
     if data["team"]:
         events = events.filter(team=data["team"])
-        changes = changes.filter(
-            Q(project__team=data["team"])
-            | Q(project__isnull=True, entity__owner_project__team=data["team"])
-        )
+        changes = changes.filter(project__team=data["team"])
     if data["via"]:
         events = events.filter(via=data["via"])
         changes = changes.filter(via=data["via"])
