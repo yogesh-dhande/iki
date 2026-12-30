@@ -1,6 +1,6 @@
-"""Wakes workers waiting in ``POST /worker/v1/lease`` when a job is queued on their tier,
-and in ``POST /worker/v1/jobs/{id}/watch`` (or ``/worker/v1/watch``, for several) when their
-job's run is cancelled.
+"""Wakes workers waiting in ``POST /worker/v2/lease`` when a job is queued on their tier,
+and in ``POST /worker/v2/watch`` when one of their jobs' runs is cancelled or its attempt
+ends.
 
 The first wait starts one LISTEN connection for the web process. Each poll
 samples its channels before checking the database. Establishing LISTEN

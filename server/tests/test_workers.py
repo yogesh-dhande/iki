@@ -128,23 +128,26 @@ class WorkerClient:
     def exchange(self, **claims: Any) -> Any:
         identity = self.credential
         key = self.identities[identity]
-        audience = "https://testserver/worker/v1/token"
+        audience = "https://testserver/worker/v2/token"
         return self.client.post(
-            "/worker/v1/token",
+            "/worker/v2/token",
             {"worker_id": identity, "assertion": self.assertion(key, identity, audience, **claims)},
             content_type="application/json",
             secure=True,
             headers={"DPoP": self.proof(key, "POST", audience)},
         )
 
-    def call(self, method: str, path: str, body: Any = None, **extra: Any) -> Any:
+    def call(
+        self, method: str, path: str, body: Any = None, *, protocol: int = 2, **extra: Any
+    ) -> Any:
+        """``path`` under the worker API, of version ``protocol`` of the worker protocol."""
         from iki_server.runs.worker_auth import sha256
 
         headers = {"Authorization": f"Bearer {self.credential}"}
-        path = f"/worker/v1{path}"
+        path = f"/worker/v{protocol}{path}"
         uri = f"https://testserver{path}"
         key = None
-        if path == "/worker/v1/register" and isinstance(body, dict):
+        if path == "/worker/v2/register" and isinstance(body, dict):
             key = self.key()
             body = {"hostname": "test-host", "operating_system": "linux", **body}
             headers["DPoP"] = self.proof(
@@ -189,6 +192,23 @@ class WorkerClient:
         return self.post(
             f"/jobs/{job['job']['id']}/{what}", {"lease_token": job["job"]["lease_token"], **body}
         )
+
+    def beat(self, job: dict[str, Any], **body: Any) -> Any:
+        """A heartbeat of `job` alone, as a worker holding one job sends it."""
+        lease = {"lease_token": job["job"]["lease_token"], **body}
+        return self.post("/heartbeat", {"jobs": {job["job"]["id"]: lease}})
+
+    def heartbeat(self, job: dict[str, Any], **body: Any) -> Any:
+        """What a heartbeat of `job` alone says of it: its renewed lease, ``"stale"``, or
+        ``{"refused": why}``."""
+        answer = self.beat(job, **body)
+        assert answer.status_code == 200, answer.content
+        said, job_id = answer.json(), job["job"]["id"]
+        if job_id in said["jobs"]:
+            return said["jobs"][job_id]
+        if job_id in said["stale"]:
+            return "stale"
+        return {"refused": said["refused"][job_id]}
 
 
 def registration(world: World, tier: str = "backend") -> str:
@@ -822,17 +842,15 @@ def test_heartbeats_keep_the_lease_and_move_the_job_along(world: World) -> None:
     queued(world)
     job = pod.lease().json()
     before = Job.objects.get(pk=job["job"]["id"]).lease_expires_at
-    beat = pod.report(job, "heartbeat", state="staging")
-    assert beat.status_code == 200, beat.content
-    assert beat.json()["cancel_requested"] is False
+    assert pod.heartbeat(job, state="staging")["cancel_requested"] is False
     stored = Job.objects.get(pk=job["job"]["id"])
     assert stored.state == JobState.STAGING
     assert stored.lease_expires_at is not None and before is not None
     assert stored.lease_expires_at >= before
-    assert pod.report(job, "heartbeat", state="running").status_code == 200
-    assert pod.report(job, "heartbeat").status_code == 200
-    back = problem(pod.report(job, "heartbeat", state="staging"), 409, "wrong_state")
-    assert "running back to staging" in back["detail"]
+    assert pod.heartbeat(job, state="running")["cancel_requested"] is False
+    assert pod.heartbeat(job)["cancel_requested"] is False
+    back = pod.heartbeat(job, state="staging")
+    assert back == {"refused": "A job can't go from running back to staging."}
     progress = pod.report(job, "progress", fraction=0.5, message="Halfway")
     assert progress.status_code == 204
     stored.refresh_from_db()
@@ -844,11 +862,13 @@ def test_only_the_current_lease_may_report(world: World) -> None:
     queued(world)
     job = pod.lease().json()
     wrong = {**job, "job": {**job["job"], "lease_token": "00000000-0000-0000-0000-000000000000"}}
-    problem(pod.report(wrong, "heartbeat"), 409, "stale_lease")
+    assert pod.heartbeat(wrong) == "stale"
+    problem(pod.report(wrong, "logs", offset=0, text="x"), 409, "stale_lease")
     # Another worker can't report on it either.
-    problem(worker(world, name="pod-2").report(job, "heartbeat"), 409, "stale_lease")
+    assert worker(world, name="pod-2").heartbeat(job) == "stale"
+    problem(worker(world, name="pod-3").report(job, "logs", offset=0, text="x"), 409, "stale_lease")
     expire(job)
-    problem(pod.report(job, "heartbeat"), 409, "stale_lease")
+    assert pod.heartbeat(job) == "stale"
     problem(pod.report(job, "fail", reason="failed"), 409, "stale_lease")
 
 
@@ -856,11 +876,11 @@ def test_logs_arrive_in_order(world: World, monkeypatch: pytest.MonkeyPatch) -> 
     pod = worker(world)
     queued(world)
     job = pod.lease().json()
-    assert pod.report(job, "heartbeat").json()["log_offset"] == 0
+    assert pod.heartbeat(job)["log_offset"] == 0
     first = pod.report(job, "logs", offset=0, text="héllo\n")
     assert first.json() == {"next_offset": 7}
     # A worker that restarts learns where to send the rest from.
-    assert pod.report(job, "heartbeat").json()["log_offset"] == 7
+    assert pod.heartbeat(job)["log_offset"] == 7
     # Sent again after a timeout: accepted, not duplicated.
     assert pod.report(job, "logs", offset=0, text="héllo\n").json() == {"next_offset": 7}
     gap = problem(pod.report(job, "logs", offset=10, text="x"), 409, "log_gap")
@@ -896,7 +916,7 @@ def test_a_failed_attempt_ends_the_run(world: World) -> None:
         "errors": [],
     }
     assert body["attempts"] == 1
-    problem(pod.report(job, "heartbeat"), 409, "stale_lease")
+    assert pod.heartbeat(job) == "stale"
 
 
 @pytest.mark.parametrize(
@@ -987,42 +1007,18 @@ def test_a_cancelled_run_ends_cancelled(world: World) -> None:
     run = queued(world)
     job = pod.lease().json()
     api_as(world).post(f"/runs/{run['id']}/cancel", {})
-    assert pod.report(job, "heartbeat").json()["cancel_requested"] is True
+    assert pod.heartbeat(job)["cancel_requested"] is True
     # Whatever the worker says next, the run was cancelled, and isn't retried.
     assert pod.report(job, "fail", reason="interrupted").json() == {"run_status": "cancelled"}
     assert Job.objects.filter(run_id=run["id"]).count() == 1
 
 
-def test_watching_a_job_answers_once_its_run_is_cancelled(
-    world: World, django_capture_on_commit_callbacks: Any
-) -> None:
-    pod = worker(world)
-    run = queued(world)
-    job = pod.lease().json()
-    path = f"/jobs/{job['job']['id']}/watch?wait=0"
-    token = {"lease_token": job["job"]["lease_token"]}
-    quiet = pod.post(path, token)
-    assert quiet.status_code == 200, quiet.content
-    assert quiet.json() == {"cancel_requested": False}
-    assert quiet["Cache-Control"] == "no-store"
-    with django_capture_on_commit_callbacks() as callbacks:
-        api_as(world).post(f"/runs/{run['id']}/cancel", {})
-    assert callbacks, "cancelling should NOTIFY the worker watching the job"
-    assert pod.post(path, token).json() == {"cancel_requested": True}
-    # Only the worker holding the lease may watch, and only while it does.
-    problem(pod.post(path, {"lease_token": str(uuid.uuid4())}), 409, "stale_lease")
-    problem(worker(world, name="pod-2").post(path, token), 409, "stale_lease")
-    problem(pod.post(path, {}), 422, "validation_failed")
-    assert pod.call("GET", path).status_code == 405
-    problem(WorkerClient("iki_wkr_wrong").post(path, token), 401, "not_authenticated")
-
-
 def test_watching_a_workers_jobs_answers_once_any_is_cancelled(
     world: World, django_capture_on_commit_callbacks: Any
 ) -> None:
-    """One watch for every job a worker holds, as a Slurm cluster's worker holds many
-    (ADR 0167): it says which runs were cancelled, and which jobs aren't the worker's any
-    more, as a heartbeat or a job's own watch would."""
+    """One watch for every job a worker holds, however many (ADR 0167, 0441): it says
+    which runs were cancelled, and which jobs aren't the worker's any more, as a heartbeat
+    would."""
     pod = worker(world)
     first, second = queued(world), queued(world)
     one, two = pod.lease().json(), pod.lease().json()
@@ -1063,6 +1059,25 @@ def test_watching_a_workers_jobs_answers_once_any_is_cancelled(
     problem(WorkerClient("iki_wkr_wrong").post("/watch", {"jobs": jobs}), 401, "not_authenticated")
 
 
+def test_a_jobs_end_answers_its_workers_watch_at_once(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Once the worker reports how its job ended, its watch of the job answers, so a worker
+    that runs one job at a time watches its next one from the start (ADR 0441)."""
+    pod = worker(world)
+    queued(world)
+    job = pod.lease().json()
+    woken: list[str] = []
+    monkeypatch.setattr(queue, "notify", woken.append)
+    assert pod.report(job, "fail", reason="failed", message="exit 1").status_code == 200
+    assert queue.watch_key(uuid.UUID(job["job"]["id"])) in woken
+    jobs = {job["job"]["id"]: job["job"]["lease_token"]}
+    assert pod.post("/watch?wait=0", {"jobs": jobs}).json() == {
+        "cancel_requested": [],
+        "stale": [job["job"]["id"]],
+    }
+
+
 def test_a_watch_of_many_jobs_takes_as_many_queries_as_of_a_few(world: World) -> None:
     from django.test.utils import CaptureQueriesContext
 
@@ -1091,12 +1106,12 @@ def test_one_heartbeat_renews_every_lease_a_worker_holds_and_answers_for_each(
     world: World,
 ) -> None:
     """A heartbeat of several jobs, as a Slurm cluster's worker holds many (ADR 0440): each
-    job's answer is its own, as its own heartbeat's would be."""
+    job's answer is its own, as a heartbeat of it alone would be."""
     pod = worker(world)
     for _ in range(3):
         queued(world)
     one, two, three = (pod.lease().json() for _ in range(3))
-    assert pod.report(three, "heartbeat", state="running").status_code == 200
+    assert pod.heartbeat(three, state="running")["cancel_requested"] is False
     api_as(world).post(f"/runs/{two['run']['id']}/cancel", {})
     Job.objects.update(lease_expires_at=timezone.now() + timedelta(seconds=5))
     before = {j.pk: j.lease_expires_at for j in Job.objects.all()}
@@ -1193,7 +1208,7 @@ async def notify(key: str) -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("kind", ["lease", "watch", "watch_jobs"])
+@pytest.mark.parametrize("kind", ["lease", "watch_jobs"])
 async def test_workers_wake_for_their_tier_or_any_watched_job(listening: Waker, kind: str) -> None:
     key = "backend" if kind == "lease" else queue.watch_key(uuid.uuid4())
     other = "vm" if kind == "lease" else queue.watch_key(uuid.uuid4())
@@ -1207,7 +1222,7 @@ async def test_workers_wake_for_their_tier_or_any_watched_job(listening: Waker, 
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("kind", ["lease", "watch", "watch_jobs"])
+@pytest.mark.parametrize("kind", ["lease", "watch_jobs"])
 async def test_notify_after_an_empty_check_reaches_the_long_poll(
     listening: Waker, kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1244,24 +1259,19 @@ async def test_notify_after_an_empty_check_reaches_the_long_poll(
             return machine, args[1](), None
         if fn is api._lease:
             return {"job": "ready"} if checks == 3 else None
-        if fn is queue.cancel_requested:
-            return checks == 3
         assert fn is queue.watched
         return queue.Watched([job] if checks == 3 else [], [])
 
     monkeypatch.setattr(listening, "wake", wake)
     monkeypatch.setattr(api, "db", check)
     monkeypatch.setattr(api, "RECHECK", 60.0)
-    body = {"lease_token": token, "jobs": {str(uuid.uuid4()): token, str(job): token}}
+    body = {"jobs": {str(uuid.uuid4()): token, str(job): token}}
     request = RequestFactory().post("/?wait=30", data=body, content_type="application/json")
     expected: dict[str, Any]
     async with asyncio.timeout(10):
         if kind == "lease":
             reply = await api.lease(request)
             expected = {"job": "ready"}
-        elif kind == "watch":
-            reply = await api.watch(request, job)
-            expected = {"cancel_requested": True}
         else:
             reply = await api.watch_jobs(request)
             expected = {"cancel_requested": [str(job)], "stale": []}

@@ -312,7 +312,7 @@ def test_taking_it_off_a_project_stops_its_jobs_there(world: World) -> None:
     worker = machine(world)
     run = on_self_hosted(queued(world))
     leased = worker.lease().json()
-    assert worker.report(leased, "heartbeat", state="running").status_code == 200
+    assert worker.heartbeat(leased, state="running")["cancel_requested"] is False
     found = Worker.objects.get()
     screens = second_project(world)
     narrowed = admin.patch(f"/compute/workers/{found.pk}", {"projects": [str(screens.pk)]})
@@ -325,7 +325,7 @@ def test_taking_it_off_a_project_stops_its_jobs_there(world: World) -> None:
         "message": "The worker was taken off this project.",
     }
     assert ActionRun.objects.get(pk=run["id"]).status == "queued"
-    assert worker.report(leased, "heartbeat").status_code == 409
+    assert worker.heartbeat(leased) == "stale"
 
 
 def test_every_report_checks_its_scope(world: World) -> None:
@@ -334,8 +334,8 @@ def test_every_report_checks_its_scope(world: World) -> None:
     leased = worker.lease().json()
     # Its team taken away behind its back: what it holds there is no longer its to report.
     Worker.objects.get().teams.set([world.other_team])
+    assert worker.heartbeat(leased) == "stale"
     for what, body in (
-        ("heartbeat", {}),
         ("progress", {"fraction": 0.5, "message": "half"}),
         ("logs", {"offset": 0, "text": "hello\n"}),
         ("fail", {"reason": "failed", "message": "no"}),

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints the server's /api/v1 OpenAPI document, or /worker/v1's with --worker.
+# Prints the server's /api/v1 OpenAPI document, or the worker API's with --worker.
 # Settings need their required values to load; printing the schema touches
 # neither the database nor the keys, so throwaway values are generated for
 # this one command.

@@ -108,7 +108,6 @@ __all__ = [
     "end_cancelled",
     "fail",
     "finish",
-    "heartbeat",
     "heartbeats",
     "held",
     "interrupt_outside",
@@ -186,14 +185,14 @@ def notify(tier: str) -> None:
 
 
 def watch_key(job_id: uuid.UUID) -> str:
-    """What a worker watching a job waits on (``POST …/jobs/{id}/watch``). Tiers are plain
-    names, so the two never meet."""
+    """What a worker's watch of its jobs waits on for each (``POST /worker/v2/watch``).
+    Tiers are plain names, so the two never meet."""
     return f"job:{job_id}"
 
 
 def notify_job(job_id: uuid.UUID) -> None:
     """Wakes the worker watching `job_id`, once the transaction commits: its run was
-    cancelled."""
+    cancelled, or its attempt ended."""
     notify(watch_key(job_id))
 
 
@@ -964,15 +963,7 @@ def held(worker: Worker, job_id: uuid.UUID, token: uuid.UUID) -> Job:
     return _in_scope(worker, job)
 
 
-def cancel_requested(worker: Worker, job_id: uuid.UUID, token: uuid.UUID) -> bool:
-    """Whether the job's run was cancelled, if this worker holds its lease. Reads only:
-    it doesn't renew the lease, as heartbeats do."""
-    at = standby_drain.watch_time()
-    job = leases.fenced(Job.objects.filter(pk=job_id, worker=worker).first(), token, HELD, at=at)
-    return _cancelled(_in_scope(worker, job))
-
-
-#: The most jobs one watch covers (``POST /worker/v1/watch``): a cluster's worker holds at
+#: The most jobs one watch covers (``POST /worker/v2/watch``): a cluster's worker holds at
 #: most this many (``IKI_SLURM_MAX_JOBS``).
 MAX_WATCHED = 1000
 
@@ -988,8 +979,8 @@ class Watched(NamedTuple):
 
 def watched(worker: Worker, tokens: Mapping[uuid.UUID, uuid.UUID]) -> Watched:
     """Of the jobs in `tokens` (each with the lease token the worker holds it by), those
-    whose runs were cancelled and those it doesn't hold, as :func:`cancel_requested` says of
-    one, in as many queries however many there are. Reads only."""
+    whose runs were cancelled and those it doesn't hold, in as many queries however many
+    there are. Reads only: it doesn't renew the leases, as heartbeats do."""
     at = standby_drain.watch_time()
     found = {j.pk: j for j in Job.objects.filter(pk__in=tokens, worker=worker)}
     held, stale = _fenced_each(worker, found, tokens, at=at)
@@ -1066,28 +1057,7 @@ class Beat(NamedTuple):
     log_offset: int
 
 
-def heartbeat(
-    worker: Worker,
-    job_id: uuid.UUID,
-    token: uuid.UUID,
-    state: str | None = None,
-    *,
-    span: execution.Span | None = None,
-) -> Beat:
-    """Renews the lease, and moves the job on to `state`: :func:`heartbeats` of one job.
-    Raises :class:`Stale` (or :class:`OutOfScope`) if the worker doesn't hold it, and
-    ValueError if it can't go to `state`."""
-    beats = heartbeats(worker, {job_id: Beating(token, state, span)})
-    if job_id in beats.out_of_scope:
-        raise OutOfScope
-    if job_id in beats.refused:
-        raise ValueError(beats.refused[job_id])
-    if job_id not in beats.held:
-        raise Stale
-    return beats.held[job_id]
-
-
-#: The most jobs one heartbeat renews (``POST /worker/v1/heartbeat``): as many as one
+#: The most jobs one heartbeat renews (``POST /worker/v2/heartbeat``): as many as one
 #: watch covers, and a cluster's worker holds.
 MAX_BEATING = MAX_WATCHED
 
@@ -1118,8 +1088,9 @@ class Beats(NamedTuple):
 def heartbeats(worker: Worker, given: Mapping[uuid.UUID, Beating]) -> Beats:
     """Renews the lease on each job in `given` that this worker holds by its token, and
     moves each on to the state given for it: in one transaction, in the same few queries
-    however many there are. Each job gets its own answer, as a heartbeat of it alone would
-    (ADR 0440)."""
+    however many there are. Each job gets its own answer, whatever the others' (ADR 0440):
+    renewed, stale (the worker doesn't hold it, or its project any more) or refused (it
+    can't go to that state)."""
     with transaction.atomic():
         found = {
             j.pk: j
@@ -1566,6 +1537,8 @@ def _end_pack(job: Job, state: str, reason: str, message: str) -> ActionRun:
     under its own policy. Returns the held attempt's run. Call inside a transaction."""
     # Its machine is let go of: on a persistent one, the time it held it is its runs'.
     costs.released(job)
+    # Its worker's watch answers at once, so its next job is watched from the start.
+    notify_job(job.pk)
     members = list(Job.objects.select_for_update().filter(packed_into=job).order_by("run_id"))
     run = _end_attempt(job, state, reason, message)
     for member in members:

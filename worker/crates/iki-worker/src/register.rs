@@ -74,7 +74,7 @@ pub fn register(options: &Options) -> Result<(), String> {
             Some(&options.state_file),
         )
     })
-    .map_err(|error| format!("Couldn't register with {}: {error}", options.url))?;
+    .map_err(|error| worker::couldnt("Couldn't register with", &options.url, &error))?;
     tell(&format!(
         "Registered {} with {} as a {} worker. Status: {}. Key fingerprint: {}.",
         options.name, options.url, registered.tier, registered.admission, saved.fingerprint,

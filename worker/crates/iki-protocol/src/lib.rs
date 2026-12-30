@@ -3,12 +3,14 @@
 //! - [`RunInput`] and [`RunOutput`]: what the worker receives when it leases a run and what the
 //!   command writes (`output.json`). Both follow schemas in `spec/`. The command’s `input.json` contains only
 //!   the job ID, timeout and resource limits from the worker’s lease.
-//! - The request and response bodies of the `/worker/v1` API, from its description
-//!   (`worker-openapi.json`, beside this crate), and its [`paths`].
+//! - The request and response bodies of the `/worker/v2` API, from its description
+//!   (`worker-openapi.json`, beside this crate), its [`paths`], and the
+//!   [`PROTOCOL_VERSION`] they're under.
 //!
 //! The types are generated (`make protocol`), and CI fails if they drift from the
 //! server's. Unknown fields are ignored and unknown enum values read as `Unknown`, so a
-//! worker keeps working against a newer server.
+//! worker keeps working against a newer server of the same protocol version. A worker and
+//! a server of different versions tell each other so, and the worker stops (ADR 0441).
 
 #[rustfmt::skip]
 #[allow(missing_docs, clippy::all, clippy::pedantic)]
@@ -18,16 +20,13 @@ pub use generated::*;
 
 pub mod globs;
 
-/// The worker API version this crate speaks, matching the server's `/worker/v1` prefix.
-pub const PROTOCOL_VERSION: u32 = 1;
-
 /// Fills a path's `{placeholders}` from [`paths`], in order.
 ///
 /// ```
 /// use iki_protocol::{fill, paths};
 /// assert_eq!(
 ///     fill(paths::JOBS_UPLOADS_PARTS, &["j1", "u2"]),
-///     "/worker/v1/jobs/j1/uploads/u2/parts",
+///     "/worker/v2/jobs/j1/uploads/u2/parts",
 /// );
 /// ```
 #[must_use]
@@ -53,11 +52,8 @@ mod tests {
 
     #[test]
     fn fill_replaces_placeholders_in_order() {
-        assert_eq!(
-            fill(paths::JOBS_HEARTBEAT, &["abc"]),
-            "/worker/v1/jobs/abc/heartbeat"
-        );
-        assert_eq!(fill(paths::LEASE, &[]), "/worker/v1/lease");
+        assert_eq!(fill(paths::JOBS_LOGS, &["abc"]), "/worker/v2/jobs/abc/logs");
+        assert_eq!(fill(paths::LEASE, &[]), "/worker/v2/lease");
     }
 
     #[test]

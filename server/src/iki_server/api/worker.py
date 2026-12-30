@@ -1,17 +1,20 @@
-"""``/worker/v1``: the API ``iki-worker`` uses (ADR 0043).
+"""``/worker/v2``: the API ``iki-worker`` uses (ADR 0043), version 2 of its protocol
+(ADR 0441).
 
 Not for people or the SDK: a worker registers with a registration token
 (``iki_wreg_…``), then uses its own token (``iki_wkr_…``) to lease jobs and
-report on them. ``POST /worker/v1/lease`` waits up to 30 seconds for a job
+report on them. ``POST /worker/v2/lease`` waits up to 30 seconds for a job
 it can run, so idle workers make two requests a minute, not hundreds. Every
 report names the lease token it got with the job; one that isn't current
-answers 409 ``stale_lease``, and the worker should stop that job. While a job
-runs, ``POST /worker/v1/jobs/{id}/watch`` waits the same way for its run to
-be cancelled, so a cancel reaches the command at once, not at the next
-heartbeat; ``POST /worker/v1/watch`` does so for every job a worker holds, as
-``POST /worker/v1/heartbeat`` renews every job's lease.
+answers 409 ``stale_lease``, and the worker should stop that job. Every
+worker, holding one job or a cluster's 1,000, renews all its jobs' leases
+with one ``POST /worker/v2/heartbeat``, and holds one ``POST
+/worker/v2/watch``, which answers the moment any of their runs is cancelled,
+so a cancel reaches the command at once, not at the next heartbeat.
 
-Its OpenAPI document is at ``/worker/v1/openapi.json``.
+Its OpenAPI document is at ``/worker/v2/openapi.json``. A worker that speaks
+another version of the protocol is told so by whatever it asks (409
+``worker_outdated`` or ``server_outdated``), and stops.
 """
 
 import asyncio
@@ -24,6 +27,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from django.conf import settings
 from django.core.handlers.asgi import ASGIRequest
 from django.db import IntegrityError, transaction
 from django.http import (
@@ -126,11 +130,17 @@ class WorkerAuth(HttpBearer):
         return worker
 
 
+#: The version of the worker protocol this server speaks: its routes are under
+#: ``/worker/v{PROTOCOL}/`` (ADR 0441). It changes when a worker of the version before
+#: couldn't work with this server, and a worker that needs something the server before
+#: didn't have.
+PROTOCOL = 2
+
 api = NinjaAPI(
     title="Iki worker API",
-    version="1",
+    version=str(PROTOCOL),
     description="What `iki-worker` uses to lease jobs and report on them. Not for people.",
-    urls_namespace="worker-v1",
+    urls_namespace=f"worker-v{PROTOCOL}",
     auth=WorkerAuth(),
     docs_url=None,
     openapi_url="/openapi.json",
@@ -740,56 +750,39 @@ class HeartbeatOut(Schema):
     cancel_requested: bool = Field(
         description="Someone cancelled the run: stop the command, then report `cancelled`."
     )
-    log_offset: int | None = Field(
-        None,
+    log_offset: int = Field(
         description="How much of the job's log the server has, in bytes of UTF-8: where a "
-        "worker that restarted sends the rest from. Always given; optional for workers, "
-        "since servers before it don't give it (ADR 0167).",
+        "worker that restarted sends the rest from."
     )
-
-
-@api.post("/jobs/{job_id}/heartbeat", response=HeartbeatOut, summary="Keep a lease")
-def heartbeat(request: HttpRequest, job_id: UUID, payload: HeartbeatIn) -> dict[str, Any]:
-    try:
-        beat = queue.heartbeat(
-            _worker(request), job_id, payload.lease_token, payload.state, span=payload.span()
-        )
-    except ValueError as error:
-        raise Problem(409, str(error), code="wrong_state") from None
-    return {
-        "lease_expires_at": beat.lease_expires_at,
-        "cancel_requested": beat.cancel_requested,
-        "log_offset": beat.log_offset,
-    }
 
 
 class HeartbeatsIn(Schema):
     jobs: dict[UUID, HeartbeatIn] = Field(
         min_length=1,
         max_length=queue.MAX_BEATING,
-        description=f"Each job it holds, by its ID, with what a heartbeat of it says: from 1 "
-        f"to {queue.MAX_BEATING} of them.",
+        description=f"Each job it holds, by its ID, with its lease token and where it has got "
+        f"to: from 1 to {queue.MAX_BEATING} of them.",
     )
 
 
 class HeartbeatsOut(Schema):
     jobs: dict[str, HeartbeatOut] = Field(
-        description="Each job whose lease it renewed, with what a heartbeat of it answers."
+        description="Each job whose lease it renewed: when the lease ends, whether its run "
+        "was cancelled, and how much of its log the server has."
     )
     stale: list[UUID] = Field(
         description="Jobs this worker doesn't hold any more, as `stale_lease` says of one: "
         "stop each."
     )
     refused: dict[str, str] = Field(
-        description="Jobs that can't go to the state given, with why, as `wrong_state` "
-        "says of one: their leases weren't renewed."
+        description="Jobs that can't go to the state given, with why: their leases weren't renewed."
     )
 
 
-@api.post("/heartbeat", response=HeartbeatsOut, summary="Keep several leases")
+@api.post("/heartbeat", response=HeartbeatsOut, summary="Keep the leases")
 def heartbeats(request: HttpRequest, payload: HeartbeatsIn) -> dict[str, Any]:
-    """A job's heartbeat for every job a worker holds, in one request, as a cluster's
-    worker holds many (ADR 0440): each job's answer is its own."""
+    """Renews the lease of every job a worker holds, in one request, however many it
+    holds (ADR 0440, 0441): each job's answer is its own."""
     beats = queue.heartbeats(
         _worker(request),
         {
@@ -1371,55 +1364,6 @@ def _no_store(reply: HttpResponseBase) -> HttpResponseBase:
     return reply
 
 
-def _lease_token(request: HttpRequest) -> UUID:
-    try:
-        body = json.loads(request.body or b"{}")
-    except ValueError:
-        raise Problem(400, "The request body isn’t valid JSON.", code="invalid_json") from None
-    try:
-        return UUID(str(body["lease_token"]))
-    except (KeyError, TypeError, ValueError):
-        raise Problem(
-            422,
-            "Some fields are invalid.",
-            errors=[{"pointer": "#/lease_token", "detail": "The job’s lease token."}],
-        ) from None
-
-
-@csrf_exempt
-async def watch(request: HttpRequest, job_id: UUID) -> HttpResponseBase:
-    """``POST /worker/v1/jobs/{id}/watch?wait=30`` with ``{"lease_token": …}``: answers
-    ``{"cancel_requested": true}`` the moment someone cancels the run, or ``false`` after
-    ``wait`` seconds, and the worker asks again. 409 ``stale_lease`` once the worker
-    doesn't hold the job. It doesn't renew the lease: heartbeats do that.
-    """
-    if request.method != "POST":
-        return response(Problem(405, headers={"Allow": "POST"}))
-    try:
-        wait = _wait(request)
-        worker = await db(_authenticate, request)
-        token = _lease_token(request)
-    except Problem as problem:
-        return response(problem)
-    waker = wakeup.waker()
-    loop_time = asyncio.get_running_loop().time
-    deadline = loop_time() + wait
-    while True:
-        with waker.observe([queue.watch_key(job_id)]) as seen:
-            try:
-                cancelled = await db(queue.cancel_requested, worker, job_id, token)
-            except leases.Stale as stale:
-                return _stale(request, stale)
-            left = deadline - loop_time()
-            if cancelled or left <= 0 or waker.closing.is_set():
-                return _no_store(
-                    HttpResponse(
-                        json.dumps({"cancel_requested": cancelled}), content_type="application/json"
-                    )
-                )
-            await waker.wait(seen, min(left, RECHECK))
-
-
 def _leases(request: HttpRequest) -> dict[UUID, UUID]:
     """A watch's ``{"jobs": {job ID: lease token, …}}``."""
     try:
@@ -1448,12 +1392,13 @@ def _leases(request: HttpRequest) -> dict[UUID, UUID]:
 
 @csrf_exempt
 async def watch_jobs(request: HttpRequest) -> HttpResponseBase:
-    """``POST /worker/v1/watch?wait=30`` with ``{"jobs": {job ID: lease token, …}}``: a
-    job's watch for every job a worker holds, in one request, as a cluster's worker holds
-    many (ADR 0167). Answers ``{"cancel_requested": [...], "stale": [...]}`` the moment
-    someone cancels any of their runs, or any isn't the worker's any more (as
-    ``stale_lease`` says of one), or both empty after ``wait`` seconds, and the worker asks
-    again. It doesn't renew the leases: heartbeats do that.
+    """``POST /worker/v2/watch?wait=30`` with ``{"jobs": {job ID: lease token, …}}``: the
+    watch of every job a worker holds, in one request, however many it holds (ADR 0167,
+    0441). Answers ``{"cancel_requested": [...], "stale": [...]}`` the moment someone
+    cancels any of their runs, or any isn't the worker's any more (as ``stale_lease`` says
+    of one, and as it is once the worker has reported how it ended), or both empty after
+    ``wait`` seconds, and the worker asks again. It doesn't renew the leases: heartbeats do
+    that.
     """
     if request.method != "POST":
         return response(Problem(405, headers={"Allow": "POST"}))
@@ -1482,7 +1427,7 @@ async def watch_jobs(request: HttpRequest) -> HttpResponseBase:
 
 @csrf_exempt
 async def lease(request: HttpRequest) -> HttpResponseBase:
-    """``POST /worker/v1/lease?wait=30``: the next job this worker should run.
+    """``POST /worker/v2/lease?wait=30``: the next job this worker should run.
 
     200 with the job's run input (``spec/…/run-input/v1``), or, on a machine started for an
     environment's setup, the build's setup input (``spec/…/setup-input/v1``); or 204 if none
@@ -1515,6 +1460,43 @@ async def lease(request: HttpRequest) -> HttpResponseBase:
         return response(problem)
     return _no_store(
         HttpResponse(json.dumps(found, separators=(",", ":")), content_type="application/json")
+    )
+
+
+@csrf_exempt
+def other_protocol(request: HttpRequest, version: str) -> HttpResponseBase:
+    """Anything under ``/worker/v{version}/`` but this server's protocol (ADR 0441): a
+    worker that speaks another is told which this server speaks, and stops, rather than
+    find some of the routes it needs and lose its leases for want of the rest. An older
+    worker hears ``worker_outdated``, with the release to update to if it can update
+    itself; a newer one ``server_outdated``."""
+    spoken = int(version)
+    if spoken == PROTOCOL:
+        return response(Problem(404))
+    if spoken > PROTOCOL:
+        return response(
+            Problem(
+                409,
+                f"This server speaks version {PROTOCOL} of the worker protocol, and this "
+                f"iki-worker speaks version {spoken}: it's newer than the server. Upgrade "
+                "the server, or run the iki-worker release the server comes with.",
+                code="server_outdated",
+                extensions={"protocol": PROTOCOL},
+            )
+        )
+    worker = worker_auth.authenticate(request)
+    return response(
+        Problem(
+            409,
+            f"This server speaks version {PROTOCOL} of the worker protocol, and this "
+            f"iki-worker speaks version {spoken}. Update iki-worker to the server's release, "
+            f"{settings.IKI_WORKER_VERSION}.",
+            code="worker_outdated",
+            extensions={
+                "update": workers.update_for(worker) if worker is not None else None,
+                "protocol": PROTOCOL,
+            },
+        )
     )
 
 

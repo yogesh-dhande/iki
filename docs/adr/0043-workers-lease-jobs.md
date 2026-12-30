@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-11
 - Amended by [0404](0404-org-roles-reach-project-data-only-with-a-second-person.md): the operator makes the backend, container and VM tiers' registration tokens
+- Amended by [0441](0441-every-worker-renews-and-watches-its-jobs-in-one-request-each.md): the protocol is `/worker/v2`; every worker renews and watches all its jobs with one heartbeat and one watch, and a job has no heartbeat or watch route of its own
 - Refines: [0042](0042-action-runs-and-jobs.md)
 
 ## Context

@@ -144,20 +144,20 @@ def test_the_access_token_alone_is_useless_and_the_same_proof_is_spent_once() ->
     pc, worker = enroll(value)
     access = pc.exchange().json()["access_token"]
     credential = {"Authorization": f"DPoP {access}"}
-    uri = "https://testserver/worker/v1/me"
+    uri = "https://testserver/worker/v2/me"
     ath = worker_auth.sha256(access.encode())
     forged = pc.proof(pc.key(), "GET", uri, ath=ath)
     key = pc.identities[worker["id"]]
     real = pc.proof(key, "GET", uri, ath=ath)
     client = pc.client
-    assert client.get("/worker/v1/me", secure=True, headers=credential).status_code == 401
+    assert client.get("/worker/v2/me", secure=True, headers=credential).status_code == 401
     assert (
-        client.get("/worker/v1/me", secure=True, headers={**credential, "DPoP": forged}).status_code
+        client.get("/worker/v2/me", secure=True, headers={**credential, "DPoP": forged}).status_code
         == 401
     )
     valid = {**credential, "DPoP": real}
-    assert client.get("/worker/v1/me", secure=True, headers=valid).status_code == 200
-    assert client.get("/worker/v1/me", secure=True, headers=valid).status_code == 401
+    assert client.get("/worker/v2/me", secure=True, headers=valid).status_code == 200
+    assert client.get("/worker/v2/me", secure=True, headers=valid).status_code == 401
     assert pc.exchange(exp=int(timezone.now().timestamp()) - 1).status_code == 401
 
 
@@ -170,7 +170,7 @@ def test_rotation_requires_both_keys_then_refuses_the_previous_key_and_tokens() 
     replacement = pc.key()
     public = pc.jwk(replacement)
     fingerprint = worker_auth.Key.read(public).fingerprint
-    audience = f"https://testserver/worker/v1/keys/rotate#{fingerprint}"
+    audience = f"https://testserver/worker/v2/keys/rotate#{fingerprint}"
     payload = {
         "public_key": public,
         "authorization": pc.assertion(previous, pc.credential, audience),
@@ -183,11 +183,11 @@ def test_rotation_requires_both_keys_then_refuses_the_previous_key_and_tokens() 
     assert rotated.status_code == 200, rotated.content
     assert rotated.json()["key_fingerprint"] == fingerprint
     assert pc.exchange().status_code == 401
-    uri = "https://testserver/worker/v1/me"
+    uri = "https://testserver/worker/v2/me"
     assertion = pc.proof(replacement, "GET", uri, ath=worker_auth.sha256(previous_access.encode()))
     assert (
         pc.client.get(
-            "/worker/v1/me",
+            "/worker/v2/me",
             secure=True,
             headers={"Authorization": f"DPoP {previous_access}", "DPoP": assertion},
         ).status_code
@@ -203,12 +203,12 @@ def test_revocation_key_duplication_and_quarantine() -> None:
     pc, made = enroll(value)
     response = pc.exchange()
     access = response.json()["access_token"]
-    uri = "https://testserver/worker/v1/me"
+    uri = "https://testserver/worker/v2/me"
     key = pc.identities[made["id"]]
     proof = pc.proof(key, "GET", uri, host="other-machine", ath=worker_auth.sha256(access.encode()))
     assert (
         pc.client.get(
-            "/worker/v1/me", secure=True, headers={"Authorization": f"DPoP {access}", "DPoP": proof}
+            "/worker/v2/me", secure=True, headers={"Authorization": f"DPoP {access}", "DPoP": proof}
         ).status_code
         == 200
     )
@@ -336,12 +336,12 @@ def test_configured_oidc_workloads_enroll_without_a_registration_token(
     proof = WorkerClient.proof(
         key,
         "POST",
-        "https://testserver/worker/v1/federate",
+        "https://testserver/worker/v2/federate",
         bht=worker_auth.sha256(raw.encode()),
         ath=worker_auth.sha256(identity.encode()),
     )
     enrolled = client.post(
-        "/worker/v1/federate",
+        "/worker/v2/federate",
         raw,
         secure=True,
         content_type="application/json",
@@ -360,9 +360,9 @@ def test_configured_oidc_workloads_enroll_without_a_registration_token(
     assert said.status_code == 200, said.content
 
     def exchange(identity: str) -> Any:
-        endpoint = "https://testserver/worker/v1/token"
+        endpoint = "https://testserver/worker/v2/token"
         return client.post(
-            "/worker/v1/token",
+            "/worker/v2/token",
             {
                 "worker_id": worker_id,
                 "assertion": WorkerClient.assertion(key, worker_id, endpoint),
@@ -384,11 +384,11 @@ def test_configured_oidc_workloads_enroll_without_a_registration_token(
         "DPoP": WorkerClient.proof(
             key,
             "GET",
-            "https://testserver/worker/v1/me",
+            "https://testserver/worker/v2/me",
             ath=worker_auth.sha256(access.encode()),
         ),
     }
-    assert client.get("/worker/v1/me", secure=True, headers=headers).status_code == 401
+    assert client.get("/worker/v2/me", secure=True, headers=headers).status_code == 401
 
 
 @override_settings(
