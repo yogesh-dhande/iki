@@ -62,6 +62,20 @@ the record IDs its cells name, kept by PostgreSQL as the latest revision's
 blocks are written, answers which entries' working tables name a record, as
 the text and record block indexes already do for mentions and record blocks.
 
+**Both GIN indexes take each save's entries as it is written.** The index
+of mentions in text and the index of working tables' records are set with
+`fastupdate = off`. With PostgreSQL's default, a GIN index queues new
+entries in a pending list until a vacuum moves them into the index, and
+every lookup reads the whole list, once for each record it looks for. On the
+seed, before autovacuum reached the blocks, the list held all 47,667 entries
+of the mentions index: finding the blocks that mention ten records or show
+them as record blocks took 36 ms through the index, more than reading all
+84,136 blocks, so PostgreSQL read them all. With entries written into the
+index as each save is, that lookup reads the index in 4 ms whether or not a
+vacuum has run, with the blocks as written or grown to 497,281. Loading the
+seed takes about as long (a median of 151.6 s against 150.5 s), and the
+mentions index is smaller: 440 KiB in place of 2.0 MiB.
+
 ## Consequences
 
 - A record's notebook sources are found in time that grows with the links

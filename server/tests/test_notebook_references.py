@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from api_client import Api, problem, seen
+from django.db import connection
 from org_world import World, build_world
 from test_notebook_entries import (
     AUTHOR,
@@ -531,6 +532,15 @@ def test_copying_an_entry_keeps_only_the_mentions_its_new_writer_can_open(world:
         {"text": " in "},
         {"text": "@", "mention": shared["id"]},
     ]
+
+
+def test_the_indexes_of_named_records_hold_each_save_without_a_pending_list() -> None:
+    # A GIN index's pending list waits for a vacuum, and every lookup reads all of it.
+    names = ["iki_notebook_prose_mentions", "iki_notebook_working_table_records"]
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT relname, reloptions FROM pg_class WHERE relname = ANY(%s)", [names])
+        options = dict(cursor.fetchall())
+    assert options == {name: ["fastupdate=off"] for name in names}
 
 
 def test_a_working_tables_records_resolve_as_its_mentions(world: World) -> None:
