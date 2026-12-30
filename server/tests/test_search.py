@@ -16,7 +16,7 @@ from test_api_entities import api_as, create
 
 from iki_server.api.pagination import cursor_after
 from iki_server.core.ids import uuid_array
-from iki_server.entities import access, search
+from iki_server.entities import access, registry, search
 from iki_server.entities.models import Entity, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_spec import conditions
@@ -1249,6 +1249,54 @@ def test_an_id_window_starts_at_the_cursor_even_with_ties(
                     condition = scan["Index Cond"]
                     assert "uuid_send(id)" in condition and middle.hex in condition, condition
                     assert condition.count(boundary) == 1, condition
+
+
+def test_a_window_looks_up_a_registrys_entries_only_for_its_own_records(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    editor = api_as(world)
+    protein = made(editor, world.project, {"name": "Papain", "sequence": "MKVL"}, PROTEIN)
+    # Newer records of another type that don't match: each is checked against
+    # every title the search reads.
+    sequences = [
+        made(
+            editor, world.project, {"bases": "ATGC" * n, "name": f"pUC {n}"}, "acme/dna.DNASequence"
+        )
+        for n in range(2, 14)
+    ]
+    # Each registry entry table whose fields title records, and the types it titles.
+    tables: dict[str, set[str]] = {}
+    for name, entity_type in registry.types().items():
+        if entity_type.abstract or name == "iki/core.Entity":
+            continue
+        for model, _, entry in search._title_fields(name):
+            if entry:
+                tables.setdefault(model._meta.db_table, set()).add(name)
+    assert tables
+    reader = world.users["viewer"]
+    wanted = search.Search(q="Papain", sort="created_at", descending=True)
+    with CaptureQueriesContext(connection) as ran:
+        rows, _ = search.result_page(reader, wanted, None, 10, keys_only=True)
+    assert [str(row.pk) for row in rows] == [protein["id"]]
+    (sql,) = (q["sql"] for q in ran if "WITH first_keys" in q["sql"])
+    with connection.cursor() as cursor:
+        cursor.execute(f"EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) {sql}")
+        plan = cursor.fetchone()[0][0]["Plan"]
+
+    def nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
+        return [node, *(n for child in node.get("Plans", []) for n in nodes(child))]
+
+    # Only records of a registry's type have its entries: a DNA sequence's
+    # key never reaches a protein entry's table, nor any other registry's.
+    probes = [n for n in nodes(plan) if n.get("Relation Name") in tables]
+    assert probes
+    over = [
+        (n["Relation Name"], n["Actual Loops"])
+        for n in probes
+        if n["Actual Loops"] > Entity.objects.filter(type__in=tables[n["Relation Name"]]).count()
+    ]
+    assert not over, (over, len(sequences))
 
 
 def test_uuid_array_parameter_round_trips_through_postgres() -> None:

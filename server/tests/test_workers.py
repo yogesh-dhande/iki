@@ -1080,6 +1080,99 @@ def test_a_watch_of_many_jobs_takes_as_many_queries_as_of_a_few(world: World) ->
     assert counted[0] == counted[1], counted
 
 
+def beats(*held: dict[str, Any], **state: str) -> dict[str, Any]:
+    """A heartbeat of each of `held`'s jobs, by its lease, moving each on to `state`."""
+    return {
+        "jobs": {j["job"]["id"]: {"lease_token": j["job"]["lease_token"], **state} for j in held}
+    }
+
+
+def test_one_heartbeat_renews_every_lease_a_worker_holds_and_answers_for_each(
+    world: World,
+) -> None:
+    """A heartbeat of several jobs, as a Slurm cluster's worker holds many (ADR 0440): each
+    job's answer is its own, as its own heartbeat's would be."""
+    pod = worker(world)
+    for _ in range(3):
+        queued(world)
+    one, two, three = (pod.lease().json() for _ in range(3))
+    assert pod.report(three, "heartbeat", state="running").status_code == 200
+    api_as(world).post(f"/runs/{two['run']['id']}/cancel", {})
+    Job.objects.update(lease_expires_at=timezone.now() + timedelta(seconds=5))
+    before = {j.pk: j.lease_expires_at for j in Job.objects.all()}
+    body = beats(one, two, state="running")
+    body["jobs"][three["job"]["id"]] = {
+        "lease_token": three["job"]["lease_token"],
+        "state": "staging",
+    }
+    gone = str(uuid.uuid4())
+    body["jobs"][gone] = {"lease_token": str(uuid.uuid4())}
+    answer = pod.post("/heartbeat", body)
+    assert answer.status_code == 200, answer.content
+    said = answer.json()
+    renewed = said["jobs"]
+    assert sorted(renewed) == sorted([one["job"]["id"], two["job"]["id"]])
+    assert renewed[one["job"]["id"]]["cancel_requested"] is False
+    assert renewed[two["job"]["id"]]["cancel_requested"] is True
+    assert renewed[one["job"]["id"]]["log_offset"] == 0
+    assert said["stale"] == [gone]
+    assert said["refused"] == {three["job"]["id"]: "A job can't go from running back to staging."}
+    for j in (one, two):
+        job = Job.objects.get(pk=j["job"]["id"])
+        assert job.state == JobState.RUNNING
+        was = before[job.pk]
+        assert job.lease_expires_at is not None and was is not None
+        assert job.lease_expires_at > was + timedelta(seconds=30)
+        said_expires = datetime.fromisoformat(renewed[j["job"]["id"]]["lease_expires_at"])
+        assert abs(said_expires - job.lease_expires_at) < timedelta(milliseconds=1)
+    # A job it can't move on keeps its lease as it was: a heartbeat of it alone renews it.
+    assert (
+        Job.objects.get(pk=three["job"]["id"]).lease_expires_at
+        == before[uuid.UUID(three["job"]["id"])]
+    )
+    # Another worker's heartbeat of them finds none its own, and changes nothing.
+    theirs = worker(world, name="pod-2").post("/heartbeat", beats(one, two, three)).json()
+    assert theirs == {
+        "jobs": {},
+        "stale": sorted(j["job"]["id"] for j in (one, two, three)),
+        "refused": {},
+    }
+    bad: list[dict[str, Any]] = [
+        {},
+        {"jobs": {}},
+        {"jobs": [one["job"]["id"]]},
+        {"jobs": {"x": {"lease_token": one["job"]["lease_token"]}}},
+        {"jobs": {one["job"]["id"]: {"lease_token": one["job"]["lease_token"], "state": "lost"}}},
+    ]
+    for each in bad:
+        problem(pod.post("/heartbeat", each), 422, "validation_failed")
+    many = {
+        str(uuid.uuid4()): {"lease_token": str(uuid.uuid4())} for _ in range(queue.MAX_BEATING + 1)
+    }
+    problem(pod.post("/heartbeat", {"jobs": many}), 422, "validation_failed")
+    problem(WorkerClient("iki_wkr_wrong").post("/heartbeat", body), 401, "not_authenticated")
+
+
+def test_a_heartbeat_of_many_jobs_takes_as_many_queries_as_of_a_few(world: World) -> None:
+    from django.test.utils import CaptureQueriesContext
+
+    pod = worker(world)
+    for _ in range(4):
+        queued(world)
+    held = [pod.lease().json() for _ in range(4)]
+    worker_row = Worker.objects.get(name="pod-1")
+    counted = []
+    for some in (held[:1], held):
+        given = {
+            uuid.UUID(j["job"]["id"]): queue.Beating(uuid.UUID(j["job"]["lease_token"]))
+            for j in some
+        }
+        with CaptureQueriesContext(connection) as queries:
+            assert len(queue.heartbeats(worker_row, given).held) == len(some)
+        counted.append(len(queries))
+    assert counted[0] == counted[1], counted
+
+
 @pytest.fixture
 async def listening() -> AsyncIterator[Waker]:
     wakes = waker()

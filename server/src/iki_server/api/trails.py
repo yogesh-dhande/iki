@@ -14,6 +14,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import sys
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 from uuid import UUID
@@ -522,11 +523,22 @@ def _file_name(record: Entity, readable: set[Any]) -> str:
     return " ".join(_NOT_IN_A_NAME.sub("_", f"{words} audit trail").split())[:150] + ".csv"
 
 
+def _value_bytes(value: object) -> int:
+    """Charge both sides of a change, including the cells of list and row fields."""
+    size = sys.getsizeof(value)
+    if isinstance(value, dict):
+        return size + sum(sys.getsizeof(k) + _value_bytes(v) for k, v in value.items())
+    if isinstance(value, list | tuple):
+        return size + sum(_value_bytes(v) for v in value)
+    return size
+
+
 class _Trail:
     """The rows of a record's trail, a revision at a time."""
 
-    #: Revisions read at once: their runs, holds and signatures are found together.
+    #: Find references, runs, holds and signatures together. A large revision travels alone.
     BATCH = 200
+    CHANGE_BYTES = 2 * 1024 * 1024
 
     def __init__(self, user: User, record: Entity, readable: set[Any]) -> None:
         self.user = user
@@ -555,33 +567,62 @@ class _Trail:
             else shape(entity.type).fields(removed=True)
         )
         pinned = pins.pins_of([entity])
-        batch: list[Revision] = []
+        batch: list[tuple[Revision, services.Changes]] = []
+        size = 0
         ordered = revisions.select_related("user", "agent", "project").order_by("number")
         with cursors.rows(ordered, chunk_size=self.BATCH) as scan:
-            for revision in scan:
-                batch.append(revision)
-                if len(batch) == self.BATCH:
+            for revision, changes in services.changes_over(entity, scan):
+                found = {name: pair for name, pair in changes.items() if name in fields}
+                cost = _value_bytes(found)
+                if batch and (len(batch) == self.BATCH or size + cost > self.CHANGE_BYTES):
                     yield from self._rows(entity, batch, fields, told, of, pinned)
                     batch = []
+                    size = 0
+                batch.append((revision, found))
+                size += cost
         if batch:
             yield from self._rows(entity, batch, fields, told, of, pinned)
+
+    def _lookups(
+        self, fields: Mapping[str, Any], edits: Iterable[services.Changes]
+    ) -> tuple[dict[Any, dict[str, Any]], dict[str, Any]]:
+        """Resolve both sides of every change as this reader sees them in this project."""
+        wanted: dict[str, set[Any]] = {"ref": set(), "file": set(), "person": set()}
+        for changes in edits:
+            for side in (0, 1):
+                values = {name: pair[side] for name, pair in changes.items()}
+                for kind, ids in ids_in(fields, values).items():
+                    wanted[kind].update(ids)
+        owner = self.record.owner_project_id
+        refs, files = resolve.lookup(self.user, wanted, projects={owner})
+        row = {
+            "refs": refs_in(refs, wanted["ref"], owner),
+            "files": {str(i): f for i, f in files.items()},
+            "people": _people_out(self.user, wanted["person"], self.record),
+            "request": None,
+        }
+        return refs, row
 
     def _rows(
         self,
         entity: Entity,
-        revisions: list[Revision],
+        batch: list[tuple[Revision, services.Changes]],
         fields: Mapping[str, Any],
         told: set[Any] | None,
         of: str,
         pinned: Mapping[Any, pins.Pin | None],
     ) -> Iterator[list[Any]]:
+        revisions = [revision for revision, _ in batch]
         runs = _runs_of(self.user, revisions)
         imports = _imports_of(self.user, revisions)
         holds = (
             _holds_opened(self.user, self.record, revisions) if entity.pk == self.record.pk else {}
         )
         signed = _signatures(revisions)
-        for revision in revisions:
+        refs, row = self._lookups(fields, (changes for _, changes in batch))
+        # In the type's field order, with removed fields last.
+        order = {n: i for i, n in enumerate(self.labels)}
+        for revision, changes in batch:
             disclosed = told is None or services.discloses(revision, told)
             project = None
             if disclosed and revision_project_id(revision, self.record, self.readable):
@@ -630,45 +671,15 @@ class _Trail:
                 "",
                 "",
             ]
-            changes = self._changes(entity, revision, fields)
             if not changes:
                 yield [*head, "", "", "", *tail]
-                continue
-            for label, before, after in changes:
-                yield [*head, label, before, after, *tail]
-
-    def _changes(
-        self, entity: Entity, revision: Revision, fields: Mapping[str, Any]
-    ) -> list[tuple[str, str, str]]:
-        """Each field the revision set, with its value before and after as the reader can
-        read it: a reference by its HRID, a person by name."""
-        found = {n: c for n, c in services.changes(entity, revision).items() if n in fields}
-        if not found:
-            return []
-        wanted: dict[str, set[Any]] = {"ref": set(), "file": set(), "person": set()}
-        for name, pair in found.items():
-            for value in pair:
-                for kind, ids in ids_in(dict(fields), {name: value}).items():
-                    wanted[kind] |= ids
-        owner = self.record.owner_project_id
-        refs, files = resolve.lookup(self.user, wanted, projects={owner})
-        row = {
-            "refs": refs_in(refs, wanted["ref"], owner),
-            "files": {str(i): f for i, f in files.items()},
-            "people": _people_out(self.user, wanted["person"], self.record),
-            "request": None,
-        }
-        out = []
-        # In its type's order, as the record's page shows its fields; removed ones last.
-        order = {n: i for i, n in enumerate(self.labels)}
-        for name, (before, after) in sorted(
-            found.items(), key=lambda item: order.get(item[0], len(order))
-        ):
-            f = self.labels.get(name)
-            shown = [to_json(fields[name], v, readable_refs=refs) for v in (before, after)]
-            cells = [_cell(f, v, row) for v in shown]
-            out.append((f["label"] if f else name, cells[0], cells[1]))
-        return out
+            for name in sorted(changes, key=lambda n: order.get(n, len(order))):
+                f = self.labels.get(name)
+                cells = [
+                    _cell(f, to_json(fields[name], value, readable_refs=refs), row)
+                    for value in changes[name]
+                ]
+                yield [*head, f["label"] if f else name, *cells, *tail]
 
 
 def _cell(f: Mapping[str, Any] | None, value: Any, row: Mapping[str, Any]) -> str:  # noqa: ANN401 - JSON

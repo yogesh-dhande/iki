@@ -415,23 +415,29 @@ def _check_page_work(client: Api, body: dict[str, Any], remaining: int) -> None:
             yield from nodes(child)
 
     # row_number assigns the distinct hits to batches before the visibility
-    # lookup. Only the keys after the cursor should reach that step, even
-    # if the planner estimates one match. Earlier hits used to join to all
-    # the remaining records and reject their product.
+    # lookup. Only the keys after the cursor, in the next entries, should
+    # reach that step, even if the planner estimates one match. Earlier
+    # hits used to join to all the remaining records and reject their product.
     ranked = [
         node["Actual Rows"] * node["Actual Loops"]
         for node in nodes(plan)
         if node["Node Type"] == "WindowAgg"
     ]
     # The name continuation has its own WindowAgg, idle on this fixture.
-    assert [n for n in ranked if n] == [remaining], ranked
+    assert [n for n in ranked if n] == [min(remaining, search._DOCUMENT_WINDOW)], ranked
 
     # The first batch fills the page here. Incremental Sort can request the
     # first row of the next batch to find the end of the first sort group.
-    # Neither lookup should run for the rest of the matching documents.
+    # Neither lookup should run for the rest of the matching documents. The
+    # page's window reads the next entries' keys in one ordered scan.
+    (window,) = (node for node in nodes(plan) if node.get("Subplan Name") == "CTE scope")
+    keys = [node for node in nodes(window) if "Relation Name" in node]
+    assert [node["Actual Loops"] for node in keys] == [1], keys
     for table in ("iki_notebook_search_document", "iki_notebook_edit"):
         checks = sum(
-            node["Actual Loops"] for node in nodes(plan) if node.get("Relation Name") == table
+            node["Actual Loops"]
+            for node in nodes(plan)
+            if node.get("Relation Name") == table and all(node is not key for key in keys)
         )
         assert 0 < checks <= min(remaining, 2 * search._HIT_BATCH), (table, checks)
 

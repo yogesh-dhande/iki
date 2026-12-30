@@ -8,7 +8,8 @@ report names the lease token it got with the job; one that isn't current
 answers 409 ``stale_lease``, and the worker should stop that job. While a job
 runs, ``POST /worker/v1/jobs/{id}/watch`` waits the same way for its run to
 be cancelled, so a cancel reaches the command at once, not at the next
-heartbeat; ``POST /worker/v1/watch`` does so for every job a worker holds.
+heartbeat; ``POST /worker/v1/watch`` does so for every job a worker holds, as
+``POST /worker/v1/heartbeat`` renews every job's lease.
 
 Its OpenAPI document is at ``/worker/v1/openapi.json``.
 """
@@ -759,6 +760,54 @@ def heartbeat(request: HttpRequest, job_id: UUID, payload: HeartbeatIn) -> dict[
         "lease_expires_at": beat.lease_expires_at,
         "cancel_requested": beat.cancel_requested,
         "log_offset": beat.log_offset,
+    }
+
+
+class HeartbeatsIn(Schema):
+    jobs: dict[UUID, HeartbeatIn] = Field(
+        min_length=1,
+        max_length=queue.MAX_BEATING,
+        description=f"Each job it holds, by its ID, with what a heartbeat of it says: from 1 "
+        f"to {queue.MAX_BEATING} of them.",
+    )
+
+
+class HeartbeatsOut(Schema):
+    jobs: dict[str, HeartbeatOut] = Field(
+        description="Each job whose lease it renewed, with what a heartbeat of it answers."
+    )
+    stale: list[UUID] = Field(
+        description="Jobs this worker doesn't hold any more, as `stale_lease` says of one: "
+        "stop each."
+    )
+    refused: dict[str, str] = Field(
+        description="Jobs that can't go to the state given, with why, as `wrong_state` "
+        "says of one: their leases weren't renewed."
+    )
+
+
+@api.post("/heartbeat", response=HeartbeatsOut, summary="Keep several leases")
+def heartbeats(request: HttpRequest, payload: HeartbeatsIn) -> dict[str, Any]:
+    """A job's heartbeat for every job a worker holds, in one request, as a cluster's
+    worker holds many (ADR 0440): each job's answer is its own."""
+    beats = queue.heartbeats(
+        _worker(request),
+        {
+            job: queue.Beating(beat.lease_token, beat.state, beat.span())
+            for job, beat in payload.jobs.items()
+        },
+    )
+    return {
+        "jobs": {
+            str(job): {
+                "lease_expires_at": beat.lease_expires_at,
+                "cancel_requested": beat.cancel_requested,
+                "log_offset": beat.log_offset,
+            }
+            for job, beat in beats.held.items()
+        },
+        "stale": beats.stale,
+        "refused": {str(job): why for job, why in beats.refused.items()},
     }
 
 

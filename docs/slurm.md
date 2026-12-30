@@ -210,7 +210,9 @@ For each job, the worker:
 
 5. follows the job in `squeue`, renews its lease, streams its log to the
    run's page, and `scancel`s it the moment the run is cancelled (one
-   long-poll watches all its jobs for cancels, besides their heartbeats);
+   heartbeat every 20 seconds renews all its jobs' leases, and one long-poll
+   watches all of them for cancels, so a worker holding 1,000 jobs stays
+   well within its rate limit);
 6. once the job leaves the queue, reads how it ended and what it used from
    `sacct`, uploads its results, and removes its directory.
 
