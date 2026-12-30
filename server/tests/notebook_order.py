@@ -18,7 +18,7 @@ def assert_notebook_order() -> None:
             entry.archived_at is not None,
             max(entry.updated_at, saved.get(entry.pk, entry.updated_at)),
         )
-        for entry in NotebookEntry.objects.all()
+        for entry in NotebookEntry.objects.filter(purged_at__isnull=True)
     }
     assert expected
     assert (

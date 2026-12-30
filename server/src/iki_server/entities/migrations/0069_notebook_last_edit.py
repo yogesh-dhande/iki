@@ -11,7 +11,11 @@ DECLARE
 BEGIN
     IF TG_TABLE_NAME = 'iki_entity' THEN
         target := NEW.id;
-        IF NOT EXISTS (SELECT FROM public.iki_notebook_last_edit WHERE entity_id = target) THEN
+        IF NEW.purged_at IS NOT NULL THEN
+            DELETE FROM public.iki_notebook_last_edit WHERE entity_id = target;
+            RETURN NULL;
+        END IF;
+        IF NOT EXISTS (SELECT FROM public.iki__core_notebookentry WHERE entity_id = target) THEN
             RETURN NULL;
         END IF;
     ELSE
@@ -21,7 +25,7 @@ BEGIN
     SELECT e.id, e.owner_project_id, e.archived_at IS NOT NULL,
            greatest(e.updated_at, (SELECT created_at FROM public.iki_notebook_edit
                                    WHERE entity_id = target ORDER BY sequence DESC LIMIT 1))
-    FROM public.iki_entity e WHERE e.id = target
+    FROM public.iki_entity e WHERE e.id = target AND e.purged_at IS NULL
     ON CONFLICT (entity_id) DO UPDATE SET
         project_id = excluded.project_id, archived = excluded.archived, edited_at = excluded.edited_at;
     RETURN NULL;
@@ -32,7 +36,8 @@ CREATE TRIGGER iki_order_entry AFTER INSERT ON iki__core_notebookentry
 FOR EACH ROW EXECUTE FUNCTION iki_order_notebook_entry();
 CREATE TRIGGER iki_order_edit AFTER INSERT ON iki_notebook_edit
 FOR EACH ROW EXECUTE FUNCTION iki_order_notebook_entry();
-CREATE TRIGGER iki_order_record AFTER UPDATE OF updated_at, owner_project_id, archived_at ON iki_entity
+CREATE TRIGGER iki_order_record
+AFTER UPDATE OF updated_at, owner_project_id, archived_at, purged_at ON iki_entity
 FOR EACH ROW EXECUTE FUNCTION iki_order_notebook_entry();
 """
 

@@ -657,6 +657,19 @@ def test_last_edit_uses_the_last_sequence_and_tracks_the_record(world: World) ->
     assert_notebook_order()
 
 
+def test_a_tombstone_leaves_the_notebook_order(world: World) -> None:
+    from iki_server.plugins import purge
+
+    make(world, title="Retained")
+    entry = make(world, title="To retire")
+    target = Entity.objects.filter(pk=entry["id"])
+    assert_notebook_order()
+    references = purge._references("iki/core", target.values("pk"))
+    assert not any("last edit" in item["what"] for item in references)
+    target.update(purged_at=timezone.now())
+    assert_notebook_order()
+
+
 def test_existing_entries_get_the_same_order_at_upgrade(world: World) -> None:
     from importlib import import_module
 
