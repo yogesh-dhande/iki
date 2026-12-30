@@ -336,7 +336,8 @@ def test_signing_checkpoints_racing_a_record_change_pin_the_values_they_calculat
     body = entities.current_values(NotebookEntry.objects.get(pk=entry["id"]))["body"]
     row = body[1]["working_table"]["rows"][0]
     pin = row["pins"]["sample"]
-    pinned = entities.values_at(Entity.objects.get(pk=sample["id"]), pin["entity_revision"])
+    # Stored pins keep the document's own spelling; only the API says entity_revision.
+    pinned = entities.values_at(Entity.objects.get(pk=sample["id"]), pin["record_revision"])
     concentration = pinned["concentration"]
     amount = concentration["value"] if isinstance(concentration, dict) else concentration
     # Concentration × volume × reactions: 2 or 3 mg/mL × 100 μL × 12, in mg.
