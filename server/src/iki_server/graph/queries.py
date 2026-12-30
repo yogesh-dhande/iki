@@ -82,14 +82,16 @@ def _uuid(value: Any) -> str:  # noqa: ANN401 - a UUID or its text
     return f"'{uuid.UUID(str(value))}'::uuid"
 
 
+def _text(value: str) -> str:
+    """A text literal of a name (a type, a kind), checked against what names may be."""
+    if not _NAME.fullmatch(value):
+        raise ValueError(f"Not a name: {value!r}")
+    return f"'{value}'"
+
+
 def _texts(values: Iterable[str]) -> str:
-    """A text[] literal of names (types, kinds), each checked against what names may be."""
-    items = []
-    for v in values:
-        if not _NAME.fullmatch(v):
-            raise ValueError(f"Not a name: {v!r}")
-        items.append(f"'{v}'")
-    return f"ARRAY[{','.join(items)}]::text[]"
+    """A text[] literal of names, each checked as :func:`_text` checks it."""
+    return f"ARRAY[{','.join(map(_text, values))}]::text[]"
 
 
 #: Stands for the entity a walk checks, in the access predicate's SQL, till it's named.
@@ -336,12 +338,12 @@ class Reach:
             )[0][0]
         )
 
-    def nodes(self, limit: int, *, from_walk: bool = False) -> list[tuple[uuid.UUID, int, bool]]:
+    def nodes(self, limit: int, *, one_step: bool = False) -> list[tuple[uuid.UUID, int, bool]]:
         """What the caller can read in it, root first, then nearest first: (ID, depth,
         whether it's a registry entry), up to the ``limit``-th that isn't. An entry is drawn
         as its record (ADR 0115), so it doesn't count against what can be drawn. A header
-        preview only reads the reach once, directly from the walk."""
-        prefix = f"{walk(self.query, self.reader)}, iki_reach AS ({_NEAREST}) " if from_walk else ""
+        preview reads ``one_step``'s bounded reach instead of the walk's."""
+        prefix = self._one_step(limit) if one_step else ""
         return [
             (row[0], int(row[1]), bool(row[2]))
             for row in self._rows(
@@ -353,6 +355,61 @@ class Reach:
                 [limit],
             )
         ]
+
+    def _one_step(self, limit: int) -> str:
+        """SQL defining ``iki_reach`` for a walk of one step, read in bounded parts, so a
+        record that many others refer to costs what its first ``limit`` neighbours do:
+
+        - Depth 0: the root, its entry and the entry's other records, as far as the caller
+          reads them. Record edges cost nothing, so these are as near as the root.
+        - Depth 1: the first ``limit`` distinct entities one edge from those, in ID order,
+          as far as the caller reads them. Each kind of edge is read along its index in
+          that order, and stops at ``limit`` readable entities, so what the caller can't
+          read is passed over and never takes a place.
+        - Then, at depth 1, each of those entities' entry or records, and their records:
+          a registry entry comes with the records drawn as it (ADR 0115).
+
+        Within ``limit`` neighbours it's the walk's own reach, each node as near as the walk
+        reaches it."""
+        q, r = self.query, self.reader
+        if q.depth != 1:
+            raise ValueError("A bounded reach is one step.")
+        near, far = ("e.on_id", "e.node_id") if q.down else ("e.node_id", "e.on_id")
+        readable = r.readable(far)
+        n = int(limit)
+
+        def new(*parts: str) -> str:
+            return " AND ".join(
+                f"NOT EXISTS (SELECT 1 FROM {p} x WHERE x.node = {far})" for p in parts
+            )
+
+        kinds = " UNION ALL ".join(
+            f"(SELECT DISTINCT {far} AS node FROM iki_graph_edge e WHERE {near} = h.node AND "
+            f"e.kind = {_text(kind)} AND {new('here')} AND {readable} ORDER BY 1 LIMIT {n})"
+            for kind in q.kinds
+        )
+
+        def records(source: str, *earlier: str) -> str:
+            return (
+                f"SELECT DISTINCT {far} AS node FROM {source} s JOIN iki_graph_edge e ON "
+                f"{near} = s.node WHERE e.kind = 'entity' AND {new(*earlier)} AND {readable}"
+            )
+
+        return (
+            "WITH RECURSIVE here_walk(node, rec) AS "
+            f"(SELECT {_uuid(q.root)}, 0 UNION SELECT {far}, w.rec + 1 FROM here_walk w "
+            f"JOIN iki_graph_edge e ON {near} = w.node WHERE e.kind = 'entity' AND w.rec < 2 "
+            f"AND {readable}), "
+            "here AS (SELECT DISTINCT ON (node) node, rec FROM here_walk ORDER BY node, rec), "
+            f"first AS (SELECT DISTINCT f.node FROM here h CROSS JOIN LATERAL ({kinds}) f "
+            f"ORDER BY f.node LIMIT {n}), "
+            f"second AS ({records('first', 'here', 'first')}), "
+            f"third AS ({records('second', 'here', 'first', 'second')}), "
+            "iki_reach AS (SELECT node, 0 AS depth, rec, true AS open FROM here "
+            "UNION ALL SELECT node, 1, 0, true FROM first "
+            "UNION ALL SELECT node, 1, 1, true FROM second "
+            "UNION ALL SELECT node, 1, 2, true FROM third) "
+        )
 
     def paths(self, nodes: Iterable[uuid.UUID]) -> dict[uuid.UUID, list[Step]]:
         """Each node's path from the root: its first step back, that one's, and so on.
@@ -510,7 +567,8 @@ def graph(
     """``up`` steps upstream and ``down`` downstream of ``root``, with the edges between
     what's in it: at most ``max_nodes`` entities besides registry entries (each drawn as its
     record, ADR 0115) and ``max_edges`` edges. Inside search's time limit. A ``preview`` reads the
-    nodes and edges for the header, which has no counts for hidden or more distant nodes."""
+    nodes and edges for the header, which has no counts for hidden or more distant nodes: one
+    step each way, in bounded parts (``Reach.nodes``)."""
     nodes: dict[uuid.UUID, int] = {root: 0}
     entries: set[uuid.UUID] = set()
     hidden = 0
@@ -534,7 +592,7 @@ def graph(
         # Registry entries come with their records and don't count (``Reach.nodes``).
         room = max_nodes - sum(1 for n in nodes if n not in entries)
         # The root, room more and one to tell there are more.
-        got = found.nodes(room + 2, from_walk=preview)
+        got = found.nodes(room + 2, one_step=preview)
         records = 0
         for node, at, entry in got:
             if node == root:
