@@ -1,4 +1,4 @@
-"""Find the notebook entries whose working tables name a record (ADR 0442)."""
+"""Find the notebook entries whose working tables name a record (ADR 0443)."""
 
 from django.db import migrations
 

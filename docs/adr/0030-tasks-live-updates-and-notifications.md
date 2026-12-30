@@ -164,6 +164,15 @@ At each limit it checks the next stream gets 503 while signed-in HTTP
 requests and heartbeats succeed. It closes and reconnects a group of
 streams, repeats the checks and records peak container memory.
 
+Plan on two busy editors per web pod for a one-second page-ready p95.
+The browser workload measures 33 API calls per cycle of three pages.
+With 5.71 seconds loading and acting and six seconds reading each page,
+that gives about 84 calls per minute per editor. Production requests
+250m CPU per web pod. The autoscaler targets 70% (175m), between the
+loads for two and three busy editors. See the
+[capacity table](../deployment-costs.md#web-capacity) and
+[measurement method](0442-web-sizing-uses-independent-browser-sessions.md).
+
 The browser's app-wide and page streams use the same connection hook. It
 handles reconnects, hidden tabs, navigation and sign-out. Each caller names
 the events it needs and the reads they refresh. When the app-wide stream is

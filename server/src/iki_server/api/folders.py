@@ -4,7 +4,7 @@ import datetime as dt
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from django.db.models import CharField, DateTimeField, Exists, F, OuterRef, QuerySet, Value
+from django.db.models import CharField, DateTimeField, Exists, F, OuterRef, Value
 from django.db.models.functions import Lower
 from django.http import HttpRequest
 from ninja import Field, Query, Router, Schema, Status
@@ -13,7 +13,7 @@ from pydantic import StringConstraints, model_validator
 from iki_server.api.common import caller, project
 from iki_server.api.entities import _referenced
 from iki_server.api.inputs import RequestBody
-from iki_server.api.pagination import PageParams, page, page_by, page_union
+from iki_server.api.pagination import PageParams, page, page_by, page_folder
 from iki_server.api.schemas import Page, ProjectRef
 from iki_server.entities import folders, registry, resolve, services
 from iki_server.entities.models import Folder, FolderPlacement
@@ -199,30 +199,31 @@ def list_folder_contents(
             else set().union(*(registry.subtypes(name) for name in params.type))
         )
         records = records.filter(type__in=names)
-    queries: list[QuerySet[Any]] = []
-    if params.kind != "entity":
-        queries.append(
-            children.annotate(
-                item_kind=Value(0),
-                item_position=F("position"),
-                item_label=Lower("name"),
-                item_hrid=Value("", output_field=CharField()),
-                item_updated=Value(_NEVER, output_field=DateTimeField()),
-                item_id=F("pk"),
-            )
+    result = page_folder(
+        children.annotate(
+            item_kind=Value(0),
+            item_position=F("position"),
+            item_label=Lower("name"),
+            item_hrid=Value("", output_field=CharField()),
+            item_updated=Value(_NEVER, output_field=DateTimeField()),
+            item_id=F("pk"),
         )
-    if params.kind != "folder":
-        queries.append(
-            records.annotate(
-                item_kind=Value(1),
-                item_position=Value(0),
-                item_label=Value("", output_field=CharField()),
-                item_hrid=F("hrid"),
-                item_updated=F("updated_at"),
-                item_id=F("pk"),
-            )
+        if params.kind != "entity"
+        else None,
+        records.annotate(
+            item_kind=Value(1),
+            item_position=Value(0),
+            item_label=Value("", output_field=CharField()),
+            item_hrid=F("hrid"),
+            item_updated=F("updated_at"),
+            item_id=F("pk"),
         )
-    result = page_union(queries, params, by=_SORTS[params.sort])
+        if params.kind != "folder"
+        else None,
+        params,
+        by=_SORTS[params.sort],
+        records_by_hrid=params.sort in {"name", "position"},
+    )
     rows = result["items"]
     subfolders = children.annotate(
         has_subfolders=Exists(Folder.objects.filter(parent=OuterRef("pk")))
