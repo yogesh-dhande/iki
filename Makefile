@@ -244,6 +244,10 @@ check-ui-timing: ## Check the web app's nightly timing budgets on the large seed
 .PHONY: check-scale
 check-scale: check-scale-publish-search check-scale-import check-scale-grid check-scale-queue check-scale-files check-scale-notebook-search check-scale-realtime check-scale-bundles check-scale-first-pages ## Load tests for imports, grid, queue, files, notebook search, live updates, bundles and first pages
 
+.PHONY: check-scale-web
+check-scale-web: test-wasm web ## Measure browser sessions per web pod with a busy task runner on a Linux test node
+	IKI_GATE=1 IKI_TEST_PLUGINS=0 uv run --locked pytest -n0 -s --scale server/tests/test_scale_web.py
+
 .PHONY: check-scale-import
 check-scale-import: test-wasm ## Load test: import 10M entities, interrupted halfway (IKI_SCALE_RECORDS sets how many)
 	uv run pytest server/tests/test_scale_import.py --scale -s

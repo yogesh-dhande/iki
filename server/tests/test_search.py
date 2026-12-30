@@ -1039,8 +1039,10 @@ def test_order_after_the_bounded_project_lookup(
         assert "ORDER BY" in cut and "LIMIT 3" in cut
 
 
+@pytest.mark.parametrize("order", [[], ["hrid"]])
+@pytest.mark.parametrize("cap", [1, 1_001])
 def test_scoped_word_above_the_link_limit_checks_only_the_project(
-    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch, order: list[str], cap: int
 ) -> None:
     shared = Project.objects.create(team=world.team, name="Selected proteins")
     ProjectMembership.objects.create(
@@ -1048,7 +1050,8 @@ def test_scoped_word_above_the_link_limit_checks_only_the_project(
     )
     ProjectLink.objects.create(project=shared, entity_id=lab["src"]["id"])
     monkeypatch.setattr(search, "_LINK_LIMIT", 0)
-    query = {"type": PROTEIN, "project": str(shared.pk), "sort": ["hrid"]}
+    monkeypatch.setattr(search, "_HIT_LIMIT", cap)
+    query = {"type": PROTEIN, "project": str(shared.pk), "sort": order}
     with CaptureQueriesContext(connection) as calls:
         assert find(world, query | {"q": "abl1"}) == []
         assert find(world, query | {"q": "src"}) == ["src"]

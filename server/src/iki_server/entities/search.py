@@ -2002,8 +2002,10 @@ def _plain_page(
         elif project is None:
             budget = _CONTINUATION_HITS
     if scoped and budget is None:
-        # Above the cap, use the same choice as CSV, counts and other sorts.
-        rows = queryset(user, empty, paging=True)
+        # The requested project is readable. Its link alone establishes
+        # membership. Check type on each candidate so an ordered scan can
+        # stop at a page without pairing project links with all matching names.
+        rows = _queryset(user, empty, paging=True, page_links=scope).filter(scope.check())
         if text:
             rows = rows.filter(_text_condition(user, text, types, project, None, documents=False))
         return page(rows, search, cursor, limit)

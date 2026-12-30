@@ -52,10 +52,10 @@ class Budget:
 BUDGETS = {
     "GET /entities (large project)": Budget(300),
     "GET /entities (quiet project)": Budget(300),
-    "POST /entities/search, the name every tube has (large project)": Budget(300, held=False),
+    "POST /entities/search, the name every tube has (large project)": Budget(300),
     "POST /entities/search, the name every tube has (quiet project)": Budget(300),
-    "POST /entities/search, a word in 1% of names (large project)": Budget(300, held=False),
-    "GET /projects/{id}/folder-contents (large project)": Budget(300, held=False),
+    "POST /entities/search, a word in 1% of names (large project)": Budget(300),
+    "GET /projects/{id}/folder-contents (large project)": Budget(300),
     "GET /projects/{id}/folder-contents (quiet project)": Budget(300),
     "GET /projects/{id}/notebook/entries (large project)": Budget(300, held=False),
     "GET /projects/{id}/notebook/entries (quiet project)": Budget(300),
@@ -81,7 +81,7 @@ BUDGETS = {
     "GET /admin/audit/ (quiet project)": Budget(100),
     "GET /admin/audit/ (quiet project, one person)": Budget(100),
     "GET /search, a common word": Budget(1_000),
-    "MCP search_entities (large project)": Budget(300, held=False),
+    "MCP search_entities (large project)": Budget(300),
     "MCP list_runs (large project)": Budget(300),
     "MCP list_notebook_entries (large project)": Budget(300, held=False),
 }
