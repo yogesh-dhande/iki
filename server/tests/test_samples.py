@@ -311,3 +311,24 @@ def test_the_personal_owner_gets_the_sample_without_naming_them(
         "The sample Tox21 luciferase inhibition is already loaded in project Tox21 luciferase "
         "inhibition (sample) (registry Tox21 luciferase inhibition (sample))."
     )
+
+
+def test_the_performance_seed_names_more_than_99999_copies_apart() -> None:
+    """Copies' numbers keep five digits, and take more once they need them."""
+    from django.db import connection
+    from psycopg import sql
+
+    from iki_server.samples import performance
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            sql.SQL("SELECT {} FROM unnest(%s::int[]) n").format(performance._numbered("PERF-3-")),
+            [[1, 99_999, 100_000, 100_001, 1_000_000]],
+        )
+        assert [name for (name,) in cursor.fetchall()] == [
+            "PERF-3-00001",
+            "PERF-3-99999",
+            "PERF-3-100000",
+            "PERF-3-100001",
+            "PERF-3-1000000",
+        ]
