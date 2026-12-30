@@ -41,24 +41,13 @@ from iki_server import health
 from iki_server.core import backup_health, fence, read_only, recovery_mode, standby_drain
 from iki_server.core.shutdown import stop_signals
 from iki_server.core.wakeup import Wakeup
-from iki_server.files import instrument_collection
 from iki_server.observability.errors import reportable
-from iki_server.runs import budgets as runs_budgets
 from iki_server.runs import demand as worker_demand
-from iki_server.runs import imports as runs_imports
 from iki_server.runs import overview as runs_overview
-from iki_server.runs import queue as runs_queue
-from iki_server.runs import scan_waits as runs_scan_waits
-from iki_server.runs import setups as runs_setups
-from iki_server.runs import triggers as runs_triggers
-from iki_server.runs import worker_auth, workers
-from iki_server.runs import workflows as runs_workflows
-from iki_server.spreadsheets import services as spreadsheets
-from iki_server.tasks import ownership
+from iki_server.tasks import housekeeping, ownership
 from iki_server.tasks.backend import CHANNEL, GiveUp, LeaseExpired, Retry, load_task, to_result
 from iki_server.tasks.models import TaskRecord
 from iki_server.usage import attempts as usage_attempts
-from iki_server.usage import storage as usage_storage
 
 logger = structlog.get_logger("iki.tasks")
 tracer = trace.get_tracer("iki.tasks")
@@ -74,8 +63,10 @@ duration_histogram = meter.create_histogram(
 LEASE = timedelta(seconds=60)
 #: How often running attempts' leases are renewed, and expired ones recovered.
 HOUSEKEEPING_EVERY = 15.0
-#: How often idle threads look for work without being woken.
-POLL_EVERY = 5.0
+#: How often the idle slots share a check for due work without a notification.
+POLL_EVERY = 10.0
+#: How often a completed attempt checks whether a drain has lifted.
+DRAIN_RECHECK = 5.0
 #: How often budgets' spending is checked against their warning levels (ADR 0071).
 BUDGETS_EVERY = 60.0
 #: How often a runner looks for workflow runs nothing moved on (ADR 0079).
@@ -128,6 +119,7 @@ class Runner:
     last_workflows: float = 0.0
     _wake: Wakeup[threading.Event] = field(default_factory=lambda: Wakeup(threading.Event))
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    _next_poll: float = 0.0
     _threads: list[threading.Thread] = field(default_factory=list)
 
     @property
@@ -282,7 +274,7 @@ class Runner:
                         lease_token=record.lease_token,
                     ).update(lease_token=None, lease_expires_at=None, **fields)
                     return updated == 1
-            if self.stopping.wait(POLL_EVERY):
+            if self.stopping.wait(DRAIN_RECHECK):
                 return False
 
     def _succeeded(self, record: TaskRecord, value: Any, *, log: Any) -> str:  # noqa: ANN401
@@ -393,21 +385,44 @@ class Runner:
     def _work(self, *, long: bool) -> None:
         while not self.stopping.is_set():
             seen = self._wake.sample()
-            record = None
             try:
                 close_old_connections()
                 record = self.claim(long=long)
                 if record is not None:
                     self.run(record)
+                else:
+                    close_old_connections()
+                    self._wait(seen)
             except Exception:
                 logger.exception("task_runner_error")
-                time.sleep(1)
+                self.stopping.wait(1)
             finally:
                 close_old_connections()
-            if record is None:
-                event = self._wake.event(seen)
-                if event is not None and not self.stopping.is_set():
-                    event.wait(POLL_EVERY)
+
+    def _wait(self, seen: int) -> None:
+        """Notifications wake every slot. One idle slot checks for missed or delayed work."""
+        event = self._wake.event(seen)
+        if event is None:
+            return
+        delay = POLL_EVERY
+        while not self.stopping.is_set() and not event.wait(delay):
+            with self._lock:
+                now = time.monotonic()
+                if now < self._next_poll:
+                    delay = self._next_poll - now
+                    continue
+                self._next_poll = now + POLL_EVERY
+                delay = POLL_EVERY
+            # A short-only slot can poll on behalf of a slot that also takes long work.
+            ready = TaskRecord.objects.filter(
+                queue_name__in=self.queues,
+                status=TaskResultStatus.READY,
+                run_after__lte=timezone.now(),
+            ).exists()
+            close_old_connections()
+            if ready:
+                self.wake()
+                return
 
     def _renew(self) -> None:
         while not self.stopping.wait(HOUSEKEEPING_EVERY):
@@ -422,49 +437,40 @@ class Runner:
     def _housekeep(self) -> None:
         while not self.stopping.wait(HOUSEKEEPING_EVERY):
             try:
-                self.recover_expired()
-                self.last_housekeeping = time.monotonic()
+                self.housekeep()
             except Exception:
                 logger.exception("task_housekeeping_error")
             finally:
                 close_old_connections()
-            self.housekeep()
 
     def housekeep(self) -> None:
         """One pass of the sweeps for what was left behind, which any runner may make. Each
         runs on its own, so one that fails is logged and the rest still run."""
-        # Jobs whose workers went away (ADR 0043), and setup builds' (ADR 0075).
-        self._sweep("jobs_recovered", runs_queue.recover_expired)
-        self._sweep("setups_recovered", runs_setups.recover_expired)
-        # Runs whose files' scans are done, that no decision released (ADR 0234).
-        self._sweep("scan_waits_ended", runs_scan_waits.recover)
-        self._sweep("usage_attempts_published", usage_attempts.collect)
-        self._sweep("usage_days_published", usage_storage.tick)
-        if time.monotonic() - self.last_workflows >= WORKFLOWS_EVERY:
-            self.last_workflows = time.monotonic()
-            # Workflow runs whose task to move them on was lost (ADR 0079).
-            self._sweep("workflows_recovered", runs_workflows.recover)
-            # Scheduled triggers whose time has come (ADR 0080), and firings whose task to
-            # launch their run was lost.
-            self._sweep("triggers_scheduled", runs_triggers.tick)
-            self._sweep("triggers_recovered", runs_triggers.recover)
-            self._sweep("instrument_collection_quiet", instrument_collection.quiet_rules)
-            self._sweep("workers_quarantined", workers.quarantine_silent)
-            self._sweep("worker_proofs_pruned", worker_auth.prune)
-        # Bulk imports whose runner went away (ADR 0056), and spreadsheets' previews (0178).
-        self._sweep("imports_recovered", runs_imports.recover)
-        from iki_server.bundles import exports, imports, moves
-
-        # Outgoing moves keep writes paused until their exports finish.
-        self._sweep("exports_recovered", exports.recover, read_allowed=True)
-        self._sweep("moves_recovered", moves.recover)
-        self._sweep("bundles_recovered", imports.recover)
-        self._sweep("spreadsheet_imports_recovered", spreadsheets.recover)
-        if time.monotonic() - self.last_budgets >= BUDGETS_EVERY:
-            self.last_budgets = time.monotonic()
-            self._sweep("budget_alerts_sent", runs_budgets.send_alerts)
-            # Backup health conditions that lasted, or ended (ADR 0366).
-            self._sweep("backup_alerts_sent", backup_health.send_alerts)
+        now = time.monotonic()
+        schedules = now - self.last_workflows >= WORKFLOWS_EVERY
+        alerts = now - self.last_budgets >= BUDGETS_EVERY
+        sweeps = list(housekeeping.plan(schedules=schedules, alerts=alerts))
+        try:
+            expired, sweeps = housekeeping.candidates(sweeps)
+        except Exception:
+            # Each sweep can still check its own work if the shared read fails.
+            logger.exception("housekeeping_candidates_failed")
+            close_old_connections()
+            expired = True
+        # Expired tasks have their own admission rules, including during read-only periods.
+        try:
+            if expired:
+                self.recover_expired()
+            self.last_housekeeping = time.monotonic()
+        except Exception:
+            logger.exception("task_housekeeping_error")
+            close_old_connections()
+        if schedules:
+            self.last_workflows = now
+        if alerts:
+            self.last_budgets = now
+        for sweep in sweeps:
+            self._sweep(sweep.done, sweep.run, read_allowed=sweep.read_allowed)
 
     @staticmethod
     def _sweep(done: str, sweep: Callable[[], int], *, read_allowed: bool = False) -> None:

@@ -2121,6 +2121,7 @@ def test_imported_history_stays_as_recorded_and_future_changes_follow_the_destin
     assert made["state"] == "applied", made
     record = Entity.objects.get(owner_project=world.project, type="acme/protein.Protein")
     assert not record.revisions.get(number=2).reason
+    assert list(record.revisions.values_list("project_id", flat=True)) == [world.project.pk] * 2
     with pytest.raises(CorrectionReason):
         services.update(admin, record, {"name": "Third label"}, expected_revision=2)
     services.update(

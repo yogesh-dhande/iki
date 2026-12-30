@@ -54,7 +54,7 @@ def begin(job: Job, run: ActionRun, pending: Iterable[uuid.UUID]) -> None:
     live.changed(run.pk, run.batch_id)
 
 
-def _waiting() -> QuerySet[Job]:
+def waiting() -> QuerySet[Job]:
     return Job.objects.filter(
         scan_wait_started_at__isnull=False,
         scan_wait_ended_at__isnull=True,
@@ -65,7 +65,7 @@ def _waiting() -> QuerySet[Job]:
 def any_waiting() -> bool:
     """Whether any attempt waits for a scan: so a decision needn't look, most of the time.
     One that begins waiting after its file's decision is found by :func:`recover`."""
-    return _waiting().exists()
+    return waiting().exists()
 
 
 def decided(blob_id: str) -> int:
@@ -75,7 +75,7 @@ def decided(blob_id: str) -> int:
     if not files:
         return 0
     ids = list(
-        _waiting()
+        waiting()
         .filter(scan_wait_files__overlap=files)
         .order_by("scan_wait_started_at")
         .values_list("pk", flat=True)[:AT_MOST]
@@ -89,7 +89,7 @@ def recover(limit: int = AT_MOST) -> int:
     that are done, so however many still wait through a long scan or a scanner outage, the
     rest are found, in one query."""
     ids = list(
-        _waiting()
+        waiting()
         .filter(~Exists(_files().filter(blob__scan_decisions__isnull=True)) | Exists(_held()))
         .order_by("scan_wait_started_at")
         .values_list("pk", flat=True)[:limit]
@@ -112,7 +112,7 @@ def _check_each(ids: list[uuid.UUID]) -> int:
     def check(pk: uuid.UUID) -> bool:
         # Jobs before their run, as the queue locks them, so the two never deadlock.
         job = (
-            _waiting()
+            waiting()
             .select_for_update(skip_locked=True, of=("self",))
             .filter(pk=pk)
             .select_related("run__project")

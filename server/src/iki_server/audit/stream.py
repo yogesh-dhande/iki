@@ -12,7 +12,7 @@ from iki_server.core.postgresql import cursors
 from iki_server.entities.models import Revision
 
 
-def revision(row: Revision, *, using: str, project_id: UUID | None = None) -> None:
+def revision(row: Revision, *, using: str) -> None:
     """Snapshot the revision before returning it to its caller. A historical model
     from a plugin migration may predate agent attribution."""
     agent = row.agent if getattr(row, "agent_id", None) else None
@@ -27,9 +27,7 @@ def revision(row: Revision, *, using: str, project_id: UUID | None = None) -> No
             via=row.via,
             oauth_client=row.client or None,
             agent=log.agent_data(agent),
-            project_id=str(place)
-            if (place := getattr(row, "project_id", None) or project_id)
-            else None,
+            project_id=str(row.project_id) if row.project_id else None,
             data={
                 "revision": row.number,
                 "changed_fields": list(row.changed_fields),

@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import json
 import weakref
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -65,18 +65,34 @@ class Stream:
     user_id: str
     #: What it follows: its person's own events (their ID), or a thing's, such as ``run:<id>``.
     topic: str = ""
-    queue: asyncio.Queue[dict[str, Any]] = field(
-        default_factory=lambda: asyncio.Queue(maxsize=QUEUE_SIZE)
-    )
+    pending: OrderedDict[object, dict[str, Any]] = field(default_factory=OrderedDict)
+    _available: asyncio.Event = field(default_factory=asyncio.Event)
 
     def put(self, event: dict[str, Any]) -> None:
-        try:
-            self.queue.put_nowait(event)
-        except asyncio.QueueFull:
+        """Keep the latest log size per attempt in delivery order. A stream follows
+        one run and its page reads the bytes separately, from its own offset."""
+        key: object = object()
+        data = event.get("data")
+        if event["event"] == "log" and isinstance(data, dict):
+            attempt = data.get("attempt")
+            if isinstance(attempt, int):
+                key = attempt
+                self.pending.pop(key, None)
+        if len(self.pending) == QUEUE_SIZE:
             # A stuck client: drop what's queued and have it refetch instead.
-            while not self.queue.empty():
-                self.queue.get_nowait()
-            self.queue.put_nowait({"event": "resync", "data": {}})
+            self.pending.clear()
+            self.pending[object()] = {"event": "resync", "data": {}}
+        else:
+            self.pending[key] = event
+        self._available.set()
+
+    async def get(self) -> dict[str, Any]:
+        while not self.pending:
+            await self._available.wait()
+        _, event = self.pending.popitem(last=False)
+        if not self.pending:
+            self._available.clear()
+        return event
 
 
 @dataclass(eq=False)

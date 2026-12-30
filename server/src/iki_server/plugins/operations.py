@@ -288,6 +288,7 @@ class MigrateValues(migrations.operations.base.Operation):
                     entity_id=entity.pk,
                     number=number,
                     kind="migrated",
+                    project_id=entity.owner_project_id,
                     **(
                         {"project_name": entity.project_label or ""}
                         if hasattr(revisions.model, "project_name")
@@ -307,7 +308,7 @@ class MigrateValues(migrations.operations.base.Operation):
                         ignore_conflicts=True,
                     )
                 entities.filter(pk=entity.pk).update(revision=number, updated_at=Now())
-                stream.revision(revision, using=alias, project_id=entity.owner_project_id)
+                stream.revision(revision, using=alias)
                 event = events.create(
                     action="entity.migrated",
                     **(
@@ -401,10 +402,10 @@ class _StateOperation(migrations.operations.base.Operation):
             column_a, value_a = label("iki_audit", "AuditEvent")
             revision_sql = (
                 "INSERT INTO iki_revision (id, entity_id, number, kind, changed_fields, via,"  # noqa: S608 - fixed SQL fragments for the historical schema
-                f" client, reason, state_field, state_from, state_to{column_r})"
+                f" client, reason, state_field, state_from, state_to, project_id{column_r})"
                 " SELECT public.iki_uuidv7(), e.id, e.revision + 1,"
                 " 'state_changed', ARRAY[%s], 'system',"
-                f" '', m.reason, %s, m.old, m.new{value_r}"
+                f" '', m.reason, %s, m.old, m.new, e.owner_project_id{value_r}"
                 " FROM iki_entity e JOIN iki_moving m ON m.entity_id = e.id"
             )
             # Archived migrations can precede the event table’s statement-time default.

@@ -27,7 +27,7 @@ from iki_server.entities.models import Entity
 from iki_server.runs import imports
 from iki_server.runs.models import ActionRun, Job, JobState, RunEffect, RunImport
 
-pytestmark = [pytest.mark.scale, pytest.mark.django_db(transaction=True)]
+pytestmark = [pytest.mark.scale, pytest.mark.timing, pytest.mark.django_db(transaction=True)]
 
 __all__ = ["keep_connection", "lab", "world"]  # the fixtures, used here too
 

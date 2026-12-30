@@ -830,11 +830,11 @@ class Revision(models.Model):
     moved_from = models.ForeignKey(
         Entity, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
-    #: For a registry entry's revision (ADR 0115): the project it was made through, by
-    #: registering the entry or filling in its values. Only that project's members see who
-    #: made it and when. None for a registrar's.
+    #: A record's owner, or the project through which an entry was registered or
+    #: filled in (ADR 0115). Registrar changes have no project. The project/time
+    #: index serves the foreign key too.
     project = models.ForeignKey(
-        Project, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+        Project, null=True, blank=True, on_delete=models.PROTECT, related_name="+", db_index=False
     )
     #: For a revision that set a computed value (ADR 0297): the evaluator build that worked
     #: it out. None for one that set none, and for history a bundle brought.
@@ -878,6 +878,9 @@ class Revision(models.Model):
         ]
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["-created_at", "-id"], name="iki_revision_time"),
+            models.Index(
+                fields=["project", "-created_at", "-id"], name="iki_revision_project_time"
+            ),
             # What someone changed lately, newest first: what searching everything shows
             # before anything is typed (ADR 0176).
             models.Index(fields=["user", "id"], name="iki_revision_by_user"),

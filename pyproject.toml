@@ -304,6 +304,7 @@ markers = [
   "real_rate_limit_clock: lets rate limits see the real (or the test's patched) clock",
   "worker_e2e: runs the iki-worker binary (built with cargo) against the real server",
   "slurm_e2e: runs iki-worker on a Slurm cluster in a container against the real server; runs only with --slurm (make check-slurm)",
+  "timing: judged against a time budget on this machine; a failure reports the machine (scripts/ci/machine_diagnostics.py)",
   "scale: a load test, such as importing 10M entities; runs only with --scale (make check-scale)",
   "verapdf: validates inspection copies as PDF/A-2b with veraPDF; runs only with --verapdf (make check-pdfa)",
   "bulk_rows: its tests load rows in bulk and roll them back; the database is vacuumed after its module",

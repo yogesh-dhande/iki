@@ -10,4 +10,10 @@ class Migration(migrations.Migration):
             model_name="revision",
             index=models.Index(fields=["-created_at", "-id"], name="iki_revision_time"),
         ),
+        migrations.AddIndex(
+            model_name="revision",
+            index=models.Index(
+                fields=["project", "-created_at", "-id"], name="iki_revision_project_time"
+            ),
+        ),
     ]

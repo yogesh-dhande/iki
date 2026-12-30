@@ -2310,9 +2310,13 @@ echo 42"#,
         });
         let (beater, stopping) = renewer(&api);
         let held = held_by(&api, &beater, MAX_JOBS);
+        // Rounds can go while the jobs are still being taken on, on a busy machine all of
+        // them: count only those after every job is held. The first of those may have
+        // left before the last job arrived; the next can't have.
+        let before = asked.lock().unwrap().len();
         let began = Instant::now();
-        assert!(until(|| asked.lock().unwrap().len() >= 4));
-        let rounds = asked.lock().unwrap().clone();
+        assert!(until(|| asked.lock().unwrap().len() >= before + 3));
+        let rounds = asked.lock().unwrap()[before..].to_vec();
         let took = began.elapsed();
         // One heartbeat a second for every job, each with its lease and where it's got to,
         // and none of a job's own.
@@ -2322,12 +2326,16 @@ echo 42"#,
             rounds.len()
         );
         assert_eq!(others.load(Ordering::SeqCst), 0);
-        // The first heartbeat goes as soon as there's a job; by the next, every job is.
-        let all = rounds
-            .iter()
-            .map(|r| r["jobs"].as_object().unwrap())
-            .find(|jobs| jobs.len() == MAX_JOBS)
-            .expect("a heartbeat of every job");
+        // Once every job is held, a heartbeat asks after each of them but the one whose
+        // lease is gone, which the first answer to name it lets go.
+        let all = rounds[1]["jobs"].as_object().unwrap();
+        assert!(
+            (0..MAX_JOBS)
+                .filter(|&i| i != 1)
+                .all(|i| all.contains_key(&format!("job-{i:04}"))),
+            "{} of {MAX_JOBS}",
+            all.len()
+        );
         assert_eq!(
             all["job-0999"],
             serde_json::json!({"lease_token": "lease-0999", "state": "pending"})

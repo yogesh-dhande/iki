@@ -1,6 +1,6 @@
 # 0379. Performance checks enforce fixed budgets
 
-- Status: Accepted (amended 2026-12-29: first pages are timed beside a 100,000-record project, and revision CSVs have a query budget)
+- Status: Accepted (amended 2026-12-29: first pages are timed beside a 100,000-record project, and revision CSVs have a query budget; amended 2026-12-30: the short science budgets follow the hosted runners' medians, and a timing failure reports its machine)
 - Date: 2026-12-11
 
 ## Context
@@ -59,6 +59,12 @@ the requested order. Median wall time over three distinct selections after
 warm-up must be at most one second. The clock stops when the API answers
 that the export is queued. The background task writes the file separately.
 
+The server check gives two idle four-slot task runners staggered starts.
+Each runner makes one queue query per idle poll and zero further claims
+until work is available. Eight housekeeping passes over a simulated minute
+make eight shared candidate queries. Each runner checks backup alerts once
+in that minute. The daily storage check can also be due at midnight UTC.
+
 Startup's objects are also kept out of the web process's garbage collections, which
 stop every request, and a test checks this by counting objects.
 
@@ -78,13 +84,14 @@ with the budget in `scripts/ci/check_science_performance.py`.
 | ------------------------------- | -------------------------------- | -------------: |
 | Plasmid annotation              | Public 2.7 kb pUC19 vector       |       1,500 ms |
 | Pairwise DNA alignment          | Two 2.7 kb vectors, both strands |       1,000 ms |
-| Structure parse                 | 1EMA mmCIF                       |          50 ms |
-| Molecule properties             | Four drug-like compounds         |          75 ms |
-| HELM parse and canonicalization | Sixteen modified 21-mers         |          50 ms |
+| Structure parse                 | 1EMA mmCIF                       |          10 ms |
+| Molecule properties             | Four drug-like compounds         |          15 ms |
+| HELM parse and canonicalization | Sixteen modified 21-mers         |          25 ms |
 
 ## Consequences
 
-A failure identifies the request or computation, the limit and the measurement.
+A failure identifies the request or computation, the limit, the measurement and
+the machine it ran on.
 Investigate it on the same workload and runner class. Check the SQL and plan
 for a server change, or the input and result for a science change. Fix the
 regression when the work can stay within its budget. If the workload or useful
@@ -111,7 +118,9 @@ project that covers the record list, the Overview, the Entities tab, a tube,
 the assay plate, the long notebook draft, request lines, runs, the audit trail,
 the record counts and the MCP run list. In the quiet project it covers the
 record list and its search, the folder contents, notebook entries, Entities
-tab and runs. The entity types are timed once.
+tab and runs. The entity types are timed once. The quiet project's audit
+trail, its audit trail narrowed to one person and its Overview each have
+a 100 ms budget ([0439](0439-revisions-keep-their-project.md)).
 
 A project's header counts no records (ADR 0176), so it must take at most
 50 ms in either project. The quiet project's record counts must take at most
@@ -126,20 +135,43 @@ Each read below has a target too. The check prints its measurement against
 the target, and fails on it once its `Budget` in
 `server/tests/performance_first_pages.py` is held:
 
-| Read                                           | Target |
-| ---------------------------------------------- | -----: |
-| The shared protein's record page               | 300 ms |
-| The palette's search for a common word         |    1 s |
-| The quiet project's audit trail                | 100 ms |
-| The quiet project's audit trail for one person | 100 ms |
-| The quiet project's Overview                   | 100 ms |
-| The large project's folder contents            | 300 ms |
-| The large project's notebook entries           | 300 ms |
-| A search for the name every tube has           | 300 ms |
-| A search for a word in 1% of the tubes' names  | 300 ms |
-| The MCP record search of the large project     | 300 ms |
-| The MCP notebook list of the large project     | 300 ms |
+| Read                                          | Target |
+| --------------------------------------------- | -----: |
+| The shared protein's record page              | 300 ms |
+| The palette's search for a common word        |    1 s |
+| The large project's folder contents           | 300 ms |
+| The large project's notebook entries          | 300 ms |
+| A search for the name every tube has          | 300 ms |
+| A search for a word in 1% of the tubes' names | 300 ms |
+| The MCP record search of the large project    | 300 ms |
+| The MCP notebook list of the large project    | 300 ms |
 
 `make check-performance` runs the same reads on the seed's 12,000-record
 archive with every pull request, so each is known to answer before the
 nightly run times it.
+
+## Amendment, 2026-12-30: short science budgets from the runners' medians
+
+The nightly science job runs on GitHub's hosted runners, whose region and
+processor change from night to night. Across 21 nightly runs from 2026-12-09
+to 2026-12-29, the slowest medians were 3.3 ms for the structure parse, 4.8 ms
+for molecule properties and 7.8 ms for HELM. Each of these budgets is three
+times its slowest median, rounded up to the next 5 ms: 10, 15 and 25 ms, down
+from 50, 75 and 50 ms. A computation that becomes about four times slower than
+its usual hosted median fails, or about six times for HELM, whose medians vary
+most. On the project's test runners the same computations take 4.1 to 4.7 ms,
+4.9 to 6.6 ms and 3.8 to 5.8 ms, so they pass there too. Plasmid annotation
+and pairwise alignment keep 1,500 and 1,000 ms, 2.4 and 3.8 times their
+slowest hosted medians of 626 and 263 ms.
+
+A timing check that fails also reports the machine: its processor, its logical
+CPUs and how many the check could use, the load averages, the share of CPU time
+the hypervisor gave to other guests while the check ran, and the calibration
+the check used, where it uses one. The science check prints this after its
+measurements. Its other computations' medians calibrate it: a slow runner slows
+all five, a regression only the one it's in. A pytest test marked `timing`
+(`make check-performance`, the web app's performance and timing checks, and
+the Scale workflow's) adds a "Machine" section to its failure, and the slow-CPU
+notebook check's failure also gives its CPU calibration. The budgets stay
+fixed: these figures tell a slow runner from a regression, and a failure is
+investigated with them rather than met with a lower bar.

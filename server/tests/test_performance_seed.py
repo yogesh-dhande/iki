@@ -11,7 +11,7 @@ from test_plugin_migrations import database, django, iki, migrate, sync
 
 __all__ = ["database"]
 
-pytestmark = pytest.mark.performance
+pytestmark = [pytest.mark.performance, pytest.mark.timing]
 
 
 def deployment(database: str, tmp_path: Path) -> Path:
@@ -37,6 +37,7 @@ def test_load_the_shared_performance_seed(database: str, tmp_path: Path) -> None
         database,
         "-c",
         "import django; django.setup(); "
+        "from performance_queries import check_idle_runners; check_idle_runners(); "
         "from test_performance_seed import check_seed; check_seed(); "
         "from performance_queries import check_queries; check_queries(); "
         "from performance_first_pages import check_first_pages; check_first_pages(); "

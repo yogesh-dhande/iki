@@ -1,4 +1,6 @@
-"""Fixed nightly budgets for five shipped scientific computations."""
+"""Fixed nightly budgets for five shipped scientific computations (ADR 0379): each leaves
+headroom over the slowest median GitHub's hosted runners have measured, so an ordinary
+runner passes and a regression of a few times fails."""
 
 from __future__ import annotations
 
@@ -14,6 +16,8 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
+
+from machine_diagnostics import cpu_times, describe
 
 from iki_spec import helm
 
@@ -103,13 +107,13 @@ def _cases(work: Path) -> list[Case]:
         ),
         Case(
             "Structure parse (1EMA mmCIF)",
-            50,
+            10,
             lambda: structure.read(structure_file, "1EMA", "performance"),
             lambda result: bool(result.proteins),
         ),
         Case(
             "Molecule properties (four drug-like compounds)",
-            75,
+            15,
             lambda: [chemistry.descriptors(chemistry.from_smiles(smiles)) for smiles in MOLECULES],
             lambda result: (
                 len(result) == len(MOLECULES) and all(row["molecular_weight"] > 0 for row in result)
@@ -117,7 +121,7 @@ def _cases(work: Path) -> list[Case]:
         ),
         Case(
             "HELM parse and canonicalization (16 modified 21-mers)",
-            50,
+            25,
             lambda: helm.read_all(HELMS),
             lambda result: (
                 len(result) == len(HELMS)
@@ -128,6 +132,7 @@ def _cases(work: Path) -> list[Case]:
 
 
 def main() -> int:
+    started = cpu_times()
     failed = False
     with TemporaryDirectory() as tmp:
         for case in _cases(Path(tmp)):
@@ -153,6 +158,10 @@ def main() -> int:
                 f"{case.label}: budget ≤ {case.ms} ms; measured median {elapsed:.1f} ms"
             )
             failed |= elapsed > case.ms
+    if failed:
+        # The other computations' medians are a figure for this machine's speed too:
+        # a slow runner slows them all, a regression in one slows only that one.
+        print(describe(started))  # noqa: T201 - nightly result
     return int(failed)
 
 

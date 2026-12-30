@@ -59,7 +59,7 @@ from iki_server.runs.models import (
 )
 from iki_server.runs.services import cancel, cancel_batch
 
-pytestmark = [pytest.mark.scale, pytest.mark.django_db(transaction=True)]
+pytestmark = [pytest.mark.scale, pytest.mark.timing, pytest.mark.django_db(transaction=True)]
 
 __all__ = ["keep_connection", "world"]  # the fixtures, used here too
 

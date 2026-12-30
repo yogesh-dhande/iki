@@ -1264,7 +1264,7 @@ class _Writer:
                 date_rules=r.get("date_rules", []),
                 created_at=r["created_at"],
                 signatures=r.get("signatures") or [],
-                project=self.made.project if entry and r["kind"] not in _REGISTRARS else None,
+                project=None if entry and r["kind"] in _REGISTRARS else self.made.project,
                 submitted=self._remap(form, r["submitted"]) if r.get("submitted") else None,
                 moved_from_id=moved.get(r.get("moved_from")),
                 **(

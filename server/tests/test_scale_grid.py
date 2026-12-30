@@ -51,7 +51,7 @@ from iki_server.entities.models import Entity, ProjectLink
 from iki_server.org.models import Project, ProjectMembership, ProjectRole, registry_of
 from iki_spec.identity import encode
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [pytest.mark.timing, pytest.mark.django_db(transaction=True)]
 
 ROWS = int(os.environ.get("IKI_SCALE_GRID_ROWS", "100000000"))
 #: Enough for every page the test opens, few enough for every check.

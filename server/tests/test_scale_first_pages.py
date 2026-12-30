@@ -17,7 +17,7 @@ from test_plugin_migrations import database, django
 
 __all__ = ["database"]
 
-pytestmark = pytest.mark.scale
+pytestmark = [pytest.mark.scale, pytest.mark.timing]
 
 ROWS = int(os.environ.get("IKI_SCALE_FIRST_PAGE_ROWS", "100000"))
 

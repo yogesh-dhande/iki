@@ -400,6 +400,7 @@ def _two_batches(world: World, template: Entity) -> None:
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.scale
+@pytest.mark.timing
 @pytest.mark.parametrize("partial", [True, False], ids=["partial", "near-empty"])
 def test_search_during_first_publication(partial: bool, subtests: pytest.Subtests) -> None:
     if version := os.environ.get("IKI_SCALE_POSTGRES"):
