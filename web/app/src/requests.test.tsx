@@ -983,6 +983,43 @@ describe("a project's Requests tab", () => {
     expect(await screen.findByText("Kinase Atlas hasn’t sent a request yet.")).toBeVisible();
   });
 
+  it("counts its requests once its records are counted", async () => {
+    on(CORE, { intake: TAKES });
+    searching({ queued: true });
+    answer("GET /api/v1/entities/counts", {
+      types: [
+        { type: ASK.name, label: ASK.label, count: 3 },
+        { type: SAMPLE.name, label: SAMPLE.label, count: 40 },
+      ],
+      total: 43,
+    });
+    await renderApp("/projects/protein-core/");
+    const tabs = await screen.findByRole("navigation", { name: "Project" });
+    expect(await within(tabs).findByRole("link", { name: "Requests 3" })).toBeVisible();
+    expect(within(tabs).getByRole("link", { name: "Entities 43" })).toBeVisible();
+  });
+
+  it("goes without a count where counting would be slow", async () => {
+    on(CORE, { intake: TAKES });
+    searching({ queued: true });
+    answer("GET /api/v1/entities/counts", {
+      types: [
+        { type: ASK.name, label: ASK.label, count: null },
+        { type: SAMPLE.name, label: SAMPLE.label, count: null },
+      ],
+      total: null,
+    });
+    await renderApp("/projects/protein-core/");
+    const tabs = await screen.findByRole("navigation", { name: "Project" });
+    // Once the Overview has the project's counts, uncounted.
+    const card = await screen.findByRole("region", { name: "Entities in this project" });
+    expect(
+      await within(card).findByRole("link", { name: `${ASK.label} not counted` }),
+    ).toBeVisible();
+    expect(within(tabs).getByRole("link", { name: "Requests" })).toBeVisible();
+    expect(within(tabs).getByRole("link", { name: "Entities" })).toBeVisible();
+  });
+
   it("isn't there for a project that neither takes nor sends requests", async () => {
     on(CORE);
     searching({});

@@ -68,7 +68,7 @@ from iki_server.storage.codes import RESERVED_VENDOR_MESSAGE
 from iki_server.tasks import maintenance, ownership, task
 from iki_spec import titles
 from iki_spec.bundles import amendments, entry_history, keys, reading, spool
-from iki_spec.model import LIST_CODE, EntityType, Field, quantity_units
+from iki_spec.model import LIST_CODE, Field, quantity_units
 
 logger = structlog.get_logger("iki.bundles")
 
@@ -934,9 +934,17 @@ class _Planner:
             hrid = line["hrid"] if line["hrid"] not in taken_hrids else ""
             if not hrid:
                 self.counts.renumbered += 1
-            form = shape(line["type"])
-            why = next(iter(_entry_clashes(registry_id, form, _typed(form, line["values"]))), "")
-            self.resolved[line["id"]] = _Entry(None, pk, hrid, why)
+            self.resolved[line["id"]] = _Entry(None, pk, hrid)
+
+        for batch in _batched(lines, BATCH):
+            checks = _UniqueChecks(entry=True)
+            for line in batch:
+                entry = self.resolved[line["id"]]
+                if entry.here is None and not entry.why:
+                    form = shape(line["type"])
+                    checks.add(line["id"], form, _typed(form, line["values"]))
+            for source_id, why in checks.clashes(self.made.project, self.records).items():
+                self.resolved[source_id].why = why
 
     def _remapped_ids(self, taken: set[str]) -> dict[str, uuid.UUID]:
         """Choose stable IDs for new entries whose source UUID belongs to something else.
@@ -1025,7 +1033,13 @@ class _Planner:
                 entry_id__in=[r.pk for r in self.resolved.values() if r.here is not None],
             ).values_list("entry_id", "hrid")
         )
-        rows = [self._entity(line, existing, history, taken, held) for line in batch]
+        checks = _UniqueChecks(entry=False)
+        rows = [self._entity(line, existing, history, taken, held, checks) for line in batch]
+        clashes = checks.clashes(self.made.project, self.records)
+        for line, row in zip(batch, rows, strict=True):
+            if why := clashes.get(line["id"]):
+                row.action, row.adds, row.why = EntityPlan.CONFLICT, 0, why
+            self._count_entity(line, row)
         ImportEntity.objects.bulk_create(rows, batch_size=BATCH)
 
     def _entity(
@@ -1035,6 +1049,7 @@ class _Planner:
         history: dict[uuid.UUID, list[uuid.UUID]],
         taken: set[str],
         held: dict[uuid.UUID, str],
+        checks: _UniqueChecks,
     ) -> ImportEntity:
         entity_id = uuid.UUID(line["id"])
         revisions = [uuid.UUID(r) for r in line["revisions"]]
@@ -1119,11 +1134,21 @@ class _Planner:
             )
             clash = "; ".join(message for errors in work_errors.values() for message in errors)
             if not clash:
-                clash = self._clash(entity_id, entity_type, values)
+                form = shape(entity_type.qualified_name)
+                name = form.vendor_barcode
+                if name is not None and form.is_reserved_vendor_code(name, values.get(name)):
+                    clash = f"Its {name} {RESERVED_VENDOR_MESSAGE}"
+                else:
+                    checks.add(line["id"], form, values)
             if clash:
                 row.action, row.adds, row.why = EntityPlan.CONFLICT, 0, clash
+        return row
+
+    def _count_entity(self, line: dict[str, Any], row: ImportEntity) -> None:
+        """Count the final decision once all the batch's unique values have been checked."""
         if row.registers and row.action in (EntityPlan.NEW, EntityPlan.UPDATE):
             source = self.entries[line["entry"]]
+            entry_history = source["revisions"]
             self.members["entries"][source["id"]] = {
                 "label": source["hrid"],
                 "registry": str(registry_of(self.made.project)),
@@ -1132,7 +1157,6 @@ class _Planner:
             }
         setattr(self.counts, str(row.action), getattr(self.counts, str(row.action)) + 1)
         self.counts.revisions += row.adds
-        return row
 
     def _against(
         self, here: Entity, mine: list[uuid.UUID], theirs: list[uuid.UUID]
@@ -1174,16 +1198,6 @@ class _Planner:
             f"{here.hrid} changed both here and where the bundle is from since it was last "
             "imported: Iki doesn't merge two histories.",
         )
-
-    def _clash(self, entity_id: uuid.UUID, entity_type: EntityType, values: dict[str, Any]) -> str:
-        """Check the proposed current barcode and the record's project-scoped unique fields."""
-        form = shape(entity_type.qualified_name)
-        name = form.vendor_barcode
-        if name is not None and form.is_reserved_vendor_code(name, values.get(name)):
-            return f"Its {name} {RESERVED_VENDOR_MESSAGE}"
-        for message in _unique_clashes(self.made.project, form, values, entity_id, self.records):
-            return message
-        return ""
 
     # Outside ------------------------------------------------------------------------------
 
@@ -1416,53 +1430,50 @@ def _one(f: Field, value: Any) -> Any:  # noqa: ANN401 - JSON in, a database val
     return value
 
 
-def _unique_clashes(
-    project: Project,
-    form: Shape,
-    values: dict[str, Any],
-    entity_id: uuid.UUID,
-    bundled: Container[str],
-) -> Iterator[str]:
-    """A value of the record's another entity in the project has, unless that entity is
-    one of the bundle's records, ``bundled``, by ID: then the bundle says what it holds."""
-    for part in form.parts:
-        if part.entry:
-            continue
-        for name, f in part.fields.items():
-            value = values.get(name)
-            if not f.unique or f.removed or value is None:
-                continue
-            holders = (
-                unique.rows(unique.key(part.model, name), [value])
-                .filter(project=project)
-                .exclude(entity_id=entity_id)
-                .order_by("pk")
-                .values_list("entity_id", "entity__hrid")
-            )
-            holder = next((h for i, h in holders if str(i) not in bundled), None)
-            if holder is not None:
-                yield (
-                    f"Its {f.label or name} {value} is {holder}'s here already: no two entities "
-                    "in a project share it."
-                )
+@dataclass
+class _UniqueChecks:
+    """One lookup per unique field in a batch, with conflicts in declaration order."""
 
+    entry: bool
+    values: dict[str, set[str]] = field(default_factory=dict)
+    checks: list[tuple[str, str, str, str]] = field(default_factory=list)
 
-def _entry_clashes(registry_id: uuid.UUID, form: Shape, values: dict[str, Any]) -> Iterator[str]:
-    """A unique registry value of a new entry's another entry has, in the project's registry:
-    which, it doesn't say, as registering doesn't."""
-    for part in form.parts:
-        if not part.entry:
-            continue
-        for name, f in part.fields.items():
-            value = values.get(name)
-            if not f.unique or f.removed or value is None:
+    def add(self, source_id: str, form: Shape, values: dict[str, Any]) -> None:
+        for part in form.parts:
+            if part.entry != self.entry:
                 continue
-            if (
-                unique.rows(unique.key(part.model, name), [value])
-                .filter(registry_id=registry_id)
-                .exists()
-            ):
-                yield (
-                    f"Its {f.label or name} {value} is another registry entry's here already: "
-                    "no two in a registry share it."
+            for name, f in part.fields.items():
+                value = values.get(name)
+                if not f.unique or f.removed or value is None:
+                    continue
+                key = unique.key(part.model, name)
+                text = str(value)
+                self.values.setdefault(key, set()).add(text)
+                self.checks.append((source_id, key, text, f.label or name))
+
+    def clashes(self, project: Project, bundled: Container[str]) -> dict[str, str]:
+        holders: dict[tuple[str, str], str] = {}
+        for key, values in self.values.items():
+            rows = unique.rows(key, values)
+            if self.entry:
+                # A registry conflict tells the project only that the value is taken.
+                entries = rows.filter(registry_id=registry_of(project))
+                for stored in entries.values_list("value", flat=True):
+                    holders[key, unique.text(stored)] = "another registry entry"
+            else:
+                records = rows.filter(project=project).order_by("pk")
+                for stored, pk, hrid in records.values_list("value", "entity_id", "entity__hrid"):
+                    # The bundle sets the new values of every record it contains,
+                    # including the record itself and records in later batches.
+                    if str(pk) not in bundled:
+                        holders.setdefault((key, unique.text(stored)), hrid)
+
+        conflicts: dict[str, str] = {}
+        for source_id, key, value, label in self.checks:
+            holder = holders.get((key, value))
+            if holder is not None and source_id not in conflicts:
+                scope = "in a registry" if self.entry else "entities in a project"
+                conflicts[source_id] = (
+                    f"Its {label} {value} is {holder}'s here already: no two {scope} share it."
                 )
+        return conflicts

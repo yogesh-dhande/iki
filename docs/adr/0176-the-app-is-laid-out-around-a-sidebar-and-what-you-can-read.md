@@ -4,6 +4,7 @@
 - Date: 2026-11-21
 - Amended: 2026-12-06 — the palette finds actions and runs them (see the Amendment, and
   [0374](0374-actions-are-run-from-the-palette.md))
+- Amended: 2026-12-29 — a project's header doesn't wait for its counts (see the Amendment)
 - Refines: [0037](0037-entity-search.md)
 
 ## Context
@@ -398,3 +399,18 @@ it opens its run form in that project, or, when more than one would do, the pale
 which first, in the same text box, and Esc goes back to the results. So the palette's
 promise holds for actions as for everything else: nothing appears that its reader couldn't
 do, and no project is named that they couldn't run it in.
+
+## Amendment of 2026-12-29 — a project's header doesn't wait for its counts
+
+A project's header (`GET /projects/{id}/page`) says who the project is, the reader's role,
+its members and which tabs it has, and counts no records. Counting reads every record it
+counts, so it grows with the project, while the header is the first thing every one of the
+project's pages draws. Its tabs are drawn with it. The Entities tab's count, and the
+Requests tab's, come from the same count of the project the Overview's card and the
+Entities tab's type pills show (`GET /entities/counts?project=`), read beside the header
+and once for all of them. The tabs' counts follow the rule above: a count that would be
+slow, or runs out of time, is left out rather than estimated, so a tab goes without a
+number rather than shows a wrong one. Until the count comes, the Overview's card holds its
+place and says it's counting, and a tab pressed as the count arrives doesn't move under the
+press. The count is the reader's own, by the same access checks as before, and nothing is
+cached or kept beside the records to make it.
