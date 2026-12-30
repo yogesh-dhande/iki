@@ -802,7 +802,6 @@
         "scratch": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["sizeLimit"],
           "properties": {
             "sizeLimit": {
               "type": "string",
