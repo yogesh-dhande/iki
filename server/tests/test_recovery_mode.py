@@ -50,7 +50,7 @@ def test_a_write_window_preserves_the_attempt(command: str, code: str, outcome: 
     pod = worker(world)
     lease = pod.lease().json()
     job = Job.objects.get()
-    assert pod.report(lease, "heartbeat", state="running").status_code == 200
+    assert pod.beat(lease, state="running").status_code == 200
     body = (
         {"output": output(updates=weight(run))} if outcome == "complete" else {"reason": "failed"}
     )
@@ -61,10 +61,13 @@ def test_a_write_window_preserves_the_attempt(command: str, code: str, outcome: 
     now = timezone.now()
     DeploymentMode.objects.update(worker_paused_at=now - timedelta(seconds=90))
     Job.objects.update(lease_expires_at=now - timedelta(seconds=50))
-    assert pod.report(lease, "watch?wait=0").json() == {"cancel_requested": False}
-    problem(
-        pod.post(f"/jobs/{job.pk}/watch?wait=0", {"lease_token": str(uuid4())}), 409, "stale_lease"
-    )
+    watched = {str(job.pk): lease["job"]["lease_token"]}
+    assert pod.post("/watch?wait=0", {"jobs": watched}).json() == {
+        "cancel_requested": [],
+        "stale": [],
+    }
+    made_up = {str(job.pk): str(uuid4())}
+    assert pod.post("/watch?wait=0", {"jobs": made_up}).json()["stale"] == [str(job.pk)]
     _switch(command, "disable")
     job.refresh_from_db()
     assert job.lease_expires_at is not None and job.lease_expires_at > now + timedelta(seconds=39)

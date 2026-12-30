@@ -3,7 +3,7 @@
 A run of ``acme/protein.compute_properties`` is launched through Iki, then copied in bulk, as
 a restore loads a database: ``IKI_SCALE_QUEUE_JOBS`` queued (100,000 by default) across
 ``PROJECTS`` projects, behind ``IKI_SCALE_QUEUE_HISTORY`` finished ones (1,000,000).
-Then workers, each in its own thread, lease jobs and complete them over ``/worker/v1`` of
+Then workers, each in its own thread, lease jobs and complete them over ``/worker/v2`` of
 the real server (production settings, ``SERVERS`` uvicorn processes), as iki-worker does,
 as fast as each can: first one for each of the server's processes, which must answer
 within ``BUDGET``; then all ``WORKERS``, for ``IKI_SCALE_QUEUE_LEASES`` jobs, which must
@@ -308,7 +308,7 @@ def test_workers_lease_and_complete_jobs_quickly_from_a_deep_queue(
         pod.auth = WorkerProof(server, made.json()["id"])
         pods.append(pod)
 
-    api = f"{server.url}/worker/v1"
+    api = f"{server.url}/worker/v2"
     leased: list[tuple[str, str]] = []
     # As many workers as the server has processes, then every worker at once.
     unloaded = _drive(api, pods[:SERVERS], UNLOADED, leased)
@@ -406,7 +406,7 @@ def test_workers_lease_packs_within_their_projects_quotas_quickly(
         pod = requests.Session()
         pod.auth = WorkerProof(server, made.json()["id"])
         pods.append(pod)
-    api = f"{server.url}/worker/v1"
+    api = f"{server.url}/worker/v2"
 
     # Every worker at once, until none may lease more: each project runs as many as its
     # quota lets it, and not one more, however their leases raced.
@@ -462,7 +462,7 @@ class WorkerProof(requests.auth.AuthBase):
     """Reuse one access token per test worker and sign each outgoing request."""
 
     def __init__(self, server: Server, identity: str) -> None:
-        self.url = f"{server.url}/worker/v1/token"
+        self.url = f"{server.url}/worker/v2/token"
         self.identity = identity
         self.key = WorkerClient.identities[identity]
         self.token = ""

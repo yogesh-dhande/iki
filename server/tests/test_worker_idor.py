@@ -24,7 +24,6 @@ pytestmark = pytest.mark.django_db
 SHA = "0" * 64
 #: Each job route, and the least body it takes besides the lease token.
 ROUTES: dict[str, dict[str, Any]] = {
-    "/jobs/{job_id}/heartbeat": {},
     "/jobs/{job_id}/progress": {"fraction": 0.5},
     "/jobs/{job_id}/logs": {"offset": 0, "text": "x"},
     "/jobs/{job_id}/fail": {"reason": "failed"},
@@ -48,16 +47,14 @@ ROUTES: dict[str, dict[str, Any]] = {
     "/jobs/{job_id}/uploads/{upload_id}/complete": {},
     "/jobs/{job_id}/files/{file_id}": {},
     "/jobs/{job_id}/slurm": {"slurm_id": "4242", "state": "PENDING"},
-    # An async view outside the OpenAPI document; wait=0 answers at once.
-    "/jobs/{job_id}/watch?wait=0": {},
 }
 
 
 def test_every_job_route_is_fuzzed() -> None:
-    paths = {path.removeprefix("/worker/v1") for path in api.get_openapi_schema()["paths"]}
-    # Setups' routes: test_setup_builds' test_only_a_setups_own_machine_reports_on_it.
-    watch = {"/jobs/{job_id}/watch?wait=0"}
-    assert {p for p in paths if p.startswith("/jobs/")} == set(ROUTES) - watch
+    paths = {path.removeprefix("/worker/v2") for path in api.get_openapi_schema()["paths"]}
+    # Setups' routes: test_setup_builds' test_only_a_setups_own_machine_reports_on_it. The
+    # heartbeat and watch of a worker's jobs: test_workers' tests of them, with another's.
+    assert {p for p in paths if p.startswith("/jobs/")} == set(ROUTES)
 
 
 def _said(response: Any, job_id: str) -> tuple[int, Any]:

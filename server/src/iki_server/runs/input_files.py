@@ -2,7 +2,7 @@
 starts.
 
 The run input lists them (``files``, by ID, with name, size and SHA-256), and the worker
-asks for each through ``POST /worker/v1/jobs/{id}/files/{file_id}``, which answers a
+asks for each through ``POST /worker/v2/jobs/{id}/files/{file_id}``, which answers a
 short-lived download URL. The job keeps the set its run input listed when it was leased:
 the files its inputs hold, in their rows too (ADR 0137), and those of the runs packed
 into it (ADR 0055), at the revisions they were launched on; those their included

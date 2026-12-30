@@ -377,7 +377,7 @@ def test_a_running_run_is_asked_to_stop(world: World, deployed: Callable[..., No
     assert AuditEvent.objects.get(action="run.cancel_requested").data == {
         "reason": "The acme/protein plugin was detached, so it was stopped."
     }
-    assert pod.report(job, "heartbeat").json()["cancel_requested"] is True
+    assert pod.heartbeat(job)["cancel_requested"] is True
     assert pod.report(job, "fail", reason="interrupted").json() == {"run_status": "cancelled"}
     assert ActionRun.objects.get(pk=run["id"]).status == RunStatus.CANCELLED
     assert queue.end_detached() == 0

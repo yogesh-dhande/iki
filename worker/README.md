@@ -69,6 +69,15 @@ iki-worker verify iki-worker-0.5.0-aarch64-apple-darwin.tar.gz \
   iki-worker-0.5.0-aarch64-apple-darwin.tar.gz.sigstore.json --version 0.5.0
 ```
 
+The worker and the server speak a version of the worker protocol
+([ADR 0441](../docs/adr/0441-every-worker-renews-and-watches-its-jobs-in-one-request-each.md)):
+`iki-worker --version` prints it, as `iki-worker 0.5.0 (protocol v2)`. A
+worker that meets a server of another version stops when it registers or
+signs in, before it takes a job, and says what to do: update iki-worker to
+the server's release, or upgrade the server, or run the iki-worker release
+the server comes with. A server older than the worker's version, which has
+none of its routes, is reported the same way.
+
 ## On a Slurm cluster's login node
 
 A Slurm cluster runs container-tier actions that the deployment's Slurm

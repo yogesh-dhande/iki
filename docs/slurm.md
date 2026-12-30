@@ -251,7 +251,10 @@ The run's page shows the same Slurm job ID, its state, and why it waits.
 - **Upgrading** works as for any self-hosted worker: it updates itself to
   the release the server wants when it holds no jobs, or IT installs the new
   binary and restarts the service. Running jobs keep the version they started
-  with, under `bin/`.
+  with, under `bin/`. The worker and the server must speak the same version
+  of the worker protocol, which `iki-worker --version` prints. A worker that
+  meets a server of another version stops when it starts, saying which to
+  upgrade, before it takes any job (ADR 0441).
 - **Draining a partition** for maintenance: lower the template's
   `max_concurrent`, or bind its environments elsewhere, and deploy. Jobs
   already submitted run to the end. Jobs Slurm preempts, or whose nodes

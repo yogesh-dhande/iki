@@ -11,6 +11,12 @@ pub use iki_worker_client::{Api, Error, agent_config, backoff};
 #[cfg(test)]
 use std::sync::Arc;
 
+/// Whether a refusal says the server speaks another version of the worker protocol (ADR
+/// 0441): nothing this worker asks of it will work, so it stops.
+pub(crate) fn another_protocol(code: &str) -> bool {
+    matches!(code, "worker_outdated" | "server_outdated")
+}
+
 /// Calls `call` until it succeeds, fails for a reason trying again won't fix, or
 /// `deadline` passes, waiting a little longer each time.
 pub fn retrying<T>(

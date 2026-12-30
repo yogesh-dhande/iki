@@ -204,7 +204,7 @@ def test_served_over_asgi_a_download_streams_without_blocking(
     exchanged = worker.exchange()
     assert exchanged.status_code == 200, exchanged.content
     token = exchanged.json()["access_token"]
-    path = f"/worker/v1/plugins/acme/protein/{SHA}"
+    path = f"/worker/v2/plugins/acme/protein/{SHA}"
     proof = worker.proof(
         worker.identities[worker.credential],
         "GET",

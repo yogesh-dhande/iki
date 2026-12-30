@@ -13,5 +13,5 @@ which lists the apps the server installs.
 `iki_codegen.protocol` writes the Rust types in
 [`worker/crates/iki-protocol`](../worker/crates/iki-protocol/src/generated.rs)
 from what the server uses: `spec/`'s `run-input/v1` and `run-output/v1` schemas,
-and the `/worker/v1` OpenAPI document committed beside the crate. Run
+and the worker API's OpenAPI document (`/worker/v2`) committed beside the crate. Run
 `make protocol` after changing either; tests fail while they differ.

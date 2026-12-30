@@ -1,4 +1,4 @@
-"""Key-bound access to /worker/v1 (RFC 7523, RFC 7638 and RFC 9449)."""
+"""Key-bound access to the worker API (RFC 7523, RFC 7638 and RFC 9449)."""
 
 from __future__ import annotations
 

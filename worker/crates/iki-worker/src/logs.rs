@@ -44,7 +44,7 @@ pub struct Marks {
 
 impl Marks {
     /// Where to carry on, given that the server has `end` bytes of the log (`None`: it
-    /// didn't say, as a server older than `log_offset` doesn't). Unless `end` is one of the
+    /// wouldn't say, refusing the heartbeat). Unless `end` is one of the
     /// two marks, the nearest before it: the server then says it has more, and the worker
     /// skips ahead.
     pub fn resume_at(&self, end: Option<u64>) -> Mark {

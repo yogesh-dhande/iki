@@ -1107,20 +1107,19 @@ pub struct HeartbeatOut {
     /// Someone cancelled the run: stop the command, then report `cancelled`.
     pub cancel_requested: bool,
     pub lease_expires_at: String,
-    /// How much of the job's log the server has, in bytes of UTF-8: where a worker that restarted sends the rest from. Always given; optional for workers, since servers before it don't give it (ADR 0167).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub log_offset: Option<i64>,
+    /// How much of the job's log the server has, in bytes of UTF-8: where a worker that restarted sends the rest from.
+    pub log_offset: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HeartbeatsIn {
-    /// Each job it holds, by its ID, with what a heartbeat of it says: from 1 to 1000 of them.
+    /// Each job it holds, by its ID, with its lease token and where it has got to: from 1 to 1000 of them.
     pub jobs: std::collections::BTreeMap<String, HeartbeatIn>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HeartbeatsOut {
-    /// Each job whose lease it renewed, with what a heartbeat of it answers.
+    /// Each job whose lease it renewed: when the lease ends, whether its run was cancelled, and how much of its log the server has.
     pub jobs: std::collections::BTreeMap<String, HeartbeatOut>,
     /// Jobs that can't go to the state given, with why, as `wrong_state` says of one: their leases weren't renewed.
     pub refused: std::collections::BTreeMap<String, String>,
@@ -1570,82 +1569,81 @@ pub enum WorkerTokenOutTokenType {
     DPoP,
 }
 
-/// The `/worker/v1` paths, with `{placeholders}` for their parameters.
+/// The version of the worker protocol these types are (ADR 0441): the server's `/worker/v2`.
+pub const PROTOCOL_VERSION: u32 = 2;
+
+/// The `/worker/v2` paths, with `{placeholders}` for their parameters.
 pub mod paths {
-    /// `/worker/v1/collection/rules`
-    pub const COLLECTION_RULES: &str = "/worker/v1/collection/rules";
-    /// `/worker/v1/collection/rules/{rule_id}/files/{item_id}/complete`
-    pub const COLLECTION_RULES_FILES_COMPLETE: &str = "/worker/v1/collection/rules/{rule_id}/files/{item_id}/complete";
-    /// `/worker/v1/collection/rules/{rule_id}/files/{item_id}/parts`
-    pub const COLLECTION_RULES_FILES_PARTS: &str = "/worker/v1/collection/rules/{rule_id}/files/{item_id}/parts";
-    /// `/worker/v1/collection/rules/{rule_id}/health`
-    pub const COLLECTION_RULES_HEALTH: &str = "/worker/v1/collection/rules/{rule_id}/health";
-    /// `/worker/v1/collection/rules/{rule_id}/observe`
-    pub const COLLECTION_RULES_OBSERVE: &str = "/worker/v1/collection/rules/{rule_id}/observe";
-    /// `/worker/v1/collection/rules/{rule_id}/preview`
-    pub const COLLECTION_RULES_PREVIEW: &str = "/worker/v1/collection/rules/{rule_id}/preview";
-    /// `/worker/v1/collection/rules/{rule_id}/sources`
-    pub const COLLECTION_RULES_SOURCES: &str = "/worker/v1/collection/rules/{rule_id}/sources";
-    /// `/worker/v1/deregister`
-    pub const DEREGISTER: &str = "/worker/v1/deregister";
-    /// `/worker/v1/federate`
-    pub const FEDERATE: &str = "/worker/v1/federate";
-    /// `/worker/v1/heartbeat`
-    pub const HEARTBEAT: &str = "/worker/v1/heartbeat";
-    /// `/worker/v1/jobs/{job_id}/artifacts`
-    pub const JOBS_ARTIFACTS: &str = "/worker/v1/jobs/{job_id}/artifacts";
-    /// `/worker/v1/jobs/{job_id}/checkpoints`
-    pub const JOBS_CHECKPOINTS: &str = "/worker/v1/jobs/{job_id}/checkpoints";
-    /// `/worker/v1/jobs/{job_id}/checkpoints/{checkpoint_id}/download`
-    pub const JOBS_CHECKPOINTS_DOWNLOAD: &str = "/worker/v1/jobs/{job_id}/checkpoints/{checkpoint_id}/download";
-    /// `/worker/v1/jobs/{job_id}/checkpoints/{checkpoint_id}/restored`
-    pub const JOBS_CHECKPOINTS_RESTORED: &str = "/worker/v1/jobs/{job_id}/checkpoints/{checkpoint_id}/restored";
-    /// `/worker/v1/jobs/{job_id}/complete`
-    pub const JOBS_COMPLETE: &str = "/worker/v1/jobs/{job_id}/complete";
-    /// `/worker/v1/jobs/{job_id}/fail`
-    pub const JOBS_FAIL: &str = "/worker/v1/jobs/{job_id}/fail";
-    /// `/worker/v1/jobs/{job_id}/files/{file_id}`
-    pub const JOBS_FILES: &str = "/worker/v1/jobs/{job_id}/files/{file_id}";
-    /// `/worker/v1/jobs/{job_id}/heartbeat`
-    pub const JOBS_HEARTBEAT: &str = "/worker/v1/jobs/{job_id}/heartbeat";
-    /// `/worker/v1/jobs/{job_id}/logs`
-    pub const JOBS_LOGS: &str = "/worker/v1/jobs/{job_id}/logs";
-    /// `/worker/v1/jobs/{job_id}/progress`
-    pub const JOBS_PROGRESS: &str = "/worker/v1/jobs/{job_id}/progress";
-    /// `/worker/v1/jobs/{job_id}/slurm`
-    pub const JOBS_SLURM: &str = "/worker/v1/jobs/{job_id}/slurm";
-    /// `/worker/v1/jobs/{job_id}/uploads`
-    pub const JOBS_UPLOADS: &str = "/worker/v1/jobs/{job_id}/uploads";
-    /// `/worker/v1/jobs/{job_id}/uploads/{upload_id}/complete`
-    pub const JOBS_UPLOADS_COMPLETE: &str = "/worker/v1/jobs/{job_id}/uploads/{upload_id}/complete";
-    /// `/worker/v1/jobs/{job_id}/uploads/{upload_id}/parts`
-    pub const JOBS_UPLOADS_PARTS: &str = "/worker/v1/jobs/{job_id}/uploads/{upload_id}/parts";
-    /// `/worker/v1/jobs/{job_id}/watch`
-    pub const JOBS_WATCH: &str = "/worker/v1/jobs/{job_id}/watch";
-    /// `/worker/v1/keys/rotate`
-    pub const KEYS_ROTATE: &str = "/worker/v1/keys/rotate";
-    /// `/worker/v1/lease`
-    pub const LEASE: &str = "/worker/v1/lease";
-    /// `/worker/v1/me`
-    pub const ME: &str = "/worker/v1/me";
-    /// `/worker/v1/plugins`
-    pub const PLUGINS: &str = "/worker/v1/plugins";
-    /// `/worker/v1/plugins/{name}/{sha}`
-    pub const PLUGINS_NAME_SHA: &str = "/worker/v1/plugins/{name}/{sha}";
-    /// `/worker/v1/register`
-    pub const REGISTER: &str = "/worker/v1/register";
-    /// `/worker/v1/setups/{setup_id}/finish`
-    pub const SETUPS_FINISH: &str = "/worker/v1/setups/{setup_id}/finish";
-    /// `/worker/v1/setups/{setup_id}/heartbeat`
-    pub const SETUPS_HEARTBEAT: &str = "/worker/v1/setups/{setup_id}/heartbeat";
-    /// `/worker/v1/setups/{setup_id}/logs`
-    pub const SETUPS_LOGS: &str = "/worker/v1/setups/{setup_id}/logs";
-    /// `/worker/v1/setups/{setup_id}/progress`
-    pub const SETUPS_PROGRESS: &str = "/worker/v1/setups/{setup_id}/progress";
-    /// `/worker/v1/token`
-    pub const TOKEN: &str = "/worker/v1/token";
-    /// `/worker/v1/watch`
-    pub const WATCH: &str = "/worker/v1/watch";
+    /// `/worker/v2/collection/rules`
+    pub const COLLECTION_RULES: &str = "/worker/v2/collection/rules";
+    /// `/worker/v2/collection/rules/{rule_id}/files/{item_id}/complete`
+    pub const COLLECTION_RULES_FILES_COMPLETE: &str = "/worker/v2/collection/rules/{rule_id}/files/{item_id}/complete";
+    /// `/worker/v2/collection/rules/{rule_id}/files/{item_id}/parts`
+    pub const COLLECTION_RULES_FILES_PARTS: &str = "/worker/v2/collection/rules/{rule_id}/files/{item_id}/parts";
+    /// `/worker/v2/collection/rules/{rule_id}/health`
+    pub const COLLECTION_RULES_HEALTH: &str = "/worker/v2/collection/rules/{rule_id}/health";
+    /// `/worker/v2/collection/rules/{rule_id}/observe`
+    pub const COLLECTION_RULES_OBSERVE: &str = "/worker/v2/collection/rules/{rule_id}/observe";
+    /// `/worker/v2/collection/rules/{rule_id}/preview`
+    pub const COLLECTION_RULES_PREVIEW: &str = "/worker/v2/collection/rules/{rule_id}/preview";
+    /// `/worker/v2/collection/rules/{rule_id}/sources`
+    pub const COLLECTION_RULES_SOURCES: &str = "/worker/v2/collection/rules/{rule_id}/sources";
+    /// `/worker/v2/deregister`
+    pub const DEREGISTER: &str = "/worker/v2/deregister";
+    /// `/worker/v2/federate`
+    pub const FEDERATE: &str = "/worker/v2/federate";
+    /// `/worker/v2/heartbeat`
+    pub const HEARTBEAT: &str = "/worker/v2/heartbeat";
+    /// `/worker/v2/jobs/{job_id}/artifacts`
+    pub const JOBS_ARTIFACTS: &str = "/worker/v2/jobs/{job_id}/artifacts";
+    /// `/worker/v2/jobs/{job_id}/checkpoints`
+    pub const JOBS_CHECKPOINTS: &str = "/worker/v2/jobs/{job_id}/checkpoints";
+    /// `/worker/v2/jobs/{job_id}/checkpoints/{checkpoint_id}/download`
+    pub const JOBS_CHECKPOINTS_DOWNLOAD: &str = "/worker/v2/jobs/{job_id}/checkpoints/{checkpoint_id}/download";
+    /// `/worker/v2/jobs/{job_id}/checkpoints/{checkpoint_id}/restored`
+    pub const JOBS_CHECKPOINTS_RESTORED: &str = "/worker/v2/jobs/{job_id}/checkpoints/{checkpoint_id}/restored";
+    /// `/worker/v2/jobs/{job_id}/complete`
+    pub const JOBS_COMPLETE: &str = "/worker/v2/jobs/{job_id}/complete";
+    /// `/worker/v2/jobs/{job_id}/fail`
+    pub const JOBS_FAIL: &str = "/worker/v2/jobs/{job_id}/fail";
+    /// `/worker/v2/jobs/{job_id}/files/{file_id}`
+    pub const JOBS_FILES: &str = "/worker/v2/jobs/{job_id}/files/{file_id}";
+    /// `/worker/v2/jobs/{job_id}/logs`
+    pub const JOBS_LOGS: &str = "/worker/v2/jobs/{job_id}/logs";
+    /// `/worker/v2/jobs/{job_id}/progress`
+    pub const JOBS_PROGRESS: &str = "/worker/v2/jobs/{job_id}/progress";
+    /// `/worker/v2/jobs/{job_id}/slurm`
+    pub const JOBS_SLURM: &str = "/worker/v2/jobs/{job_id}/slurm";
+    /// `/worker/v2/jobs/{job_id}/uploads`
+    pub const JOBS_UPLOADS: &str = "/worker/v2/jobs/{job_id}/uploads";
+    /// `/worker/v2/jobs/{job_id}/uploads/{upload_id}/complete`
+    pub const JOBS_UPLOADS_COMPLETE: &str = "/worker/v2/jobs/{job_id}/uploads/{upload_id}/complete";
+    /// `/worker/v2/jobs/{job_id}/uploads/{upload_id}/parts`
+    pub const JOBS_UPLOADS_PARTS: &str = "/worker/v2/jobs/{job_id}/uploads/{upload_id}/parts";
+    /// `/worker/v2/keys/rotate`
+    pub const KEYS_ROTATE: &str = "/worker/v2/keys/rotate";
+    /// `/worker/v2/lease`
+    pub const LEASE: &str = "/worker/v2/lease";
+    /// `/worker/v2/me`
+    pub const ME: &str = "/worker/v2/me";
+    /// `/worker/v2/plugins`
+    pub const PLUGINS: &str = "/worker/v2/plugins";
+    /// `/worker/v2/plugins/{name}/{sha}`
+    pub const PLUGINS_NAME_SHA: &str = "/worker/v2/plugins/{name}/{sha}";
+    /// `/worker/v2/register`
+    pub const REGISTER: &str = "/worker/v2/register";
+    /// `/worker/v2/setups/{setup_id}/finish`
+    pub const SETUPS_FINISH: &str = "/worker/v2/setups/{setup_id}/finish";
+    /// `/worker/v2/setups/{setup_id}/heartbeat`
+    pub const SETUPS_HEARTBEAT: &str = "/worker/v2/setups/{setup_id}/heartbeat";
+    /// `/worker/v2/setups/{setup_id}/logs`
+    pub const SETUPS_LOGS: &str = "/worker/v2/setups/{setup_id}/logs";
+    /// `/worker/v2/setups/{setup_id}/progress`
+    pub const SETUPS_PROGRESS: &str = "/worker/v2/setups/{setup_id}/progress";
+    /// `/worker/v2/token`
+    pub const TOKEN: &str = "/worker/v2/token";
+    /// `/worker/v2/watch`
+    pub const WATCH: &str = "/worker/v2/watch";
 }
 
 /// Core filename suffixes and their default media types for offline jobs, longest first.

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-29
+- Amended by [0441](0441-every-worker-renews-and-watches-its-jobs-in-one-request-each.md): every worker renews its jobs' leases this way, and a job has no heartbeat route of its own
 - Refines: [0043](0043-workers-lease-jobs.md),
   [0133](0133-a-slurm-cluster-runs-container-tier-jobs-its-templates-place.md),
   [0167](0167-a-clusters-worker-watches-its-jobs-in-one-request.md)

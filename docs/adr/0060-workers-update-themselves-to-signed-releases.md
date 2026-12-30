@@ -2,6 +2,7 @@
 
 - Status: Accepted (these are the team-owned self-hosted workers of [0112](0112-self-hosted-workers-belong-to-teams.md))
 - Date: 2026-11-12
+- Amended by [0441](0441-every-worker-renews-and-watches-its-jobs-in-one-request-each.md): a worker of another version of the worker protocol is refused whatever it asks, older with `worker_outdated`, newer with `server_outdated`
 - Refines: [0058](0058-workers-on-peoples-computers-sign-in-as-them.md),
   [0017](0017-supply-chain-security.md)
 

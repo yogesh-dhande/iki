@@ -7,11 +7,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use iki_protocol::{PluginCode, RegisterIn, UpdateOut, WorkerIn, WorkerOut, paths};
+use iki_protocol::{
+    PROTOCOL_VERSION, PluginCode, RegisterIn, UpdateOut, WorkerIn, WorkerOut, paths,
+};
 
 use crate::api::{self, Api, Error};
 use crate::config::{Config, Shutdown};
 use crate::job::{self, Ended};
+use crate::renewal::Renewals;
 use crate::say;
 use crate::{between, bundles, plugins, slurm, update};
 
@@ -71,7 +74,7 @@ fn sign_in(
                     ))
                 }
             })
-            .map_err(|error| format!("Couldn't register with {}: {error}", config.url))?;
+            .map_err(|error| couldnt("Couldn't register with", &config.url, &error))?;
         say::info(
             "Registered.",
             &[
@@ -114,8 +117,28 @@ fn sign_in(
                     return Err("Stopped while waiting for approval.".to_owned());
                 }
             }
-            Err(error) => return Err(format!("Couldn't sign in to {}: {error}", config.url)),
+            Err(error) => return Err(couldnt("Couldn't sign in to", &config.url, &error)),
         }
+    }
+}
+
+/// What to say when the worker can't register or sign in: that the server speaks another
+/// version of the worker protocol (ADR 0441), if it does, so the worker stops before it
+/// leases anything, rather than lose its jobs' leases to routes the server doesn't have.
+pub(crate) fn couldnt(doing: &str, url: &str, error: &Error) -> String {
+    match error {
+        Error::Refused { code, detail, .. } if api::another_protocol(code) => {
+            format!("{doing} {url}: {detail}")
+        }
+        // A server from before it said which version it speaks has none of this one's
+        // routes.
+        Error::Refused { status: 404, .. } => format!(
+            "{doing} {url}: it has no version {PROTOCOL_VERSION} of the worker protocol, which \
+             iki-worker {} speaks. It's an Iki server older than this worker, or not an Iki \
+             server: upgrade the server, or run the iki-worker release it comes with.",
+            env!("CARGO_PKG_VERSION")
+        ),
+        error => format!("{doing} {url}: {error}"),
     }
 }
 
@@ -438,6 +461,9 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
     let mut failures = 0;
     let mut outcome = Ok(());
     let mut idle_since = std::time::Instant::now();
+    // Its job's lease is renewed as a cluster's worker renews its many (ADR 0441).
+    let done = Arc::new(AtomicBool::new(false));
+    let renewals = Renewals::start(&api, &done);
     say::info("Waiting for jobs.", &[("server", &config.url)]);
     while !stopping.load(Ordering::SeqCst) {
         match api.post::<_, serde_json::Value>(&lease, &serde_json::json!({})) {
@@ -445,13 +471,13 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
                 failures = 0;
                 // A machine started for an environment's setup build leases that, and
                 // nothing else (ADR 0075).
-                let run =
+                let ended =
                     if raw.get("kind").and_then(serde_json::Value::as_str) == Some("SetupInput") {
-                        job::setup::run
+                        job::setup::run(&api, config, &have, &interrupted, &raw)
                     } else {
-                        job::run
+                        job::run(&api, &renewals, config, &have, &interrupted, &raw)
                     };
-                if run(&api, config, &have, &interrupted, &raw) == Ended::Unauthorized {
+                if ended == Ended::Unauthorized {
                     outcome = Err(revoked(config));
                     break;
                 }
@@ -481,9 +507,10 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
                     }
                 }
             }
+            // Too old for the server, or of another version of its protocol (ADR 0441).
             Err(Error::Refused {
                 code, body, detail, ..
-            }) if code == "worker_outdated" => {
+            }) if api::another_protocol(&code) => {
                 let update = body
                     .get("update")
                     .and_then(|u| serde_json::from_value::<UpdateOut>(u.clone()).ok());
@@ -506,6 +533,7 @@ pub fn start(config: &Config, once: bool) -> Result<(), String> {
             }
         }
     }
+    done.store(true, Ordering::SeqCst);
     if ephemeral && outcome.is_ok() {
         match api.post::<_, serde_json::Value>(paths::DEREGISTER, &serde_json::json!({})) {
             Ok(_) => say::info("Deregistered.", &[]),

@@ -493,8 +493,28 @@ CODES: dict[str, Code] = {
     "worker_outdated": Code(
         409,
         "The worker is older than this deployment takes: update it.",
-        {"update": {"type": "object", "description": "Where the update is, and its digest."}},
+        {
+            "update": {"type": "object", "description": "Where the update is, and its digest."},
+            "protocol": {
+                **_NUMBER,
+                "description": "The version of the worker protocol the server speaks, when "
+                "the worker speaks an older one (ADR 0441).",
+            },
+        },
         ("update",),
+        worker=True,
+    ),
+    "server_outdated": Code(
+        409,
+        "The worker speaks a newer version of the worker protocol than this server: upgrade "
+        "the server, or run the worker release it comes with (ADR 0441).",
+        {
+            "protocol": {
+                **_NUMBER,
+                "description": "The version of the worker protocol the server speaks.",
+            }
+        },
+        ("protocol",),
         worker=True,
     ),
     "log_gap": Code(

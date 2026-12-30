@@ -21,6 +21,7 @@ mod logs;
 mod manifest;
 mod plugins;
 mod register;
+mod renewal;
 mod say;
 mod shared;
 mod slurm;

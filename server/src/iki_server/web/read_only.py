@@ -25,23 +25,23 @@ _READ_POST = re.compile(
     r"teams/[^/]+/members/[^/]+/preview|"
     r"receipts/[^/]+/put-away/(?:preview|placeable))"
     r"|/admin/audit/export\.csv"
-    r"|/worker/v1/(?:watch|jobs/[^/]+/(?:watch|files/[^/]+|checkpoints/[^/]+/download))"
+    r"|/worker/v2/(?:watch|jobs/[^/]+/(?:files/[^/]+|checkpoints/[^/]+/download))"
 )
 # Sign-in and token refresh make it possible to carry on reading. The MCP
 # transport dispatches each tool back through this middleware as an API request.
 _TRANSPORT_POST = re.compile(
-    r"/(?:mcp|csp-report/|logout/|worker/v1/token|oauth/(?:token|revoke)/|"
+    r"/(?:mcp|csp-report/|logout/|worker/v2/token|oauth/(?:token|revoke)/|"
     r"accounts/(?:passkey/(?:login|authenticate)/|oidc/[^/]+/login/|saml/sso/(?:login|acs)/))"
 )
 # A lease is checked each time a long poll actually tries to claim work.
-_WORKER_LEASE = "/worker/v1/lease"
+_WORKER_LEASE = "/worker/v2/lease"
 # Ending or abandoning a move is how its read-only mode ends (ADR 0380): it takes the
 # fence exclusively itself.
 _MOVE_FINISH = re.compile(r"/api/v1/moves/[0-9a-f-]{36}/(?:end|abandon)")
 # Starting a signature or OAuth consent can write before returning a form.
 _WRITE_GET = re.compile(
     r"/(?:accounts/signing/[^/]+|oauth/authorize)/"
-    r"|/worker/v1/collection/rules(?:/[^/]+/sources)?"
+    r"|/worker/v2/collection/rules(?:/[^/]+/sources)?"
 )
 
 
