@@ -1257,21 +1257,28 @@ def test_a_window_looks_up_a_registrys_entries_only_for_its_own_records(
     monkeypatch.setattr(search, "_LINK_LIMIT", 0)
     editor = api_as(world)
     protein = made(editor, world.project, {"name": "Papain", "sequence": "MKVL"}, PROTEIN)
-    for bases in ("ATGC", "GGCC", "ATAT", "CGCG", "TTAA", "GCGC"):
-        made(editor, world.project, {"bases": bases, "name": "Papain"}, "acme/dna.DNASequence")
-    tables = {
-        model._meta.db_table
-        for name in registry.types()
-        for model, _, entry in search._title_fields(name)
-        if entry
-    }
+    # Newer records of another type that don't match: each is checked against
+    # every title the search reads.
+    sequences = [
+        made(
+            editor, world.project, {"bases": "ATGC" * n, "name": f"pUC {n}"}, "acme/dna.DNASequence"
+        )
+        for n in range(2, 14)
+    ]
+    # Each registry entry table whose fields title records, and the types it titles.
+    tables: dict[str, set[str]] = {}
+    for name, entity_type in registry.types().items():
+        if entity_type.abstract or name == "iki/core.Entity":
+            continue
+        for model, _, entry in search._title_fields(name):
+            if entry:
+                tables.setdefault(model._meta.db_table, set()).add(name)
     assert tables
     reader = world.users["viewer"]
     wanted = search.Search(q="Papain", sort="created_at", descending=True)
     with CaptureQueriesContext(connection) as ran:
         rows, _ = search.result_page(reader, wanted, None, 10, keys_only=True)
-    assert str(protein["id"]) in {str(row.pk) for row in rows}
-    assert len(rows) == 7
+    assert [str(row.pk) for row in rows] == [protein["id"]]
     (sql,) = (q["sql"] for q in ran if "WITH first_keys" in q["sql"])
     with connection.cursor() as cursor:
         cursor.execute(f"EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) {sql}")
@@ -1282,12 +1289,14 @@ def test_a_window_looks_up_a_registrys_entries_only_for_its_own_records(
 
     # Only records of a registry's type have its entries: a DNA sequence's
     # key never reaches a protein entry's table, nor any other registry's.
-    records = Entity.objects.filter(entry__isnull=False).count()
     probes = [n for n in nodes(plan) if n.get("Relation Name") in tables]
     assert probes
-    assert all(n["Actual Loops"] <= records for n in probes), [
-        (n["Relation Name"], n["Actual Loops"]) for n in probes
+    over = [
+        (n["Relation Name"], n["Actual Loops"])
+        for n in probes
+        if n["Actual Loops"] > Entity.objects.filter(type__in=tables[n["Relation Name"]]).count()
     ]
+    assert not over, (over, len(sequences))
 
 
 def test_uuid_array_parameter_round_trips_through_postgres() -> None:
