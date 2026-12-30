@@ -2067,19 +2067,41 @@ def revision_values(
     return found
 
 
-def changes(entity: Entity, revision: Revision) -> dict[str, tuple[Any, Any]]:
+type Changes = dict[str, tuple[Any, Any]]
+
+
+def changes(entity: Entity, revision: Revision) -> Changes:
     """What a revision changed: field → (before, after), fields since removed included."""
-    if not revision.changed_fields:
-        return {}
-    after = values_at(entity, revision.number, removed=True)
-    before = values_at(entity, revision.number - 1, removed=True) if revision.number > 1 else {}
-    return {
-        name: (before.get(name), after.get(name))
-        for name in FieldNames.for_type(entity.type, entry=entity.registry_id is not None).changed(
-            revision
-        )
-        if name in after
-    }
+    return next(changes_over(entity, [revision]))[1]
+
+
+def changes_over(
+    entity: Entity, revisions: Iterable[Revision]
+) -> Iterator[tuple[Revision, Changes]]:
+    """Read adjacent snapshots once, mapping each revision's fields to their current names."""
+    names = None
+    at = 0
+    snapshot: dict[str, Any] = {}
+    for revision in revisions:
+        if not revision.changed_fields:
+            yield revision, {}
+            continue
+        if names is None:
+            names = FieldNames.for_type(entity.type, entry=entity.registry_id is not None)
+        if revision.number == 1:
+            before = {}
+        elif at == revision.number - 1:
+            before = snapshot
+        else:
+            before = values_at(entity, revision.number - 1, removed=True)
+        at = revision.number
+        snapshot = values_at(entity, at, removed=True)
+        changed = {
+            name: (before.get(name), snapshot[name])
+            for name in names.changed(revision)
+            if name in snapshot
+        }
+        yield revision, changed
 
 
 #: The kinds of revision that set values.
