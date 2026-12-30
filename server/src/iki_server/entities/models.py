@@ -1346,6 +1346,40 @@ class NotebookEdit(models.Model):
         ]
 
 
+class NotebookFileBlock(models.Model):
+    """A file a notebook entry's file block has held in any of its edits, written with
+    each edit: the latest numbered revision and the latest autosave that held it there."""
+
+    pk = models.CompositePrimaryKey("entity", "block_id", "file_id")
+    entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="+")
+    block_id = models.UUIDField()
+    # The ID, as the entry's edits hold it. The file is read only through the caller's access.
+    file_id = models.UUIDField()
+    revision = models.PositiveIntegerField(null=True)
+    #: The numbered revision's edit.
+    edit = models.PositiveIntegerField(null=True)
+    #: The latest autosave's edit.
+    draft = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        db_table = "iki_notebook_file_block"
+        db_table_comment = "Where notebook entries' edits hold each file, for its backlinks."
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["file_id"], name="iki_notebook_file_block_file"),
+        ]
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(revision__isnull=True, edit__isnull=True)
+                | Q(revision__isnull=False, edit__isnull=False),
+                name="iki_notebook_file_block_numbered",
+            ),
+            models.CheckConstraint(
+                condition=Q(edit__isnull=False) | Q(draft__isnull=False),
+                name="iki_notebook_file_block_held",
+            ),
+        ]
+
+
 class NotebookSearchDocument(models.Model):
     """The numbered document currently indexed for an entry."""
 

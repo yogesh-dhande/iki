@@ -319,7 +319,7 @@ def autosave(
                     revision,
                     reason=reason.strip(),
                 )
-                saved.save(force_insert=True)
+                append([saved])
         except drafts.PrunedDraftError as error:
             raise Invalid({BODY: [str(error)]}) from error
         log.record(
@@ -421,10 +421,19 @@ def write_checkpoints(entries: Sequence[Checkpoint]) -> dict[UUID, int]:
         )
         for item in entries
     ]
-    NotebookEdit.objects.bulk_create(edits)
+    append(edits)
     from iki_server.entities import notebook_search
 
     return notebook_search.index(edits) or {}
+
+
+def append(edits: Sequence[NotebookEdit]) -> None:
+    """Write new edits, each under its entry's lock, with where their file blocks hold
+    their files (ADR 0443)."""
+    from iki_server.entities import notebook_files
+
+    NotebookEdit.objects.bulk_create(edits)
+    notebook_files.record(edits)
 
 
 def require_checkpoints(expected: Mapping[UUID, int], published: Mapping[UUID, int] | None) -> None:

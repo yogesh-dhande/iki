@@ -23,10 +23,10 @@ from psycopg import sql
 from test_mcp import data, token_for, tool
 
 from iki_server.audit import log
-from iki_server.entities import notebooks, pipeline, search, services
+from iki_server.entities import notebook_references, notebooks, pipeline, search, services
 from iki_server.entities.models import Entity, EntityExport
 from iki_server.mcp import runtime
-from iki_server.samples import performance
+from iki_server.samples import notebook_writing, performance
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -362,6 +362,10 @@ def check_queries() -> None:
         _queue_plate(world)
     except Exception:
         failures.append(traceback.format_exc())
+    try:
+        _notebook_backlinks(api, seed, tables)
+    except Exception:
+        failures.append(traceback.format_exc())
     assert not failures, "\n".join(failures)
 
 
@@ -413,6 +417,52 @@ def _revision_trails(world: World, api: Api, seed: performance.Loaded) -> None:
     print(detail, flush=True)  # noqa: T201 - pass/fail gate's diagnostic
     assert min(calls["title"]) > 0 and max(calls["materials"]) <= min(calls["title"]) + 10, detail
     assert median(times["materials"]) <= 300, detail
+
+
+def _notebook_backlinks(api: Api, seed: performance.Loaded, tables: dict[str, int]) -> None:
+    """What links back to records from a notebook written as a lab writes one, with many
+    autosaves of every entry: the file blocks a record was imported from, and the entries
+    that name records. Each reads an index, never every stored document."""
+    owned = Entity.objects.filter(owner_project=seed.writing)
+    tubes = list(owned.filter(type=performance.TUBE).order_by("created_at", "hrid"))
+    imported = tubes[notebook_writing.IMPORTED[0]]
+    sources = f"/entities/{imported.pk}/notebook-file-sources"
+    # The most mentioned stock and the tubes imported from the plate reader's file.
+    named = [tubes[0].pk, *(tube.pk for tube in tubes[1 : notebook_writing.IMPORTED[-1] + 1])]
+    reads: dict[str, tuple[Callable[[], Any], Budget]] = {
+        "GET /entities/{ref}/notebook-file-sources": (
+            lambda: _json(api.get(sources))["items"],
+            Budget(12, 100),
+        ),
+        "Entries naming records": (
+            partial(notebook_references.mentioning, named),
+            Budget(2, 75),
+        ),
+    }
+    failures = []
+    for name, (invoke, budget) in reads.items():
+        invoke()
+        samples = [measure(invoke) for _ in range(3)]
+        calls = [sample.queries for sample in samples]
+        took = median(sample.milliseconds for sample in samples)
+        scans = _scans(invoke, tables)
+        print(  # noqa: T201 - pass/fail gate's diagnostic
+            f"{name} ({len(samples[0].value)} found): {calls} SQL calls, median {took:.2f} ms "
+            f"SQL of {[round(sample.milliseconds, 2) for sample in samples]}",
+            flush=True,
+        )
+        assert samples[0].value, name
+        if max(calls) > budget.queries or took > budget.milliseconds:
+            failures.append(
+                f"{name}: budget ≤ {budget.queries} SQL calls and ≤ {budget.milliseconds} ms; "
+                f"measured {calls} and {took:.2f} ms. Slowest: {samples[0].slowest}"
+            )
+        if scans:
+            failures.append(
+                f"{name}: Seq Scan budget 0 on tables with ≥ {LARGE_TABLE_ROWS:,} rows; "
+                f"measured {', '.join(sorted(scans))}"
+            )
+    assert not failures, "\n".join(failures)
 
 
 @override_settings(IKI_FILES_BUCKET="test-exports")
