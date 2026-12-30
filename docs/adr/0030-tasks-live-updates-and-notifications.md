@@ -120,8 +120,11 @@ view, served by the same uvicorn processes as the rest of Iki.
 - **A page can follow one thing.** `/api/v1/runs/{ref}/events` streams one
   run's changes (its status, attempts and progress, and how far its log has
   grown) to whoever can read it, checked at each event, so a run's page
-  follows it as it runs. These streams count toward the same limits. Later
-  things worth following get a stream of their own the same way.
+  follows it as it runs. Each stream queues only the latest log size for
+  each attempt. The page reads every byte from its own offset. Status
+  and progress events keep their order, and each update still needs a
+  fresh access check before delivery. These streams count toward the same
+  limits. Later things worth following get a stream of their own the same way.
 
 Production uses at least four web pods in AWS and Google Cloud, with at
 least three available during a voluntary disruption. At 5,000 signed-in

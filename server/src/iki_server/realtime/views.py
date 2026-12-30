@@ -491,7 +491,7 @@ async def _run(
         next_check = loop.time() + HEARTBEAT
         while True:
             wait = max(min(next_check, deadline) - loop.time(), 0)
-            getting = asyncio.ensure_future(stream.queue.get())
+            getting = asyncio.ensure_future(stream.get())
             closing = asyncio.ensure_future(streams.closing.wait())
             try:
                 done, _ = await asyncio.wait(
