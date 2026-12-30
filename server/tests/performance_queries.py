@@ -170,6 +170,63 @@ async def _mcp(token: str, name: str, **arguments: Any) -> dict[str, Any]:
         return dict(data(await tool(token, name, **arguments)))
 
 
+def check_idle_runners() -> None:
+    """A minute of housekeeping and an idle poll on two staggered four-slot runners."""
+    from iki_server.tasks import runner
+
+    runners = [runner.Runner(queues=["idle"]) for _ in range(2)]
+    with (
+        patch.object(runner, "time") as clock,
+        patch.object(runner.Runner, "_sweep") as sweep,
+        patch.object(runner.Runner, "claim", return_value=None) as claim,
+    ):
+
+        def passes() -> None:
+            for tick in range(4):
+                for offset, run in enumerate(runners):
+                    clock.monotonic.return_value = 60 + tick * 15 + offset * 7
+                    run.housekeep()
+
+        # Warm the connection and load the sweep modules as the other budgets do.
+        clock.monotonic.return_value = 60
+        runner.Runner(queues=["idle"]).housekeep()
+        sweep.reset_mock()
+        guards = measure(passes)
+
+        def idle_slot(run: runner.Runner, *, long: bool) -> None:
+            # One timeout after the initial claim. End at the next wait.
+            def wait(timeout: float) -> bool:
+                if event.wait.call_count == 1:
+                    return False
+                run.stopping.set()
+                return True
+
+            with patch.object(run._wake, "event") as wake:
+                event = wake.return_value
+                event.wait.side_effect = wait
+                run._work(long=long)
+            run.stopping.clear()
+
+        def poll() -> None:
+            for run in runners:
+                for slot in range(run.concurrency):
+                    idle_slot(run, long=slot < run.long_threads)
+
+        polls = measure(poll)
+    names = [call.args[0] for call in sweep.call_args_list]
+    detail = (
+        f"Two idle runners: {claim.call_count} claims including startup, "
+        f"{polls.queries} queue queries, {guards.queries} guard queries in eight passes, "
+        f"sweeps {names}"
+    )
+    print(detail, flush=True)  # noqa: T201 - pass/fail gate's diagnostic
+    assert claim.call_count == 8, detail
+    assert polls.queries == 2, detail
+    assert guards.queries == 8, detail
+    assert names.count("backup_alerts_sent") == 2, detail
+    assert set(names) <= {"backup_alerts_sent", "usage_days_published"}, detail
+
+
 def check_queries() -> None:
     world = build_world()
     seed = performance.load(world.users["editor"])

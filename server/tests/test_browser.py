@@ -30,6 +30,7 @@ from org_world import LONGEST_HOST, World, build_world
 from playwright.sync_api import (
     Browser,
     BrowserContext,
+    FloatRect,
     Frame,
     Locator,
     Page,
@@ -641,6 +642,10 @@ def test_pages_are_accessible_and_keep_the_policy(open_as: Any, color_scheme: st
         page.context.close()
 
 
+def _placed(box: FloatRect) -> tuple[float, float, float]:
+    return (box["x"], box["y"], box["width"])
+
+
 def _focused(locator: Locator) -> bool:
     return bool(locator.evaluate("e => e === document.activeElement"))
 
@@ -1191,8 +1196,10 @@ def test_the_admin_area_has_a_frame_of_its_own(
         assert _focused(close), path
         assert menu.get_attribute("aria-expanded") == "true"
         drawer.get_by_role("link", name="People").wait_for()
-        # The page under it doesn't move, and is out of reach.
-        assert page.get_by_role("main").bounding_box() == main, path
+        # The page under it doesn't move, and is out of reach. Its height may still grow
+        # as the rest of the page loads, so only where it sits and how wide it is count.
+        under = page.get_by_role("main").bounding_box()
+        assert under and _placed(under) == _placed(main), (path, under, main)
         assert page.evaluate("document.getElementById('main').closest('[inert]') !== null")
         assert page.evaluate(NO_SIDEWAYS_SCROLL), path
         assert_clean(page)
