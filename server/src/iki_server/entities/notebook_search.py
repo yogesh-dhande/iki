@@ -1068,29 +1068,27 @@ def _scoped(
 
 
 def document_hits(
-    user: User, query: str, *, project: UUID | None = None, ids: set[UUID] | None = None
+    user: User, query: str, *, project: UUID | None = None
 ) -> tuple[str, tuple[Any, ...]] | None:
     """Authorized notebook hits with both ordering keys, without rejoining Entity."""
     phrase = " ".join(query.split())
     if not phrase:
         return None
     try:
-        return _matches(user, phrase, project, ids, texts=False)
+        return _matches(user, phrase, project, texts=False)
     except EmptyResultSet:
         return None
 
 
-def matching(
-    user: User, query: str, *, project: UUID | None = None, ids: set[UUID] | None = None
-) -> QuerySet[Entity]:
+def matching(user: User, query: str, *, project: UUID | None = None) -> QuerySet[Entity]:
     """Entry IDs with an authorized passage or captured value in their numbered document."""
     entries = Entity.objects.all()
-    hits = document_hits(user, query, project=project, ids=ids)
+    hits = document_hits(user, query, project=project)
     if hits is None:
         return entries.none()
     sql, params = hits
-    matches = RawSQL(sql + "SELECT entity_id FROM matches", params, output_field=UUIDField())  # noqa: S608, S611
-    return entries.filter(pk__in=matches)
+    ids = RawSQL(sql + "SELECT entity_id FROM matches", params, output_field=UUIDField())  # noqa: S608, S611
+    return entries.filter(pk__in=ids)
 
 
 def _excerpt(text: str, phrase: re.Pattern[str]) -> dict[str, str] | None:

@@ -86,12 +86,12 @@ def page_by[M: Model](
         order = RecordOrder()
         queryset = queryset.order_by(*order.columns())
         if params.cursor:
-            hrid, pk = cursor_values(params.cursor, by)
+            hrid, pk = _values_of(params.cursor, by)
             queryset = queryset.filter(order.past(hrid, UUID(pk)))
     else:
         queryset = queryset.order_by(*by)
         if params.cursor:
-            queryset = queryset.filter(_after(cursor_values(params.cursor, by), by))
+            queryset = queryset.filter(_after(_values_of(params.cursor, by), by))
     rows = list(queryset[: params.limit + 1])
     more = len(rows) > params.limit
     rows = rows[: params.limit]
@@ -134,7 +134,7 @@ def page_folder(
 ) -> dict[str, Any]:
     """Folders precede records. Each side contributes at most a page and its look-ahead."""
     names = tuple(_name(field) for field in by)
-    edge = cursor_values(params.cursor, by) if params.cursor else None
+    edge = _values_of(params.cursor, by) if params.cursor else None
     parts = []
     for kind, items in enumerate((folders, records)):
         if items is None or (edge and edge[0] > kind):
@@ -183,7 +183,7 @@ def page_sorted[T](
     next page starts after it even if the list changed in between."""
     ordered = sorted(items, key=key)
     if params.cursor:
-        after = tuple(cursor_values(params.cursor, by))
+        after = tuple(_values_of(params.cursor, by))
         ordered = [item for item in ordered if key(item) > after]
     rows = ordered[: params.limit + 1]
     more = len(rows) > params.limit
@@ -205,7 +205,7 @@ def _sign_values(by: tuple[str, ...], values: list[Any]) -> str:
     return _signer(by).sign_object([list(by), *values], compress=True)
 
 
-def cursor_values(cursor: str, by: tuple[str, ...]) -> list[Any]:
+def _values_of(cursor: str, by: tuple[str, ...]) -> list[Any]:
     """Verify the cursor belongs to this order and return its signed sort values."""
     try:
         found = _signer(by).unsign_object(cursor)

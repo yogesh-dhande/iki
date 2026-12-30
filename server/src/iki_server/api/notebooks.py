@@ -5,8 +5,7 @@ from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from django.core.exceptions import EmptyResultSet
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Greatest
 from django.http import HttpRequest, HttpResponse
@@ -34,14 +33,7 @@ from iki_server.api.entities import (
     _searching,
 )
 from iki_server.api.inputs import RequestBody
-from iki_server.api.pagination import (
-    PageParams,
-    cursor_values,
-    named_first,
-    page,
-    page_by,
-    page_sorted,
-)
+from iki_server.api.pagination import PageParams, named_first, page, page_by, page_sorted
 from iki_server.api.preconditions import IfMatch
 from iki_server.api.problems import Problem
 from iki_server.api.schemas import (
@@ -1786,7 +1778,7 @@ def _notebook_project(request: HttpRequest, project_id: UUID) -> Any:  # noqa: A
     return project(caller(request), project_id, Action.PROJECT_READ)
 
 
-def _entries_in(target: Project, filters: NotebookEntryFilters) -> QuerySet[Entity]:
+def _entries_in(user: User, target: Project, filters: NotebookEntryFilters) -> QuerySet[Entity]:
     # Use the owning project's index to pick notebook IDs. The notebook-specific
     # columns are looked up by those keys, without scanning notebook rows elsewhere.
     entries = Entity.objects.filter(
@@ -1799,6 +1791,13 @@ def _entries_in(target: Project, filters: NotebookEntryFilters) -> QuerySet[Enti
     if filters.entry_kind is not None:
         of_kind = notebook.filter(entry_kind=filters.entry_kind).values("pk")[:1]
         entries = entries.filter(pk=Subquery(of_kind))
+    if q := filters.q.strip():
+        by_title = notebook.filter(title__icontains=q).values("pk")[:1]
+        entries = entries.filter(
+            Q(hrid__icontains=q)
+            | Q(pk=Subquery(by_title))
+            | Q(pk__in=notebook_search.matching(user, q, project=target.pk).values("pk"))
+        )
     latest = NotebookEdit.objects.filter(entity=OuterRef("pk")).order_by("-sequence")
     revised = Revision.objects.filter(entity_id=OuterRef("pk")).order_by("-number")
     return entries.annotate(
@@ -1816,60 +1815,6 @@ def _entries_in(target: Project, filters: NotebookEntryFilters) -> QuerySet[Enti
     )
 
 
-_RECENT = ("-edited_at", "-pk")
-
-
-def _recent_keys(entries: QuerySet[Entity], params: PageParams, count: int) -> list[UUID]:
-    """Sort only dates and keys. Sequence decides which save is current, even
-    if the clock moved back. Entries without an edit have their record date."""
-    try:
-        scope, args = entries.order_by().values("id", "updated_at").query.sql_with_params()
-    except EmptyResultSet:
-        return []
-    after = ""
-    if params.cursor:
-        edited, key = cursor_values(params.cursor, _RECENT)
-        after = "WHERE (edited_at, id) < (%s::timestamptz, %s::uuid)"
-        args = (*args, edited, key)
-    with connection.cursor() as cursor:
-        cursor.execute(
-            f"""SELECT id FROM (
-                SELECT DISTINCT ON (e.id) e.id, greatest(e.updated_at, n.created_at) AS edited_at
-                FROM ({scope}) e LEFT JOIN iki_notebook_edit n ON n.entity_id = e.id
-                ORDER BY e.id DESC, n.sequence DESC
-            ) latest {after} ORDER BY edited_at DESC, id DESC LIMIT %s""",  # noqa: S608 - compiled scope and fixed cursor comparison
-            (*args, count),
-        )
-        return [row[0] for row in cursor.fetchall()]
-
-
-def _entry_page(
-    user: User, project_id: UUID, text: str, entries: QuerySet[Entity], params: PageParams
-) -> dict[str, Any]:
-    """Check a page of recent keys first. Only a short page needs matches
-    outside it. Both selections and the returned details share one snapshot."""
-    count = params.limit + 1
-    recent = _recent_keys(entries, params, count)
-    keys = recent
-    if text and recent:
-
-        def matches(ids: set[UUID] | None) -> Q:
-            titles = NotebookEntry.objects.filter(pk=OuterRef("pk"), title__icontains=text)
-            documents = notebook_search.matching(user, text, project=project_id, ids=ids)
-            return (
-                Q(hrid__icontains=text)
-                | Q(pk=Subquery(titles.values("pk")[:1]))
-                | Q(pk__in=documents.values("pk"))
-            )
-
-        first = entries.filter(access.by_ids(recent), matches(set(recent)))
-        keys = list(first.values_list("pk", flat=True))
-        if len(recent) == count and len(keys) < count:
-            rest = entries.exclude(pk__in=recent).filter(matches(None))
-            keys.extend(_recent_keys(rest, params, count - len(keys)))
-    return page_by(entries.filter(access.by_ids(keys)), params, by=_RECENT)
-
-
 @router.get(
     "/projects/{project_id}/notebook/entries",
     response=Page[NotebookEntrySummaryOut],
@@ -1885,13 +1830,13 @@ def list_notebook_entries(
 
     user = caller(request)
     target = _notebook_project(request, project_id)
-    with _searching(consistent=True), access.projects_read_now(user):
+    with _searching(indexed_joins=True), access.projects_read_now(user):
         # The entry whose whole ID was typed first, then the most recently edited.
         result = named_first(
-            _entries_in(target, filters).select_related("created_by"),
+            _entries_in(user, target, filters).select_related("created_by"),
             filters,
             entity_search.named_by(filters.q),
-            lambda found, params: _entry_page(user, target.pk, filters.q.strip(), found, params),
+            lambda found, params: page_by(found, params, by=("-edited_at", "-pk")),
         )
         entries = result["items"]
         matches = notebook_search.previews(user, filters.q, entries, project=target.pk)
