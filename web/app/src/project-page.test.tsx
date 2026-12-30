@@ -214,19 +214,40 @@ describe("a project's page", () => {
     const tabs = await screen.findByRole("navigation", { name: "Project" });
     expect(within(tabs).getByRole("link", { name: "Entities 1252" })).toBeVisible();
     expect(calls("GET", `${BASE}/page`)).toHaveLength(1);
+    // The tab and the card share one count of the project.
     expect(
-      calls("GET", "/api/v1/entities/counts").every((call) => !call.query.has("project")),
-    ).toBe(true);
+      calls("GET", "/api/v1/entities/counts").filter(
+        (call) => call.query.get("project") === PROJECT.id,
+      ),
+    ).toHaveLength(1);
   });
 
-  it("draws the tab counts with the project header", async () => {
+  it("draws its header at once, and the Entities tab's count once it's counted", async () => {
     signedIn();
     onProject();
-    answer("GET /api/v1/entities/counts", { types: [], total: 0 });
+    let release = (): void => undefined;
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    // The project's count answers last; the sidebar's, of every project, at once.
+    answer("GET /api/v1/entities/counts", async ({ query }: { query: URLSearchParams }) => {
+      if (query.get("project")) await held;
+      return {
+        types: [{ type: "iki/dna.Plasmid", label: "Plasmid", count: 2 }],
+        total: 2,
+      };
+    });
     await renderApp("/projects/kinase-atlas/");
     const tabs = await screen.findByRole("navigation", { name: "Project" });
-    expect(within(tabs).getByRole("link", { name: /^Entities \d/ })).toBeVisible();
+    expect(within(tabs).getByRole("link", { name: "Entities" })).toBeVisible();
     expect(within(tabs).getByRole("link", { name: "Members 3" })).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Kinase Atlas");
+    // Its card holds its place, saying it's counting.
+    const card = await screen.findByRole("region", { name: "Entities in this project" });
+    expect(within(card).getByText("Counting its entities…")).toBeVisible();
+    release();
+    expect(await within(tabs).findByRole("link", { name: "Entities 2" })).toBeVisible();
+    expect(await within(card).findByRole("link", { name: "Plasmid 2" })).toBeVisible();
     expect(calls("GET", `${BASE}/page`)).toHaveLength(1);
   });
 

@@ -8900,7 +8900,6 @@ class ProjectOverviewOut(TypedDict):
 
 class ProjectPageOut(TypedDict):
     can_choose_notifications: bool
-    counts: CountsOut | None
     has_admin: bool
     has_stock: bool
     intake: IntakeOut | None
@@ -8908,7 +8907,6 @@ class ProjectPageOut(TypedDict):
     members_preview: list[ProjectMemberOut]
     project: ProjectOut
     receives_requests: bool
-    request_count: int | None
     role: ProjectRoleOut | None
     sends_requests: bool
 

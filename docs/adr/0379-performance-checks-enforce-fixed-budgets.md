@@ -100,10 +100,19 @@ record.
 Each first page a person opens is timed in the database, as the median of
 three requests after a warm-up, and must take at most 300 ms. In the large
 project that covers the record list, the Overview, the Entities tab, a tube,
-the assay plate, the long notebook draft, request lines, runs, the audit trail
-and the MCP run list. In the quiet project it covers the record list and its
-search, the folder contents, notebook entries, header, record counts, Entities
+the assay plate, the long notebook draft, request lines, runs, the audit trail,
+the record counts and the MCP run list. In the quiet project it covers the
+record list and its search, the folder contents, notebook entries, Entities
 tab and runs. The entity types are timed once.
+
+A project's header counts no records (ADR 0176), so it must take at most
+50 ms in either project. The quiet project's record counts must take at most
+100 ms and must be counted rather than left out. Postgres must also plan to
+read at most a tenth of the million rows past which a count is left out, so
+the quiet project would still be counted in a deployment ten times the size:
+a plan that read every record in the deployment, rather than the project's,
+would pass the million there. Beside the 100,000-record project it plans to
+read a few dozen rows.
 
 Each read below has a target too. The check prints its measurement against
 the target, and fails on it once its `Budget` in
@@ -116,8 +125,6 @@ the target, and fails on it once its `Budget` in
 | The quiet project's audit trail                | 100 ms |
 | The quiet project's audit trail for one person | 100 ms |
 | The quiet project's Overview                   | 100 ms |
-| The large project's header                     | 300 ms |
-| The large project's record counts              | 300 ms |
 | The large project's folder contents            | 300 ms |
 | The large project's notebook entries           | 300 ms |
 | A search for the name every tube has           | 300 ms |

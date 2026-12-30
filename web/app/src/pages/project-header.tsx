@@ -1,9 +1,12 @@
 /** A project's heading and tabs, above each of its pages. */
 
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Button as AriaButton, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 
 import type { Project } from "../api";
+import { typesQuery } from "../entities";
+import { countOf, countsQuery } from "../lists";
 import { TopBar } from "../page-top";
 import { useProjectPage } from "../project";
 import { swatchColor } from "../project-color";
@@ -34,7 +37,15 @@ function TabCount({ count }: { count: number | undefined }) {
  * are for its Admins. */
 export function ProjectTabs() {
   const page = useProjectPage();
-  const { project, role, counts, member_count: members, request_count: requests } = page;
+  const { project, role, member_count: members } = page;
+  // The tabs are drawn with the header, and their counts come when counted: a count that
+  // would be slow is left out (ADR 0176), as one that hasn't come yet is.
+  const counts = useQuery({ ...countsQuery(project.id), enabled: project.can.read }).data;
+  const requestsTab = page.receives_requests || page.sends_requests;
+  const types = useQuery({ ...typesQuery, enabled: requestsTab }).data;
+  const requests = types
+    ? countOf(counts, new Set(types.filter((t) => t.request).map((t) => t.name)))
+    : null;
   const path = useRouterState({ select: (state) => state.location.pathname });
   const section = path.slice(`/projects/${project.slug}/`.length).split("/")[0] ?? "";
   const inAutomation = section === "automation";
@@ -143,7 +154,7 @@ export function ProjectTabs() {
           </Link>
         ) : null}
         {/* For a service, or a project that asks one (ADR 0132). */}
-        {page.receives_requests || page.sends_requests ? (
+        {requestsTab ? (
           <Link to="/projects/$slug/requests/" params={{ slug: project.slug }} activeProps={tab}>
             Requests
             <TabCount count={requests ?? undefined} />
