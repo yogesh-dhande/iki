@@ -2,7 +2,9 @@
 (``GET /api/v1/runs/{ref}/events``)."""
 
 import asyncio
+import json
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from api_client import problem
@@ -14,6 +16,8 @@ from test_realtime import Events, signed_in
 from test_workers import keep_connection, queued, worker, world
 
 from iki_server.api import runs as runs_api
+from iki_server.org.models import ProjectMembership
+from iki_server.realtime import views
 from iki_server.realtime.hub import hub
 from iki_server.runs import queue
 from iki_server.runs.models import Worker
@@ -112,6 +116,57 @@ async def test_a_runs_page_hears_as_it_starts_logs_and_ends() -> None:
         assert await events.next() == ("run", {"id": run["id"]})
         await sync_to_async(queue.fail)(pod, job.pk, token, "failed", "ValueError")
         assert await events.next() == ("run", {"id": run["id"]})
+    finally:
+        await events.close()
+
+
+def log_update(run_id: str, attempt: int, size: int) -> None:
+    data = {"attempt": attempt, "size": size}
+    hub().deliver(json.dumps({"to": f"run:{run_id}", "event": "log", "data": data}))
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_burst_checks_access_once_per_pending_attempt() -> None:
+    world: World = await sync_to_async(build_world)()
+    run = await sync_to_async(queued)(world)
+    events = await follow(await signed_in(world.users["viewer"]), run["hrid"])
+    try:
+        with patch.object(views, "_can_read_run", wraps=views._can_read_run) as checks:
+            # Queue the whole burst before yielding to the stream. A resync marks its end.
+            for size in range(1, 11):
+                log_update(run["id"], 1, size)
+                log_update(run["id"], 2, size * 3)
+            hub().broadcast("resync")
+            assert await events.next() == ("log", {"attempt": 1, "size": 10})
+            assert await events.next() == ("log", {"attempt": 2, "size": 30})
+            assert await events.next() == ("resync", {})
+            assert checks.call_count == 2
+
+            log_update(run["id"], 1, 11)
+            assert await events.next() == ("log", {"attempt": 1, "size": 11})
+            assert checks.call_count == 3
+    finally:
+        await events.close()
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_pending_log_updates_still_require_access_at_delivery() -> None:
+    world: World = await sync_to_async(build_world)()
+    run = await sync_to_async(queued)(world)
+    viewer = world.users["viewer"]
+    client = await signed_in(viewer)
+    response = await client.get(f"/api/v1/runs/{run['id']}/events", secure=True)
+    assert response.status_code == 200
+    log_update(run["id"], 1, 1)
+    log_update(run["id"], 1, 2)
+    await ProjectMembership.objects.filter(project=world.project, user=viewer).adelete()
+    hub().broadcast("resync")
+
+    # Start reading only after the viewer has lost access.
+    events = Events(response)
+    try:
+        assert await events.next() == ("ready", {"id": run["id"]})
+        assert await events.next() == ("resync", {})
     finally:
         await events.close()
 
