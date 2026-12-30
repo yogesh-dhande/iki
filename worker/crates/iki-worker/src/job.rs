@@ -198,23 +198,34 @@ impl LogMarks {
     }
 }
 
+/// Who renews a held job's lease, and hears that its run was cancelled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Renewal {
+    /// The job itself: its own heartbeats, and a long-poll on it for cancels.
+    Own,
+    /// The cluster's worker, for every job it holds at once: one heartbeat of them all
+    /// and one watch of them all (ADR 0167, 0440).
+    Shared,
+}
+
 /// A leased job, its heartbeats and the sender of its log, until it ends.
 pub(crate) struct Held {
     pub(crate) job: Arc<Job>,
-    beating: thread::JoinHandle<()>,
+    /// Its own heartbeats, unless its worker renews every job's lease at once.
+    beating: Option<thread::JoinHandle<()>>,
     sending: thread::JoinHandle<()>,
 }
 
 impl Held {
-    /// Starts renewing the lease every `every` seconds, sending the log, and with `watch`,
-    /// a long-poll for cancels.
+    /// Starts sending the log, and with its own `renewal`, renewing the lease every
+    /// `every` seconds and a long-poll for cancels.
     pub(crate) fn start(
         api: &Api,
         id: &str,
         lease_token: &str,
         state: HeartbeatInState,
         every: i64,
-        watch: bool,
+        renewal: Renewal,
     ) -> Self {
         let job = Arc::new(Job {
             api: api.clone(),
@@ -228,16 +239,14 @@ impl Held {
             progress: Mutex::new(None),
             log_marks: LogMarks::default(),
         });
-        let every = Duration::from_secs(u64::try_from(every.max(1)).unwrap_or(20));
-        let beating = {
-            let job = Arc::clone(&job);
-            thread::spawn(move || heartbeats(&job, every))
-        };
-        if watch {
+        let beating = (renewal == Renewal::Own).then(|| {
+            let every = every_seconds(every);
+            let beats = Arc::clone(&job);
             // Not joined: it ends with its long-poll, up to half a minute after the job.
-            let job = Arc::clone(&job);
-            thread::spawn(move || watcher(&job));
-        }
+            let watched = Arc::clone(&job);
+            thread::spawn(move || watcher(&watched));
+            thread::spawn(move || heartbeats(&beats, every))
+        });
         let sending = {
             let job = Arc::clone(&job);
             thread::spawn(move || sender(&job))
@@ -255,7 +264,9 @@ impl Held {
         let _ = self.sending.join();
         let ended = finish(&self.job, report);
         self.job.signals.finished.store(true, Ordering::SeqCst);
-        let _ = self.beating.join();
+        if let Some(beating) = self.beating {
+            let _ = beating.join();
+        }
         ended
     }
 
@@ -266,7 +277,9 @@ impl Held {
         let _ = self.sending.join();
         let _ = self.job.send_log();
         self.job.signals.finished.store(true, Ordering::SeqCst);
-        let _ = self.beating.join();
+        if let Some(beating) = self.beating {
+            let _ = beating.join();
+        }
         if self.job.signals.unauthorized.load(Ordering::SeqCst) {
             Ended::Unauthorized
         } else {
@@ -326,6 +339,20 @@ impl Job {
             .clone()
     }
 
+    /// Whether its end is reported, or it was let go: its lease needs renewing no more.
+    pub(crate) fn is_finished(&self) -> bool {
+        self.signals.finished.load(Ordering::SeqCst)
+    }
+
+    /// What its heartbeat says: where it has got to.
+    pub(crate) fn beat(&self) -> HeartbeatIn {
+        HeartbeatIn {
+            lease_token: self.lease_token.clone(),
+            state: Some(*self.state.lock().unwrap_or_else(PoisonError::into_inner)),
+            execution: self.execution(),
+        }
+    }
+
     /// Renews the lease. Returns whether someone asked for it to stop.
     fn heartbeat(&self) -> Result<bool, Error> {
         let none = || Error::Transient("The heartbeat had no answer.".into());
@@ -339,14 +366,8 @@ impl Job {
                 .map(|beat| beat.cancel_requested)
                 .ok_or_else(none);
         }
-        let state = *self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let body = HeartbeatIn {
-            lease_token: self.lease_token.clone(),
-            state: Some(state),
-            execution: self.execution(),
-        };
         self.api
-            .post::<_, HeartbeatOut>(&self.path(paths::JOBS_HEARTBEAT), &body)?
+            .post::<_, HeartbeatOut>(&self.path(paths::JOBS_HEARTBEAT), &self.beat())?
             .map(|beat| beat.cancel_requested)
             .ok_or_else(none)
     }
@@ -572,6 +593,11 @@ pub(crate) fn each_line(stream: impl Read, mut each: impl FnMut(&[u8])) {
             Ok(_) => each(&line),
         }
     }
+}
+
+/// How often to renew a lease, from the `heartbeat_every` the server gave with it.
+pub(crate) fn every_seconds(every: i64) -> Duration {
+    Duration::from_secs(u64::try_from(every.max(1)).unwrap_or(20))
 }
 
 /// Renews the lease every `every` until the job is finished, noting a cancel or a lost
@@ -1096,7 +1122,7 @@ pub fn run(
         &input.job.lease_token,
         HeartbeatInState::Staging,
         input.job.heartbeat_every,
-        true,
+        Renewal::Own,
     );
     let job = Arc::clone(&held.job);
     say::info(
@@ -1881,7 +1907,14 @@ mod tests {
                 }
                 (409, serde_json::json!({"code":code}))
             });
-            let held = Held::start(&api, "j", "original", HeartbeatInState::Running, 20, false);
+            let held = Held::start(
+                &api,
+                "j",
+                "original",
+                HeartbeatInState::Running,
+                20,
+                Renewal::Shared,
+            );
             assert_eq!(held.end(Some(report)), Ended::Done);
             let rows = reports.lock().unwrap();
             assert_eq!(rows.len(), 2);
@@ -1904,7 +1937,14 @@ mod tests {
             }
             (409, serde_json::json!({"code":"deployment_recovery_mode"}))
         });
-        let held = Held::start(&api, "j", "original", HeartbeatInState::Running, 20, false);
+        let held = Held::start(
+            &api,
+            "j",
+            "original",
+            HeartbeatInState::Running,
+            20,
+            Renewal::Shared,
+        );
         assert_eq!(
             held.end(Some(Report::Complete(serde_json::Map::new()))),
             Ended::Done
