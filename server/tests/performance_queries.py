@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import traceback
 from dataclasses import dataclass
 from functools import partial
@@ -13,14 +15,15 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 from api_client import Api
-from django.db import connection
+from django.db import connection, transaction
 from django.db.backends.utils import CursorWrapper
 from django.test import override_settings
 from org_world import World, build_world
 from psycopg import sql
 from test_mcp import data, token_for, tool
 
-from iki_server.entities import notebooks, search, services
+from iki_server.audit import log
+from iki_server.entities import notebooks, pipeline, search, services
 from iki_server.entities.models import Entity, EntityExport
 from iki_server.mcp import runtime
 from iki_server.samples import performance
@@ -348,10 +351,64 @@ def check_queries() -> None:
         except Exception as error:
             failures.append(f"Search across types for {word} failed. {error}")
     try:
+        _revision_trails(world, api, seed)
+    except Exception:
+        failures.append(traceback.format_exc())
+    try:
         _queue_plate(world)
     except Exception:
         failures.append(traceback.format_exc())
     assert not failures, "\n".join(failures)
+
+
+def _revision_trails(world: World, api: Api, seed: performance.Loaded) -> None:
+    """Two 100-revision requests. One changes its title, one swaps two tubes."""
+    editor = world.users["editor"]
+    tubes = list(
+        Entity.objects.filter(owner_project=seed.pilot, type=performance.TUBE).order_by("pk")[:2]
+    )
+
+    def download(record: Entity) -> bytes:
+        response = api.get(f"/entities/{record.pk}/revisions.csv")
+        assert response.status_code == 200, response.content
+        return response.getvalue()
+
+    calls = {}
+    times = {}
+    for field in ("title", "materials"):
+        with log.cli(), pipeline.quietly(), transaction.atomic():
+            request = services.create(
+                editor,
+                performance.REQUEST,
+                seed.pilot,
+                {"title": "Transfer 0", "materials": [str(tubes[0].pk)]},
+            ).entity
+            assert isinstance(request, Entity)
+            for i in range(1, 100):
+                request = services.update(
+                    editor,
+                    request,
+                    {field: [str(tubes[i % 2].pk)] if field == "materials" else f"Transfer {i}"},
+                    expected_revision=i,
+                    reason="Transfer",
+                ).entity
+                assert isinstance(request, Entity)
+        download(request)
+        samples = [measure(partial(download, request)) for _ in range(3)]
+        expected = [
+            tubes[i % 2].hrid if field == "materials" else f"Transfer {i}" for i in range(100)
+        ]
+        for sample in samples:
+            rows = csv.DictReader(io.StringIO(sample.value.decode()))
+            assert [
+                r["After"] for r in rows if r["Of"] == "Record" and r["Field"] == field.title()
+            ] == expected
+        calls[field] = [s.queries for s in samples]
+        times[field] = [round(s.milliseconds, 2) for s in samples]
+    detail = f"GET revisions.csv (100 revisions): {calls} SQL calls, {times} ms SQL"
+    print(detail, flush=True)  # noqa: T201 - pass/fail gate's diagnostic
+    assert min(calls["title"]) > 0 and max(calls["materials"]) <= min(calls["title"]) + 10, detail
+    assert median(times["materials"]) <= 300, detail
 
 
 @override_settings(IKI_FILES_BUCKET="test-exports")

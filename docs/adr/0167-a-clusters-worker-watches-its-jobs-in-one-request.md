@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-20
+- Refined by: [0440](0440-a-clusters-worker-renews-its-jobs-leases-in-one-heartbeat.md): one heartbeat renews every job's lease too
 - Refines: [0043](0043-workers-lease-jobs.md),
   [0060](0060-workers-update-themselves-to-signed-releases.md),
   [0133](0133-a-slurm-cluster-runs-container-tier-jobs-its-templates-place.md),

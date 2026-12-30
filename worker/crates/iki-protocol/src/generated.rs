@@ -1113,6 +1113,22 @@ pub struct HeartbeatOut {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeartbeatsIn {
+    /// Each job it holds, by its ID, with what a heartbeat of it says: from 1 to 1000 of them.
+    pub jobs: std::collections::BTreeMap<String, HeartbeatIn>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeartbeatsOut {
+    /// Each job whose lease it renewed, with what a heartbeat of it answers.
+    pub jobs: std::collections::BTreeMap<String, HeartbeatOut>,
+    /// Jobs that can't go to the state given, with why, as `wrong_state` says of one: their leases weren't renewed.
+    pub refused: std::collections::BTreeMap<String, String>,
+    /// Jobs this worker doesn't hold any more, as `stale_lease` says of one: stop each.
+    pub stale: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LeaseIn {
     pub lease_token: String,
 }
@@ -1574,6 +1590,8 @@ pub mod paths {
     pub const DEREGISTER: &str = "/worker/v1/deregister";
     /// `/worker/v1/federate`
     pub const FEDERATE: &str = "/worker/v1/federate";
+    /// `/worker/v1/heartbeat`
+    pub const HEARTBEAT: &str = "/worker/v1/heartbeat";
     /// `/worker/v1/jobs/{job_id}/artifacts`
     pub const JOBS_ARTIFACTS: &str = "/worker/v1/jobs/{job_id}/artifacts";
     /// `/worker/v1/jobs/{job_id}/checkpoints`

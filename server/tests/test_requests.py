@@ -803,6 +803,73 @@ def test_request_csv_names_only_samples_the_reader_can_read(lab: Lab, trail: boo
         assert private["id"] not in csv
 
 
+@pytest.mark.parametrize(
+    ("limit", "batches"), [({}, 1), ({"BATCH": 2}, 2), ({"CHANGE_BYTES": 1}, 3)]
+)
+def test_the_trail_keeps_each_sample_change_in_order(
+    lab: Lab, limit: dict[str, int], batches: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest import mock
+
+    from iki_server.api.trails import _Trail
+    from iki_server.entities import resolve
+    from iki_server.entities.models import Revision
+
+    for key, value in limit.items():
+        monkeypatch.setattr(_Trail, key, value)
+    first, second = sample(lab, "First"), sample(lab, "Second")
+    request = ask(lab, first)
+    ref = request["id"]
+    for selected in (second, first):
+        response = change(lab, "editor", ref, {"samples": [selected["id"]]})
+        assert response.status_code == 200, response.content
+    download = lab.api("viewer").get(f"/entities/{ref}/revisions.csv")
+    assert download.status_code == 200, download.content
+    # A further edit belongs to the next download.
+    assert change(lab, "editor", ref, {"samples": [second["id"]]}).status_code == 200
+    with (
+        mock.patch.object(resolve, "lookup", wraps=resolve.lookup) as lookups,
+        mock.patch.object(services, "values_at", wraps=services.values_at) as reads,
+    ):
+        content = download.getvalue()
+    assert lookups.call_count == batches
+    assert [call.args[1] for call in reads.call_args_list] == [1, 2, 3]
+
+    times = {
+        r.number: r.created_at.strftime("%Y-%m-%d %H:%M:%S")
+        for r in Revision.objects.filter(entity_id=ref)
+    }
+    header = (
+        '"Record","Project","Of","Revision","When (UTC)","What","Who","Email","How","Run",'
+        '"Agent","Reason","Field","Before","After","Signatures","Rule reviews","Source deployment",'
+        '"Source event","Bundle import","Person ID","Current name","Current email",'
+        '"Current project","Event ID","Action"\r\n'
+    )
+
+    def row(number: int, field: str, before: str, after: str) -> str:
+        kind = "Created" if number == 1 else "Edited"
+        return (
+            f'"{request["hrid"]}","Kinase Atlas","Record","{number}","{times[number]}","{kind}",'
+            f'"Editor","editor@example.com","Web app","","","","{field}","{before}","{after}",'
+            f'"","","","","","{lab.users["editor"].pk}","Editor","editor@example.com",'
+            '"Kinase Atlas","",""\r\n'
+        )
+
+    assert (
+        content
+        == (
+            header
+            + row(1, "Title", "", "Purity of the kinases")
+            + row(1, "Samples", "", first["hrid"])
+            + row(1, "Priority", "", "routine")
+            + row(1, "Standing", "", "Open")
+            + row(1, "Status", "", "Submitted")
+            + row(2, "Samples", first["hrid"], second["hrid"])
+            + row(3, "Samples", second["hrid"], first["hrid"])
+        ).encode()
+    )
+
+
 def test_what_a_request_names_later_goes_too_and_stays_while_named(lab: Lab) -> None:
     first, later = sample(lab, "S-1"), sample(lab, "S-2")
     made = sent(lab, first)

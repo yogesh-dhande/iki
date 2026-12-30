@@ -5,6 +5,7 @@ The worker's own side, against a real Slurm, is test_slurm_e2e.py's."""
 
 import io
 import json
+import uuid
 from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
@@ -23,7 +24,10 @@ from test_run_results import done, output
 from test_runs import TEMPLATE, protein
 from test_workers import LOCAL, WorkerClient
 
+from iki_server.api.worker import WORKER_LIMIT
 from iki_server.audit.models import AuditEvent
+from iki_server.core.ids import uuid7
+from iki_server.core.models import RateLimitCounter
 from iki_server.entities import access, registry
 from iki_server.runs import catalog, costs, provisioner, queue, services, slurm, workers
 from iki_server.runs.models import (
@@ -36,6 +40,7 @@ from iki_server.runs.models import (
     Worker,
 )
 from iki_server.settings import _image_policy
+from iki_server.web import ratelimit
 from iki_spec import schemas
 
 pytestmark = pytest.mark.django_db
@@ -586,6 +591,67 @@ def test_only_a_clusters_jobs_wait_in_its_queue(world: World) -> None:
     refused = problem(pod.report(job, "heartbeat", state="pending"), 409, "wrong_state")
     assert "Only a Slurm cluster's jobs" in refused["detail"]
     assert problem(pod.report(job, "slurm", state="RUNNING"), 409, "refused")
+
+
+def holding(payload: dict[str, Any], count: int) -> dict[str, str]:
+    """`count` jobs its login node holds: `payload`'s, and copies of it, each of a run of
+    its own with a lease of its own. Each job's ID, with its lease token."""
+    job = Job.objects.select_related("run").get(pk=payload["job"]["id"])
+
+    def copied[M: (ActionRun, Job)](of: M, **own: Any) -> M:
+        fields = {
+            f.attname: getattr(of, f.attname)
+            for f in type(of)._meta.concrete_fields
+            if not getattr(f, "generated", False)
+        }
+        return type(of)(**{**fields, "id": uuid7(), **own})
+
+    runs = [copied(job.run, hrid=f"{job.run.hrid}-{n}") for n in range(count - 1)]
+    ActionRun.objects.bulk_create(runs)
+    jobs = Job.objects.bulk_create(copied(job, run_id=r.pk, lease_token=uuid.uuid4()) for r in runs)
+    return {str(j.pk): str(j.lease_token) for j in [job, *jobs]}
+
+
+def test_a_clusters_worker_holding_its_most_jobs_keeps_within_its_rate_limit(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A minute of what a cluster's worker says of the most jobs it may hold
+    (``IKI_SLURM_MAX_JOBS``, at most 1,000): three heartbeats of them all, 20 seconds apart,
+    a watch of them, a lease, and one job's Slurm report and end. All of it fits in the
+    worker's limit, with each job's answer its own (ADR 0440). Sent as each job's own
+    heartbeat, the same minute's heartbeats are refused past the limit."""
+    queue_run(world)
+    node = login_node(world)
+    payload = node.lease().json()
+    held = holding(payload, queue.MAX_BEATING)
+    # Every request from here on falls in the same minute's window, a minute of its own.
+    window = timezone.now().replace(second=0, microsecond=0) + timedelta(hours=1)
+    monkeypatch.setattr(ratelimit, "_window", lambda _now: window)
+    for state in ("staging", "pending", "pending"):
+        body = {"jobs": {j: {"lease_token": t, "state": state} for j, t in held.items()}}
+        beat = node.post("/heartbeat", body)
+        assert beat.status_code == 200, beat.content
+        said = beat.json()
+        assert len(said["jobs"]) == len(held) and not said["stale"] and not said["refused"]
+    watch = node.post("/watch?wait=0", {"jobs": held})
+    assert watch.json() == {"cancel_requested": [], "stale": []}
+    assert node.lease().status_code == 204
+    assert node.report(payload, "slurm", slurm_id="4242", state="FAILED").status_code == 200
+    assert node.report(payload, "fail", reason="failed").status_code == 200
+    counted = RateLimitCounter.objects.get(
+        key=f"worker:worker:{node.credential}", window_start=window
+    )
+    assert counted.count == 7
+    # Each job's own heartbeat, three times a minute, is more than the limit allows: by
+    # the time they had reached it, the next is refused.
+    assert counted.count + 3 * len(held) > WORKER_LIMIT
+    counted.count = WORKER_LIMIT - 1
+    counted.save(update_fields=["count"])
+    del held[payload["job"]["id"]]
+    (first, token), (second, other) = list(held.items())[:2]
+    assert node.post(f"/jobs/{first}/heartbeat", {"lease_token": token}).status_code == 200
+    refused = node.post(f"/jobs/{second}/heartbeat", {"lease_token": other})
+    assert refused.status_code == 429, refused.content
 
 
 def test_a_slurm_job_pays_for_what_it_was_given_while_it_ran(world: World) -> None:

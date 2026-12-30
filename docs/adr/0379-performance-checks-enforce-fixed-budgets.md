@@ -1,6 +1,6 @@
 # 0379. Performance checks enforce fixed budgets
 
-- Status: Accepted (amended 2026-12-29: first pages are timed beside a 100,000-record project)
+- Status: Accepted (amended 2026-12-29: first pages are timed beside a 100,000-record project, and revision CSVs have a query budget)
 - Date: 2026-12-11
 
 ## Context
@@ -44,6 +44,14 @@ the statement count fixed across the two cohort sizes. The limits live in
 | MCP record search |                45 |                150 ms |
 | MCP run list      |                40 |                100 ms |
 | MCP notebook list |                45 |                150 ms |
+
+The check also downloads two request histories of 100 revisions each. One
+changes the title, the other alternates between two tubes. The CSV reader
+checks every value in order. Both histories share lookups within each batch
+of up to 200 revisions and 2 MiB of changed values, counting both sides of
+each edit. A larger revision forms a batch of its own. The tube history may
+use at most ten SQL calls more than the title history, with median database
+time at most 300 ms over three downloads after warm-up.
 
 The same check asks a project viewer to queue a FASTA file of 384 proteins
 by UUID. Each request must use at most 50 SQL calls and queue all 384 in
