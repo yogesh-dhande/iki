@@ -30,6 +30,7 @@ from iki_server.bundles.members import _ledgers
 from iki_server.bundles.members._ledgers import ident, stamp
 from iki_server.bundles.models import EntityPlan
 from iki_server.core.postgresql import cursors
+from iki_server.entities import notebooks
 from iki_server.entities.models import Entity, NotebookEdit
 from iki_spec.bundles import proof, reading
 
@@ -189,7 +190,7 @@ def _apply(context: members.Applying) -> dict[str, int]:
     written = 0
     context.notebooks.update(map(uuid.UUID, adding))
     for batch in batched(_coming(context.lines(), adding), WRITE):
-        NotebookEdit.objects.bulk_create(_row(context, line, ids) for line in batch)
+        notebooks.append([_row(context, line, ids) for line in batch])
         for line in batch:
             if line["revision"] is not None:
                 context.checkpoints[uuid.UUID(line["entity"])] = line["revision"]
