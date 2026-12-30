@@ -32,7 +32,7 @@ from iki_server.accounts.sessions import SessionStore
 from iki_server.realtime import events
 from iki_server.realtime.views import HEARTBEAT, MAX_STREAMS
 
-pytestmark = [pytest.mark.scale, pytest.mark.django_db(transaction=True)]
+pytestmark = [pytest.mark.scale, pytest.mark.timing, pytest.mark.django_db(transaction=True)]
 
 USERS = int(os.environ.get("IKI_SCALE_REALTIME_USERS", "5000"))
 SERVERS = 4

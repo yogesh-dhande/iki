@@ -15,7 +15,7 @@ import pytest
 from bundle_memory import PUBLIC, measure, mib
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-pytestmark = [pytest.mark.scale, pytest.mark.django_db(transaction=True)]
+pytestmark = [pytest.mark.scale, pytest.mark.timing, pytest.mark.django_db(transaction=True)]
 
 RECORDS = int(os.environ.get("IKI_SCALE_BUNDLE_RECORDS", "100000"))
 REVISIONS = int(os.environ.get("IKI_SCALE_BUNDLE_REVISIONS", "10"))
