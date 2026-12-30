@@ -33,7 +33,7 @@ ACTIONS = {"revision." + kind.value: LABELS[kind] for kind in RevisionKind}
 
 
 def revisions() -> QuerySet[Revision]:
-    return Revision.objects.select_related("entity__owner_project", "project", "agent", "user")
+    return Revision.objects.select_related("entity", "project", "agent", "user")
 
 
 def project(row: Revision) -> AuditEvent:
@@ -50,7 +50,7 @@ def project(row: Revision) -> AuditEvent:
         target_type="entity",
         target_id=str(row.entity_id),
         target_label=row.entity.hrid,
-        project=row.project or row.entity.owner_project,
+        project=row.project,
         oauth_client=row.client,
         agent=row.agent,
         data={
