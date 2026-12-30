@@ -86,12 +86,12 @@ def page_by[M: Model](
         order = RecordOrder()
         queryset = queryset.order_by(*order.columns())
         if params.cursor:
-            hrid, pk = _values_of(params.cursor, by)
+            hrid, pk = cursor_values(params.cursor, by)
             queryset = queryset.filter(order.past(hrid, UUID(pk)))
     else:
         queryset = queryset.order_by(*by)
         if params.cursor:
-            queryset = queryset.filter(_after(params.cursor, by))
+            queryset = queryset.filter(_after(cursor_values(params.cursor, by), by))
     rows = list(queryset[: params.limit + 1])
     more = len(rows) > params.limit
     rows = rows[: params.limit]
@@ -124,24 +124,44 @@ def named_first[M: Model](
     return result
 
 
-def page_union(
-    querysets: Iterable[QuerySet[Any]], params: PageParams, *, by: tuple[str, ...]
+def page_folder(
+    folders: QuerySet[Any] | None,
+    records: QuerySet[Any] | None,
+    params: PageParams,
+    *,
+    by: tuple[str, ...],
+    records_by_hrid: bool,
 ) -> dict[str, Any]:
-    """Page across tables with like-named sort columns. The projection returns only the
-    sort keys and the caller's unique row key, so the database limits the combined list.
-    """
-    after = _after(params.cursor, by) if params.cursor else Q()
+    """Folders precede records. Each side contributes at most a page and its look-ahead."""
     names = tuple(_name(field) for field in by)
-    parts = [queryset.filter(after).order_by().values(*names) for queryset in querysets]
-    combined = parts[0].union(*parts[1:], all=True) if len(parts) > 1 else parts[0]
-    rows = list(combined.order_by(*by)[: params.limit + 1])
+    edge = cursor_values(params.cursor, by) if params.cursor else None
+    parts = []
+    for kind, items in enumerate((folders, records)):
+        if items is None or (edge and edge[0] > kind):
+            continue
+        resume = edge if edge and edge[0] == kind else None
+        if kind == 1 and records_by_hrid:
+            # Position and label are constant on records. Seek the same
+            # (HRID, UUID) index as the grid, including inside a tie.
+            order = RecordOrder()
+            if resume:
+                items = items.filter(order.past(resume[-2], UUID(resume[-1])))
+            items = items.order_by(*order.columns())
+        else:
+            if resume:
+                items = items.filter(_after(resume, by))
+            items = items.order_by(*by)
+        parts.append(items.values(*names)[: params.limit + 1])
+    if len(parts) == 2:
+        rows = list(parts[0].union(parts[1], all=True).order_by(*by)[: params.limit + 1])
+    else:
+        rows = list(parts[0]) if parts else []
     rows, more = rows[: params.limit], len(rows) > params.limit
     next_cursor = _sign_values(by, [_plain(rows[-1][name]) for name in names]) if more else None
     return {"items": rows, "next_cursor": next_cursor}
 
 
-def _after(cursor: str, by: tuple[str, ...]) -> Q:
-    values = _values_of(cursor, by)
+def _after(values: list[Any], by: tuple[str, ...]) -> Q:
     after = Q()
     for i, field in enumerate(by):
         before = {_name(f): v for f, v in zip(by[:i], values[:i], strict=True)}
@@ -163,7 +183,7 @@ def page_sorted[T](
     next page starts after it even if the list changed in between."""
     ordered = sorted(items, key=key)
     if params.cursor:
-        after = tuple(_values_of(params.cursor, by))
+        after = tuple(cursor_values(params.cursor, by))
         ordered = [item for item in ordered if key(item) > after]
     rows = ordered[: params.limit + 1]
     more = len(rows) > params.limit
@@ -185,7 +205,8 @@ def _sign_values(by: tuple[str, ...], values: list[Any]) -> str:
     return _signer(by).sign_object([list(by), *values], compress=True)
 
 
-def _values_of(cursor: str, by: tuple[str, ...]) -> list[Any]:
+def cursor_values(cursor: str, by: tuple[str, ...]) -> list[Any]:
+    """Verify the cursor belongs to this order and return its signed sort values."""
     try:
         found = _signer(by).unsign_object(cursor)
     except (signing.BadSignature, ValueError):

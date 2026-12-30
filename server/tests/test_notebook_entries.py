@@ -10,6 +10,7 @@ from browser import Response
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.db.utils import DatabaseError
+from django.utils import timezone
 from org_world import World, build_world
 from scan_fixtures import clean_blob
 from test_signatures import begin, evidence, ready, second_factor_provider, signed
@@ -628,6 +629,28 @@ def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) 
     assert duplicate["pinned"][0]["revision"] == 1
     assert response(editor.get(f"/entities/{duplicate['id']}/signatures"))["signatures"] == []
     assert not FileUse.objects.filter(entity_id=duplicate["id"]).exists()
+
+
+def test_notebook_text_fills_the_page_across_tied_edits(world: World) -> None:
+    viewer = Api(world.browser("viewer"))
+    route = f"/projects/{world.project.pk}/notebook/entries"
+    oldest = make(world, title="Assay by title")
+    body = make(world, title="Observations", body=[section("Assay by heading")])
+    make(world, title="Unrelated")
+    head = make(world, title="Assay by both", body=[section("Assay")])
+    make(world, title="Newer unrelated")
+    all_entries = Entity.objects.filter(owner_project=world.project, type=notebooks.ENTRY)
+    all_entries.update(updated_at=timezone.now())
+
+    # Only one of the first three candidates matches. Fill the page and
+    # look-ahead from older hits, keeping the body hit and the UUID tie-break.
+    page = response(viewer.get(route, q="assay", limit=2))
+    assert [row["id"] for row in page["items"]] == [head["id"], body["id"]]
+    assert page["items"][1]["notebook_matches"]
+    assert page["next_cursor"]
+    last = response(viewer.get(route, q="assay", limit=2, cursor=page["next_cursor"]))
+    assert [row["id"] for row in last["items"]] == [oldest["id"]]
+    assert last["next_cursor"] is None
 
 
 def test_project_notebook_lists_entries_with_their_drafts(world: World) -> None:
