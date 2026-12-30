@@ -1121,7 +1121,7 @@ pub struct HeartbeatsIn {
 pub struct HeartbeatsOut {
     /// Each job whose lease it renewed: when the lease ends, whether its run was cancelled, and how much of its log the server has.
     pub jobs: std::collections::BTreeMap<String, HeartbeatOut>,
-    /// Jobs that can't go to the state given, with why, as `wrong_state` says of one: their leases weren't renewed.
+    /// Jobs that can't go to the state given, with why: their leases weren't renewed.
     pub refused: std::collections::BTreeMap<String, String>,
     /// Jobs this worker doesn't hold any more, as `stale_lease` says of one: stop each.
     pub stale: Vec<String>,

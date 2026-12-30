@@ -1709,6 +1709,7 @@ echo 42"#,
         });
         let (api, asked) = cluster_server((200, held_answer(&kept.job, true)), (409, draining));
         let stopping = Arc::new(AtomicBool::new(false));
+        let began = Instant::now();
         let renewals = Renewals::start(&api, &stopping);
         let held = Held::start(
             &api,
@@ -1719,11 +1720,12 @@ echo 42"#,
             20,
         );
         assert!(until(|| held.job.stop_for() == Some(Stop::Cancelled)));
-        // Asked again after a second, then two, and so on: not again and again.
-        assert!(until(|| !asked.lock().unwrap().is_empty()));
-        thread::sleep(Duration::from_secs(2));
+        // Asked again after a second, then two, then four, and so on: not again and again.
+        // The fourth ask comes at least 5.6 seconds after the first; a busy machine only
+        // makes them later.
+        thread::sleep(Duration::from_secs(5).saturating_sub(began.elapsed()));
         let asks = asked.lock().unwrap().len();
-        assert!((1..=2).contains(&asks), "{asks}");
+        assert!((1..=3).contains(&asks), "{asks}");
         stopping.store(true, Ordering::SeqCst);
         let _ = held.detach();
     }

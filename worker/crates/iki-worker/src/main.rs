@@ -703,7 +703,7 @@ mod tests {
     fn version_line_includes_protocol_version() {
         assert_eq!(
             version_line(),
-            format!("iki-worker {} (protocol v1)", env!("CARGO_PKG_VERSION"))
+            format!("iki-worker {} (protocol v2)", env!("CARGO_PKG_VERSION"))
         );
     }
 }

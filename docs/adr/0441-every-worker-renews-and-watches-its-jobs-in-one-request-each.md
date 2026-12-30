@@ -45,8 +45,9 @@ are gone. Each job still gets its own answer, as before:
   much of its log the server has;
 - `stale`: the worker doesn't hold it, or no longer runs runs in its
   project (409 `stale_lease` on its other reports);
-- `refused`, with why: it can't go to the state given (409 `wrong_state`
-  says the same of any other report). Its lease isn't renewed.
+- `refused`, with why: it can't go to the state given. Its lease isn't
+  renewed. Only a heartbeat moves a job's state, so the `wrong_state` code
+  that a job's own heartbeat answered with is retired.
 
 The other reports on a job (`logs`, `progress`, `slurm`, `fail`,
 `complete`, uploads) keep their routes and codes. A setup build's machine

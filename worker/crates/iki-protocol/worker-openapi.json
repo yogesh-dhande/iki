@@ -1322,7 +1322,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Jobs that can't go to the state given, with why, as `wrong_state` says of one: their leases weren't renewed.",
+            "description": "Jobs that can't go to the state given, with why: their leases weren't renewed.",
             "title": "Refused",
             "type": "object"
           },

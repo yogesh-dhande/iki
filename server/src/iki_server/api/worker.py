@@ -775,8 +775,7 @@ class HeartbeatsOut(Schema):
         "stop each."
     )
     refused: dict[str, str] = Field(
-        description="Jobs that can't go to the state given, with why, as `wrong_state` "
-        "says of one: their leases weren't renewed."
+        description="Jobs that can't go to the state given, with why: their leases weren't renewed."
     )
 
 
@@ -1465,20 +1464,21 @@ async def lease(request: HttpRequest) -> HttpResponseBase:
 
 
 @csrf_exempt
-def other_protocol(request: HttpRequest, version: int) -> HttpResponseBase:
+def other_protocol(request: HttpRequest, version: str) -> HttpResponseBase:
     """Anything under ``/worker/v{version}/`` but this server's protocol (ADR 0441): a
     worker that speaks another is told which this server speaks, and stops, rather than
     find some of the routes it needs and lose its leases for want of the rest. An older
     worker hears ``worker_outdated``, with the release to update to if it can update
     itself; a newer one ``server_outdated``."""
-    if version == PROTOCOL:
+    spoken = int(version)
+    if spoken == PROTOCOL:
         return response(Problem(404))
-    if version > PROTOCOL:
+    if spoken > PROTOCOL:
         return response(
             Problem(
                 409,
                 f"This server speaks version {PROTOCOL} of the worker protocol, and this "
-                f"iki-worker speaks version {version}: it's newer than the server. Upgrade "
+                f"iki-worker speaks version {spoken}: it's newer than the server. Upgrade "
                 "the server, or run the iki-worker release the server comes with.",
                 code="server_outdated",
                 extensions={"protocol": PROTOCOL},
@@ -1489,7 +1489,7 @@ def other_protocol(request: HttpRequest, version: int) -> HttpResponseBase:
         Problem(
             409,
             f"This server speaks version {PROTOCOL} of the worker protocol, and this "
-            f"iki-worker speaks version {version}. Update iki-worker to the server's release, "
+            f"iki-worker speaks version {spoken}. Update iki-worker to the server's release, "
             f"{settings.IKI_WORKER_VERSION}.",
             code="worker_outdated",
             extensions={

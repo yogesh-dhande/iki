@@ -270,7 +270,10 @@ def test_resume_requires_dispositions_and_releases_only_work_proven_safe() -> No
     second = Job.objects.exclude(pk=first.pk).get()
     session = recovery_mode.enable(restored_at=timezone.now(), explanation=WHY, operator="Operator")
     problem(registered.report(lease, "complete", output={}), 409, "deployment_recovery_mode")
-    problem(registered.report(lease, "watch?wait=0"), 409, "stale_lease")
+    watched = {lease["job"]["id"]: lease["job"]["lease_token"]}
+    assert registered.post("/watch?wait=0", {"jobs": watched}).json()["stale"] == [
+        lease["job"]["id"]
+    ]
     recovery_reconcile.reconcile(operator="Operator", explanation="No authoritative receipts")
     assert session.items.filter(outcome=RecoveryOutcome.UNRESOLVED).count() == 2
     with pytest.raises(ValueError, match="explicitly accepted"):

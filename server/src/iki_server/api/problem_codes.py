@@ -488,7 +488,6 @@ CODES: dict[str, Code] = {
     "not_shown_here": Code(422, "The component isn't shown in that place."),
     # --- The worker protocol (ADR 0029) ------------------------------------------------------
     "stale_lease": Code(409, "The worker no longer holds the job's lease.", worker=True),
-    "wrong_state": Code(409, "The job isn't in a state that allows it.", worker=True),
     "template_gone": Code(409, "The worker's compute template is gone.", worker=True),
     "worker_outdated": Code(
         409,
