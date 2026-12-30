@@ -700,6 +700,66 @@ def test_purged_results_take_their_captured_values_with_them(
     assert only_match(reader, world, "Plate reader run")
 
 
+@pytest.mark.parametrize("descending", [False, True])
+@pytest.mark.parametrize("window", [1, 2, 64])
+def test_entries_checked_in_order_fill_a_page_and_the_rest_follow_the_window(
+    world: World, descending: bool, window: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from django.test.utils import CaptureQueriesContext
+
+    monkeypatch.setattr(search, "_LINK_LIMIT", 0)
+    monkeypatch.setattr(search, "_HIT_BATCH", 2)
+    monkeypatch.setattr(search, "_DOCUMENT_WINDOW", window)
+    private = Project.objects.create(team=world.team, name="Private digests")
+    ProjectMembership.objects.create(
+        project=private, user=world.users["editor"], role=ProjectRole.EDITOR
+    )
+    ProjectMembership.objects.create(
+        project=private, user=world.users["admin"], role=ProjectRole.ADMIN
+    )
+    choose(world, "author_signed", private)
+    # Matching, plain and hidden entries interleaved, so a window can end
+    # on any of them and a hidden hit sits between two visible ones.
+    for kind in ("match", "plain", "hidden", "match", "plain", "plain", "match", "match"):
+        make(
+            world,
+            project=private if kind == "hidden" else None,
+            title=f"Digest {kind}",
+            body=[prose("Trypsin digest" if kind != "plain" else "Buffer exchange")],
+        )
+    reader = world.users["viewer"]
+    viewer = Api(world.browser("viewer"))
+    records = search.queryset(reader, search.Search(q="Trypsin", type=notebooks.ENTRY))
+    sign = "-" if descending else ""
+    expected = [str(pk) for pk in records.order_by(sign + "pk").values_list("pk", flat=True)]
+    assert len(expected) == 4
+
+    query: dict[str, Any] = {
+        "q": "Trypsin",
+        "type": notebooks.ENTRY,
+        "sort": [sign + "created_at"],
+        "limit": 1,
+    }
+    found: list[str] = []
+    cursor = None
+    while True:
+        with CaptureQueriesContext(connection) as ran:
+            page = response(viewer.post("/entities/search", query | {"cursor": cursor}))
+        reads = [q["sql"] for q in ran if q["sql"].startswith("SELECT checked.id")]
+        # The next entries are read by key first. Only a full window that
+        # leaves the page short reads the hits beyond it.
+        assert 1 <= len(reads) <= 2
+        assert "scope(entity_id) AS MATERIALIZED" in reads[0]
+        found += [row["id"] for row in page["items"]]
+        cursor = page["next_cursor"]
+        if not cursor:
+            break
+    assert found == expected
+
+    (group,) = response(viewer.get("/search", q="Trypsin", kind="entities"))["groups"]
+    assert (group["total"], group["more_than_total"]) == (4, False)
+
+
 def test_a_hidden_notebook_hit_never_fills_a_page_or_counts(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

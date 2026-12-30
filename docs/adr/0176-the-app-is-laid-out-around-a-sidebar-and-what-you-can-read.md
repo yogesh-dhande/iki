@@ -77,8 +77,9 @@ each kind's own reading rules, so it finds nothing its reader couldn't open.
   because their trigram indexes need three. The start of an HRID (`PRT-0`)
   is found by the HRIDs' own index, and a whole HRID comes first.
 - **Each group counts what it found up to 1,000**, and says "1,000+" past
-  that. A group whose search runs out of time says so; it gives no count
-  rather than an estimate.
+  that. A group whose search runs out of time, or would read past the
+  grid's bounds (ADR 0103), says so; it gives no count rather than an
+  estimate.
 - **With nothing typed, it shows what its reader changed or ran lately.**
   That comes from the server, so no browser keeps a list of what someone
   opened.

@@ -1720,7 +1720,9 @@ def test_state_fields_migrate_and_a_removed_state_moves_its_records(
     revisions = query(
         database,
         "SELECT number, kind, changed_fields, state_field, state_from, state_to, via, user_id,"
-        " reason FROM iki_revision WHERE entity_id = %s ORDER BY number",
+        " reason FROM iki_revision WHERE entity_id = %s"
+        " AND project_id = (SELECT owner_project_id FROM iki_entity WHERE id=entity_id)"
+        " ORDER BY number",
         held_id,
     )
     assert revisions == [
@@ -3181,6 +3183,7 @@ def test_deploy_preserves_and_attributes_migrated_values(
         [(reason,)] = query(
             database,
             "SELECT reason FROM iki_revision WHERE kind='migrated' "
+            "AND project_id = (SELECT owner_project_id FROM iki_entity WHERE id=entity_id) "
             "AND number=3 AND via='system' AND user_id IS NULL "
             "AND changed_fields=ARRAY['notes']::varchar[] AND history_seen=iki_history_seen()",
         )

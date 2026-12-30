@@ -177,6 +177,7 @@ def test_a_run_imports_its_creates_from_a_file(world: World) -> None:
     assert sorted(revision.changed_fields) == ["name"]
     entry = Revision.objects.get(entity__entities=made[0])
     assert entry.changed_fields == ["sequence"]
+    assert revision.project_id == entry.project_id == world.project.pk
     # Its entry's values name the run, as a create's do.
     provenance = api_as(world, "editor").get(f"/entities/{made[0].pk}/provenance").json()
     assert provenance["sequence"]["entry"] is True

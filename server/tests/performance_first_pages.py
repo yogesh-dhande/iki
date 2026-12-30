@@ -66,7 +66,7 @@ BUDGETS = {
     # A quiet project's records are counted, and as quickly, however large the deployment.
     "GET /entities/counts (quiet project)": Budget(100),
     "GET /projects/{id}/overview (large project)": Budget(300),
-    "GET /projects/{id}/overview (quiet project)": Budget(100, held=False),
+    "GET /projects/{id}/overview (quiet project)": Budget(100),
     "GET /projects/{id}/entities-page (large project)": Budget(300),
     "GET /projects/{id}/entities-page (quiet project)": Budget(300),
     "GET /entity-types": Budget(300),
@@ -78,9 +78,9 @@ BUDGETS = {
     "GET /runs (large project)": Budget(300),
     "GET /runs (quiet project)": Budget(300),
     "GET /admin/audit/ (large project)": Budget(300),
-    "GET /admin/audit/ (quiet project)": Budget(100, held=False),
-    "GET /admin/audit/ (quiet project, one person)": Budget(100, held=False),
-    "GET /search, a common word": Budget(1_000, held=False),
+    "GET /admin/audit/ (quiet project)": Budget(100),
+    "GET /admin/audit/ (quiet project, one person)": Budget(100),
+    "GET /search, a common word": Budget(1_000),
     "MCP search_entities (large project)": Budget(300, held=False),
     "MCP list_runs (large project)": Budget(300),
     "MCP list_notebook_entries (large project)": Budget(300, held=False),
@@ -206,7 +206,7 @@ def check_first_pages(rows: int = performance.ARCHIVE.rows) -> None:
         ),
         "GET /admin/audit/ (quiet project, one person)": audit(quiet, person=person.email),
         # In every notebook entry's text, and the name of the smaller projects' tubes.
-        "GET /search, a common word": answer("/search", q="aliquot"),
+        "GET /search, a common word": lambda: _capped(_json(api.get("/search", q="aliquot"))),
         "MCP search_entities (large project)": mcp(
             "search_entities",
             project=str(large.project),
@@ -256,3 +256,10 @@ def _listed(page: dict[str, Any]) -> dict[str, Any]:
     """A first page with something on it."""
     assert page["items"], page
     return page
+
+
+def _capped(found: dict[str, Any]) -> dict[str, Any]:
+    """Search everything with its records counted to the cap: "1,000+"."""
+    (records,) = (group for group in found["groups"] if group["kind"] == "entities")
+    assert (records["total"], records["more_than_total"]) == (1000, True), records
+    return found

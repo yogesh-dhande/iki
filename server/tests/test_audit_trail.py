@@ -4,7 +4,7 @@ revisions does, and writes no cell a spreadsheet would run."""
 
 import csv
 import io
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -185,6 +185,41 @@ def test_a_records_trail_has_its_entrys_revisions_as_its_reader_is_told_them(
     assert [p["email"] for p in people] == ["outsider@example.com"]
 
 
+def test_who_finds_the_address_at_the_change_after_a_rename(world: World) -> None:
+    from django.http import QueryDict
+
+    from iki_server.accounts.models import User
+    from iki_server.audit.filters import FilterForm, filtered
+    from iki_server.entities import services
+    from iki_server.entities.models import Entity
+
+    ref = edited(world)
+    editor = world.users["editor"]
+    User.objects.filter(pk=editor.pk).update(email="new@example.com")
+
+    def numbers(**filters: str) -> list[int]:
+        query = QueryDict(mutable=True)
+        query.update({"target": ref, "project": str(world.project.pk), **filters})
+        _, changes = filtered(FilterForm(query, zone=UTC))
+        return list(changes.values_list("number", flat=True))
+
+    assert numbers(person=editor.email) == [1]
+    assert numbers(person="EDITOR@EX") == [1]
+    assert numbers(person="new@example.com") == []
+    assert numbers(actor=str(editor.pk)) == [1]
+    assert numbers(actor=editor.email) == [1]
+    assert numbers(actor="new@example.com") == []
+
+    # A revision with an author but no recorded address follows the current account.
+    author = User.objects.get(pk=editor.pk)
+    author.email = ""
+    services.update(author, Entity.objects.get(pk=ref), {"name": "c"}, expected_revision=2)
+    assert numbers(person="new@EX") == [3]
+    assert numbers(actor="new@example.com") == [3]
+    assert numbers(person=editor.email) == [1]
+    assert sorted(numbers(actor=str(editor.pk))) == [1, 3]
+
+
 def test_linked_record_revisions_keep_the_owner_project_private(world: World) -> None:
     ref = edited(world)
     other = Project.objects.create(team=world.team, name="Other lab")
@@ -351,6 +386,7 @@ def test_recorded_and_current_identity_after_provisioning(world: World) -> None:
     exported = list(csv.DictReader(io.StringIO(result.decode())))
     assert {r["Action"] for r in exported} == {"entity.linked", "revision.created"}
     creation = Revision.objects.get(entity_id=ref, number=1)
+    assert creation.project_id == world.project.pk
     assert {r["Event ID"]: datetime.fromisoformat(r["Time (UTC)"]) for r in exported} == {
         str(event.pk): event.occurred_at,
         str(creation.pk): creation.created_at,
