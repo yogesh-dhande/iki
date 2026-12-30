@@ -52,8 +52,9 @@ that the record list asks for its first page while its header and its
 tab's views are still unanswered. Each pull request also checks that a
 page of sent requests takes as many queries however many it holds, and
 that a page's draw refusals match each record's own. Nightly, the record
-list's time to usable on the shared large seed is held to 800 ms, the
-median of three in Chromium, within ADR 0381's 1,000 ms for every page.
+list's time to usable on the shared large seed is held to 660 ms at the
+test VM's speed, the median of three in Chromium. ADR 0381 scales this
+budget with the runner's measured time for a fixed amount of CPU work.
 
 ## Consequences
 
@@ -65,11 +66,19 @@ list is usable in 540 ms (the server's reads) or about 570 ms (the
 route's). The search for its first page of 100 records takes 161 ms of
 the server's time, from 207 ms, and 79 queries, from 85.
 
-Hosted runners differ in speed from night to night by more than this:
-over five nights, with the same code, the record list took between 717
-and 949 ms there. The nightly budget holds what those runners can keep to. The
-check on every pull request, which counts what the first page waits for
-rather than how long it takes, is the one that holds the order.
+Over five nights with the same code, the record list took between 717
+and 949 ms on hosted runners. The slowest night would have exceeded
+the fixed 800 ms limit. Its replacement gives every runner the same
+reference budget, adjusted for CPU speed.
+
+Across 20 warm timings on four hosted runners, the largest upward
+difference from the CPU prediction was 27%, on the request with
+1,000 sample lines. Allowing that much variation on the record list
+and a further 10% on the paired VM run gives 468 ms × 1.27 × 1.10, rounded up to 660 ms.
+That catches a slowdown of about 40% from the test VM's median.
+Both orders of the page's requests fit this budget on the test VM
+and on all four hosted runners. The three-engine test on every pull
+request holds the order directly.
 
 The other reads of the page still share the process with the first page.
 The counts the page shows are among them.
