@@ -184,6 +184,7 @@ class Step:
     seconds: float
     #: How far its peak resident memory rose above what its process held as it began.
     rise: int
+    statements: int = 0
 
 
 def measure(records: int, revisions: int, out: Path, spans: InMemorySpanExporter) -> list[Step]:
@@ -247,14 +248,24 @@ def measure(records: int, revisions: int, out: Path, spans: InMemorySpanExporter
                 transaction.set_rollback(True)
             return dict(found["counts"])
 
-        return _timed(plan)
+        statements = 0
+
+        def count(execute: Any, *args: Any) -> Any:
+            nonlocal statements
+            statements += 1
+            return execute(*args)
+
+        # Keep only a count, even for a plan with a million revisions.
+        with connection.execute_wrapper(count):
+            result = _timed(plan)
+        return {**result, "statements": statements}
 
     plan = _forked(planned, spans)
     assert plan["result"]["new"] == records, plan["result"]
     return [
         Step("export", wrote["seconds"], wrote["rise"]),
         Step("verify offline", checked["seconds"], checked["rise"]),
-        Step("plan the import", plan["seconds"], plan["rise"]),
+        Step("plan the import", plan["seconds"], plan["rise"], plan["statements"]),
     ]
 
 
