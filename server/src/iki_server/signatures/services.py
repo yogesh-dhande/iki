@@ -31,7 +31,7 @@ from uuid import UUID
 from allauth.socialaccount.models import SocialAccount
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
-from django.db.models import F, Max, Q
+from django.db.models import F, Max
 from django.db.models.expressions import RawSQL
 from django.utils import timezone
 
@@ -300,12 +300,15 @@ def pending(entities: Sequence[Entity]) -> dict[Any, list[Signature]]:
         return {}
     current = {e.pk: e.revision for e in entities}
     entry_revisions = _entry_revisions(entities)
-    q = Q()
-    for e in entities:
-        q |= Q(entity_id=e.pk, revision=e.revision)
     out: dict[Any, list[Signature]] = defaultdict(list)
+    # Each record's own revision is checked below: the query reads the records' signatures
+    # on any of their revisions, which is quicker to ask than each pair in turn.
     for s in (
-        Signature.objects.filter(q, withdrawal__isnull=True)
+        Signature.objects.filter(
+            entity_id__in=current.keys(),
+            revision__in=set(current.values()),
+            withdrawal__isnull=True,
+        )
         .select_related("signer")
         .order_by("signed_at")
     ):

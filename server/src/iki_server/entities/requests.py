@@ -210,12 +210,17 @@ def service_projects_of(entities: Iterable[Entity]) -> dict[Any, Project]:
     }
 
 
-def field_project(entity: Entity, name: str, request: Request | None = None) -> Project | None:
+def field_project(
+    entity: Entity, name: str, services: Mapping[Any, Project] | None = None
+) -> Project | None:
     """The project whose people may set the record's field ``name``, and be named in it:
     for a request's service field, the service it was sent to (None while it isn't);
-    otherwise the record's own."""
+    otherwise the record's own. ``services``: for a page of records, each sent request's
+    service, from :func:`service_projects_of`, so it's read once for all of them."""
     if is_service_field(entity.type, name):
-        found = request if request is not None else of(entity)
+        if services is not None:
+            return services.get(entity.pk)
+        found = of(entity)
         return found.service if found is not None else None
     return entity.owner_project
 

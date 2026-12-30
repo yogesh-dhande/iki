@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 from org_world import World
-from playwright.sync_api import Browser, Locator, Page, Request
+from playwright.sync_api import Browser, Locator, Page, Request, Route
 from real_server import Server
 from test_browser import (  # noqa: F401 - fixtures
     _orm_beside_playwright,
@@ -265,6 +265,33 @@ def test_requests_on_fresh_page_loads(browser: Browser, server: Server, world: W
                 assert not any("/folders" in request for request in asked), asked
                 assert not any("/revisions" in request for request in asked), asked
                 assert not any("/graph?" in request for request in asked), asked
+
+
+def test_the_record_list_asks_for_its_first_page_beside_its_projects_reads(
+    browser: Browser, server: Server, world: World
+) -> None:
+    """Its first page waits only on the project and the installed types: the project's
+    header and its tab's own reads go beside it, not before it. Held unanswered, they
+    don't keep it from being asked for."""
+    user = world.users["admin"]
+    made = entities.create(
+        user, "acme/protein.Protein", world.project, {"sequence": "MKVL", "name": "ABL1"}
+    )
+    record = Entity.objects.get(pk=made.entity.pk)
+    reads = re.compile(r"/api/v1/projects/[^/?]+/(page|entities-page)(\?|$)")
+    with browser.new_context(base_url=server.url) as context:
+        context.add_cookies(
+            [{"name": "iki_session", "value": session_cookie(user), "url": server.url}]
+        )
+        page = context.new_page()
+        held: list[Route] = []
+        page.route(reads, held.append)
+        with page.expect_request("**/api/v1/entities/search", timeout=15_000):
+            page.goto(f"/projects/{world.project.slug}/entities/")
+        for route in held:
+            route.continue_()
+        page.unroute(reads)
+        page.get_by_role("main").get_by_role("link", name=record.hrid, exact=True).wait_for()
 
 
 def test_requests_on_fresh_template_edition_loads(
