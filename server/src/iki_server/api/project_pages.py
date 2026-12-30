@@ -34,8 +34,6 @@ class ProjectPageOut(Schema):
     member_count: int
     has_admin: bool
     members_preview: list[ProjectMemberOut]
-    counts: entities.CountsOut | None
-    request_count: int | None
     intake: requests.IntakeOut | None
     receives_requests: bool
     sends_requests: bool
@@ -47,7 +45,10 @@ class ProjectPageOut(Schema):
     "/projects/{project_id}/page", response=ProjectPageOut, summary="A project's page header"
 )
 def project_page(request: HttpRequest, project_id: UUID, response: HttpResponse) -> dict[str, Any]:
-    """The project, tab counts, and the caller's role. Project data is for members."""
+    """The project, the caller's role and what its tabs are. Project data is for members.
+
+    It counts no records: the tabs' counts are ``GET /entities/counts?project=``, read
+    beside it, so the header doesn't wait for a count however large the project."""
     me = caller(request)
     found = permissions.visible_projects(me).filter(pk=project_id).first()
     if found is None:
@@ -56,12 +57,7 @@ def project_page(request: HttpRequest, project_id: UUID, response: HttpResponse)
     role = permissions.project_role(me, found)
     can_read = permissions.can(me, Action.PROJECT_READ, found)
     members = found.memberships.all()
-    counts = entities.record_counts(me, found.pk) if can_read else None
-    types = entities._types()
-    request_types = [name for name in types if lab_requests.spec_of(name) is not None]
-    request_counts = (
-        [row["count"] for row in counts["types"] if row["type"] in request_types] if counts else []
-    )
+    request_types = [n for n in entities._types() if lab_requests.spec_of(n) is not None]
     intake = lab_requests.intake_of(found) if can_read and request_types else None
     sent = received = False
     if intake is not None:
@@ -82,8 +78,6 @@ def project_page(request: HttpRequest, project_id: UUID, response: HttpResponse)
         "members_preview": list(projects._memberships(found).order_by("pk")[:12])
         if can_read
         else [],
-        "counts": counts,
-        "request_count": sum(request_counts) if counts and None not in request_counts else None,
         "intake": requests._intake_out(found, intake) if intake else None,
         "receives_requests": received,
         "sends_requests": sent,

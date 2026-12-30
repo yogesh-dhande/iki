@@ -21,6 +21,7 @@ from org_world import build_world
 from performance_queries import PAGE_SIZE, Measurement, Targets, _json, _mcp, _targets, measure
 from test_mcp import token_for
 
+from iki_server.entities import counts
 from iki_server.entities.models import Entity
 from iki_server.samples import performance
 
@@ -30,6 +31,9 @@ if TYPE_CHECKING:
 
 #: Timed requests per read, after one that warms caches and the connection.
 RUNS = 3
+#: The most rows counting the quiet project may read, by Postgres's estimate, for each of
+#: its cohort's rows: each has its own records, links and history besides.
+QUIET_ROWS_READ = 20
 
 
 @dataclass(frozen=True)
@@ -55,10 +59,12 @@ BUDGETS = {
     "GET /projects/{id}/folder-contents (quiet project)": Budget(300),
     "GET /projects/{id}/notebook/entries (large project)": Budget(300, held=False),
     "GET /projects/{id}/notebook/entries (quiet project)": Budget(300),
-    "GET /projects/{id}/page (large project)": Budget(300, held=False),
-    "GET /projects/{id}/page (quiet project)": Budget(300),
-    "GET /entities/counts (large project)": Budget(300, held=False),
-    "GET /entities/counts (quiet project)": Budget(300),
+    # The header counts nothing: its tabs' counts are the project's counts, read beside it.
+    "GET /projects/{id}/page (large project)": Budget(50),
+    "GET /projects/{id}/page (quiet project)": Budget(50),
+    "GET /entities/counts (large project)": Budget(300),
+    # A quiet project's records are counted, and as quickly, however large the deployment.
+    "GET /entities/counts (quiet project)": Budget(100),
     "GET /projects/{id}/overview (large project)": Budget(300),
     "GET /projects/{id}/overview (quiet project)": Budget(100, held=False),
     "GET /projects/{id}/entities-page (large project)": Budget(300),
@@ -129,6 +135,15 @@ def check_first_pages(rows: int = performance.ARCHIVE.rows) -> None:
     def page(path: str, **query: Any) -> Callable[[], Any]:
         return lambda: _listed(_json(api.get(path, **query)))
 
+    def counted(project: UUID, *, exact: bool) -> Callable[[], Any]:
+        def invoke() -> Any:
+            found = _json(api.get("/entities/counts", project=project))
+            # Left out where counting would be slow (ADR 0176), never for a quiet project.
+            assert not exact or found["total"] is not None, found
+            return found
+
+        return invoke
+
     def record(ref: UUID) -> Callable[[], Any]:
         return answer(f"/entities/{ref}/page")
 
@@ -167,7 +182,7 @@ def check_first_pages(rows: int = performance.ARCHIVE.rows) -> None:
                 f"/projects/{project}/notebook/entries", limit=50
             ),
             f"GET /projects/{{id}}/page ({where})": answer(f"/projects/{project}/page"),
-            f"GET /entities/counts ({where})": answer("/entities/counts", project=project),
+            f"GET /entities/counts ({where})": counted(project, exact=target is quiet),
             f"GET /projects/{{id}}/overview ({where})": answer(f"/projects/{project}/overview"),
             f"GET /projects/{{id}}/entities-page ({where})": answer(
                 f"/projects/{project}/entities-page"
@@ -223,6 +238,16 @@ def check_first_pages(rows: int = performance.ARCHIVE.rows) -> None:
         if result.over and budget.held:
             slowest = max(result.samples, key=lambda sample: sample.milliseconds).slowest
             failures.append(f"{result.line()}. Slowest: {slowest}")
+    # Postgres plans the quiet project's count by its own records, not the deployment's: in
+    # a deployment of millions it's still counted, rather than left out as too slow.
+    reads_at_most = QUIET_ROWS_READ * performance.PILOT.rows
+    estimate = counts.rows_read(person, quiet.project)
+    print(f"Counting the quiet project reads at most {estimate:,.0f} rows", flush=True)  # noqa: T201
+    if estimate > reads_at_most:
+        failures.append(
+            f"Counting the quiet project reads {estimate:,.0f} rows by Postgres's estimate, "
+            f"past {reads_at_most:,}: it grows with the deployment, not the project."
+        )
     assert not failures, "\n".join(failures)
 
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from typing import Any
 
 from django.db.models import Count, Exists, OuterRef, QuerySet
@@ -47,12 +48,29 @@ def by_type(user: Any, project: uuid.UUID | None = None) -> dict[str, int] | Non
     counting would be slow."""
     grouped = _counted(user, project)
     try:
-        with search.time_limit(TIME_LIMIT_MS):
-            if _rows_read(json.loads(grouped.explain(format="json"))[0]["Plan"]) > COUNT_MAX:
+        with _limited():
+            if _estimate(grouped) > COUNT_MAX:
                 return None
             return {row["type"]: row["n"] for row in grouped}
     except search.TooSlow:
         return None
+
+
+def rows_read(user: Any, project: uuid.UUID | None = None) -> float:  # noqa: ANN401 - User
+    """The most rows any step of counting reads, by Postgres's estimate, planned as
+    :func:`by_type` plans it: past :data:`COUNT_MAX`, nothing is counted."""
+    with _limited():
+        return _estimate(_counted(user, project))
+
+
+def _limited() -> AbstractContextManager[None]:
+    # A count reads every row it counts, and pages through none: it's planned as a whole,
+    # not for a page deep into large tables, which takes several times longer to plan.
+    return search.time_limit(TIME_LIMIT_MS, pages=False)
+
+
+def _estimate(grouped: QuerySet[Any]) -> float:
+    return _rows_read(json.loads(grouped.explain(format="json"))[0]["Plan"])
 
 
 def _rows_read(plan: Mapping[str, Any], workers: int = 1) -> float:

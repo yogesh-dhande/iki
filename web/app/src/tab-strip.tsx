@@ -43,18 +43,20 @@ export function TabStrip({ label, className, settled, sure, widths, children }: 
   // While a press is on, they're drawn as they were when it began: what changes meanwhile
   // (a count, refetched) is drawn once it's let go, so the press ends on the tab it began on.
   const tabs = useSteady(children);
+  const drawnWidths = useSteady(widths);
   // On a phone the tabs scroll across: the one you're on is in view from when they're
-  // drawn, and again when a width changes. Before they're painted, so they don't move once
-  // they can be pressed. Only the strip scrolls, never the page: the reads it waits on can
-  // answer after the reader has scrolled down (to a feature they've shown, say), and
-  // scrollIntoView would take them back up to the tabs.
+  // drawn, and again when a width changes, once that's drawn: not under a press, as a count
+  // comes. Before they're painted, so they don't move once they can be pressed. Only the
+  // strip scrolls, never the page: the reads it waits on can answer after the reader has
+  // scrolled down (to a feature they've shown, say), and scrollIntoView would take them
+  // back up to the tabs.
   useLayoutEffect(() => {
     const strip = nav.current;
     const current = strip?.querySelector<HTMLElement>('[aria-current="page"]');
     if (settled && strip && current && strip.scrollWidth > strip.clientWidth) {
       strip.scrollLeft += acrossToShow(strip.getBoundingClientRect(), current);
     }
-  }, [path, widths, settled]);
+  }, [path, drawnWidths, settled]);
   return (
     <>
       {settled ? null : (

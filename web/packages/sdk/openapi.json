@@ -42626,16 +42626,6 @@
             "title": "Can Choose Notifications",
             "type": "boolean"
           },
-          "counts": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CountsOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "has_admin": {
             "title": "Has Admin",
             "type": "boolean"
@@ -42672,17 +42662,6 @@
             "title": "Receives Requests",
             "type": "boolean"
           },
-          "request_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Request Count"
-          },
           "role": {
             "anyOf": [
               {
@@ -42704,8 +42683,6 @@
           "member_count",
           "has_admin",
           "members_preview",
-          "counts",
-          "request_count",
           "intake",
           "receives_requests",
           "sends_requests",
@@ -117718,7 +117695,7 @@
     },
     "/api/v1/projects/{project_id}/page": {
       "get": {
-        "description": "The project, tab counts, and the caller's role. Project data is for members.",
+        "description": "The project, the caller's role and what its tabs are. Project data is for members.\n\nIt counts no records: the tabs' counts are ``GET /entities/counts?project=``, read\nbeside it, so the header doesn't wait for a count however large the project.",
         "operationId": "project_page",
         "parameters": [
           {

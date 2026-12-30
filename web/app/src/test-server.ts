@@ -294,21 +294,15 @@ async function projectPageFixture(call: Sent, id: string): Promise<unknown> {
   const project = found?.items.find((item) => item.id === id);
   if (!project) return undefined;
   const path = `/api/v1/projects/${project.id}`;
-  const scope = new URLSearchParams({ project: project.id });
-  const [roles, members, counts, intake, services, types, settings] = await Promise.all([
+  const [roles, members, intake, services, types, settings] = await Promise.all([
     get<{ items: Schemas["ProjectRoleOut"][] }>("/api/v1/project-roles"),
     get<{ items: Schemas["ProjectMemberOut"][] }>(`${path}/members`),
-    get<Schemas["CountsOut"] | Response>("/api/v1/entities/counts", scope),
     get<Schemas["IntakeOut"]>(`${path}/intake`),
     get<{ items: Schemas["ProjectRef"][] }>(`${path}/sent-to`),
     get<{ items: Schemas["EntityTypeOut"][] }>("/api/v1/entity-types"),
     get<Schemas["SettingsOut"]>("/api/v1/me/notification-settings"),
   ]);
   const requestTypes = types?.items.filter((type) => type.request) ?? [];
-  const countsByRequest =
-    (counts instanceof Response ? undefined : counts)?.types.filter((row) =>
-      requestTypes.some((type) => type.name === row.type),
-    ) ?? [];
   const findRequests = async (field: string, type?: string) => {
     const result = (await fixture({
       ...call,
@@ -339,10 +333,6 @@ async function projectPageFixture(call: Sent, id: string): Promise<unknown> {
     member_count: grants.length,
     has_admin: grants.some((item) => item.role === "admin"),
     members_preview: grants.slice(0, 12),
-    counts: counts && !(counts instanceof Response) ? counts : null,
-    request_count: countsByRequest.some((row) => row.count === null)
-      ? null
-      : countsByRequest.reduce((sum, row) => sum + (row.count ?? 0), 0),
     intake: intake ?? null,
     receives_requests: queued || Boolean(intake?.types.length),
     sends_requests: owned.includes(true) || Boolean(services?.items.length),
