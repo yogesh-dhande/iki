@@ -22,6 +22,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 import psycopg
 from django.conf import settings
+from playwright.sync_api import Error as PlaywrightError
 from psycopg import sql
 
 if TYPE_CHECKING:
@@ -377,16 +378,26 @@ def lists_types(value: Any) -> bool:
     return False
 
 
+CATALOGUE_PATH = "/api/v1/entity-types"
+
+
 def catalogue_bytes(request: Request) -> int:
     """What ``request`` received of the type catalogue on the wire: its whole body, if
-    that lists types. A copy revalidated with 304 Not Modified receives none."""
+    that lists types. A copy revalidated with 304 Not Modified receives none.
+
+    Read when the request finishes: the browser drops the bodies of a document's
+    requests once the next navigation replaces it. A catalogue request whose body is
+    gone all the same counts in full, so a lost body can't make a page look cheaper."""
     if request.method != "GET" or not urlsplit(request.url).path.startswith("/api/"):
         return 0
     response = request.response()
     received = request.sizes()["responseBodySize"]
     if response is None or response.status != 200 or received <= 0:
         return 0
-    body = response.body()
+    try:
+        body = response.body()
+    except PlaywrightError:
+        return received if urlsplit(request.url).path.startswith(CATALOGUE_PATH) else 0
     if b'"values_schema"' not in body or not lists_types(json.loads(body)):
         return 0
     return received
@@ -400,19 +411,18 @@ class Watched:
     def __init__(self, page: Page, measured: Measured, *, catalogue: bool = False) -> None:
         self.page = page
         self.measured = measured
-        self._finished: list[Request] = []
+        self._received: list[int] = []
         self._visit: str | None = None
         if catalogue:
-            page.on("requestfinished", self._finished.append)
+            page.on("requestfinished", lambda r: self._received.append(catalogue_bytes(r)))
 
     def take(self) -> None:
         """Counts what the requests finished since the last count received of the type
         catalogue, for the page opened last."""
-        finished = list(self._finished)
-        self._finished.clear()
+        received = sum(self._received)
+        self._received.clear()
         if self._visit is None:
             return
-        received = sum(catalogue_bytes(request) for request in finished)
         self.measured.catalogue[self._visit] = (
             self.measured.catalogue.get(self._visit, 0) + received
         )
