@@ -28,7 +28,7 @@ from iki_server.files import listing
 from iki_server.files.models import File
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [pytest.mark.timing, pytest.mark.django_db(transaction=True)]
 
 FILES = int(os.environ.get("IKI_SCALE_FILES", "1000000"))
 SMALL = 1_000

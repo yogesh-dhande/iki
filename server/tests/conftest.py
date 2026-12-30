@@ -13,6 +13,7 @@ from browser_evidence import _browser_evidence as _browser_evidence
 from browser_evidence import report_browser_evidence
 from check_test_prerequisites import app_assets, populated
 from entity_lock_guard import locks_entities_for_update
+from machine_diagnostics import CPUTimes, cpu_times, describe
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
@@ -187,6 +188,29 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+#: The machine's CPU time as a timing test's body began.
+CPU_AT_CALL = pytest.StashKey[CPUTimes | None]()
+
+
+def remember_cpu(item: pytest.Item) -> None:
+    if item.get_closest_marker("timing"):
+        item.stash[CPU_AT_CALL] = cpu_times()
+
+
+def report_machine(item: pytest.Item, report: pytest.TestReport) -> None:
+    """A timing test that failed says what the machine was: its processor, cores, load
+    and the CPU time the hypervisor took while the test ran, so a slow runner can be
+    told from a regression (ADR 0379)."""
+    if report.when == "call" and report.failed and item.get_closest_marker("timing"):
+        report.sections.append(("Machine", describe(item.stash.get(CPU_AT_CALL, None))))
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Any:
+    remember_cpu(item)
+    return (yield)
+
+
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Any:
     """Keeps each phase's report on the test (``rep_setup``, ``rep_call``), so a fixture's
@@ -195,6 +219,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) ->
     report = yield
     setattr(item, f"rep_{report.when}", report)
     report_browser_evidence(item, report)
+    report_machine(item, report)
     return report
 
 

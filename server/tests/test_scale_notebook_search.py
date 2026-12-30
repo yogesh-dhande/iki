@@ -58,7 +58,7 @@ from iki_server.entities.models import (
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.plugins import deploy
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [pytest.mark.timing, pytest.mark.django_db(transaction=True)]
 
 ENTRIES = int(os.environ.get("IKI_SCALE_NOTEBOOK_ENTRIES", "100000"))
 #: Enough for every search the test makes, few enough for every check.
