@@ -26,7 +26,7 @@ export function loadFirstPage(
 ): void {
   if (!project.can.read || search.view) return;
   const { filter } = gridSearchOf({ project, types, search, library: true });
-  void queryClient.prefetchInfiniteQuery(entitiesQuery(filter));
+  queryClient.infiniteQuery(entitiesQuery(filter)).catch(() => undefined);
 }
 
 /** The project's entities: every type, its collections and saved searches. */
