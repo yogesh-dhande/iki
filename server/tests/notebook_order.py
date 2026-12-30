@@ -11,19 +11,13 @@ def assert_notebook_order() -> None:
             "entity_id", "created_at"
         )
     )
+    records = NotebookEntry.objects.filter(purged_at__isnull=True).values_list(
+        "pk", "owner_project_id", "archived_at", "updated_at"
+    )
     expected = {
-        (
-            entry.pk,
-            entry.owner_project_id,
-            entry.archived_at is not None,
-            max(entry.updated_at, saved.get(entry.pk, entry.updated_at)),
-        )
-        for entry in NotebookEntry.objects.filter(purged_at__isnull=True)
+        (pk, project, archived is not None, max(updated, saved.get(pk, updated)))
+        for pk, project, archived, updated in records
     }
     assert expected
-    assert (
-        set(
-            NotebookLastEdit.objects.values_list("entity_id", "project_id", "archived", "edited_at")
-        )
-        == expected
-    )
+    keys = NotebookLastEdit.objects.values_list("entity_id", "project_id", "archived", "edited_at")
+    assert set(keys) == expected

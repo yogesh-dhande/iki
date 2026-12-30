@@ -152,7 +152,7 @@ one readable project and one type, the link to that project also establishes
 membership. The page checks the type and the record's read rules before
 taking any results.
 
-The project notebook's [last edit index](0442-project-notebooks-keep-their-last-edit-order.md)
+The project notebook's [last edit index](0444-project-notebooks-keep-their-last-edit-order.md)
 serves the first page through both the API and MCP. The MCP title search
 uses a phrase in the archive's entry titles.
 

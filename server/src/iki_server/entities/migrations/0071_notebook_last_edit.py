@@ -21,13 +21,17 @@ BEGIN
     ELSE
         target := NEW.entity_id;
     END IF;
-    INSERT INTO public.iki_notebook_last_edit (entity_id, project_id, archived, edited_at)
+    -- All saves of one entry in a single INSERT see the same final sequence.
+    INSERT INTO public.iki_notebook_last_edit AS stored
+        (entity_id, project_id, archived, edited_at)
     SELECT e.id, e.owner_project_id, e.archived_at IS NOT NULL,
            greatest(e.updated_at, (SELECT created_at FROM public.iki_notebook_edit
                                    WHERE entity_id = target ORDER BY sequence DESC LIMIT 1))
     FROM public.iki_entity e WHERE e.id = target AND e.purged_at IS NULL
     ON CONFLICT (entity_id) DO UPDATE SET
-        project_id = excluded.project_id, archived = excluded.archived, edited_at = excluded.edited_at;
+        project_id = excluded.project_id, archived = excluded.archived, edited_at = excluded.edited_at
+    WHERE (stored.project_id, stored.archived, stored.edited_at)
+       IS DISTINCT FROM (excluded.project_id, excluded.archived, excluded.edited_at);
     RETURN NULL;
 END
 $$;

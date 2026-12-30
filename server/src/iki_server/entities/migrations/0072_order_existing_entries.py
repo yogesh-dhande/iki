@@ -4,7 +4,7 @@ from django.db import migrations
 
 
 class Migration(migrations.Migration):
-    dependencies = [("iki_entities", "0069_notebook_last_edit")]
+    dependencies = [("iki_entities", "0071_notebook_last_edit")]
 
     operations = [
         migrations.RunSQL(

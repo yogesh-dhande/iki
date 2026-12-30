@@ -683,9 +683,9 @@ def test_existing_entries_get_the_same_order_at_upgrade(world: World) -> None:
     editor = Api(world.browser("editor"))
     response(save(editor, url, response(editor.get(url + "/draft")), [section("Analysis")]))
     NotebookLastEdit.objects.all().delete()
-    migration = import_module("iki_server.entities.migrations.0070_order_existing_entries")
+    migration = import_module("iki_server.entities.migrations.0072_order_existing_entries")
     with connection.schema_editor() as editor_db:
-        migration.Migration("0070", "iki_entities").apply(ProjectState(), editor_db)
+        migration.Migration("0072", "iki_entities").apply(ProjectState(), editor_db)
     assert_notebook_order()
 
 

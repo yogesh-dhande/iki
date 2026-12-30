@@ -1,4 +1,4 @@
-# 0442. Project notebooks keep their last edit order
+# 0444. Project notebooks keep their last edit order
 
 - Status: Accepted
 - Date: 2026-12-30
