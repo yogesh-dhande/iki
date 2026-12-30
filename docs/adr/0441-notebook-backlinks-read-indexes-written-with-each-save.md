@@ -43,6 +43,10 @@ bundle imports alike, in the edit's transaction under the entry's lock. A
 save adds or updates the rows of the file blocks it holds, in one statement,
 and nothing for a document without file blocks.
 
+A containment index of the stored edits would answer the same question, but
+it indexes every value of every document at every autosave, to find the few
+values that name a file. The rows hold only those.
+
 **Backlinks read those rows by the file's ID.** They keep the same access
 checks: only entries the reader can read, and a draft-only link only for
 readers of the entry's project. They name the same revision or edit the
@@ -70,4 +74,10 @@ the text and record block indexes already do for mentions and record blocks.
   one: notes, bench logs and long write-ups that mention records, show them
   as record blocks and in working tables, and attach instrument files, each
   saved many times between checkpoints. It holds a record's notebook sources
-  there to a budget, with no sequential scan of a large table.
+  and the lookup of the entries that name records there to budgets, with no
+  sequential scan of a large table. Finding the entries that name ten of its
+  most used records takes about 24 ms of SQL, against 30 ms reading every
+  working table, and stays with the tables that name them as the lab writes
+  more.
+- Loading the performance seed takes about 95 seconds longer, for the
+  notebook's 613 checkpoints.
