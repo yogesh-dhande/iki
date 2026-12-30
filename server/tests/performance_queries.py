@@ -187,6 +187,10 @@ def check_idle_runners() -> None:
                     clock.monotonic.return_value = 60 + tick * 15 + offset * 7
                     run.housekeep()
 
+        # Warm the connection and load the sweep modules as the other budgets do.
+        clock.monotonic.return_value = 60
+        runner.Runner(queues=["idle"]).housekeep()
+        sweep.reset_mock()
         guards = measure(passes)
 
         def idle_slot(run: runner.Runner, *, long: bool) -> None:
