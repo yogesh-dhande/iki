@@ -8,6 +8,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { meQuery, problemOf, type Member, type Project } from "../api";
+import { countsQuery } from "../lists";
 import { projectOverviewQuery, useProjectPage } from "../project";
 import { personName, typesQuery } from "../entities";
 import { initials, swatchOf } from "../project-color";
@@ -41,7 +42,8 @@ export function Box({
 
 /** How many of each type of record the project has, each opening that type's table. */
 export function EntityCounts({ project }: { project: Project }) {
-  const { counts } = useProjectPage();
+  const counts = useQuery(countsQuery(project.id));
+  const late = useSettled(!counts.isLoading);
   // The lists across projects name a project by its slug (ADR 0176).
   const held = { project: project.slug };
   return (
@@ -54,39 +56,48 @@ export function EntityCounts({ project }: { project: Project }) {
         </Link>
       }
     >
-      {counts === null ? <p className="box-body muted">Couldn’t count its entities.</p> : null}
-      {counts?.types.length === 0 ? (
-        <p className="box-body muted">
-          No entities yet.{" "}
-          {project.can.edit && !project.archived ? (
-            <Link to="/projects/$slug/entities/new/" params={{ slug: project.slug }}>
-              Add one
-            </Link>
-          ) : null}
-        </p>
-      ) : null}
-      {counts?.types.length ? (
-        <ul className="type-counts" aria-label="Entities by type">
-          {counts.types.map((t) => (
-            <li key={t.type}>
-              <Link to="/entities/types/$/" params={{ _splat: t.type }} search={held}>
-                <span className="type-count-label">
-                  <TypeDot type={t.type} />
-                  {t.label}
-                </span>{" "}
-                {t.count === null ? (
-                  <span className="type-count-value muted" title="Not counted: it would be slow">
-                    <span aria-hidden="true">–</span>
-                    <span className="visually-hidden">not counted</span>
-                  </span>
-                ) : (
-                  <span className="type-count-value">{t.count.toLocaleString("en-GB")}</span>
-                )}
+      <Reserve
+        late={late}
+        ready={!counts.isLoading}
+        size="reserve-counts"
+        label="Counting its entities…"
+        name="Entities in this project"
+      >
+        {counts.isError ? <p className="box-body muted">Couldn’t count its entities.</p> : null}
+        {counts.isPending ? <Loading label="Counting its entities…" /> : null}
+        {counts.data?.types.length === 0 ? (
+          <p className="box-body muted">
+            No entities yet.{" "}
+            {project.can.edit && !project.archived ? (
+              <Link to="/projects/$slug/entities/new/" params={{ slug: project.slug }}>
+                Add one
               </Link>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+            ) : null}
+          </p>
+        ) : null}
+        {counts.data?.types.length ? (
+          <ul className="type-counts" aria-label="Entities by type">
+            {counts.data.types.map((t) => (
+              <li key={t.type}>
+                <Link to="/entities/types/$/" params={{ _splat: t.type }} search={held}>
+                  <span className="type-count-label">
+                    <TypeDot type={t.type} />
+                    {t.label}
+                  </span>{" "}
+                  {t.count === null ? (
+                    <span className="type-count-value muted" title="Not counted: it would be slow">
+                      <span aria-hidden="true">–</span>
+                      <span className="visually-hidden">not counted</span>
+                    </span>
+                  ) : (
+                    <span className="type-count-value">{t.count.toLocaleString("en-GB")}</span>
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </Reserve>
     </Box>
   );
 }

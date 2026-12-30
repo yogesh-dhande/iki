@@ -583,7 +583,6 @@ export function EntityGrid({
   projectGrid?: {
     views: Schemas["ComponentOut"][];
     saved: Schemas["SavedSearchOut"][];
-    counts: Schemas["CountsOut"] | null;
   };
   types: EntityType[];
   search: ListSearch;
@@ -669,10 +668,13 @@ export function EntityGrid({
     enabled: !shownAs && !unknownProject,
   });
   // How many there are, when the counts know: of the types it shows, current ones, with no
-  // search or filter. The sidebar asks the same, so it's usually there already.
+  // search or filter. The sidebar asks the same, as a project's tabs do its own, so it's
+  // usually there already. A project's type pills are its counted types, whatever it shows.
   const countable = !unknownProject && !search.collection && !search.run && show === "current";
-  const counted = useQuery({ ...countsQuery(project?.id), enabled: countable && !projectGrid });
-  const counts = projectGrid ? projectGrid.counts : counted.data;
+  const counts = useQuery({
+    ...countsQuery(project?.id),
+    enabled: countable || Boolean(projectGrid),
+  }).data;
   const applyFilters = (next: Filter[]) => {
     navigate({
       search: (prev) => ({ ...prev, filters: next.length ? next : undefined }),
@@ -868,7 +870,7 @@ export function EntityGrid({
       : fixed.length === 0
         ? null
         : new Set(fixed.flatMap((f) => (Array.isArray(f.value) ? f.value.map(String) : [])));
-  const exact = countable && covered !== undefined ? countOf(counts ?? undefined, covered) : null;
+  const exact = countable && covered !== undefined ? countOf(counts, covered) : null;
   const loaded = list.hasNextPage ? `${String(rows.length)}+` : String(rows.length);
   // Unnarrowed, the count the counts know, if they do; narrowed, how many of them match.
   const shown = !narrowed && exact !== null ? exact : rows.length;

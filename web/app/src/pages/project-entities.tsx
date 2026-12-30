@@ -17,7 +17,7 @@ import { problemOf } from "../api";
 
 /** The project's entities: every type, its collections and saved searches. */
 export function ProjectEntities() {
-  const { project, counts } = useProjectPage();
+  const { project } = useProjectPage();
   const search = useSearch({ from: "/projects/$slug/entities" });
   const navigate = useNavigate({ from: "/projects/$slug/entities" });
   const grid = useQuery({ ...projectRecordsQuery(project.id), enabled: project.can.read });
@@ -37,7 +37,7 @@ export function ProjectEntities() {
     <EntityGrid
       project={project}
       types={types}
-      projectGrid={{ views: grid.data.views, saved: grid.data.saved_searches, counts }}
+      projectGrid={{ views: grid.data.views, saved: grid.data.saved_searches }}
       search={search}
       change={(update, replace) => {
         void navigate({ search: update, ...(replace ? { replace } : {}) });

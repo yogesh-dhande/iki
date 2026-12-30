@@ -20,7 +20,7 @@ from test_runs import launch, protein, world
 
 from iki_server.api import graph as graph_api
 from iki_server.audit.models import AuditEvent
-from iki_server.entities import search
+from iki_server.entities import access, search
 from iki_server.entities.models import Entity
 from iki_server.files import services as files
 from iki_server.files.models import File, FileUse
@@ -510,6 +510,66 @@ def test_the_record_header_has_an_empty_rail_for_an_unlinked_record(world: World
     assert found["lineage_preview"] == {"root": record["id"], "entities": [], "edges": []}
 
 
+def test_the_record_header_passes_over_neighbours_it_cant_read(
+    world: World, other: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rail's bounded read counts only what its reader can read: neighbours the viewer
+    can't read, first in the order it reads them, take none of its places."""
+    editor = api_as(world)
+    ours = protein(editor, world.project, "abl1")
+    theirs = protein(editor, other, "abl1")
+    hidden = [sample(world, other, f"Their sample {n}", theirs) for n in range(6)]
+    shown = [sample(world, world.project, f"Our sample {n}", ours) for n in range(3)]
+    assert max(h["id"] for h in hidden) < min(s["id"] for s in shown)
+    # Room for three records each way besides the root, and one more to tell there are more.
+    monkeypatch.setattr(graph_api, "MAX_GRAPH_ENTITIES", 4)
+
+    seen = get(world, f"/entities/{ours['hrid']}/page", "viewer")
+    assert seen["linked_count"] == 3
+    rail = seen["lineage_preview"]["entities"]
+    assert [e["hrid"] for e in rail] == sorted(s["hrid"] for s in shown)
+    assert "Their sample" not in str(seen)
+    # The editor reads both projects, so the first in ID order are the other project's.
+    mine = get(world, f"/entities/{ours['hrid']}/page", project=world.project.pk)
+    drawn = {e["id"] for e in mine["lineage_preview"]["entities"]}
+    assert drawn and drawn <= {h["id"] for h in hidden}
+
+
+def test_the_record_header_reads_one_step_as_the_walk_does(
+    world: World, other: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Within its bound, the rail's bounded read finds what a walk of one step does, each
+    node as near: across projects' records of one entry, references, runs, hidden inputs."""
+    editor = api_as(world)
+    ours = protein(editor, world.project, "abl1")
+    theirs = protein(editor, other, "abl1")
+    secret = protein(editor, other, "secret")
+    made = protein(editor, other, "made")
+    made_from(made, theirs, run_on(world, other, theirs))
+    made_from(ours, secret, run_on(world, other, secret))
+    referring = [sample(world, other, "S-1", theirs), sample(world, world.project, "S-2", ours)]
+    held = sample(world, other, "S-3", made)
+    roots = [ours, theirs, secret, made, held, *referring]
+
+    def drawn(user: Any, root: Any, *, preview: bool) -> dict[Any, int]:
+        with search.time_limit():
+            return queries.graph(user, root, 1, 1, preview=preview, max_nodes=room).nodes
+
+    for room in (200, 3):
+        for principal in ("editor", "viewer", "outsider"):
+            user = world.users[principal]
+            for root in roots:
+                entity = Entity.objects.get(pk=root["id"])
+                if not access.readable(user).filter(pk=entity.pk).exists():
+                    continue
+                walked = drawn(user, entity.pk, preview=False)
+                assert drawn(user, entity.pk, preview=True) == walked, (room, principal, root)
+    with search.time_limit():
+        whole = queries.graph(world.users["editor"], uuid.UUID(ours["id"]), 1, 1, preview=True)
+    assert {str(n) for n in whole.nodes} >= {ours["id"], theirs["id"], referring[0]["id"]}
+    assert str(entry_of(ours)) in {str(n) for n in whole.nodes}
+
+
 def test_a_walk_that_runs_too_long_says_so(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     (a, *_), _ = chain(world)
 
@@ -517,6 +577,7 @@ def test_a_walk_that_runs_too_long_says_so(world: World, monkeypatch: pytest.Mon
         raise search.TooSlow
 
     monkeypatch.setattr(queries, "walk", slow)
+    monkeypatch.setattr(queries.Reach, "_one_step", slow)
     for path in ("downstream", "upstream.csv", "graph"):
         answer = api_as(world).get(f"/entities/{a['hrid']}/{path}")
         assert problem(answer, 422, "search_too_slow")["detail"].startswith("This took too long")

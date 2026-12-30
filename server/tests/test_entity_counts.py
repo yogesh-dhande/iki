@@ -174,6 +174,24 @@ def test_a_count_that_would_be_slow_is_left_out(
     )
 
 
+def test_a_projects_header_counts_nothing(
+    world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The header every project page draws first doesn't wait on a count (ADR 0176): its
+    tabs' counts are the project's own, read beside it."""
+
+    def no_count(*_: Any, **__: Any) -> None:
+        raise AssertionError("the header counted records")
+
+    monkeypatch.setattr(counts, "by_type", no_count)
+    response = api_as(world, "viewer").get(f"/projects/{world.project.pk}/page")
+    assert response.status_code == 200, response.json()
+    header = response.json()
+    assert header["project"]["id"] == str(world.project.pk)
+    assert "counts" not in header
+    assert "request_count" not in header
+
+
 def _index_lookups(scan: dict[str, Any]) -> Iterator[str]:
     """The indexes used for lookups on this scan's own relation."""
     if scan["Node Type"] in {"Index Scan", "Index Only Scan", "Bitmap Index Scan"}:
