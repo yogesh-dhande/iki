@@ -776,13 +776,16 @@ class DocumentPage:
     """Candidate keys for a page which checks entry access before cutting it.
 
     Only a UUID order can apply the cursor directly to the document indexes.
-    A short phrase can search passages within a readable project.
+    A short phrase can search passages within a readable project. ``window``
+    limits the hits to those entries too, and leaves checking that each hit's
+    document is current to the page's batches, as a wide page does.
     """
 
     by_hrid: bool
     descending: bool
     cursor: UUID | None
     links: QuerySet[Any] | None
+    window: QuerySet[Any] | None = None
 
 
 def page_candidates(
@@ -847,13 +850,16 @@ def _scoped(
             _entries(user, project, ids).order_by().values("pk", "hrid").query.sql_with_params()
         )
         ctes.append(("scope(entity_id, hrid) AS MATERIALIZED", scope_sql, scope_params))
-    elif page is not None and page.links is not None:
-        scope_sql, scope_params = page.links.query.sql_with_params()
+    entries = None
+    if page is not None:
+        entries = page.links if page.links is not None else page.window
+    if entries is not None:
+        scope_sql, scope_params = entries.query.sql_with_params()
         ctes.append(("scope(entity_id) AS MATERIALIZED", scope_sql, scope_params))
 
     def within(alias: str) -> str:
         clauses = []
-        if scoped or (page and page.links is not None):
+        if scoped or entries is not None:
             clauses.append(f"{alias}.document_id = ANY(ARRAY(SELECT entity_id FROM scope))")  # noqa: S608
         if page and not page.by_hrid and page.cursor is not None:
             op = "<" if page.descending else ">"
