@@ -297,6 +297,8 @@ def options_of(
     values: Mapping[UUID, Mapping[str, Any]],
     *,
     history: Mapping[tuple[UUID, str], entries.Entry] | None = None,
+    pinned: Mapping[UUID, Pin | None] | None = None,
+    services: Mapping[UUID, Project] | None = None,
 ) -> dict[UUID, dict[str, list[Option]]]:
     """:func:`options` for each of a page of records, by ID: their holds and what their
     guards read are read once for all of them. ``values``: each record's, by ID. A
@@ -306,8 +308,9 @@ def options_of(
 
     records = [e for e in entities if e.registry_id is None]
     history = entries.for_records(records) if history is None else history
-    pinned = pins.bound(records, pins.pins_of(records))
-    services = requests.service_projects_of(records)
+    pinned = pins.bound(records, pins.pins_of(records) if pinned is None else pinned)
+    if services is None:
+        services = requests.service_projects_of(records)
     asks: list[tuple[Entity, Field, list[State], dict[str, tuple[str, bool] | None]]] = []
     for entity in records:
         for name, f in state_fields_of(entity, pinned).items():

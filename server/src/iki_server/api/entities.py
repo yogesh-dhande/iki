@@ -26,7 +26,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 from decimal import Decimal
-from functools import cache
+from functools import cache, cached_property
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -145,6 +145,7 @@ from iki_server.org import lab_roles, permissions
 from iki_server.org.calendar import Evaluation
 from iki_server.org.models import Project, Registry
 from iki_server.org.permissions import Action
+from iki_server.reviews import pins
 from iki_server.runs.models import (
     EntityMaking,
     ExternalOrigin,
@@ -2513,7 +2514,7 @@ def type_flow(
     flow: str | None = None,
 ) -> dict[str, Any]:
     """`GET /entity-types/{name}/flow`'s answer, for a project the caller can read."""
-    from iki_server.reviews import drawn, pins
+    from iki_server.reviews import drawn
     from iki_server.reviews.models import Flow
 
     pin = None
@@ -2611,14 +2612,16 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
         if permissions.can(user, action, p)
     }
     asked = requests.summaries(user, entities)
-    refs, files = _referenced(user, entities, values)
+    referenced = PageReferences(user, entities, values)
     frozen = {t for t in {e.type for e in entities} if services.frozen(shape(t)) is not None}
-    named, stale, take = _people_of(user, entities, values)
+    service_projects = requests.service_projects_of(entities)
+    stale = assignments.stale_of(entities, values, service_projects)
+    take = assignments.takeable(user, entities, values, stale, service_projects)
     readers = {p.pk for p in access.readable_projects(user).filter(pk__in=projects)}
     from iki_server.entities import corrections
 
-    reasons = corrections.rules(entities)
-    signing = _Signing(user, entities)
+    pinned = pins.pins_of(entities, stored=values)
+    reasons = corrections.rules(entities, pinned=pinned)
     signed_history = signed_entries.for_records(entities)
     belongs = _projects_of(user, entities)
     from iki_server.amounts import services as amounts
@@ -2666,12 +2669,14 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
         evaluation=Evaluation(calendar_batch.instant),
         material=material,
     )
-    offered = states.options_of(user, entities, values, history=signed_history)
-    signs = _signs_can(user, entities, values, signing, offered)
+    offered = states.options_of(
+        user, entities, values, history=signed_history, pinned=pinned, services=service_projects
+    )
+    signs = _signs_can(user, entities, values, offered, pinned, service_projects)
     on_hold = current_of(entities, values)
     out = []
     for entity in entities:
-        fields = shape(entity.type).fields()
+        fields = shape(entity.type).current_fields
         owner = (
             projects.get(entity.owner_project_id) if entity.owner_project_id is not None else None
         )
@@ -2683,10 +2688,9 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
         # Who keeps it may draw from it too, as a core does what it received (ADR 0180).
         draw_amount = edit_amount or entity.pk in kept
         transitions = offered.get(entity.pk, {})
-        mine = ids_in(fields, values[entity.pk])
         shown = {
             name: notebook_document.value(
-                entity.type, name, to_json(fields[name], value, readable_refs=refs)
+                entity.type, name, to_json(fields[name], value, readable_refs=referenced.refs)
             )
             for name, value in values[entity.pk].items()
         }
@@ -2708,9 +2712,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 "locked": entity.locked,
                 "locked_by": [n for n in fields if n in entity.locked_by],
                 "values": shown,
-                "refs": refs_in(refs, mine["ref"], entity.owner_project_id),
-                "files": {str(i): files[i] for i in mine["file"] if i in files},
-                "people": {str(i): named[i] for i in mine["person"] if i in named},
+                **referenced.for_record(entity),
                 "needs_reassigning": [
                     {"field": s.field, "person": s.person, "why": s.why}
                     for s in stale.get(entity.pk, [])
@@ -2981,43 +2983,37 @@ def _states_can(options: dict[str, list[states.Option]]) -> dict[str, Any]:
     }
 
 
-class _Signing:
-    """What the records' signed states need, read once for a page of records: their
-    signatures given, and why the caller can't sign at all, if they can't."""
-
-    def __init__(self, user: User, entities: list[Entity]) -> None:
-        self.user = user
-        self.entities = entities
-        self._given: dict[Any, list[Any]] | None = None
-        self._cant: tuple[str | None] | None = None
-
-    def given(self, entity: Entity) -> list[Any]:
-        if self._given is None:
-            self._given = sig_services.pending(self.entities)
-        return self._given.get(entity.pk, [])
-
-    def cant(self) -> str | None:
-        if self._cant is None:
-            self._cant = (sig_services.why_cant_sign(self.user),)
-        return self._cant[0]
-
-
 def _signs_can(
     user: User,
     entities: list[Entity],
     values: Mapping[Any, dict[str, Any]],
-    signing: _Signing,
     offered: Mapping[Any, dict[str, list[states.Option]]],
+    pinned: Mapping[UUID, pins.Pin | None],
+    service_projects: Mapping[UUID, Project],
 ) -> dict[Any, list[dict[str, Any]]]:
     """What each record's signed states need, and whether ``user`` may give them: their
     guards and holds checked for the whole page at once."""
-    wanted = [
-        sig_services.Signable(entity, change, signing.given(entity), values[entity.pk])
+    changes = [
+        (entity, change)
         for entity in entities
         for change in sig_changes.signed(offered.get(entity.pk, {}), values[entity.pk])
     ]
-    found = sig_services.slots_of(user, wanted, cant=signing.cant()) if wanted else []
-    evidence = _evidence_of(user, [(each.entity, each.change) for each in wanted])
+    if not changes:
+        return {}
+    records = {entity.pk: entity for entity, _ in changes}
+    given = sig_services.pending(list(records.values()))
+    wanted = [
+        sig_services.Signable(entity, change, given.get(entity.pk, []), values[entity.pk])
+        for entity, change in changes
+    ]
+    found = sig_services.slots_of(
+        user,
+        wanted,
+        cant=sig_services.why_cant_sign(user),
+        pinned=pinned,
+        services=service_projects,
+    )
+    evidence = _evidence_of(user, changes)
     out: dict[Any, list[dict[str, Any]]] = defaultdict(list)
     for each, slots, on in zip(wanted, found, evidence, strict=True):
         change = each.change
@@ -3048,7 +3044,6 @@ def _evidence_of(
     """The records each change's state is set on (ADR 0333), as ``EvidenceOut``: a page of
     records' at once."""
     from iki_server.entities import evidence as state_evidence
-    from iki_server.reviews import pins
 
     asks: list[tuple[Entity, State]] = []
     at: list[int | None] = []
@@ -3236,43 +3231,43 @@ def _entries_of(user: User, entities: list[Entity]) -> dict[Any, dict[str, Any]]
     return out
 
 
-def _people_of(
-    user: User, entities: list[Entity], values: dict[Any, dict[str, Any]]
-) -> tuple[dict[Any, dict[str, Any]], dict[Any, list[assignments.Stale]], dict[Any, list[str]]]:
-    """The people a page of records names, as ``people`` has them; who of them needs
-    reassigning; and the fields ``user`` may take each record in (ADR 0122)."""
-    named = _named(user, entities, values)
-    stale = assignments.stale_of(entities, values)
-    return named, stale, assignments.takeable(user, entities, values, stale)
+class PageReferences:
+    """Walk each record's fields and nested rows once. Resolve their references for
+    the whole page, keeping each person's projects and each record's own IDs."""
 
+    def __init__(
+        self, user: User, entities: list[Entity], values: dict[Any, dict[str, Any]]
+    ) -> None:
+        self.user = user
+        self.by_record = {}
+        self.where: dict[Any, set[Any]] = {}
+        wanted: dict[str, set[Any]] = {"ref": set(), "file": set()}
+        for entity in entities:
+            ids = ids_in(shape(entity.type).current_fields, values[entity.pk])
+            self.by_record[entity.pk] = ids
+            for kind, keys in wanted.items():
+                keys.update(ids[kind])
+            for person in ids["person"]:
+                self.where.setdefault(person, set()).add(entity.owner_project_id)
+        self.refs, self.files = resolve.lookup(
+            user, wanted, projects={e.owner_project_id for e in entities}
+        )
 
-def _named(
-    user: User, entities: list[Entity], values: dict[Any, dict[str, Any]]
-) -> dict[Any, dict[str, Any]]:
-    """The people a page of records names, as ``people`` has them."""
-    where: dict[Any, set[Any]] = {}
-    for entity in entities:
-        for person in ids_in(shape(entity.type).fields(), values[entity.pk])["person"]:
-            where.setdefault(person, set()).add(entity.owner_project_id)
-    found = people.shown(user, where, where)
-    return {
-        pk: {"id": p.id, "name": p.name, "email": p.email, "active": p.active}
-        for pk, p in found.items()
-    }
+    @cached_property
+    def named(self) -> dict[Any, dict[str, Any]]:
+        """Only pages showing the records need the people they name."""
+        return {
+            pk: {"id": p.id, "name": p.name, "email": p.email, "active": p.active}
+            for pk, p in people.shown(self.user, self.where, self.where).items()
+        }
 
-
-def _referenced(
-    user: User, entities: list[Entity], values: dict[Any, dict[str, Any]]
-) -> tuple[dict[Any, dict[str, Any]], dict[Any, dict[str, Any]]]:
-    """What a page of entities refers to that the user can read, in a few queries. A
-    reference to a registry entry is also titled in each of their projects: see
-    :func:`refs_in`."""
-    wanted: dict[str, set[Any]] = {"ref": set(), "file": set()}
-    for entity in entities:
-        for kind, ids in ids_in(shape(entity.type).fields(), values[entity.pk]).items():
-            if kind in wanted:
-                wanted[kind] |= ids
-    return resolve.lookup(user, wanted, projects={e.owner_project_id for e in entities})
+    def for_record(self, entity: Entity) -> dict[str, Any]:
+        mine = self.by_record[entity.pk]
+        return {
+            "refs": refs_in(self.refs, mine["ref"], entity.owner_project_id),
+            "files": {str(i): self.files[i] for i in mine["file"] if i in self.files},
+            "people": {str(i): self.named[i] for i in mine["person"] if i in self.named},
+        }
 
 
 def refs_in(
@@ -3690,18 +3685,18 @@ def _table_rows(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
     """A page of records as a search's download reads them (``search_exports.Row``): their
     values, what those refer to as the reader can read it, and their own columns."""
     values = services.current_values_of(entities)
-    refs, files = _referenced(user, entities, values)
-    named = _named(user, entities, values)
+    referenced = PageReferences(user, entities, values)
     asked = requests.summaries(user, entities)
     belongs = _projects_of(user, entities)
     amendments = notebook_amendments.chains(user, entities)
     types = registry.types()
     out = []
     for entity in entities:
-        fields = shape(entity.type).fields()
-        mine = ids_in(fields, values[entity.pk])
+        fields = shape(entity.type).current_fields
         shown = {
-            n: notebook_document.value(entity.type, n, to_json(fields[n], v, readable_refs=refs))
+            n: notebook_document.value(
+                entity.type, n, to_json(fields[n], v, readable_refs=referenced.refs)
+            )
             for n, v in values[entity.pk].items()
         }
         kind = types.get(entity.type)
@@ -3716,9 +3711,7 @@ def _table_rows(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 "updated_at": entity.updated_at,
                 "revision": entity.revision,
                 "values": shown,
-                "refs": refs_in(refs, mine["ref"], entity.owner_project_id),
-                "files": {str(i): files[i] for i in mine["file"] if i in files},
-                "people": {str(i): named[i] for i in mine["person"] if i in named},
+                **referenced.for_record(entity),
                 "request": asked.get(entity.pk),
                 "amendment_chain": amendments.get(entity.pk),
             }
@@ -4911,7 +4904,6 @@ def revision_states(
     changed = [r for r in revisions if r.kind == RevisionKind.STATE_CHANGED]
     if not changed:
         return {}
-    from iki_server.reviews import pins
 
     records = Entity.objects.only("id", "type", "registry_id").in_bulk(
         {r.entity_id for r in changed}

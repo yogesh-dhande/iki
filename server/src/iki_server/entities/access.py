@@ -295,6 +295,13 @@ def visible_of[E: Entity](
             return rows.none()
         keys = _id_rows(by_key)
         return rows.filter(by_ids(keys), PageLinks(ids, project).check(keys))
+    # A link into a project the reader can read proves both membership and access.
+    # Someone who can only see the project still needs a link into one they read.
+    if ids is not None:
+        if not ids:
+            return rows.none()
+        if project in ids:
+            return rows.filter(links__project_id=project)
     projects: ProjectIds = ids if ids is not None else readable_projects(user).values("pk")
     links = ProjectLink.objects.filter(entity=OuterRef("pk"), project__in=projects)
     rows = rows.filter(Exists(links))

@@ -11,7 +11,7 @@ from ninja import Field, Query, Router, Schema, Status
 from pydantic import StringConstraints, model_validator
 
 from iki_server.api.common import caller, project
-from iki_server.api.entities import _referenced
+from iki_server.api.entities import PageReferences
 from iki_server.api.inputs import RequestBody
 from iki_server.api.pagination import PageParams, page, page_by, page_folder
 from iki_server.api.schemas import Page, ProjectRef
@@ -230,7 +230,7 @@ def list_folder_contents(
     ).in_bulk(row["item_id"] for row in rows if row["item_kind"] == 0)
     entities = records.in_bulk(row["item_id"] for row in rows if row["item_kind"] == 1)
     values = services.current_values_of(list(entities.values()))
-    refs, _ = _referenced(user, list(entities.values()), values)
+    refs = PageReferences(user, list(entities.values()), values).refs
     items = []
     for row in rows:
         pk = row["item_id"]

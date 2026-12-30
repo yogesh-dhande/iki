@@ -72,7 +72,6 @@ from iki_server.entities.history import FieldNames
 from iki_server.entities.models import Entity, NotebookEdit, ProjectLink, Revision, RevisionKind
 from iki_server.entities.people import Namer
 from iki_server.entities.values import (
-    FOREIGN_KEYS,
     Invalid,
     Part,
     Refs,
@@ -1800,7 +1799,9 @@ def titles_of(entities: Sequence[Entity]) -> dict[Any, str]:
     """Each record's display title by ID, reading only the fields its type names."""
     from iki_spec import titles
 
-    templates = {e.type: registry.effective(e.type).display_title for e in entities}
+    templates = {
+        name: registry.effective(name).display_title for name in {e.type for e in entities}
+    }
     only = {}
     for name, template in templates.items():
         fields = shape(name).current_fields
@@ -1833,13 +1834,13 @@ def current_values_of(
     out: dict[Any, dict[str, Any]] = {}
     for type_name, of_type in by_type.items():
         form = shape(type_name)
-        wanted = form.fields()
+        wanted = form.current_fields
         if only is not None:
             wanted = {name: f for name, f in wanted.items() if name in only[type_name]}
         records = [e.pk for e in of_type if e.registry_id is None]
         entries = {e.pk for e in of_type if e.registry_id is not None}
         entries |= {e.entry_id for e in of_type if e.entry_id is not None}
-        holders: dict[str, dict[Any, Model]] = {}
+        holders: dict[str, dict[Any, dict[str, Any]]] = {}
         lists: dict[str, dict[Any, list[Any]]] = {}
         for part in form.parts:
             ids = entries if part.entry else records
@@ -1853,13 +1854,11 @@ def current_values_of(
             if fields:
                 # Read only the part's columns. Joining each concrete record to all
                 # its ancestors can scan a large parent table to find a page of keys.
-                lookup = "entity__in" if part.extension else "pk__in"
-                rows = part.model._default_manager.filter(**{lookup: ids})
-                if part.extension:
-                    fields.append("entity")
+                key_field = "entity_id" if part.extension else "pk"
+                rows = part.model._default_manager.filter(**{f"{key_field}__in": ids})
+                # values() returns a foreign key's ID under the requested field name.
                 holders[part.name] = {
-                    row.entity_id if part.extension else row.pk: row  # type: ignore[attr-defined]
-                    for row in rows.only(*fields)
+                    row[key_field]: row for row in rows.values(key_field, *fields)
                 }
             for name, f in part.fields.items():
                 if name in wanted and stored_in_list_table(f) and not f.removed:
@@ -1872,24 +1871,22 @@ def current_values_of(
                         for entity_id, item in rows.values_list("entity_id", "item_id"):
                             items[entity_id].append(item)
                     lists[name] = items
+        columns = []
+        for name in wanted:
+            part = form.part_of(name)
+            columns.append((name, part.entry, holders.get(part.name, {}), lists.get(name)))
         for entity in of_type:
             values: dict[str, Any] = {}
             is_entry = entity.registry_id is not None
-            for name, f in wanted.items():
-                part = form.part_of(name)
-                if is_entry and not part.entry:
+            for name, shared, rows_by_id, items_by_id in columns:
+                if is_entry and not shared:
                     continue
-                key = (entity.pk if is_entry else entity.entry_id) if part.entry else entity.pk
-                if name in lists:
-                    values[name] = lists[name].get(key, [])
-                    continue
-                holder = holders.get(part.name, {}).get(key)
-                if holder is None:
-                    values[name] = None
-                elif f.type in FOREIGN_KEYS:
-                    values[name] = getattr(holder, f"{name}_id")
+                key = entity.entry_id if shared and not is_entry else entity.pk
+                if items_by_id is not None:
+                    values[name] = items_by_id.get(key, [])
                 else:
-                    values[name] = getattr(holder, name)
+                    holder = rows_by_id.get(key)
+                    values[name] = holder[name] if holder is not None else None
             out[entity.pk] = values
     return out
 
