@@ -323,7 +323,7 @@ def check_entity_sheet(
     me = caller(request)
     place = _sheet(me, project_id, payload.type)
     locale, zone = _locale(payload.locale)
-    ids = resolve.record_ids(
+    ids = resolve.input_ids(
         me, (r.entity for r in payload.rows if r.entity is not None), project_id
     )
     given = [
@@ -464,7 +464,7 @@ def save_entity_sheet(
 def _submitted_rows(me: User, project_id: UUID, payload: SheetEditSaveIn) -> list[sheets.Row]:
     refs = [r.entity for r in payload.rows if r.entity is not None]
     refs.extend(r.location.container for r in payload.rows if r.location)
-    ids = resolve.record_ids(me, refs, project_id)
+    ids = resolve.input_ids(me, refs, project_id)
     return [
         sheets.Row(
             r.key,

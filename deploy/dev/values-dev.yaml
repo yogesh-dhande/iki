@@ -43,9 +43,6 @@ bundles:
   # The task runner's scratch volume holds what its four threads write at once with
   # bundles this large (ADR 0431): 4 x 1Gi + 2 x 2 x 512Mi.
   maxBytes: 512Mi
-tasks:
-  scratch:
-    sizeLimit: 6Gi
 email:
   # Mailpit (deploy/dev/manifests/mailpit.yaml); read it at localhost:8025.
   existingSecret: iki-email

@@ -306,7 +306,7 @@ def assign(request: HttpRequest, payload: AssignIn) -> dict[str, Any]:
         raise preconditions.required(
             "Send the revision you observed for each entity in expected_revisions."
         )
-    ids = resolve.record_ids(me, payload.entities)
+    ids = resolve.input_ids(me, payload.entities)
     entities = [ids[ref] for ref in payload.entities]
     if set(revisions) != set(entities):
         raise Problem(

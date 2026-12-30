@@ -473,7 +473,7 @@ background work's temporary files need (tasks.scratch).
 - name: tmp
   # On the node's disk, not in memory.
   emptyDir:
-    sizeLimit: {{ .tmp | default "64Mi" }}
+    sizeLimit: {{ .tmp | default "64Mi" | quote }}
 {{- if $ctx.Values.plugins.stockLockConfigMap }}
 - name: stock-lock
   configMap:
@@ -728,19 +728,23 @@ A size, such as 20Gi, in bytes. Called with the size and the setting it's from.
 The task runner's scratch volume holds what all its threads may write at once (ADR 0431):
 1Gi for each, for a workbook, a record export or an inspection copy, and twice
 bundles.maxBytes more for each that takes long tasks, for a bundle's archive beside one
-of its files or its checks' working copy. Fails if it's smaller.
+of its files or its checks' working copy. An explicit size may reserve more.
 */}}
 {{- define "iki.tasksScratch" -}}
 {{- $t := .Values.tasks -}}
-{{- $have := include "iki.bytes" (list $t.scratch.sizeLimit "tasks.scratch.sizeLimit") | int64 -}}
 {{- $bundle := include "iki.bytes" (list .Values.bundles.maxBytes "bundles.maxBytes") | int64 -}}
 {{- $threads := int64 $t.concurrency -}}
 {{- $long := max (div $threads 2) 1 -}}
 {{- $need := add (mul $threads 1073741824) (mul $long 2 $bundle) -}}
-{{- if lt $have $need -}}
-{{- fail (printf "tasks.scratch.sizeLimit must be at least %dGi: each of tasks.concurrency's %d threads needs 1Gi, and each of the %d that take long tasks twice bundles.maxBytes (%s) more" (div (add $need 1073741823) 1073741824) $threads $long (toString .Values.bundles.maxBytes)) -}}
+{{- $minimum := toString $need -}}
+{{- if eq (mod $need 1073741824) 0 -}}
+{{- $minimum = printf "%dGi" (div $need 1073741824) -}}
 {{- end -}}
-{{- $t.scratch.sizeLimit -}}
+{{- $size := $t.scratch.sizeLimit | default $minimum -}}
+{{- if lt (include "iki.bytes" (list $size "tasks.scratch.sizeLimit") | int64) $need -}}
+{{- fail (printf "tasks.scratch.sizeLimit must be at least %s for %d threads and %d long tasks with bundles.maxBytes (%s)" $minimum $threads $long (toString .Values.bundles.maxBytes)) -}}
+{{- end -}}
+{{- $size -}}
 {{- end -}}
 
 {{- define "iki.backendWorkerDemandCapacity" -}}

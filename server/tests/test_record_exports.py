@@ -31,7 +31,7 @@ from test_problems import answers_as_documented
 
 from iki_server.audit.models import AuditEvent
 from iki_server.entities import access, exports, plugin_writers, record_exports, services
-from iki_server.entities.models import EntityExport, ProjectLink
+from iki_server.entities.models import Entity, EntityExport, ProjectLink
 from iki_server.org import holds
 from iki_server.org.models import Project, ProjectMembership, ProjectRole
 from iki_server.org.services import Refused
@@ -851,3 +851,21 @@ def test_one_compound_downloads_as_a_molfile_or_an_sdf(world: World) -> None:
     assert event.data["fields"] == ["name", "smiles"]
     assert event.data["writer"]["builtin"] == "sdf"
     assert "<IKI_NOTES>" in response.content.decode()
+
+
+def test_picks_distinguish_an_ambiguous_hrid_from_an_exact_id(world: World) -> None:
+    editor = world.users["editor"]
+    elsewhere = Project.objects.create(team=world.team, name="References")
+    elsewhere.memberships.create(user=editor, role=ProjectRole.EDITOR)
+    first = protein(world, HBA)
+    second = services.create(editor, first.type, elsewhere, {"sequence": HBA}).entity
+    assert isinstance(second, Entity)
+    assert second.hrid == first.hrid
+    refs = [str(first.pk), second.hrid.lower(), str(second.pk), first.hrid]
+    with pytest.raises(Refused, match="several projects"):
+        record_exports.start(editor, "protein-fasta", entities=refs)
+    with pytest.raises(record_exports.NotReadable, match=str(second.pk)):
+        record_exports.start(world.users["viewer"], "protein-fasta", entities=refs)
+    assert not EntityExport.objects.exists()
+    chosen = record_exports.start(editor, "protein-fasta", entities=refs, project=elsewhere)
+    assert chosen.entities == [[str(e.pk), e.hrid, e.revision] for e in (first, second)]

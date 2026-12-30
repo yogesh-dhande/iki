@@ -338,7 +338,7 @@ def change_folder_placements(
     """
     user = caller(request)
     found = project(user, project_id, Action.PROJECT_EDIT)
-    ids = resolve.record_ids(user, payload.entities, project_id)
+    ids = resolve.input_ids(user, payload.entities, project_id)
     changed = folders.change_placements(
         user,
         found,

@@ -22,6 +22,7 @@ from iki_server.entities.models import Entity
 from iki_server.files import storage
 from iki_server.org import holds
 from iki_server.org.models import Project, ProjectRole
+from iki_server.org.services import Refused
 from iki_server.searches.models import SavedSearch
 from iki_server.tasks.runner import Runner
 from iki_spec.bundles import reading
@@ -374,3 +375,24 @@ def test_an_archived_project_can_still_be_exported(world: World) -> None:
     assert (
         Api(world.browser("admin")).get(f"/projects/{world.archived.pk}/bundles").status_code == 200
     )
+
+
+def test_picks_keep_project_ownership_and_first_seen_order(world: World) -> None:
+    admin = world.users["admin"]
+    other = Project.objects.create(team=world.team, name="More reagents")
+    membership = other.memberships.create(user=admin, role=ProjectRole.ADMIN)
+    peer = services.create(admin, "acme/protein.Protein", other, {"sequence": "MKT"}).entity
+    first = made(world, {"sequence": "MKT"})
+    second = made(world, {"sequence": "MKA"})
+    assert isinstance(peer, Entity)
+    assert peer.hrid == first.hrid
+    refs = [str(second.pk), first.hrid.lower(), second.hrid, str(first.pk)]
+    picked = exports.start(admin, world.project, entities=refs, reason="Archive")
+    assert picked.picked == [second.pk, first.pk]
+    refs.append(str(peer.pk))
+    with pytest.raises(Refused, match="belongs to another project"):
+        exports.start(admin, world.project, entities=refs, reason="Archive")
+    membership.delete()
+    with pytest.raises(Refused, match="no entity"):
+        exports.start(admin, world.project, entities=refs, reason="Archive")
+    assert BundleExport.objects.count() == 1

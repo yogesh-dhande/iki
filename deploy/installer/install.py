@@ -97,11 +97,9 @@ WORKER_LABEL = "This machine's backend worker"
 #: template in the release's compute file (deploy/first-party/compute.yaml).
 WORKER_CPU = "1"
 WORKER_SCRATCH = "10Gi"
-#: The largest bundle this machine writes or imports, and the task runner's scratch volume
-#: that holds what its four threads may write at once (ADR 0431): sized for the smallest
-#: disk preflight accepts, which also holds the database and the files.
+#: With four threads the chart reserves 12 GiB for this bundle limit (ADR 0431).
+#: The smallest disk preflight accepts also holds the database and the files.
 BUNDLE_MAX = "2Gi"
-TASKS_SCRATCH = "12Gi"
 #: The public CAs Ubuntu trusts, which the worker's bundle carries beside a CA of the
 #: institution's when it also reaches a service with a public certificate.
 PUBLIC_ROOTS = "etc/ssl/certs/ca-certificates.crt"
@@ -2205,7 +2203,6 @@ def iki_values(
             "trustedConfigMap": {"name": BUNDLE_TRUST, "key": "trusted"},
             "maxBytes": BUNDLE_MAX,
         },
-        "tasks": {"scratch": {"sizeLimit": TASKS_SCRATCH}},
         "database": {
             "existingSecret": secret_name("iki-db-runtime"),
             "uriKey": "uri",
