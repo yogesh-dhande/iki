@@ -109,6 +109,7 @@ __all__ = [
     "fail",
     "finish",
     "heartbeat",
+    "heartbeats",
     "held",
     "interrupt_outside",
     "interrupt_worker",
@@ -991,6 +992,22 @@ def watched(worker: Worker, tokens: Mapping[uuid.UUID, uuid.UUID]) -> Watched:
     one, in as many queries however many there are. Reads only."""
     at = standby_drain.watch_time()
     found = {j.pk: j for j in Job.objects.filter(pk__in=tokens, worker=worker)}
+    held, stale = _fenced_each(worker, found, tokens, at=at)
+    out = set(_out_of_scope(worker, held))
+    held = [j for j in held if j.pk not in out]
+    stale += out
+    return Watched(sorted(_cancelled_among(held)), sorted(stale))
+
+
+def _fenced_each(
+    worker: Worker,
+    found: Mapping[uuid.UUID, Job],
+    tokens: Mapping[uuid.UUID, uuid.UUID],
+    *,
+    at: datetime | None = None,
+) -> tuple[list[Job], list[uuid.UUID]]:
+    """Of `tokens`' jobs, those of `found` this worker holds by their tokens, as
+    :func:`leases.fenced` says of each, and the rest."""
     held: list[Job] = []
     stale: list[uuid.UUID] = []
     for job_id, token in tokens.items():
@@ -998,14 +1015,25 @@ def watched(worker: Worker, tokens: Mapping[uuid.UUID, uuid.UUID]) -> Watched:
             held.append(leases.fenced(found.get(job_id), token, HELD, at=at))
         except Stale:
             stale.append(job_id)
-    if worker.tier == workers.SELF_HOSTED and held:
-        covered = set(
-            workers.covered(worker)
-            .filter(pk__in={j.project_id for j in held})
-            .values_list("pk", flat=True)
-        )
-        stale += [j.pk for j in held if j.project_id not in covered]
-        held = [j for j in held if j.project_id in covered]
+    return held, stale
+
+
+def _out_of_scope(worker: Worker, held: list[Job]) -> list[uuid.UUID]:
+    """Of `held`, those in projects a self-hosted worker no longer covers (ADR 0112), in
+    one query."""
+    if worker.tier != workers.SELF_HOSTED or not held:
+        return []
+    covered = set(
+        workers.covered(worker)
+        .filter(pk__in={j.project_id for j in held})
+        .values_list("pk", flat=True)
+    )
+    return [j.pk for j in held if j.project_id not in covered]
+
+
+def _cancelled_among(held: list[Job]) -> list[uuid.UUID]:
+    """Of `held`, those whose command should stop, as :func:`_cancelled` says of one, in
+    two queries however many there are."""
     # A job goes on while any of its runs does: its own, or one packed into it.
     going = set(
         ActionRun.objects.filter(
@@ -1017,8 +1045,7 @@ def watched(worker: Worker, tokens: Mapping[uuid.UUID, uuid.UUID]) -> Watched:
             packed_into__in=[j.pk for j in held], run__cancel_requested_at__isnull=True
         ).values_list("packed_into_id", flat=True)
     )
-    cancelled = [j.pk for j in held if j.run_id not in going and j.pk not in packing]
-    return Watched(sorted(cancelled), sorted(stale))
+    return [j.pk for j in held if j.run_id not in going and j.pk not in packing]
 
 
 def _cancelled(job: Job) -> bool:
@@ -1047,27 +1074,105 @@ def heartbeat(
     *,
     span: execution.Span | None = None,
 ) -> Beat:
-    """Renews the lease, and moves the job on to `state`."""
+    """Renews the lease, and moves the job on to `state`: :func:`heartbeats` of one job.
+    Raises :class:`Stale` (or :class:`OutOfScope`) if the worker doesn't hold it, and
+    ValueError if it can't go to `state`."""
+    beats = heartbeats(worker, {job_id: Beating(token, state, span)})
+    if job_id in beats.out_of_scope:
+        raise OutOfScope
+    if job_id in beats.refused:
+        raise ValueError(beats.refused[job_id])
+    if job_id not in beats.held:
+        raise Stale
+    return beats.held[job_id]
+
+
+#: The most jobs one heartbeat renews (``POST /worker/v1/heartbeat``): as many as one
+#: watch covers, and a cluster's worker holds.
+MAX_BEATING = MAX_WATCHED
+
+
+class Beating(NamedTuple):
+    """What a worker says of a job it holds, as it renews its lease."""
+
+    token: uuid.UUID
+    #: Where the job has got to, if the worker says.
+    state: str | None = None
+    span: execution.Span | None = None
+
+
+class Beats(NamedTuple):
+    """What a heartbeat of several jobs answers, for each of them."""
+
+    #: Each job whose lease it renewed, with what a heartbeat of it answers.
+    held: dict[uuid.UUID, Beat]
+    #: Jobs this worker doesn't hold any more, as ``stale_lease`` says of one.
+    stale: list[uuid.UUID]
+    #: Jobs it holds that can't go to the state it gave, with why: their leases aren't
+    #: renewed.
+    refused: dict[uuid.UUID, str]
+    #: Of `stale`, those in projects a self-hosted worker no longer covers (ADR 0112).
+    out_of_scope: list[uuid.UUID]
+
+
+def heartbeats(worker: Worker, given: Mapping[uuid.UUID, Beating]) -> Beats:
+    """Renews the lease on each job in `given` that this worker holds by its token, and
+    moves each on to the state given for it: in one transaction, in the same few queries
+    however many there are. Each job gets its own answer, as a heartbeat of it alone would
+    (ADR 0440)."""
     with transaction.atomic():
-        job = held(worker, job_id, token)
-        execution.note(job, span)
-        fields = ["lease_expires_at"]
-        if state is not None and state != job.state:
-            # HELD is in the order a worker may report its states.
-            if state not in HELD or HELD.index(JobState(state)) < HELD.index(JobState(job.state)):
-                raise ValueError(f"A job can't go from {job.state} back to {state}.")
-            if state == JobState.PENDING and not worker.slurm_cluster:
-                raise ValueError("Only a Slurm cluster's jobs wait in its queue.")
+        found = {
+            j.pk: j
+            for j in Job.objects.select_for_update()
+            .filter(pk__in=given, worker=worker)
+            .order_by("pk")
+        }
+        held, stale = _fenced_each(worker, found, {j: b.token for j, b in given.items()})
+        out = set(_out_of_scope(worker, held))
+        held = [j for j in held if j.pk not in out]
+        refused = _move_each(worker, [(j, given[j.pk].state) for j in held])
+        renewed = [j for j in held if j.pk not in refused]
+        for job in renewed:
+            execution.note(job, given[job.pk].span)
+        expires = timezone.now() + lease_ttl(worker)
+        Job.objects.filter(pk__in=[j.pk for j in renewed]).update(lease_expires_at=expires)
+        cancelled = set(_cancelled_among(renewed))
+        return Beats(
+            {j.pk: Beat(expires, j.pk in cancelled, j.log_size) for j in renewed},
+            sorted([*stale, *out]),
+            refused,
+            sorted(out),
+        )
+
+
+def _move_each(worker: Worker, moving: list[tuple[Job, str | None]]) -> dict[uuid.UUID, str]:
+    """Moves each job its worker holds on to the state given for it, with the jobs packed
+    into it, in a few queries for each state they go to. Returns those that can't go
+    there, with why, having changed nothing of them."""
+    refused: dict[uuid.UUID, str] = {}
+    going: dict[str, list[Job]] = {}
+    for job, state in moving:
+        if state is None or state == job.state:
+            continue
+        # HELD is in the order a worker may report its states.
+        if state not in HELD or HELD.index(JobState(state)) < HELD.index(JobState(job.state)):
+            refused[job.pk] = f"A job can't go from {job.state} back to {state}."
+        elif state == JobState.PENDING and not worker.slurm_cluster:
+            refused[job.pk] = "Only a Slurm cluster's jobs wait in its queue."
+        else:
+            going.setdefault(state, []).append(job)
+    changed: list[uuid.UUID] = []
+    for state, jobs in going.items():
+        ids = [j.pk for j in jobs]
+        Job.objects.filter(pk__in=ids).update(state=state)
+        members = Job.objects.filter(packed_into__in=ids)
+        changed += members.values_list("run_id", flat=True)
+        members.update(state=state)
+        for job in jobs:
             job.state = state
-            fields.append("state")
-            live.changed(job.run_id)
-            for member in packed(job):
-                member.state = state
-                member.save(update_fields=["state"])
-                live.changed(member.run_id)
-        job.lease_expires_at = timezone.now() + lease_ttl(worker)
-        job.save(update_fields=fields)
-        return Beat(job.lease_expires_at, _cancelled(job), job.log_size)
+            changed.append(job.run_id)
+    live.changed_each((run, None) for run in changed)
+    return refused
 
 
 def progress(
