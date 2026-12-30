@@ -197,8 +197,10 @@ export function entitiesQuery(filter: EntityFilter) {
         ),
       ),
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    // A search that went wrong (too slow, say) won't go right by asking again.
+    // A search that went wrong (too slow, say) won't go right by asking again: not at once,
+    // nor when a grid that a route's loader started it for comes to show it.
     retry: false,
+    retryOnMount: false,
     // Changing a filter or the sort keeps the grid in place until the new results come.
     // Another type has other columns, so its rows aren't kept.
     placeholderData: (previous, query) =>

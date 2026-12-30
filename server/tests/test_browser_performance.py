@@ -21,6 +21,7 @@ from browser_performance import (
     CPU_UNSTEADY,
     INTERACTION_BUDGET_MS,
     LOAD_BUDGET_MS,
+    LOAD_BUDGETS_MS,
     LONG_TASK_BUDGET_MS,
     OBSERVE,
     RUNS,
@@ -270,9 +271,16 @@ def test_interactions_and_pages_are_within_their_timing_budgets(
         )
     problems = (
         over_budget("next paint", INTERACTION_BUDGET_MS, interactions)
-        + over_budget("time to usable", LOAD_BUDGET_MS, loads)
+        + [
+            problem
+            for name, values in loads.items()
+            for problem in over_budget(
+                "time to usable", LOAD_BUDGETS_MS.get(name, LOAD_BUDGET_MS), {name: values}
+            )
+        ]
         + over_budget("longest task", LONG_TASK_BUDGET_MS, tasks)
     )
+    assert LOAD_BUDGETS_MS.keys() <= loads.keys(), LOAD_BUDGETS_MS.keys() - loads.keys()
     assert not problems, "\n".join(problems)
 
 

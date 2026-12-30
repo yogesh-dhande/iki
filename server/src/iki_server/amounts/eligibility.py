@@ -169,10 +169,12 @@ def refusals(
     depth: int = 0,
     evaluation: Evaluation | None = None,
     material: Material | None = None,
+    own_of: Mapping[Any, Mapping[str, str]] | None = None,
 ) -> dict[str, str]:
     """The reason each purpose is refused, using the same checks for display and withdrawal:
     its own draw guards, then those of what its material came from (ADR 0180), which also
-    refuse it while a state holds their amount."""
+    refuse it while a state holds their amount. ``own_of``: each record's own guards'
+    refusals, by ID, as :func:`refusals_of` reads them for a page."""
     conditions = draw_guards(entity.type)
     names = follows(entity.type) if depth < MAX_DEPTH else ()
     if not conditions and not names:
@@ -182,7 +184,12 @@ def refusals(
 
         values = current_values_of([entity])[entity.pk]
     evaluation = evaluation or Evaluation()
-    own = _own_refusals(entity, purposes, values, operation, evaluation) if conditions else {}
+    if not conditions:
+        own: dict[str, str] = {}
+    elif own_of is not None and entity.pk in own_of:
+        own = dict(own_of[entity.pk])
+    else:
+        own = own_refusals_of([(entity, values)], purposes, operation, evaluation)[entity.pk]
     if not names:
         return own
     from iki_server.amounts.services import held_why
@@ -208,34 +215,96 @@ def refusals(
             depth=depth + 1,
             evaluation=evaluation,
             material=material,
+            own_of=own_of,
         ).items():
             own.setdefault(p, f"Its {name}, {source.hrid}: {message}")
     return own
 
 
-def _own_refusals(
-    entity: Entity,
+def refusals_of(
+    entities: Sequence[Entity],
     purposes: Sequence[str],
-    values: Mapping[str, Any],
+    values: Mapping[Any, Mapping[str, Any]],
+    *,
+    evaluation: Evaluation,
+    material: Material,
+    operation: str = "draw",
+) -> dict[Any, dict[str, str]]:
+    """:func:`refusals` for each of a page of records, by ID, with ``material`` from
+    :func:`material_of`: the draw guards of the records, and of what their material came
+    from, evaluated once for each type."""
+    records: dict[Any, tuple[Entity, Mapping[str, Any]]] = {}
+    level = [(entity, values[entity.pk]) for entity in entities]
+    for depth in range(MAX_DEPTH + 1):
+        following: list[tuple[Entity, Mapping[str, Any]]] = []
+        for entity, own in level:
+            if entity.pk in records:
+                continue
+            records[entity.pk] = (entity, own)
+            if depth < MAX_DEPTH:
+                following.extend(
+                    (source, material.values[str(source.pk)])
+                    for _, source in followed(entity, own, material=material)
+                )
+        level = following
+    own_of = own_refusals_of(list(records.values()), purposes, operation, evaluation)
+    return {
+        entity.pk: refusals(
+            entity,
+            purposes,
+            values[entity.pk],
+            operation=operation,
+            evaluation=evaluation,
+            material=material,
+            own_of=own_of,
+        )
+        for entity in entities
+    }
+
+
+def own_refusals_of(
+    records: Sequence[tuple[Entity, Mapping[str, Any]]],
+    purposes: Sequence[str],
     operation: str,
     evaluation: Evaluation,
-) -> dict[str, str]:
-    conditions = draw_guards(entity.type)
-    fields = shape(entity.type).fields()
-    reads = {n for g in conditions for n in g.reads}
-    record = {
-        "id": str(entity.pk),
-        "hrid": entity.hrid,
-        **{n: checking.cel_value(fields[n], values.get(n)) for n in reads},
-    }
-    calendar = evaluation.date_for(entity.owner_project)
-    base = {"record": record, "operation": operation, **calendar.variables}
-    found = guards.evaluate(
-        entity.type,
-        _variables(entity.type),
-        dict.fromkeys(purposes, conditions),
-        {p: {**base, "purpose": p} for p in purposes},
-        {},
-        evaluations=dict.fromkeys(purposes, (evaluation, calendar)),
-    )
-    return {p: refused.message for p, refused in found.items()}
+) -> dict[Any, dict[str, str]]:
+    """The refusals of each record's own draw guards, by ID, for each purpose that one
+    refuses: each with its values, as stored. One evaluation for each type."""
+    by_type: dict[str, list[tuple[Entity, Mapping[str, Any]]]] = {}
+    for entity, values in records:
+        by_type.setdefault(entity.type, []).append((entity, values))
+    out: dict[Any, dict[str, str]] = {}
+    for type_name, of_type in by_type.items():
+        conditions = draw_guards(type_name)
+        fields = shape(type_name).fields()
+        reads = {n for g in conditions for n in g.reads}
+        contexts: dict[tuple[Any, str], dict[str, Any]] = {}
+        evaluations = {}
+        for entity, values in of_type:
+            record = {
+                "id": str(entity.pk),
+                "hrid": entity.hrid,
+                **{n: checking.cel_value(fields[n], values.get(n)) for n in reads},
+            }
+            calendar = evaluation.date_for(entity.owner_project)
+            base = {"record": record, "operation": operation, **calendar.variables}
+            for p in purposes:
+                contexts[entity.pk, p] = {**base, "purpose": p}
+                evaluations[entity.pk, p] = (evaluation, calendar)
+        found = (
+            guards.evaluate(
+                type_name,
+                _variables(type_name),
+                dict.fromkeys(contexts, conditions),
+                contexts,
+                {},
+                evaluations=evaluations,
+            )
+            if conditions
+            else {}
+        )
+        for entity, _ in of_type:
+            out[entity.pk] = {
+                p: found[entity.pk, p].message for p in purposes if (entity.pk, p) in found
+            }
+    return out

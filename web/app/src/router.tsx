@@ -16,7 +16,7 @@ import {
 } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { meQuery, projectsQuery, queryClient, rolesQuery } from "./api";
+import { meQuery, projectQuery, projectsQuery, queryClient, rolesQuery } from "./api";
 import { Frame } from "./admin";
 import { ChooseProject, choicesIn, EntityError, ErrorPage, NotFound } from "./pages/errors";
 import { Home } from "./pages/home";
@@ -126,10 +126,8 @@ const ProjectMembers = lazyRouteComponent(
   () => import("./pages/project-members"),
   "ProjectMembers",
 );
-const ProjectEntities = lazyRouteComponent(
-  () => import("./pages/project-entities"),
-  "ProjectEntities",
-);
+const projectEntitiesPage = () => import("./pages/project-entities");
+const ProjectEntities = lazyRouteComponent(projectEntitiesPage, "ProjectEntities");
 const ProjectRequestsPage = lazyRouteComponent(
   () => import("./pages/project-requests"),
   "ProjectRequestsPage",
@@ -439,17 +437,31 @@ const projectEntitiesRoute = createRoute({
   path: "entities",
   // ?type=iki/dna.DNASequence: one type and its subtypes; ?show=archived|all.
   validateSearch: validateEntitySearch,
-  // Keep the grid's toolbar stable as the first page opens.
-  // The installed types don't wait for the project: both reads start at once.
-  loader: ({ context, params }) =>
-    Promise.all([
-      context.queryClient.query(typesQuery),
-      context.queryClient
-        .query(projectPageQuery(params.slug))
-        .then(({ project }) =>
-          project.can.read ? context.queryClient.query(projectRecordsQuery(project.id)) : null,
-        ),
-    ]),
+  // Keep the grid's toolbar stable as the first page opens. Nothing waits on more than it
+  // needs: the installed types and the project start at once, and once the project is
+  // found, its tab's read and the grid's first page start beside its header's.
+  loader: ({ context, location, params }) => {
+    const types = context.queryClient.query(typesQuery);
+    const project = context.queryClient.query(projectQuery(params.slug));
+    void Promise.all([projectEntitiesPage(), project, types]).then(
+      ([page, found, installed]) => {
+        page.loadFirstPage(
+          context.queryClient,
+          found,
+          installed,
+          validateEntitySearch(location.search),
+        );
+      },
+      // The grid reads its own, and says what went wrong.
+      () => undefined,
+    );
+    return Promise.all([
+      types,
+      project.then((found) =>
+        found.can.read ? context.queryClient.query(projectRecordsQuery(found.id)) : null,
+      ),
+    ]);
+  },
   component: ProjectEntities,
 });
 

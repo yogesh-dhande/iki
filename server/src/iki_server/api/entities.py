@@ -2657,6 +2657,15 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
         ],
     )
     calendar_batch = Evaluation()
+    # What keeps each from being drawn from: their draw guards, for the page at once. They
+    # record what they read apart from the records' own calendar evidence.
+    draws = eligibility.refusals_of(
+        entities,
+        DrawPurpose.values,
+        values,
+        evaluation=Evaluation(calendar_batch.instant),
+        material=material,
+    )
     offered = states.options_of(user, entities, values, history=signed_history)
     signs = _signs_can(user, entities, values, signing, offered)
     on_hold = current_of(entities, values)
@@ -2719,13 +2728,7 @@ def _out(user: User, entities: list[Entity]) -> list[dict[str, Any]]:
                 "calendar": calendar_batch.date_for(entity.owner_project).evidence()
                 if entity.owner_project_id is not None
                 else None,
-                "draw_refusals": eligibility.refusals(
-                    entity,
-                    DrawPurpose.values,
-                    values[entity.pk],
-                    evaluation=Evaluation(calendar_batch.instant),
-                    material=material,
-                ),
+                "draw_refusals": draws[entity.pk],
                 "can": {
                     "edit": editable_record and not entity.locked,
                     **reasons[entity.pk].flags(),

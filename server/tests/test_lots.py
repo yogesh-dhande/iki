@@ -1825,6 +1825,20 @@ def test_a_lot_is_released_as_it_is_by_someone_else_and_stays_what_it_is(
         assert page["amount"] is None
         assert set(page["draw_refusals"]) == {{"routine", "qa_sampling"}}
         assert "expir" in page["draw_refusals"]["routine"].lower()
+        # A page of them reads their draw guards together, with the same answers.
+        from iki_server.amounts import eligibility
+        from iki_server.amounts.models import DrawPurpose
+        from iki_server.org.calendar import Evaluation
+        listed = [expired, retest, available, blank]
+        stored = services.current_values_of(listed)
+        material = eligibility.material_of(listed, stored)
+        when = Evaluation()
+        assert eligibility.refusals_of(
+            listed, DrawPurpose.values, stored, evaluation=when, material=material
+        ) == {{
+            e.pk: eligibility.refusals(e, DrawPurpose.values, stored[e.pk], evaluation=when)
+            for e in listed
+        }}
 
         # A plasmid is a duplex, which its preps' A260 assumes.
         ss = services.create(
