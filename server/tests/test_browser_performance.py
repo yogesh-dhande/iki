@@ -39,7 +39,7 @@ from browser_performance import (
 from playwright.sync_api import Browser, BrowserContext, Playwright, sync_playwright
 from ui_flows import FLOWS, edit_notebook, first_visit
 
-pytestmark = [pytest.mark.built_web_app]
+pytestmark = [pytest.mark.built_web_app, pytest.mark.timing]
 
 ENGINES = ("chromium", "firefox", "webkit")
 

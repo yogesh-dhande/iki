@@ -10,7 +10,7 @@ from test_plugin_migrations import database, django, iki, migrate, sync
 
 __all__ = ["database"]
 
-pytestmark = pytest.mark.performance
+pytestmark = [pytest.mark.performance, pytest.mark.timing]
 
 
 def deployment(database: str, tmp_path: Path) -> Path:

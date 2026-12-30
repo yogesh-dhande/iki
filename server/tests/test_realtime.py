@@ -495,8 +495,8 @@ async def test_an_idle_listener_checks_for_a_reply_and_resyncs_after_silence(
     try:
         assert await listener.caught_up()
         await asyncio.wait_for(silent.wait(), 3)
-        assert checked.is_set() and stream.queue.empty()
-        assert await asyncio.wait_for(stream.queue.get(), 5) == {"event": "resync", "data": {}}
+        assert checked.is_set() and not stream.pending
+        assert await asyncio.wait_for(stream.get(), 5) == {"event": "resync", "data": {}}
         assert listener.listening.is_set()
     finally:
         listener.unsubscribe(stream)
@@ -522,16 +522,27 @@ async def test_streams_resync_after_the_hub_loses_its_connection(world: World) -
         await events.close()
 
 
-def test_a_stuck_stream_is_told_to_resync_instead_of_growing() -> None:
-    async def fill() -> list[dict[str, Any]]:
-        stream = Stream("someone")
-        for n in range(hub_module.QUEUE_SIZE + 5):
-            stream.put({"event": "notification", "data": {"id": n}})
-        return [stream.queue.get_nowait() for _ in range(stream.queue.qsize())]
+async def test_a_stuck_stream_is_told_to_resync_instead_of_growing() -> None:
+    stream = Stream("someone")
+    for n in range(hub_module.QUEUE_SIZE + 5):
+        stream.put({"event": "notification", "data": {"id": n}})
+    assert 0 < len(stream.pending) <= hub_module.QUEUE_SIZE
+    assert await stream.get() == {"event": "resync", "data": {}}
 
-    queued = asyncio.run(fill())
-    assert queued[0] == {"event": "resync", "data": {}}
-    assert len(queued) <= hub_module.QUEUE_SIZE
+
+async def test_a_new_log_size_keeps_its_place_after_intervening_events_even_at_capacity() -> None:
+    stream = Stream("someone", "run:one")
+    stream.put({"event": "log", "data": {"attempt": 1, "size": 1}})
+    status = {"event": "run", "data": {"id": "one"}}
+    for _ in range(hub_module.QUEUE_SIZE - 1):
+        stream.put(status)
+    for size in range(2, 102):
+        stream.put({"event": "log", "data": {"attempt": 1, "size": size}})
+    assert len(stream.pending) == hub_module.QUEUE_SIZE
+    for _ in range(hub_module.QUEUE_SIZE - 1):
+        assert await stream.get() == status
+    assert await stream.get() == {"event": "log", "data": {"attempt": 1, "size": 101}}
+    assert not stream.pending
 
 
 def test_events_carry_identifiers_not_content() -> None:
