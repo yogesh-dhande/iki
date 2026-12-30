@@ -24,7 +24,6 @@ from test_run_results import done, output
 from test_runs import TEMPLATE, protein
 from test_workers import LOCAL, WorkerClient
 
-from iki_server.api.worker import WORKER_LIMIT
 from iki_server.audit.models import AuditEvent
 from iki_server.core.ids import uuid7
 from iki_server.core.models import RateLimitCounter
@@ -532,7 +531,7 @@ def test_a_write_window_keeps_the_submitted_slurm_job(world: World) -> None:
     node = login_node(world)
     payload = node.lease().json()
     assert node.report(payload, "slurm", slurm_id="4242", state="PENDING").status_code == 200
-    assert node.report(payload, "heartbeat", state="pending").status_code == 200
+    assert node.heartbeat(payload, state="pending")["cancel_requested"] is False
     read_only.set_mode(enabled=True, operator="Ops", explanation="Maintenance")
     now = timezone.now()
     DeploymentMode.objects.update(worker_paused_at=now - timedelta(minutes=11))
@@ -553,7 +552,7 @@ def test_the_worker_says_what_slurm_reports_and_the_run_page_shows_it(world: Wor
     run = queue_run(world)
     node = login_node(world)
     payload = node.lease().json()
-    assert node.report(payload, "heartbeat", state="staging").status_code == 200
+    assert node.heartbeat(payload, state="staging")["cancel_requested"] is False
     submitted = node.report(
         payload,
         "slurm",
@@ -565,7 +564,7 @@ def test_the_worker_says_what_slurm_reports_and_the_run_page_shows_it(world: Wor
     assert submitted.status_code == 200, submitted.content
     assert submitted.json()["slurm_id"] == "4242"
     # Waiting in the cluster's queue, its time doesn't count toward its timeout.
-    assert node.report(payload, "heartbeat", state="pending").status_code == 200
+    assert node.heartbeat(payload, state="pending")["cancel_requested"] is False
     Job.objects.filter(pk=payload["job"]["id"]).update(
         started_at=timezone.now() - timedelta(hours=3)
     )
@@ -588,8 +587,9 @@ def test_only_a_clusters_jobs_wait_in_its_queue(world: World) -> None:
     pod = worker(world)
     queued(world)
     job = pod.lease().json()
-    refused = problem(pod.report(job, "heartbeat", state="pending"), 409, "wrong_state")
-    assert "Only a Slurm cluster's jobs" in refused["detail"]
+    assert pod.heartbeat(job, state="pending") == {
+        "refused": "Only a Slurm cluster's jobs wait in its queue."
+    }
     assert problem(pod.report(job, "slurm", state="RUNNING"), 409, "refused")
 
 
@@ -618,8 +618,7 @@ def test_a_clusters_worker_holding_its_most_jobs_keeps_within_its_rate_limit(
     """A minute of what a cluster's worker says of the most jobs it may hold
     (``IKI_SLURM_MAX_JOBS``, at most 1,000): three heartbeats of them all, 20 seconds apart,
     a watch of them, a lease, and one job's Slurm report and end. All of it fits in the
-    worker's limit, with each job's answer its own (ADR 0440). Sent as each job's own
-    heartbeat, the same minute's heartbeats are refused past the limit."""
+    worker's limit, with each job's answer its own (ADR 0440)."""
     queue_run(world)
     node = login_node(world)
     payload = node.lease().json()
@@ -642,16 +641,6 @@ def test_a_clusters_worker_holding_its_most_jobs_keeps_within_its_rate_limit(
         key=f"worker:worker:{node.credential}", window_start=window
     )
     assert counted.count == 7
-    # Each job's own heartbeat, three times a minute, is more than the limit allows: by
-    # the time they had reached it, the next is refused.
-    assert counted.count + 3 * len(held) > WORKER_LIMIT
-    counted.count = WORKER_LIMIT - 1
-    counted.save(update_fields=["count"])
-    del held[payload["job"]["id"]]
-    (first, token), (second, other) = list(held.items())[:2]
-    assert node.post(f"/jobs/{first}/heartbeat", {"lease_token": token}).status_code == 200
-    refused = node.post(f"/jobs/{second}/heartbeat", {"lease_token": other})
-    assert refused.status_code == 429, refused.content
 
 
 def test_a_slurm_job_pays_for_what_it_was_given_while_it_ran(world: World) -> None:
@@ -659,7 +648,7 @@ def test_a_slurm_job_pays_for_what_it_was_given_while_it_ran(world: World) -> No
     node = login_node(world)
     payload = node.lease().json()
     started = timezone.now() - timedelta(minutes=30)
-    node.report(payload, "heartbeat", state="running")
+    node.heartbeat(payload, state="running")
     reported = node.report(
         payload,
         "slurm",
@@ -713,7 +702,7 @@ def test_one_second_at_a_small_slurm_rate_is_kept_in_run_and_cost_totals(
     node = login_node(world)
     payload = node.lease().json()
     now = timezone.now()
-    node.report(payload, "heartbeat", state="running")
+    node.heartbeat(payload, state="running")
     reported = node.report(
         payload,
         "slurm",

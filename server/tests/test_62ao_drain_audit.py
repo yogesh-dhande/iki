@@ -230,12 +230,12 @@ def test_worker_requests_keep_the_cutoff(mode: str, path_kind: str) -> None:
         _refused(client.lease, recovery=mode == "recovery")
     else:
         _refused(
-            lambda: client.report(lease.json(), "heartbeat", state="running"),
+            lambda: client.beat(lease.json(), state="running"),
             recovery=mode == "recovery",
         )
 
 
-@pytest.mark.parametrize("kind", ["identity", "token", "watch", "job-watch", "plugin-list"])
+@pytest.mark.parametrize("kind", ["identity", "token", "watch", "plugin-list"])
 def test_worker_reads_cannot_change_the_cutoff(kind: str) -> None:
     world = build_world()
     queued(world)
@@ -249,8 +249,6 @@ def test_worker_reads_cannot_change_the_cutoff(kind: str) -> None:
         _refused(client.exchange)
     elif kind == "watch":
         _refused(lambda: client.post("/watch?wait=0", {"jobs": {job["id"]: job["lease_token"]}}))
-    elif kind == "job-watch":
-        _refused(lambda: client.report(lease.json(), "watch?wait=0"))
     else:
         _refused(lambda: client.call("GET", "/plugins"))
 

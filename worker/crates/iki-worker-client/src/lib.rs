@@ -1,4 +1,5 @@
-//! Calls to the server's `/worker/v1` API (ADR 0043).
+//! Calls to the server's worker API (ADR 0043), at the version of the protocol
+//! `iki-protocol` speaks.
 //!
 //! HTTPS through rustls, checked against the operating system's certificates (with
 //! `SSL_CERT_FILE` honoured on Linux), through `HTTPS_PROXY` when it's set. No redirects

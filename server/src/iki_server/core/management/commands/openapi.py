@@ -1,5 +1,5 @@
 """``iki-server openapi``: prints the /api/v1 OpenAPI document, or with ``--worker``,
-/worker/v1's.
+the worker API's.
 
 The TypeScript client (``web/packages/sdk``) and the worker's protocol types
 (``worker/crates/iki-protocol``) are generated from them; CI checks that the
@@ -17,7 +17,7 @@ class Command(BaseCommand):
     requires_system_checks = []  # noqa: RUF012 - Django reads it per class
 
     def add_arguments(self, parser: CommandParser) -> None:
-        parser.add_argument("--worker", action="store_true", help="The /worker/v1 API's.")
+        parser.add_argument("--worker", action="store_true", help="The worker API's.")
 
     def handle(self, *args: Any, **options: Any) -> None:  # noqa: ANN401 - Django's signature
         if options["worker"]:

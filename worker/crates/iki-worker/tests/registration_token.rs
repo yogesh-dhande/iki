@@ -66,7 +66,7 @@ fn a_worker_registers_with_the_token_it_handed_itself() {
     assert!(!stderr.contains("it stays there"), "{stderr}");
     let (request, authorization) = requests.recv_timeout(Duration::from_secs(10)).unwrap();
     assert!(
-        request.starts_with("POST /worker/v1/register "),
+        request.starts_with("POST /worker/v2/register "),
         "{request}"
     );
     assert_eq!(authorization, "Bearer iki_wreg_handed");

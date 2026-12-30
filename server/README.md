@@ -615,16 +615,20 @@ Nothing connects to a worker. A Compute admin manages them under
   launching more is refused. A queued run held back by a quota says why in
   `waiting`.
 
-`iki-worker` uses `/worker/v1`, with its OpenAPI document at
-`/worker/v1/openapi.json`:
+`iki-worker` uses version 2 of the worker protocol, `/worker/v2`, with its
+OpenAPI document at `/worker/v2/openapi.json` (ADR 0441):
 
 1. `POST /register` with the registration token returns the worker's own
    token (`iki_wkr_…`).
 2. `POST /lease?wait=30` waits for a job that fits the worker's capacity and
    returns its run input (`run-input/v1`), or 204 if none arrives.
-3. While it holds the job, it sends heartbeats every 20 seconds with the
-   job's state. The response says whether the run was cancelled. A lease
-   that isn't renewed within 60 seconds is ended, and the job retried.
+3. While it holds jobs, one `POST /heartbeat` every 20 seconds renews all
+   their leases, each with its state, and answers for each: renewed (and
+   whether its run was cancelled), `stale`, or `refused`. One
+   `POST /watch?wait=25` for all of them answers the moment any run is
+   cancelled. A worker holding one job sends the same two as a Slurm
+   cluster's worker holding 1,000. A lease that isn't renewed within 60
+   seconds is ended, and the job retried.
 4. It sends `progress`, and `logs` in ordered chunks with byte offsets; each
    job keeps up to 16 MiB of log.
 5. `POST /jobs/{id}/uploads` starts uploading a result file, for the run's
@@ -636,8 +640,14 @@ Nothing connects to a worker. A Compute admin manages them under
    not.
 
 Every report carries the lease token from the job. A report with a stale
-token answers 409 `stale_lease`, and the worker drops that job. So does a
-self-hosted worker's report on a job in a project it no longer covers.
+token answers 409 `stale_lease` (a heartbeat lists the job as `stale`), and
+the worker drops that job. So does a self-hosted worker's report on a job in
+a project it no longer covers.
+
+A worker that speaks another version of the protocol gets 409 for whatever
+it asks: `worker_outdated` if it's older, with the release to update to,
+and `server_outdated` if it's newer. It stops when it signs in, saying so,
+before it leases anything.
 
 ### Results
 

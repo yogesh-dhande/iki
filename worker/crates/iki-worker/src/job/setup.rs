@@ -1008,15 +1008,15 @@ mod tests {
             *m.entry(p.as_str()).or_default() += 1;
             m
         });
-        assert!(paths["/worker/v1/setups/s1/heartbeat"] >= 1, "{paths:?}");
+        assert!(paths["/worker/v2/setups/s1/heartbeat"] >= 1, "{paths:?}");
         let log: String = seen
             .iter()
-            .filter(|(p, _)| p == "/worker/v1/setups/s1/logs")
+            .filter(|(p, _)| p == "/worker/v2/setups/s1/logs")
             .map(|(_, b)| b["text"].as_str().unwrap().to_owned())
             .collect();
         assert_eq!(log, "fetching\n");
         let (last, body) = seen.last().unwrap();
-        assert_eq!(last, "/worker/v1/setups/s1/finish");
+        assert_eq!(last, "/worker/v2/setups/s1/finish");
         assert_eq!(
             *body,
             serde_json::json!({

@@ -1,6 +1,6 @@
 """Root URL configuration."""
 
-from django.urls import URLPattern, URLResolver, include, path
+from django.urls import URLPattern, URLResolver, include, path, re_path
 
 from iki_server.accounts import views as accounts
 from iki_server.api import middleware, worker
@@ -45,12 +45,14 @@ urlpatterns: list[URLPattern | URLResolver] = [
     path("api/v1/", api_v1.urls),
     # AI agents' (ADR 0013): MCP over Streamable HTTP.
     path("mcp", mcp.endpoint, name="mcp"),
-    # Workers' (ADR 0043). Leasing waits for a job, and watching one waits for it to be
-    # cancelled, so they're async views outside django-ninja.
-    path("worker/v1/lease", worker.lease, name="worker_lease"),
-    path("worker/v1/jobs/<uuid:job_id>/watch", worker.watch, name="worker_watch"),
-    path("worker/v1/watch", worker.watch_jobs, name="worker_watch_jobs"),
-    path("worker/v1/", worker.api.urls),
+    # Workers' (ADR 0043), under the version of the protocol this server speaks (ADR
+    # 0441). Leasing waits for a job, and watching its jobs waits for one to be cancelled,
+    # so they're async views outside django-ninja.
+    path(f"worker/v{worker.PROTOCOL}/lease", worker.lease, name="worker_lease"),
+    path(f"worker/v{worker.PROTOCOL}/watch", worker.watch_jobs, name="worker_watch_jobs"),
+    path(f"worker/v{worker.PROTOCOL}/", worker.api.urls),
+    # Any other version's: a worker that speaks one hears which this server speaks.
+    re_path(r"^worker/v(?P<version>[0-9]{1,4})/", worker.other_protocol),
     path("", include("iki_server.oauth.urls")),
     path("", include("iki_server.oauth.page_urls")),
     path("", include("iki_server.notifications.urls")),

@@ -429,7 +429,7 @@ def write_checkpoints(entries: Sequence[Checkpoint]) -> dict[UUID, int]:
 
 def append(edits: Sequence[NotebookEdit]) -> None:
     """Write new edits, each under its entry's lock, with where their file blocks hold
-    their files (ADR 0441)."""
+    their files (ADR 0442)."""
     from iki_server.entities import notebook_files
 
     NotebookEdit.objects.bulk_create(edits)

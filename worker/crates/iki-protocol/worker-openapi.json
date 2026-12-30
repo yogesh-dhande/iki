@@ -1273,21 +1273,15 @@
             "type": "string"
           },
           "log_offset": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How much of the job's log the server has, in bytes of UTF-8: where a worker that restarted sends the rest from. Always given; optional for workers, since servers before it don't give it (ADR 0167).",
-            "title": "Log Offset"
+            "description": "How much of the job's log the server has, in bytes of UTF-8: where a worker that restarted sends the rest from.",
+            "title": "Log Offset",
+            "type": "integer"
           }
         },
         "required": [
           "lease_expires_at",
-          "cancel_requested"
+          "cancel_requested",
+          "log_offset"
         ],
         "title": "HeartbeatOut",
         "type": "object"
@@ -1298,7 +1292,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/HeartbeatIn"
             },
-            "description": "Each job it holds, by its ID, with what a heartbeat of it says: from 1 to 1000 of them.",
+            "description": "Each job it holds, by its ID, with its lease token and where it has got to: from 1 to 1000 of them.",
             "maxProperties": 1000,
             "minProperties": 1,
             "propertyNames": {
@@ -1320,7 +1314,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/HeartbeatOut"
             },
-            "description": "Each job whose lease it renewed, with what a heartbeat of it answers.",
+            "description": "Each job whose lease it renewed: when the lease ends, whether its run was cancelled, and how much of its log the server has.",
             "title": "Jobs",
             "type": "object"
           },
@@ -1328,7 +1322,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Jobs that can't go to the state given, with why, as `wrong_state` says of one: their leases weren't renewed.",
+            "description": "Jobs that can't go to the state given, with why: their leases weren't renewed.",
             "title": "Refused",
             "type": "object"
           },
@@ -2561,11 +2555,11 @@
   "info": {
     "description": "What `iki-worker` uses to lease jobs and report on them. Not for people.",
     "title": "Iki worker API",
-    "version": "1"
+    "version": "2"
   },
   "openapi": "3.1.0",
   "paths": {
-    "/worker/v1/collection/rules": {
+    "/worker/v2/collection/rules": {
       "get": {
         "operationId": "iki_server_api_worker_collection_rules",
         "parameters": [],
@@ -2593,7 +2587,7 @@
         "summary": "Collection Rules"
       }
     },
-    "/worker/v1/collection/rules/{rule_id}/files/{item_id}/complete": {
+    "/worker/v2/collection/rules/{rule_id}/files/{item_id}/complete": {
       "post": {
         "operationId": "iki_server_api_worker_collection_complete",
         "parameters": [
@@ -2648,7 +2642,7 @@
         "summary": "Collection Complete"
       }
     },
-    "/worker/v1/collection/rules/{rule_id}/files/{item_id}/parts": {
+    "/worker/v2/collection/rules/{rule_id}/files/{item_id}/parts": {
       "post": {
         "operationId": "iki_server_api_worker_collection_parts",
         "parameters": [
@@ -2707,7 +2701,7 @@
         "summary": "Collection Parts"
       }
     },
-    "/worker/v1/collection/rules/{rule_id}/health": {
+    "/worker/v2/collection/rules/{rule_id}/health": {
       "post": {
         "operationId": "iki_server_api_worker_collection_health",
         "parameters": [
@@ -2745,7 +2739,7 @@
         "summary": "Collection Health"
       }
     },
-    "/worker/v1/collection/rules/{rule_id}/observe": {
+    "/worker/v2/collection/rules/{rule_id}/observe": {
       "post": {
         "operationId": "iki_server_api_worker_collection_observe",
         "parameters": [
@@ -2790,7 +2784,7 @@
         "summary": "Collection Observe"
       }
     },
-    "/worker/v1/collection/rules/{rule_id}/preview": {
+    "/worker/v2/collection/rules/{rule_id}/preview": {
       "post": {
         "operationId": "iki_server_api_worker_collection_preview",
         "parameters": [
@@ -2828,7 +2822,7 @@
         "summary": "Collection Preview"
       }
     },
-    "/worker/v1/collection/rules/{rule_id}/sources": {
+    "/worker/v2/collection/rules/{rule_id}/sources": {
       "get": {
         "operationId": "iki_server_api_worker_collection_sources",
         "parameters": [
@@ -2904,7 +2898,7 @@
         "summary": "Collection Sources"
       }
     },
-    "/worker/v1/deregister": {
+    "/worker/v2/deregister": {
       "post": {
         "description": "Revokes this worker's token, when it shuts down for good. Jobs it still holds are\ninterrupted, and retried elsewhere if their action allows.",
         "operationId": "iki_server_api_worker_deregister",
@@ -2922,7 +2916,7 @@
         "summary": "Stop being a worker"
       }
     },
-    "/worker/v1/federate": {
+    "/worker/v2/federate": {
       "post": {
         "operationId": "iki_server_api_worker_federate",
         "parameters": [],
@@ -2951,9 +2945,9 @@
         "summary": "Enroll with a workload identity"
       }
     },
-    "/worker/v1/heartbeat": {
+    "/worker/v2/heartbeat": {
       "post": {
-        "description": "A job's heartbeat for every job a worker holds, in one request, as a cluster's\nworker holds many (ADR 0440): each job's answer is its own.",
+        "description": "Renews the lease of every job a worker holds, in one request, however many it\nholds (ADR 0440, 0441): each job's answer is its own.",
         "operationId": "iki_server_api_worker_heartbeats",
         "parameters": [],
         "requestBody": {
@@ -2983,10 +2977,10 @@
             "WorkerAuth": []
           }
         ],
-        "summary": "Keep several leases"
+        "summary": "Keep the leases"
       }
     },
-    "/worker/v1/jobs/{job_id}/artifacts": {
+    "/worker/v2/jobs/{job_id}/artifacts": {
       "post": {
         "description": "A file the command wrote that the action keeps (ADR 0068), whether the command\nsucceeded or not. Answers with the parts to PUT; then finish it like a result file,\nunder `uploads/{id}`. Its `file_id` stays null: an artifact isn't a file.",
         "operationId": "iki_server_api_worker_start_artifact",
@@ -3032,7 +3026,7 @@
         "summary": "Upload an artifact"
       }
     },
-    "/worker/v1/jobs/{job_id}/checkpoints": {
+    "/worker/v2/jobs/{job_id}/checkpoints": {
       "post": {
         "description": "For a checkpointable action (ADR 0069): the command's checkpoint directory, packed as\nan uncompressed tar file of its regular files and directories. Answers with the parts to\nPUT; then finish it like a result file, under `uploads/{id}`, until it's `ready`. A later\nattempt resumes from the newest one that's ready.",
         "operationId": "iki_server_api_worker_start_checkpoint",
@@ -3078,7 +3072,7 @@
         "summary": "Save a checkpoint"
       }
     },
-    "/worker/v1/jobs/{job_id}/checkpoints/{checkpoint_id}/download": {
+    "/worker/v2/jobs/{job_id}/checkpoints/{checkpoint_id}/download": {
       "post": {
         "description": "The checkpoint the run input's `job.checkpoint.saved` names, which an earlier attempt\nsaved. Ask again for a new URL if it runs out.",
         "operationId": "iki_server_api_worker_download_checkpoint",
@@ -3134,7 +3128,7 @@
         "summary": "Download a checkpoint"
       }
     },
-    "/worker/v1/jobs/{job_id}/checkpoints/{checkpoint_id}/restored": {
+    "/worker/v2/jobs/{job_id}/checkpoints/{checkpoint_id}/restored": {
       "post": {
         "description": "Once the checkpoint is unpacked into the command's checkpoint directory, before the\ncommand starts: the attempt records that it resumed from it. Not said for one that\ncouldn't be restored, so the attempt starts afresh.",
         "operationId": "iki_server_api_worker_restored_checkpoint",
@@ -3183,7 +3177,7 @@
         "summary": "Say a checkpoint was restored"
       }
     },
-    "/worker/v1/jobs/{job_id}/complete": {
+    "/worker/v2/jobs/{job_id}/complete": {
       "post": {
         "description": "Writes the results in one transaction, all or none, after checking them against\nwhat the action declares. Whatever the answer, the attempt is over: don't retry it.",
         "operationId": "iki_server_api_worker_complete",
@@ -3229,7 +3223,7 @@
         "summary": "Finish with results"
       }
     },
-    "/worker/v1/jobs/{job_id}/fail": {
+    "/worker/v2/jobs/{job_id}/fail": {
       "post": {
         "operationId": "iki_server_api_worker_fail",
         "parameters": [
@@ -3274,7 +3268,7 @@
         "summary": "End an attempt without results"
       }
     },
-    "/worker/v1/jobs/{job_id}/files/{file_id}": {
+    "/worker/v2/jobs/{job_id}/files/{file_id}": {
       "post": {
         "description": "For a file the job's inputs hold (the run input's ``files``). Ask again for a new\nURL if it runs out.",
         "operationId": "iki_server_api_worker_download",
@@ -3330,52 +3324,7 @@
         "summary": "Download an input file"
       }
     },
-    "/worker/v1/jobs/{job_id}/heartbeat": {
-      "post": {
-        "operationId": "iki_server_api_worker_heartbeat",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Job Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/HeartbeatIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HeartbeatOut"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "security": [
-          {
-            "WorkerAuth": []
-          }
-        ],
-        "summary": "Keep a lease"
-      }
-    },
-    "/worker/v1/jobs/{job_id}/logs": {
+    "/worker/v2/jobs/{job_id}/logs": {
       "post": {
         "description": "Chunks go in order. Sending one again (after a timeout, say) is harmless; skipping\nahead answers 409 ``log_gap`` with where the log continues, in ``next_offset``.",
         "operationId": "iki_server_api_worker_logs",
@@ -3421,7 +3370,7 @@
         "summary": "Send log output"
       }
     },
-    "/worker/v1/jobs/{job_id}/progress": {
+    "/worker/v2/jobs/{job_id}/progress": {
       "post": {
         "operationId": "iki_server_api_worker_progress",
         "parameters": [
@@ -3459,7 +3408,7 @@
         "summary": "Report progress"
       }
     },
-    "/worker/v1/jobs/{job_id}/slurm": {
+    "/worker/v2/jobs/{job_id}/slurm": {
       "post": {
         "description": "For a cluster's worker (ADR 0133): what Slurm reports of the job it submitted.",
         "operationId": "iki_server_api_worker_slurm_report",
@@ -3505,7 +3454,7 @@
         "summary": "Report a Slurm job"
       }
     },
-    "/worker/v1/jobs/{job_id}/uploads": {
+    "/worker/v2/jobs/{job_id}/uploads": {
       "post": {
         "description": "Answers with the parts to PUT. Then finish it, and finish it again until it's `ready`\n(Iki checks the bytes), and attach its file to entities in output.json.",
         "operationId": "iki_server_api_worker_start_upload",
@@ -3551,7 +3500,7 @@
         "summary": "Upload a result file"
       }
     },
-    "/worker/v1/jobs/{job_id}/uploads/{upload_id}/complete": {
+    "/worker/v2/jobs/{job_id}/uploads/{upload_id}/complete": {
       "post": {
         "description": "Once every part is in. Ask again until it's `ready` (or `failed`): finishing it again\nchanges nothing.",
         "operationId": "iki_server_api_worker_complete_upload",
@@ -3607,7 +3556,7 @@
         "summary": "Finish a result file"
       }
     },
-    "/worker/v1/jobs/{job_id}/uploads/{upload_id}/parts": {
+    "/worker/v2/jobs/{job_id}/uploads/{upload_id}/parts": {
       "post": {
         "operationId": "iki_server_api_worker_sign_parts",
         "parameters": [
@@ -3666,7 +3615,7 @@
         "summary": "Sign a result file's parts again"
       }
     },
-    "/worker/v1/keys/rotate": {
+    "/worker/v2/keys/rotate": {
       "post": {
         "operationId": "iki_server_api_worker_rotate_key",
         "parameters": [],
@@ -3700,7 +3649,7 @@
         "summary": "Rotate the worker key"
       }
     },
-    "/worker/v1/me": {
+    "/worker/v2/me": {
       "get": {
         "description": "Whether its token still works, and what the server knows of it.",
         "operationId": "iki_server_api_worker_me",
@@ -3758,7 +3707,7 @@
         "summary": "Say what this worker runs now"
       }
     },
-    "/worker/v1/plugins": {
+    "/worker/v2/plugins": {
       "get": {
         "description": "The code of each plugin this deployment installs from a commit, for a self-hosted\nworker to fetch and build (ADR 0059): it then runs what's launched now.\nA machine Iki started for runs gets only its own plugin's (ADR 0061): on a development\nserver, that may be one from a local directory, whose ``sha`` is ``local``.",
         "operationId": "iki_server_api_worker_available",
@@ -3783,7 +3732,7 @@
         "summary": "Plugin code to fetch"
       }
     },
-    "/worker/v1/plugins/{name}/{sha}": {
+    "/worker/v2/plugins/{name}/{sha}": {
       "get": {
         "description": "A gzipped tar of the plugin's code at that commit, which ``iki deploy build`` wrote.\nCheck its SHA-256 against the list before unpacking it.",
         "operationId": "iki_server_api_worker_download_plugin",
@@ -3823,7 +3772,7 @@
         "summary": "Download a plugin's code"
       }
     },
-    "/worker/v1/register": {
+    "/worker/v2/register": {
       "post": {
         "description": "With a registration token the operator or a Compute admin made (``iki-worker\nregister``), or a machine Iki started's launch token. A self-hosted worker gets the\ntoken's teams, projects and labels.",
         "operationId": "iki_server_api_worker_register",
@@ -3858,7 +3807,7 @@
         "summary": "Register a worker"
       }
     },
-    "/worker/v1/setups/{setup_id}/finish": {
+    "/worker/v2/setups/{setup_id}/finish": {
       "post": {
         "operationId": "iki_server_api_worker_setup_finish",
         "parameters": [
@@ -3903,7 +3852,7 @@
         "summary": "End a setup build"
       }
     },
-    "/worker/v1/setups/{setup_id}/heartbeat": {
+    "/worker/v2/setups/{setup_id}/heartbeat": {
       "post": {
         "operationId": "iki_server_api_worker_setup_heartbeat",
         "parameters": [
@@ -3948,7 +3897,7 @@
         "summary": "Keep a setup's lease"
       }
     },
-    "/worker/v1/setups/{setup_id}/logs": {
+    "/worker/v2/setups/{setup_id}/logs": {
       "post": {
         "description": "As for a job's log.",
         "operationId": "iki_server_api_worker_setup_logs",
@@ -3994,7 +3943,7 @@
         "summary": "Send a setup's log output"
       }
     },
-    "/worker/v1/setups/{setup_id}/progress": {
+    "/worker/v2/setups/{setup_id}/progress": {
       "post": {
         "operationId": "iki_server_api_worker_setup_progress",
         "parameters": [
@@ -4032,7 +3981,7 @@
         "summary": "Report a setup's progress"
       }
     },
-    "/worker/v1/token": {
+    "/worker/v2/token": {
       "post": {
         "operationId": "iki_server_api_worker_worker_token",
         "parameters": [],

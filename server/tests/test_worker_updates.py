@@ -102,6 +102,28 @@ def test_workers_more_than_one_minor_release_behind_get_no_jobs(
     assert body["update"]["version"] == "0.5.0"
 
 
+def test_a_worker_of_another_protocol_version_hears_which_the_server_speaks(
+    world: World,
+) -> None:
+    """Whatever a worker that speaks an older version of the worker protocol asks, it's told
+    to update, to the release it should run if it can update itself; a newer one, that the
+    server is older than it (ADR 0441)."""
+    worker = laptop(world, "0.4.2")
+    older = problem(worker.call("POST", "/lease?wait=0", protocol=1), 409, "worker_outdated")
+    assert older["protocol"] == 2
+    assert older["update"]["version"] == "0.5.0"
+    assert "speaks version 2 of the worker protocol" in older["detail"]
+    assert "this iki-worker speaks version 1" in older["detail"]
+    signing_in = WorkerClient("iki_wkr_wrong").call("POST", "/token", {}, protocol=1)
+    assert problem(signing_in, 409, "worker_outdated")["update"] is None
+    newer = problem(worker.call("POST", "/lease?wait=0", protocol=3), 409, "server_outdated")
+    assert newer["protocol"] == 2
+    assert "newer than the server" in newer["detail"]
+    # Its own version's routes are what they are.
+    problem(worker.call("GET", "/nothing-here"), 404, "not_found")
+    assert worker.lease().status_code == 204
+
+
 def test_an_outdated_pod_is_refused_with_nothing_to_update_to(world: World) -> None:
     body = problem(pod(world, "0.2.0").lease(), 409, "worker_outdated")
     assert body["update"] is None

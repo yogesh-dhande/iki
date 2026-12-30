@@ -212,7 +212,7 @@ def test_a_packed_runs_attempt_follows_its_job(world: World) -> None:
     launched = batch(world)
     pod = worker(world, name="pod-9")
     job = pod.lease().json()
-    pod.report(job, "heartbeat", state="running")
+    pod.heartbeat(job, state="running")
     pod.report(job, "progress", fraction=0.5, message="Weighing")
     pod.report(job, "logs", offset=0, text="abl1: 12345.6\n")
     viewer = api_as(world, "viewer")
@@ -384,7 +384,7 @@ def test_a_pack_stops_only_once_every_run_in_it_is_cancelled(world: World) -> No
     editor = api_as(world, "editor")
     second = launched["runs"][1]
     editor.post(f"/runs/{second['id']}/cancel", {})
-    assert pod.report(job, "heartbeat").json()["cancel_requested"] is False
+    assert pod.heartbeat(job)["cancel_requested"] is False
     # The pack goes on; the cancelled run writes nothing.
     done(pod, job, output(updates=weights(job, 1.5, 2.5, 3.5)))
     assert statuses(launched) == ["succeeded", "cancelled", "succeeded"]
@@ -393,7 +393,7 @@ def test_a_pack_stops_only_once_every_run_in_it_is_cancelled(world: World) -> No
     again = batch(world, 2, first=3)
     job = pod.lease().json()
     editor.post(f"/batches/{again['batch']['hrid']}/cancel", {})
-    assert pod.report(job, "heartbeat").json()["cancel_requested"] is True
+    assert pod.heartbeat(job)["cancel_requested"] is True
     assert pod.report(job, "fail", reason="cancelled").json() == {"run_status": "cancelled"}
     assert set(statuses(again)) == {"cancelled"}
 

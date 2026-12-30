@@ -141,7 +141,7 @@ def test_a_run_writes_its_results_with_provenance(world: World) -> None:
     assert [r["run"] and r["run"]["hrid"] for r in history] == [run["hrid"], None]
     assert editor.get(f"/entities/{entity_id}/revisions/2").json()["run"]["hrid"] == run["hrid"]
     # The lease is over.
-    problem(pod.report(job, "heartbeat"), 409, "stale_lease")
+    assert pod.heartbeat(job) == "stale"
 
 
 def test_people_still_cant_set_computed_fields(world: World) -> None:

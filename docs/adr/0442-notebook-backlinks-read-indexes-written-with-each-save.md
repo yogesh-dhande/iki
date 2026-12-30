@@ -1,4 +1,4 @@
-# 0441. Notebook backlinks read indexes written with each save
+# 0442. Notebook backlinks read indexes written with each save
 
 - Status: Accepted
 - Date: 2026-12-30

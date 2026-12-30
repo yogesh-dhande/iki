@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-20
 - Refined by: [0440](0440-a-clusters-worker-renews-its-jobs-leases-in-one-heartbeat.md): one heartbeat renews every job's lease too
+- Amended by [0441](0441-every-worker-renews-and-watches-its-jobs-in-one-request-each.md): every worker watches its jobs this way, and a job has no watch of its own; a worker and a server of different protocol versions stop at sign-in, so a worker never does without a route its server lacks
 - Refines: [0043](0043-workers-lease-jobs.md),
   [0060](0060-workers-update-themselves-to-signed-releases.md),
   [0133](0133-a-slurm-cluster-runs-container-tier-jobs-its-templates-place.md),

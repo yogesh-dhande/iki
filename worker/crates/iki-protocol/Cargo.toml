@@ -1,6 +1,6 @@
 [package]
 name = "iki-protocol"
-description = "Wire types for the Iki worker protocol (/worker/v1), generated from Iki's JSON Schemas."
+description = "Wire types for the Iki worker protocol (/worker/v2), generated from Iki's JSON Schemas."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

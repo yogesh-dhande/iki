@@ -488,13 +488,32 @@ CODES: dict[str, Code] = {
     "not_shown_here": Code(422, "The component isn't shown in that place."),
     # --- The worker protocol (ADR 0029) ------------------------------------------------------
     "stale_lease": Code(409, "The worker no longer holds the job's lease.", worker=True),
-    "wrong_state": Code(409, "The job isn't in a state that allows it.", worker=True),
     "template_gone": Code(409, "The worker's compute template is gone.", worker=True),
     "worker_outdated": Code(
         409,
         "The worker is older than this deployment takes: update it.",
-        {"update": {"type": "object", "description": "Where the update is, and its digest."}},
+        {
+            "update": {"type": "object", "description": "Where the update is, and its digest."},
+            "protocol": {
+                **_NUMBER,
+                "description": "The version of the worker protocol the server speaks, when "
+                "the worker speaks an older one (ADR 0441).",
+            },
+        },
         ("update",),
+        worker=True,
+    ),
+    "server_outdated": Code(
+        409,
+        "The worker speaks a newer version of the worker protocol than this server: upgrade "
+        "the server, or run the worker release it comes with (ADR 0441).",
+        {
+            "protocol": {
+                **_NUMBER,
+                "description": "The version of the worker protocol the server speaks.",
+            }
+        },
+        ("protocol",),
         worker=True,
     ),
     "log_gap": Code(

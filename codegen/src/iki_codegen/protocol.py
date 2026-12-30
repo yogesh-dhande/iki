@@ -4,8 +4,9 @@
 
 - what a command reads and writes: the ``run-input/v1`` and ``run-output/v1`` JSON
   Schemas in ``spec/``
-- the ``/worker/v1`` API: the components of its OpenAPI document, as committed beside
-  the crate (``worker-openapi.json``), with a constant for each path
+- the ``/worker/v{N}`` API: the components of its OpenAPI document, as committed beside
+  the crate (``worker-openapi.json``), with a constant for each path, and the version
+  of the protocol (ADR 0441), the document's own
 
 so the Rust worker and the Python server can't drift apart: CI regenerates them and
 fails if they differ. Run ``make protocol`` after changing either.
@@ -174,12 +175,20 @@ class _Generator:
         for name in sorted(components):
             self.rust(components[name], name)
 
-    def render(self, paths: list[tuple[str, str]]) -> str:
+    def render(self, version: int, paths: list[tuple[str, str]]) -> str:
         out = [HEADER, "use serde::{Deserialize, Serialize};", ""]
         for lines in self.types.values():
             out.extend(lines)
             out.append("")
-        out.append("/// The `/worker/v1` paths, with `{placeholders}` for their parameters.")
+        out.append(
+            "/// The version of the worker protocol these types are (ADR 0441): the server's "
+            f"`/worker/v{version}`."
+        )
+        out.append(f"pub const PROTOCOL_VERSION: u32 = {version};")
+        out.append("")
+        out.append(
+            f"/// The `/worker/v{version}` paths, with `{{placeholders}}` for their parameters."
+        )
         out.append("pub mod paths {")
         for const, path in paths:
             out.append(f"    /// `{path}`")
@@ -189,23 +198,30 @@ class _Generator:
 
 
 #: Paths served outside the OpenAPI document, as async views that wait (ADR 0043). Each
-#: takes ``?wait=`` seconds. The lease answers a ``RunInput`` or 204; a job's watch takes
-#: ``{"lease_token": …}`` and answers ``{"cancel_requested": bool}``; a watch of several
-#: (ADR 0167) takes ``{"jobs": {job ID: lease token}}`` and answers the IDs of those
-#: ``cancel_requested`` and ``stale``.
-_OTHER_PATHS = ("/worker/v1/lease", "/worker/v1/jobs/{job_id}/watch", "/worker/v1/watch")
+#: takes ``?wait=`` seconds. The lease answers a ``RunInput`` or 204; the watch of a
+#: worker's jobs (ADR 0167) takes ``{"jobs": {job ID: lease token}}`` and answers the IDs
+#: of those ``cancel_requested`` and ``stale``.
+_OTHER_PATHS = ("lease", "watch")
+
+
+def _version(document: dict[str, Any]) -> int:
+    """The protocol's version, which its paths are under: the document's own."""
+    return int(document["info"]["version"])
 
 
 def _paths(document: dict[str, Any]) -> list[tuple[str, str]]:
+    prefix = f"/worker/v{_version(document)}/"
     found: list[tuple[str, str]] = []
-    for path in sorted({*document.get("paths", {}), *_OTHER_PATHS}):
-        tail = path.removeprefix("/worker/v1/")
+    for path in sorted({*document.get("paths", {}), *(prefix + p for p in _OTHER_PATHS)}):
+        if not path.startswith(prefix):
+            raise ValueError(f"{path} isn't under {prefix}, as the document's version says.")
+        tail = path.removeprefix(prefix)
         words = [w for w in re.split(r"[/{}]+", tail) if w and not w.endswith("_id")]
         const = "_".join(words).upper() or "ROOT"
         found.append((const, path))
     names = [c for c, _ in found]
     if len(names) != len(set(names)):
-        raise ValueError(f"Two /worker/v1 paths make the same constant: {names}")
+        raise ValueError(f"Two {prefix} paths make the same constant: {names}")
     return found
 
 
@@ -230,7 +246,7 @@ def generate(openapi: dict[str, Any]) -> str:
         canonical = registry.by_extension(f"file{ext}")[0].canonical
         lines.append(f"    ({json.dumps(ext)}, {json.dumps(canonical)}),")
     lines.append("];")
-    return gen.render(_paths(openapi)) + "\n" + "\n".join(lines) + "\n"
+    return gen.render(_version(openapi), _paths(openapi)) + "\n" + "\n".join(lines) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:
