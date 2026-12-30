@@ -74,3 +74,50 @@ For Google Cloud rates, see [GKE](https://cloud.google.com/kubernetes-engine/pri
 See the [AWS production runbook](../deploy/aws/production/README.md) or the
 [Google Cloud production runbook](../deploy/gcp/production/README.md) for the
 managed installation steps.
+
+## Web capacity
+
+**Plan on two busy editors per web pod** for a page-ready p95 of one second.
+With traffic evenly spread, four ready pods serve about eight busy editors,
+three serve six during a disruption and ten serve twenty at the production
+autoscaling ceiling. Allow time and spare node capacity to start more pods.
+Count people actively moving between pages separately from people who just
+[keep a live connection open](adr/0030-tasks-live-updates-and-notifications.md).
+
+A busy editor makes about **84 API calls per minute** in this workload.
+With one editor per pod, the browser made 11 calls for the record list and
+a search, 10 for the runs page and 12 for a notebook entry and a save.
+Loading and acting took 5.71 seconds per cycle across 134 visits. Allowing
+six seconds to read each page gives `60 × (11 + 10 + 12) / (5.71 + 3 × 6)`
+calls per minute. Every visit also received a live update.
+
+The table shows the median of three warm rounds on a local test VM. Two
+web pods shared the indicated CPUs with a task runner. Each had a 1 GiB
+limit. Page-ready p95 covers visits across both pods. Requests per second
+and CPU in millicores are averages per web pod within each round.
+
+| Editors per pod | 2 vCPU p95 (ms) | Requests/s | CPU (m) | 4 vCPU p95 (ms) | Requests/s | CPU (m) |
+| --------------: | --------------: | ---------: | ------: | --------------: | ---------: | ------: |
+|               1 |             748 |       1.39 |      76 |             749 |       1.39 |      74 |
+|               2 |             756 |       2.79 |     144 |             826 |       2.76 |     146 |
+|               3 |             923 |       4.16 |     214 |             827 |       4.16 |     212 |
+|               4 |           1,096 |       5.49 |     310 |           1,177 |       5.49 |     307 |
+|               6 |           1,438 |       8.10 |     448 |           1,406 |       7.92 |     458 |
+|              10 |           2,424 |      12.17 |     682 |           2,375 |      12.11 |     764 |
+|              16 |           7,039 |      13.44 |     824 |           4,440 |      16.40 |   1,048 |
+
+At one editor per pod the record list took longest to become usable, before
+the search. Its p95 was 754 ms on two CPUs and 797 ms on four. The notebook
+took 744 and 731 ms, and runs took 463 and 478 ms. At three editors per pod,
+individual pods reached 1,135 and 1,064 ms in a round. The production web
+CPU request of 250m and the horizontal pod autoscaler's 70% target put the
+scaling threshold at 175m, between the measured loads for two and three
+busy editors.
+
+Repeat [the browser test](adr/0442-web-sizing-uses-independent-browser-sessions.md)
+on your hardware with your expected background work. Run `make check-scale-web`
+for one through three editors per pod in 90-second rounds. For the higher
+loads run `IKI_SCALE_WEB_USERS=2,4,6,10,16 IKI_SCALE_WEB_SECONDS=36 make check-scale-web`.
+The estimates assume warm pods, a local database and enough capacity to
+schedule each replica. Check routing, network latency and scale-up time
+on your deployment.

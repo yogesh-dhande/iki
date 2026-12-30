@@ -12,12 +12,20 @@ from host_containers import HostContainer
 
 @contextmanager
 def capped_server(
-    env: dict[str, str], command: list[str], *, limit: int
+    env: dict[str, str],
+    command: list[str],
+    *,
+    limit: int,
+    cpus: str | None = None,
+    shares: int | None = None,
+    deployment: Path | None = None,
 ) -> Iterator[HostContainer]:
     """Use the pinned test image as a Linux filesystem for this checkout's interpreter."""
     checkout = Path.cwd()
     python = Path(sys.base_prefix)
     runner = HostContainer(POSTGRES_IMAGE).with_kwargs(
+        cpuset_cpus=cpus,
+        cpu_shares=shares,
         mem_limit=limit,
         memswap_limit=limit,
         working_dir=str(checkout),
@@ -27,6 +35,8 @@ def capped_server(
     runner.with_command(["-B", "-m", "iki_server.manage", *command])
     # uv can link .venv/bin/python through a minor-version alias.
     mounts = {checkout, python}
+    if deployment is not None:
+        mounts.add(deployment)
     executable = Path(sys.executable)
     if executable.is_symlink() and (target := executable.readlink()).is_absolute():
         mounts.add(target.parent.parent)

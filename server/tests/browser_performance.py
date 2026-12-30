@@ -296,11 +296,26 @@ def app_role(database: str, installed: Path) -> Iterator[tuple[str, str]]:
 
 @contextmanager
 def seeded(postgres_url: str, workdir: Path, s3_endpoint: str, s3_bucket: str) -> Iterator[Seeded]:
-    """A database of first-party plugins with the seed loaded, and the real server on it."""
+    """The browser deployment with one web process."""
+    from real_server import manage, serve
+
+    with (
+        deployment(postgres_url, workdir, s3_endpoint, s3_bucket) as (env, session, pages),
+        serve(env) as server,
+    ):
+        manage("setup_storage", env=env)
+        yield Seeded(server, session, pages)
+
+
+@contextmanager
+def deployment(
+    postgres_url: str, workdir: Path, s3_endpoint: str, s3_bucket: str
+) -> Iterator[tuple[dict[str, str], str, dict[str, str]]]:
+    """The browser seed, plugins, static files and least-privileged app environment."""
     # Imported here: the deployment's own process imports this module for `seed`.
     from conftest import S3_ACCESS_KEY, S3_SECRET_KEY
     from first_party_dependencies import PLUGINS, build_order
-    from real_server import manage, serve, server_env
+    from real_server import manage, server_env
     from test_plugin_migrations import django, iki, migrate, private_database, sync
 
     with private_database(postgres_url) as database:
@@ -342,9 +357,7 @@ def seeded(postgres_url: str, workdir: Path, s3_endpoint: str, s3_bucket: str) -
             env["IKI_DATABASE_URL"] = urlunsplit(parts._replace(netloc=netloc))
             env["IKI_PUBLIC_URL"] = f"http://127.0.0.1:{env['IKI_PORT']}"
             manage("collectstatic", "--noinput", env=env)
-            with serve(env) as server:
-                manage("setup_storage", env=env)
-                yield Seeded(server, said["session"], said["pages"])
+            yield env, said["session"], said["pages"]
 
 
 # --- What a page measures -----------------------------------------------------------------
@@ -401,6 +414,15 @@ def catalogue_bytes(request: Request) -> int:
     if b'"values_schema"' not in body or not lists_types(json.loads(body)):
         return 0
     return received
+
+
+def quiet_after(ready: float, tasks: list[dict[str, Any]]) -> float:
+    """End of the last long task before the first quiet interval after paint."""
+    usable = ready
+    for task in sorted(tasks, key=lambda t: t["start"]):
+        if task["start"] < usable + QUIET_MS and task["start"] + task["duration"] > usable:
+            usable = task["start"] + task["duration"]
+    return usable
 
 
 class Watched:
@@ -524,10 +546,7 @@ class Watched:
         :data:`QUIET_MS`. Engines without Long Tasks are usable once ready."""
         while True:
             tasks: list[dict[str, Any]] = self.page.evaluate("window.__perf.longTasks")
-            usable = ready
-            for task in sorted(tasks, key=lambda t: t["start"]):
-                if task["start"] < usable + QUIET_MS and task["start"] + task["duration"] > usable:
-                    usable = task["start"] + task["duration"]
+            usable = quiet_after(ready, tasks)
             wait = usable + QUIET_MS - self.clock()
             if wait > 0:
                 self.page.wait_for_timeout(wait + 20)
