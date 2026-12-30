@@ -14,6 +14,7 @@ from activity_csv import exported_csv
 from api_client import Api
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from notebook_order import assert_notebook_order
 from org_world import World
 from test_api_entities import api_as
 from test_bundle_imports import world
@@ -113,6 +114,7 @@ def imported(world: World, by: str) -> Entity:
     entry, blank = Entity.objects.filter(type=notebooks.ENTRY).order_by("hrid")
     assert not NotebookEdit.objects.filter(entity=blank).exists()
     assert not NotebookSearchDocument.objects.filter(entity=blank).exists()
+    assert_notebook_order()
     effect = RunEffect.objects.get(entity=entry, run=run)
     assert effect.revision == 1
     return entry

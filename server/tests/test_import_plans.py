@@ -626,6 +626,52 @@ def test_notebook_page_reads_only_its_children_and_links_during_and_after_a_load
                                 assert node["Actual Rows"] <= len(keys)
 
 
+@pytest.mark.django_db
+def test_project_notebook_seeks_inside_a_tie(lab: World) -> None:
+    from uuid import UUID
+
+    from test_notebook_entries import make
+    from test_scale_grid import _nodes
+    from test_scale_notebook_search import ENTRY, _copy, entry_id
+
+    from iki_server.api.notebooks import NotebookEntryFilters, _entries_in, _recent_keys
+    from iki_server.api.pagination import page_by
+
+    template = UUID(make(lab, title="Day one")["id"])
+    _copy(
+        "iki_entity",
+        "id",
+        template,
+        {"id": ENTRY, "hrid": "'NBX-' || lpad(n::text, 7, '0')"},
+        1,
+        10_000,
+    )
+    _copy("iki__core_notebookentry", "entity_id", template, {"entity_id": ENTRY}, 1, 10_000)
+    with connection.cursor() as cursor:
+        cursor.execute("ANALYZE iki_notebook_last_edit")
+        cursor.execute("ANALYZE iki_entity")
+    filters = NotebookEntryFilters(limit=1, cursor=None, q="", archived=False, entry_kind=None)
+    entries = _entries_in(lab.project, filters)
+    # A cursor issued by the list's ordinary (timestamp, UUID) pagination.
+    previous = page_by(
+        entries.filter(pk__in=[entry_id(5000), entry_id(4999)]), filters, by=("-edited_at", "-pk")
+    )
+    filters.cursor = previous["next_cursor"]
+    plans: list[dict[str, Any]] = []
+
+    def capture(execute: Any, sql: str, params: Any, many: bool, context: Any) -> Any:
+        execute(_EXPLAIN + sql, params, many, context)
+        plans.append(_plan(context["cursor"]))
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(capture):
+        keys = _recent_keys(lab.project.pk, False, entries, filters, 51)
+    assert keys == [entry_id(n) for n in range(4999, 4948, -1)]
+    (plan,) = plans
+    assert any("uuid_send" in node.get("Index Cond", "") for node in _nodes(plan))
+    assert _visits(plan) <= 5 * len(keys)
+
+
 @pytest.mark.django_db(transaction=True)
 def test_word_page_seeks_only_edits_newer_than_the_document(
     lab: World, monkeypatch: pytest.MonkeyPatch, subtests: pytest.Subtests

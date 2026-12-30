@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 import pytest
+from notebook_order import assert_notebook_order
 from org_world import World
 from playwright.sync_api import Locator, expect
 from test_browser import (  # noqa: F401 - fixtures
@@ -361,6 +362,7 @@ def test_after_the_editors_checkpoint_the_signatures_card_pins_records_for_signi
     expect(doc.get_by_role("status").first).to_have_text(re.compile(r"^Saved at "))
     doc.get_by_role("button", name="Checkpoint now", exact=True).click()
     page.get_by_text(re.compile(r"^Saved revision \d+\.$")).wait_for()
+    assert_notebook_order()
     expect(
         doc.get_by_role("button", name="Checkpoint now: nothing new to checkpoint")
     ).to_be_visible()
