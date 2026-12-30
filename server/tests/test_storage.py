@@ -1573,3 +1573,16 @@ def test_services_find_by_barcode_hrid_or_link(world: World) -> None:
         assert [e.pk for e in services.find(user, code)] == [record.pk], code
     assert services.find(world.users["viewer"], "FN-1") == [record]
     assert not Place.objects.filter(pk=record.pk).exists()
+
+
+def test_move_selection_keeps_repeated_positions_and_checks_each_record(world: World) -> None:
+    api = Api(world.browser("editor"))
+    first, second = (tube(api, world.project, code) for code in ("ABC", "DEF"))
+    refs = [second["hrid"].lower(), first["id"], second["id"]]
+    body = {"moves": [{"entity": ref, "to": None} for ref in refs], "preview": True}
+    response = api.post("/storage/moves", body)
+    assert response.status_code == 200, response.content
+    planned = response.json()["moves"]
+    assert [p["entity"]["id"] for p in planned] == [second["id"], first["id"], second["id"]]
+    assert planned[-1]["problems"] == [f"{second['hrid']} is named twice."]
+    problem(Api(world.browser("outsider")).post("/storage/moves", body), 404, "not_found")

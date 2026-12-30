@@ -231,7 +231,7 @@ def _place(me: Any, payload: ComponentEntitiesIn) -> places.Place:  # noqa: ANN4
             or [{"pointer": "#", "detail": "Give a place."}],
         )
     if payload.entity is not None:
-        return places.Place(entity=resolve.record_ids(me, [payload.entity])[payload.entity])
+        return places.Place(entity=resolve.input_ids(me, [payload.entity])[payload.entity])
     if payload.project is not None:
         return places.Place(project=project(me, payload.project, Action.PROJECT_READ))
     if payload.search is not None:

@@ -307,6 +307,14 @@ references to readable records and files, and display titles. REST, realtime
 and storage use it so a reference resolves under the same visibility and
 project rules wherever it is read.
 
+For a selection, one query matches the UUIDs and HRIDs against records the
+caller can read. That pays for planning the permission joins once per
+selection. Iki then resolves each reference in the order given. Exports
+keep the first occurrence of each record, and a project can disambiguate
+a shared HRID by ownership. Every record picked for a bundle must belong
+to its project. Storage keeps each occurrence so the move planner can
+report a repeated record at the position where it appears again.
+
 ## Consequences
 
 - One ID per identity in a registry: reports, notebooks and partners cite

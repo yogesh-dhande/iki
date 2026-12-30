@@ -24,7 +24,7 @@ from iki_server.audit import log as audit
 from iki_server.bundles import export, inspection_batches
 from iki_server.bundles.models import BundleExport, ExportState
 from iki_server.core import standby_drain
-from iki_server.entities import access, collections, registry
+from iki_server.entities import access, collections, registry, resolve
 from iki_server.entities.models import Entity
 from iki_server.files import storage
 from iki_server.files.cleanup import Cleanup, expire_exports
@@ -86,7 +86,7 @@ def start(
     else:
         if len(entities) > MAX_PICKED:
             raise Refused(f"Pick at most {MAX_PICKED:,} entities at a time.", field="entities")
-        picked = [_find(by, project, ref, "entities") for ref in dict.fromkeys(entities)]
+        picked = _picked(by, project, entities, "entities")
         selection = _listed(picked)
     with transaction.atomic():
         made = BundleExport.objects.create(
@@ -112,23 +112,20 @@ def start(
     return made
 
 
-def _find(by: User, project: Project, ref: str, field: str) -> Entity:
-    readable = access.visible(by)
-    try:
-        found = readable.filter(pk=uuid.UUID(ref)).first()
-    except ValueError:
-        found = readable.filter(hrid=ref.strip().upper()).first()
-    if found is None:
-        raise Refused(f"There's no entity {ref} you can read.", field=field)
-    if found.owner_project_id != project.pk:
-        raise Refused(
-            f"{found.hrid} belongs to another project, so it can't go from this one.", field=field
-        )
-    return found
+def _picked(by: User, project: Project, refs: Sequence[str], field: str) -> list[Entity]:
+    picked = []
+    for record in resolve.export_records(by, refs, project.pk, field=field):
+        if record.owner_project_id != project.pk:
+            raise Refused(
+                f"{record.hrid} belongs to another project, so it can't go from this one.",
+                field=field,
+            )
+        picked.append(record)
+    return picked
 
 
 def _collection(by: User, project: Project, ref: str) -> tuple[list[Entity], str]:
-    entity = _find(by, project, ref, "collection")
+    (entity,) = _picked(by, project, [ref], "collection")
     if not collections.is_collection(entity.type):
         raise Refused(f"{entity.hrid} isn't a collection.", field="collection")
     row = registry.model(entity.type)._default_manager.get(pk=entity.pk)

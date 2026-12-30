@@ -45,8 +45,9 @@ from iki_server.audit import log as audit
 from iki_server.core import fence, standby_drain
 from iki_server.core.postgresql import clock, cursors
 from iki_server.core.snapshots import snapshot
-from iki_server.entities import access, exports, plugin_writers, registry, search
+from iki_server.entities import access, exports, plugin_writers, registry, resolve, search
 from iki_server.entities.models import Entity, EntityExport, EntityExportState, ProjectLink
+from iki_server.entities.resolve import NotReadable as NotReadable
 from iki_server.entities.sequence_files import Written
 from iki_server.files import storage
 from iki_server.files.cleanup import Cleanup, expire_exports
@@ -87,10 +88,6 @@ REPEAT_WITHIN = timedelta(minutes=1)
 ACTIVITY = "audit:csv"
 
 
-class NotReadable(Refused):
-    """A record picked that isn't one its requester can read: answered as not found."""
-
-
 class TooMany(Refused):
     """More background exports waiting than may be at once: answered 429, to try again
     once one is written."""
@@ -126,8 +123,8 @@ def start(
         if len(entities) > MAX_RECORDS:
             raise Refused(f"Pick at most {MAX_RECORDS:,} records for one file.", field="entities")
         with snapshot():
-            pinned = [_found(by, ref, project) for ref in dict.fromkeys(entities)]
-        pinned = list({p.id: p for p in pinned}.values())
+            picked = resolve.export_records(by, entities, project.pk if project else None)
+            pinned = [Pinned(e.pk, e.hrid, e.revision, e.type, e.owner_project_id) for e in picked]
         selection = _listed(pinned)
     else:
         pinned = _searched(by, wanted)
@@ -252,27 +249,6 @@ def _room_for(made: EntityExport, projects: list[Project]) -> EntityExport | Non
                 field="entities",
             )
     return None
-
-
-def _found(by: User, ref: str, project: Project | None) -> Pinned:
-    readable = access.visible(by).filter(purged_at__isnull=True)
-    try:
-        matches = list(readable.filter(pk=uuid.UUID(ref)))
-    except ValueError:
-        matches = list(readable.filter(hrid=ref.strip().upper()))
-    if len(matches) > 1:
-        held = [m for m in matches if project is not None and m.owner_project_id == project.pk]
-        if len(held) != 1:
-            raise Refused(
-                f"{matches[0].hrid} names a record in each of several projects: pick it by "
-                "its UUID, or say which project's.",
-                field="entities",
-            )
-        matches = held
-    if not matches:
-        raise NotReadable(f"There's no entity {ref} you can read.", field="entities")
-    found = matches[0]
-    return Pinned(found.pk, found.hrid, found.revision, found.type, found.owner_project_id)
 
 
 def _read_in(by: User, pinned: list[Pinned]) -> set[uuid.UUID]:
