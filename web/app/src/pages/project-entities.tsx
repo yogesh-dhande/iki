@@ -4,16 +4,30 @@
  * besides: its collections, saved searches and new entities.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 
-import { typesQuery } from "../entities";
+import { entitiesQuery, typesQuery, type EntitySearch, type EntityType } from "../entities";
 import { sentToField } from "../filters";
 import { usePageTitle } from "../layout";
-import { EntityGrid } from "./entity-grid";
+import { EntityGrid, gridSearchOf } from "./entity-grid";
 import { projectRecordsQuery, useProjectPage } from "../project";
 import { Loading, ProblemAlert } from "../ui";
-import { problemOf } from "../api";
+import { problemOf, type Project } from "../api";
+
+/** The grid's first page of `project`'s records for `search`, asked for as soon as the
+ * project and the installed types are known: beside the tab's own read, not after it. The
+ * grid finds it there, or on its way. A view a plugin draws instead reads its own. */
+export function loadFirstPage(
+  queryClient: QueryClient,
+  project: Project,
+  types: EntityType[],
+  search: EntitySearch,
+): void {
+  if (!project.can.read || search.view) return;
+  const { filter } = gridSearchOf({ project, types, search, library: true });
+  queryClient.infiniteQuery(entitiesQuery(filter)).catch(() => undefined);
+}
 
 /** The project's entities: every type, its collections and saved searches. */
 export function ProjectEntities() {

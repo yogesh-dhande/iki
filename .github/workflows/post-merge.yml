@@ -292,9 +292,10 @@ jobs:
   dev-cluster:
     name: Dev cluster end to end (${{ matrix.target }})
     runs-on: ubuntu-24.04
-    # dev-ci builds every first-party worker environment, RDKit's among them, and has
-    # taken 40 minutes on a slow runner.
-    timeout-minutes: 60
+    # dev-ci builds every first-party worker environment, RDKit's among them, then runs
+    # every end-to-end check and both database cutovers. On main it takes 40 to 60
+    # minutes, so the limit leaves room for a slow runner.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

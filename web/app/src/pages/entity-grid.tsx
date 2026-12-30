@@ -46,6 +46,7 @@ import {
   valueLabel,
   valueText,
   type Entity,
+  type EntityFilter,
   type EntityType,
   type FieldDef,
   type SortKey,
@@ -559,6 +560,94 @@ function directionWords(field: FieldDef, descending: boolean): string {
 }
 
 /**
+ * What a grid searches for, from its page's address (`search`): its type, what it shows,
+ * its filters and its sort, and the search they make. The grid asks for that search as it
+ * draws, and a route's loader can ask for the same first page before the grid is drawn.
+ */
+export function gridSearchOf({
+  project,
+  types,
+  search,
+  fixed = [],
+  choices = types,
+  sides,
+  library = false,
+}: {
+  project: Pick<Project, "id"> | undefined;
+  types: EntityType[];
+  search: ListSearch;
+  fixed?: Filter[];
+  choices?: EntityType[];
+  sides?: SideColumns | undefined;
+  library?: boolean;
+}) {
+  // With one type to offer, it's that type's grid.
+  const only = choices.length === 1 ? choices[0] : undefined;
+  const offered = new Set(choices.flatMap((t) => [t.name, ...t.subtypes]));
+  const type = types.find((t) => t.name === search.type && offered.has(t.name)) ?? only;
+  const show = search.show ?? "current";
+  const filters = search.filters ?? [];
+  // A request's sides (ADR 0132) sort by their projects' names (ADR 0232), not by the IDs
+  // their filters take. They're the only built-in fields a grid adds (`extra`), so what it
+  // sorts by is the type's own fields and its sides.
+  const sideSorts =
+    type?.request || sides?.always
+      ? [ASKED_BY_SORT, SENT_TO_SORT].filter((f) => f.name !== sides?.omit)
+      : [];
+  const sortFields = [
+    UPDATED,
+    CREATED,
+    ...filterable(type).filter(
+      (f) =>
+        sortable(f) &&
+        f.name !== CREATED.name &&
+        f.name !== UPDATED.name &&
+        !PROJECT_FILTERS.has(f.name),
+    ),
+    ...sideSorts,
+  ];
+  // The address's sort, if it names one; without one, the default: last changed, newest
+  // first (ADR 0176), so recent work is at the top. An index serves it across types.
+  const chosenSort = sortFields.some((f) => f.name === search.sort) ? search.sort : undefined;
+  const sort = chosenSort ?? DEFAULT_SORT.field;
+  const descending = chosenSort ? Boolean(search.desc) : DEFAULT_SORT.descending;
+  // Then by others, for what it ties (ADR 0232): each a field it can sort by, once.
+  const then: SortKey[] = chosenSort
+    ? sortKeysOf(search.then).filter(
+        (t, i, all) =>
+          t.field !== chosenSort &&
+          sortFields.some((f) => f.name === t.field) &&
+          all.findIndex((o) => o.field === t.field) === i,
+      )
+    : [];
+  const filter: EntityFilter = {
+    project: project?.id,
+    type: type?.name,
+    archived: show === "all" ? undefined : show === "archived",
+    q: search.q,
+    filters: [...fixed, ...filters],
+    sort,
+    descending,
+    then,
+    collection: library ? search.collection : undefined,
+    run: search.run,
+  };
+  return {
+    only,
+    offered,
+    type,
+    show,
+    filters,
+    sortFields,
+    chosenSort,
+    sort,
+    descending,
+    then,
+    filter,
+  };
+}
+
+/**
  * A grid of records, from the search in its page's address (`search`), which it changes
  * with `change`. With a `project`, it's that project's; without one, every project its
  * reader can read, with a Project filter (`?project=`, a slug) and a Project column.
@@ -602,59 +691,21 @@ export function EntityGrid({
   const { projects: readable, ready: projectsLoaded } = useReadableProjects(across);
   const chosen = across ? readable.find((p) => p.slug === search.project) : undefined;
   const project = fixedProject ?? chosen;
-  // With one type to offer, it's that type's grid.
-  const only = choices.length === 1 ? choices[0] : undefined;
-  const offered = new Set(choices.flatMap((t) => [t.name, ...t.subtypes]));
-  const type = types.find((t) => t.name === search.type && offered.has(t.name)) ?? only;
-  const show = search.show ?? "current";
-
-  const fields = filterable(type, extra);
-  const filters = search.filters ?? [];
-  // A request's sides (ADR 0132) sort by their projects' names (ADR 0232), not by the IDs
-  // their filters take.
-  const sideSorts =
-    type?.request || sides?.always
-      ? [ASKED_BY_SORT, SENT_TO_SORT].filter((f) => f.name !== sides?.omit)
-      : [];
-  const sortFields = [
-    UPDATED,
-    CREATED,
-    ...fields.filter(
-      (f) =>
-        sortable(f) &&
-        f.name !== CREATED.name &&
-        f.name !== UPDATED.name &&
-        !PROJECT_FILTERS.has(f.name),
-    ),
-    ...sideSorts,
-  ];
-  // The address's sort, if it names one; without one, the default: last changed, newest
-  // first (ADR 0176), so recent work is at the top. An index serves it across types.
-  const chosenSort = sortFields.some((f) => f.name === search.sort) ? search.sort : undefined;
-  const sort = chosenSort ?? DEFAULT_SORT.field;
-  const descending = chosenSort ? Boolean(search.desc) : DEFAULT_SORT.descending;
-  // Then by others, for what it ties (ADR 0232): each a field it can sort by, once.
-  const then: SortKey[] = chosenSort
-    ? sortKeysOf(search.then).filter(
-        (t, i, all) =>
-          t.field !== chosenSort &&
-          sortFields.some((f) => f.name === t.field) &&
-          all.findIndex((o) => o.field === t.field) === i,
-      )
-    : [];
-  const narrowed = Boolean(search.q) || filters.length > 0;
-  const filter = {
-    project: project?.id,
-    type: type?.name,
-    archived: show === "all" ? undefined : show === "archived",
-    q: search.q,
-    filters: [...fixed, ...filters],
+  const {
+    only,
+    offered,
+    type,
+    show,
+    filters,
+    sortFields,
+    chosenSort,
     sort,
     descending,
     then,
-    collection: library ? search.collection : undefined,
-    run: search.run,
-  };
+    filter,
+  } = gridSearchOf({ project, types, search, fixed, choices, sides, library });
+  const fields = filterable(type, extra);
+  const narrowed = Boolean(search.q) || filters.length > 0;
   // A project named in the address that isn't one the reader can read finds nothing, as
   // the API would answer for it: it isn't searched across every project instead.
   const unknownProject = across && Boolean(search.project) && !chosen;

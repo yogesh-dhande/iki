@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from api_client import Api, problem
 from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.test.utils import CaptureQueriesContext
 from org_world import World, build_world
 from scan_fixtures import clean_blob
 from test_api_entities import create, patch
@@ -576,6 +577,39 @@ def test_each_side_sets_its_own_states_with_its_own_lab_roles(lab: Lab) -> None:
     assert {s["name"]: s["why_not"] for s in offered}["delivered"] == (
         "It needs someone with the QA role in Protein Core."
     )
+
+
+def test_a_page_of_sent_requests_reads_their_services_once(lab: Lab) -> None:
+    """Who may set each request's service states comes from the service it was sent to:
+    a page reads those for all its requests at once, and says what each one's page does."""
+    takes(lab)
+
+    def page() -> tuple[int, list[dict[str, Any]]]:
+        api = lab.api("tech")
+        api.post("/entities/search", {"type": ASK, "limit": 100})  # what a first one reads
+        with CaptureQueriesContext(connection) as queries:
+            answer = api.post("/entities/search", {"type": ASK, "limit": 100})
+        assert answer.status_code == 200, answer.content
+        items: list[dict[str, Any]] = answer.json()["items"]
+        return len(queries), items
+
+    def send() -> None:
+        made = ask(lab)
+        assert submit(lab, made["id"]).status_code == 200
+
+    send()
+    one, _ = page()
+    for _ in range(4):
+        send()
+    several, items = page()
+    assert (len(items), several) == (5, one)
+    for row in items:
+        assert (
+            row["can"]["states"]
+            == lab.api("tech").get(f"/entities/{row['id']}").json()["can"]["states"]
+        )
+    status = {s["name"]: s["why_not"] for s in items[0]["can"]["states"]["status"]}
+    assert status["delivered"] == "It needs someone with the QA role in Protein Core."
 
 
 def test_the_service_assigns_its_own_people(lab: Lab) -> None:

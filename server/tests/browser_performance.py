@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 INTERACTION_BUDGET_MS = 200.0
 #: Load: a page's main content painted and the main thread free to answer.
 LOAD_BUDGET_MS = 1_000.0
+#: The pages held to less (ADR 0445): the record list, opened again, asks for its first
+#: page as soon as it knows the project and the installed types.
+LOAD_BUDGETS_MS = {"Record list (33,000 records)": 800.0}
 #: Main thread: no task holds it longer than this while a person works on the page.
 LONG_TASK_BUDGET_MS = 200.0
 #: The quiet a page's main thread has to keep, after its content is painted, for the page

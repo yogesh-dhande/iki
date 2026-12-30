@@ -51,6 +51,7 @@ from iki_server.signatures import entries
 from iki_spec.model import SIGNATURE_MEANINGS, Field, Signature, State, stored_in_list_table
 
 if TYPE_CHECKING:
+    from iki_server.org.models import Project
     from iki_server.reviews.pins import Pin
 
 __all__ = [
@@ -300,11 +301,13 @@ def options_of(
     """:func:`options` for each of a page of records, by ID: their holds and what their
     guards read are read once for all of them. ``values``: each record's, by ID. A
     registry entry has none."""
+    from iki_server.entities import requests
     from iki_server.reviews import pins
 
     records = [e for e in entities if e.registry_id is None]
     history = entries.for_records(records) if history is None else history
     pinned = pins.bound(records, pins.pins_of(records))
+    services = requests.service_projects_of(records)
     asks: list[tuple[Entity, Field, list[State], dict[str, tuple[str, bool] | None]]] = []
     for entity in records:
         for name, f in state_fields_of(entity, pinned).items():
@@ -314,7 +317,9 @@ def options_of(
                 for st in transitions(entity, f, current or "", history).values()
                 if not st.removed and st.name != current
             ]
-            whys = {st.name: _why_not_who(user, entity, name, st, pinned) for st in candidates}
+            whys = {
+                st.name: _why_not_who(user, entity, name, st, pinned, services) for st in candidates
+            }
             asks.append((entity, f, candidates, whys))
     conditions = conditions_of(
         user,
@@ -580,28 +585,36 @@ def _why_not_who(
     field: str,
     state: State,
     pinned: Mapping[UUID, Pin | None] | None = None,
+    services: Mapping[UUID, Project] | None = None,
 ) -> tuple[str, bool] | None:
     """Why not, before the record's conditions: it's signed for, or ``user`` may not."""
     if state.signatures:
         return "It’s set by signing for it: see its signatures.", False
     if state.locks and needs_person(user, entity, pinned):
         return "A person must set this state in Iki because it locks a regulated record.", True
-    return refusal(user, entity, state.set_by, state.label, field=field)
+    return refusal(user, entity, state.set_by, state.label, field=field, services=services)
 
 
 def refusal(
-    user: User, entity: Entity, roles: tuple[str, ...], label: str, *, field: str
+    user: User,
+    entity: Entity,
+    roles: tuple[str, ...],
+    label: str,
+    *,
+    field: str,
+    services: Mapping[UUID, Project] | None = None,
 ) -> tuple[str, bool] | None:
     """Why ``user`` may not set the record's state field ``field`` to the state ``label``,
     as one of ``roles`` may, and whether it's for who they are (True) rather than the
     record's own condition (False); None if they may. A signature's signer is checked
     with it too, holding the signature's ``roles`` (ADR 0126). A request's service field
-    is set by the service's people, with the roles they hold there (ADR 0132)."""
+    is set by the service's people, with the roles they hold there (ADR 0132).
+    ``services``: a page's sent requests' services (:func:`requests.field_project`)."""
     from iki_server.entities import notebook_amendments, requests
 
     if entity.owner_project is None:
         return "It's a registry entry: its projects' records have states, not it.", False
-    owner = requests.field_project(entity, field)
+    owner = requests.field_project(entity, field, services)
     if owner is None:
         return (
             "It’s the service’s: the project the request is sent to sets it, once it’s submitted.",
