@@ -271,7 +271,7 @@ The first person's invitation lasts 30 minutes. For personal access, a new link 
 sudo sh -c 'k3s kubectl -n iki exec -i deploy/iki-web -c web -- iki-server operator_bootstrap --operator "Priya Raman" --config - < /root/iki-setup/bootstrap.json'
 ```
 
-[A new invitation](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#when-the-first-invitation-runs-out) explains it. To change the identity provider or its client secret after setup, follow [Change the sign-in](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#change-the-sign-in).
+[Stage a new invitation](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#stage-a-new-invitation) explains it. To change the identity provider or its client secret after setup, follow [Recover sign-in](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#recover-sign-in).
 
 ### Backups
 

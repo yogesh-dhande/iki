@@ -221,7 +221,7 @@ install receipt and what to do next. Priya then signs in at
 `https://iki.lab.example.org` through the identity provider within 30
 minutes. Iki checks her subject against the file, makes her Org Admin and
 finishes setup. Delete the bootstrap file afterwards. If she misses the 30
-minutes, [stage a new invitation](#when-the-first-invitation-runs-out).
+minutes, [stage a new invitation](#stage-a-new-invitation).
 
 ### Set up the first project
 
@@ -271,7 +271,7 @@ afterwards. Once signed in, the owner
 can later [bring the lab in](#bring-your-lab-in) through your identity
 provider.
 
-### When the first invitation runs out
+### Stage a new invitation
 
 The first administrator's invitation lasts 30 minutes. If Priya misses it,
 stage a new one before anyone has signed in. Run the command as root, with
@@ -1136,7 +1136,7 @@ in when the command has finished.
 To change the backup target, see
 [Change where backups go](#change-where-backups-go).
 
-### Change the sign-in
+### Recover sign-in
 
 A new identity provider or client secret goes through Iki's setup wizard, from
 a one-time recovery link. Run this as root, naming the person responsible:
