@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+import requests
 import structlog
 from browser import Browser, path_of, saml_sign_in, setup_link_token, sign_in
 from django.conf import settings
@@ -18,6 +19,7 @@ from django.utils import timezone
 from fake_idp import FakeIdP
 from fake_saml_idp import FakeSamlIdP
 
+from iki_server.accounts.adapters import SocialAccountAdapter
 from iki_server.accounts.models import IdentityProvider, User
 from iki_server.audit.models import AuditEvent
 from iki_server.org.models import OrgRole, OrgRoleAssignment
@@ -167,6 +169,50 @@ def test_saml_verifies_the_assertion_before_enabling_the_provider(
     assert OrgRoleAssignment.objects.filter(
         user__email=attrs["mail"], role=OrgRole.ORG_ADMIN
     ).exists()
+
+
+@pytest.mark.parametrize(
+    ("failure", "hint"),
+    [
+        (requests.exceptions.SSLError, "--identity-provider-ca-file"),
+        (requests.ConnectionError, "--identity-provider-network"),
+        (requests.Timeout, "--identity-provider-network"),
+    ],
+)
+def test_discovery_reports_the_kind_of_failure_without_provider_data(
+    fake_idp: FakeIdP,
+    oidc_config: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: type[requests.RequestException],
+    hint: str,
+) -> None:
+    def fail(*_args: object, **kwargs: object) -> None:
+        assert kwargs["verify"] == "institute.pem"
+        assert kwargs["allow_redirects"] is False
+        raise failure(fake_idp.client_secret)
+
+    monkeypatch.setattr(settings, "IKI_IDENTITY_PROVIDER_CA_FILE", "institute.pem")
+    with SocialAccountAdapter().get_requests_session() as session:
+        assert session.verify == "institute.pem"
+    monkeypatch.setattr(requests, "get", fail)
+    with structlog.testing.capture_logs() as logs, pytest.raises(CommandError, match=hint) as error:
+        stage(oidc_config)
+    assert fake_idp.client_secret not in str(error.value) + repr(logs)
+    assert not BootstrapInvitation.objects.exists()
+
+
+@pytest.mark.parametrize(
+    "field", ["response_types_supported", "token_endpoint_auth_methods_supported"]
+)
+def test_bad_metadata_has_a_safe_message(field: str, fake_idp: FakeIdP, oidc_config: Path) -> None:
+    fake_idp.discovery_overrides = {field: 1, "detail": fake_idp.client_secret}
+    with (
+        structlog.testing.capture_logs() as logs,
+        pytest.raises(CommandError, match="discovery document") as error,
+    ):
+        stage(oidc_config)
+    assert fake_idp.client_secret not in str(error.value) + repr(logs)
+    assert not BootstrapInvitation.objects.exists()
 
 
 def test_discovery_errors_do_not_echo_configuration(

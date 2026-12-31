@@ -14,7 +14,13 @@ from requests import RequestException
 
 from iki_server.accounts import saml
 from iki_server.accounts.models import SERVICE_ACCOUNT_DOMAIN, IdentityProvider, Protocol
-from iki_server.accounts.oidc import DiscoveryError, check_url, discover
+from iki_server.accounts.oidc import (
+    DiscoveryError,
+    ProviderConnectionError,
+    ProviderTLSError,
+    check_url,
+    discover,
+)
 from iki_server.accounts.signing_forms import SigningAssuranceForm
 from iki_server.audit import log as audit
 from iki_server.audit.commands import OperatorCommand
@@ -106,9 +112,22 @@ def _provider(config: dict[str, str]) -> IdentityProvider:
         raise CommandError(
             "Set provider_id to the OIDC callback slug, up to 32 characters."
         ) from None
+    except ProviderTLSError:
+        raise CommandError(
+            "Could not verify the identity provider's TLS certificate. Check its hostname "
+            "and certificate chain. For a private CA, use --identity-provider-ca-file."
+        ) from None
+    except ProviderConnectionError:
+        raise CommandError(
+            "Could not connect to the identity provider. Check DNS, the port and the "
+            "network policy. For a private network, use --identity-provider-network."
+        ) from None
     except (DiscoveryError, RequestException, ValueError):
         # Discovery errors may contain operator input or data returned by the IdP.
-        raise CommandError("Could not verify the identity provider's metadata.") from None
+        raise CommandError(
+            "Could not verify the identity provider's metadata. Check the OIDC issuer "
+            "and discovery document or the SAML metadata."
+        ) from None
     if len(provider.authorization_endpoint) > 500:
         raise CommandError("The identity provider's sign-in endpoint is too long.")
     return provider

@@ -167,6 +167,20 @@ sudo sh -c 'umask 077; cat > /root/iki-setup/bootstrap.json' <<'JSON'
 JSON
 ```
 
+By default, Iki contacts the identity provider at public addresses over
+HTTPS on port 443. For a provider on the lab network, add
+`--identity-provider-network 10.0.2.2/32` to the install command below,
+using the provider's address range. Repeat the option for each network
+that serves discovery, tokens, signing keys or user information. These
+ranges replace the public default. Iki uses the port in the issuer URL.
+For a different port, give the network even for a public provider.
+
+If the institute signs the provider's certificate, add
+`--identity-provider-ca-file /root/iki-setup/provider-ca.pem`. Include
+the roots for all those endpoints in this PEM file. The installer checks
+DNS, the network rules and the TLS connection before it sets up the
+machine. The same options apply to a SAML metadata URL.
+
 For SAML, Google Workspace or a campus federation, change the file as
 [Organization sign-in](operator-bootstrap.md#organization-sign-in)
 describes. The installer suggests its host time zone when the file leaves

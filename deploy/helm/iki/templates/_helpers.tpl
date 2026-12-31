@@ -337,6 +337,10 @@ volumes machines there get (ADR 0075). The rest is the provisioner's alone. */}}
   value: {{ join "," $ctx.Values.webhooks.allowedNetworks | quote }}
 - name: IKI_WEBHOOK_ALLOW_HTTP
   value: {{ $ctx.Values.webhooks.allowHttp | quote }}
+{{- if $ctx.Values.identityProvider.caSecret.name }}
+- name: IKI_IDENTITY_PROVIDER_CA_FILE
+  value: /etc/iki/identity-provider-ca/{{ $ctx.Values.identityProvider.caSecret.key }}
+{{- end }}
 {{- if $ctx.Values.webhooks.caSecret.name }}
 - name: IKI_WEBHOOK_CA_FILE
   value: /etc/iki/webhook-ca/{{ $ctx.Values.webhooks.caSecret.key }}
@@ -447,6 +451,11 @@ Where web pods and task runners send plugins' exports (ADR 0230). Only with sand
   mountPath: /etc/iki/db-ca
   readOnly: true
 {{- end }}
+{{- if .Values.identityProvider.caSecret.name }}
+- name: identity-provider-ca
+  mountPath: /etc/iki/identity-provider-ca
+  readOnly: true
+{{- end }}
 {{- if .Values.webhooks.caSecret.name }}
 - name: webhook-ca
   mountPath: /etc/iki/webhook-ca
@@ -486,6 +495,14 @@ background work's temporary files need (tasks.scratch).
     items:
       - key: {{ $ctx.Values.database.caSecret.key }}
         path: {{ $ctx.Values.database.caSecret.key }}
+{{- end }}
+{{- if $ctx.Values.identityProvider.caSecret.name }}
+- name: identity-provider-ca
+  secret:
+    secretName: {{ $ctx.Values.identityProvider.caSecret.name }}
+    items:
+      - key: {{ $ctx.Values.identityProvider.caSecret.key }}
+        path: {{ $ctx.Values.identityProvider.caSecret.key }}
 {{- end }}
 {{- if $ctx.Values.webhooks.caSecret.name }}
 - name: webhook-ca
