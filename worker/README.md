@@ -239,7 +239,8 @@ and writes is in [`spec/`](../spec/README.md#what-a-command-reads).
 machine with no server, through the same code as a leased job: the same
 private directory, environment, process group, timeout and checks.
 Plugin authors use it to try an action, and `iki plugin test` uses it for
-fixtures.
+fixtures. The binary comes with each Iki release. To build it from a checkout of
+Iki's repository, see [From a source checkout](../cli/README.md#from-a-source-checkout).
 
 ```sh
 cd my-plugin

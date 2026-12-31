@@ -5,6 +5,11 @@ start a new plugin, the [plugin template](../../plugin-template/README.md)
 includes one record type, one action, its smoke tests and a GitHub Actions build.
 Iki's installable first-party plugins live in [`plugins/`](../../plugins).
 
+A lab's plugin runs on a deployment built from its own plugin lock, through
+Helm or on a cloud, and you can try it on the [dev cluster](../../deploy/dev/README.md).
+A one-machine installation runs exactly Iki's own plugins
+([Where your plugin runs](../../plugin-template/README.md#where-your-plugin-runs)).
+
 - [Analytical testing](analytical_testing/README.md) gives an analytical core its own
   request for a panel of measurements, and a signed result for each one.
 - [Automatic calibration impact tracing](calibration_tracing/README.md) runs
@@ -43,16 +48,13 @@ Iki's installable first-party plugins live in [`plugins/`](../../plugins).
 
 Choose a directory containing `plugin.yaml`. Its README describes the lab
 situation, the settings and actions to adapt, and the dependencies to check
-out. The commands below use the dependency-free template. From
-the root of Iki's checkout, copy it into an empty directory for your new
-repository. Keep the tests, scripts and hidden CI files. Start fresh migrations
-for the new plugin identity.
-
-```sh
-mkdir ../lab-storage
-rsync -a --exclude=/migrations/ plugin-template/ ../lab-storage/
-cd ../lab-storage
-```
+out. The steps here use the dependency-free template. Copy it into a new
+repository as [Copy and test the plugin](../../plugin-template/README.md#copy-and-test-the-plugin)
+does, `cp -R plugin-template ../lab-storage` from the root of Iki's checkout.
+For an example, give its directory in place of `plugin-template`. The copy
+keeps the tests, scripts and hidden CI files. A new plugin identity starts
+with fresh migrations, so remove the copied `migrations/0001_initial.py`
+before you make its migration.
 
 In `plugin.yaml`, change `acme/example` to your plugin's identity, such as
 `acme/lab_storage`, and give it the title your users should see. The identity

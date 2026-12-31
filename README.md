@@ -16,6 +16,24 @@ server.
 
 > **Status:** early development. Nothing here is ready for production use yet.
 
+## Run Iki
+
+- **On one server or your own machine:** [Install Iki on one server](docs/installer.md)
+  with the signed installer, for a lab, a department or a pilot, or for
+  yourself on Linux, a Mac or a Windows laptop.
+- **With a coding agent:** [Install Iki with a coding agent](docs/guides/install-iki-with-a-coding-agent.md).
+  The agent runs the same installer, and asks you what only you can decide.
+- **On a cloud or your own Kubernetes:** the reference deployments for
+  [AWS](deploy/aws/README.md) and [Google Cloud](deploy/gcp/README.md), or the
+  Helm chart in `deploy/helm/iki` on any cluster. A
+  [deployment config repository](deploy/config-template/README.md) says which
+  plugins, settings and images each deployment runs.
+  [Deployment cost floors](docs/deployment-costs.md) gives example monthly charges.
+
+The installer, the `iki` CLI and `iki-worker` come with each Iki release. Until
+the first release is published, try Iki on the [local dev cluster](deploy/dev/README.md),
+and run the CLI and worker [from a source checkout](cli/README.md#from-a-source-checkout).
+
 ## Repository layout
 
 | Path               | What it holds                                                        |

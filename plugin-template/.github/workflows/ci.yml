@@ -24,7 +24,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # The Iki your deployments run: a plugin is checked and built by the same version.
+  # The Iki your deployments run: a plugin is checked and built by the same version. The
+  # CLI and iki-worker come with each Iki release. Until the first release is published, run
+  # these checks from a source checkout instead:
+  # https://github.com/yogesh-dhande/iki/blob/main/cli/README.md#from-a-source-checkout
   IKI_VERSION: "0.1.0"
   UV_VERSION: "0.13.7"
 

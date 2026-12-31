@@ -5,10 +5,53 @@ and eduGAIN institutions, and for people signing in with accounts such as
 ORCID and Google. Choose it when the deployment needs collaborators from
 multiple institutions.
 
+## With the installer or operator bootstrap
+
+The [installer](../installer.md#install) and
+[operator bootstrap](../operator-bootstrap.md#organization-sign-in) read
+these settings from the bootstrap file, with no setup wizard:
+
+```json
+{
+  "protocol": "oidc",
+  "organization_name": "Example Lab",
+  "time_zone": "America/Chicago",
+  "display_name": "CILogon",
+  "issuer": "https://cilogon.org",
+  "provider_id": "cilogon",
+  "client_id": "<the CILogon client ID>",
+  "client_secret": "<from your secret store>",
+  "cilogon_allowed": "https://idp.example.edu/idp/shibboleth, example.edu",
+  "admin_subject": "<the administrator's CILogon sub>"
+}
+```
+
+- **The callback.** Register the client as the next section describes. Its
+  callback URL ends in the `provider_id`:
+  `https://iki.example.edu/accounts/oidc/cilogon/login/callback/` for this
+  file. A different `provider_id` needs a different callback, and CILogon
+  refuses a sign-in whose callback doesn't match exactly.
+- **Who can sign in.** `cilogon_allowed` lists the institutions and email
+  domains, separated by commas, as
+  [Choose which institutions can sign in](#choose-which-institutions-can-sign-in)
+  describes.
+- **The subject.** `admin_subject` is the first administrator's CILogon
+  `sub`, such as `http://cilogon.org/serverA/users/1234567`. CILogon gives a
+  person a different one for each institution or account they sign in
+  with, so take the one for the institution they'll use. Signed in at
+  [cilogon.org](https://cilogon.org/), they can read it among their user
+  attributes, as their CILogon user identifier. If setup refuses the
+  sign-in, see
+  [If setup refuses the administrator's sign-in](../operator-bootstrap.md#if-setup-refuses-the-administrators-sign-in).
+
+To add an institution later, recover sign-in as
+[Recover sign-in](../installer.md#recover-sign-in) shows.
+
 ## Register an OIDC client
 
-Open Iki’s setup wizard, choose **OpenID Connect**, and select **Connect
-CILogon**. Copy the displayed redirect URI. Use the
+In the setup wizard, choose **OpenID Connect** and select **Connect
+CILogon**, then copy the displayed redirect URI. With a bootstrap file, use
+the callback above. Use the
 [CILogon client registration form](https://cilogon.org/oauth2/register) for
 the basic service or your CILogon Registry’s **OIDC Clients** page if you
 have a subscription.
