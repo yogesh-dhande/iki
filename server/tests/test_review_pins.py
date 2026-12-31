@@ -665,9 +665,12 @@ def test_an_unsigned_lock_is_personal_on_a_regulated_record(
         with monkeypatch.context() as context:
             context.setattr(pins, "pin_of", lambda entity, name=flow: pins.Pin(CORE, name))
             context.setattr(
-                pins, "pins_of", lambda records: {e.pk: pins.pin_of(e) for e in records}
+                pins,
+                "pins_of",
+                lambda records, *, stored=None: {e.pk: pins.pin_of(e) for e in records},
             )
             seen = bearer(token, "GET", path)
+            assert seen.status_code == 200, seen.content
             why = options(seen.json())["reviewed"]
             response = bearer(
                 token,

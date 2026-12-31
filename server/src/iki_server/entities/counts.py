@@ -22,10 +22,10 @@ from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from typing import Any
 
-from django.db.models import Count, Exists, OuterRef, QuerySet
+from django.db.models import Count, QuerySet
 
 from iki_server.entities import access, search
-from iki_server.entities.models import ProjectLink
+from iki_server.entities.models import Entity
 
 #: The most rows a count may read, by Postgres's estimate: past this, it's left out.
 COUNT_MAX = 1_000_000
@@ -34,21 +34,20 @@ TIME_LIMIT_MS = 2_000
 
 
 def _counted(user: Any, project: uuid.UUID | None) -> QuerySet[Any]:  # noqa: ANN401 - User
-    found = access.visible(user).filter(archived_at__isnull=True)
-    if project is not None:
-        found = found.filter(
-            Exists(ProjectLink.objects.filter(entity=OuterRef("pk"), project_id=project))
+    with access.projects_read_now(user):
+        found = access.visible_of(user, Entity, project=project)
+        return (
+            found.filter(archived_at__isnull=True).order_by().values("type").annotate(n=Count("*"))
         )
-    return found.order_by().values("type").annotate(n=Count("pk"))
 
 
 def by_type(user: Any, project: uuid.UUID | None = None) -> dict[str, int] | None:  # noqa: ANN401 - User
     """How many current records of each concrete type ``user`` can read, in ``project`` if
     it's given (the caller checks they can read it): types with none are left out. None if
     counting would be slow."""
-    grouped = _counted(user, project)
     try:
         with _limited():
+            grouped = _counted(user, project)
             if _estimate(grouped) > COUNT_MAX:
                 return None
             return {row["type"]: row["n"] for row in grouped}
@@ -70,6 +69,8 @@ def _limited() -> AbstractContextManager[None]:
 
 
 def _estimate(grouped: QuerySet[Any]) -> float:
+    if grouped.query.is_empty():
+        return 0
     return _rows_read(json.loads(grouped.explain(format="json"))[0]["Plan"])
 
 

@@ -1,13 +1,18 @@
 """When a change needs an explanation, at the form, at launch and again at save (ADR 0392)."""
 
+from __future__ import annotations
+
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from django.db import connection
 
 from iki_server.entities.models import Entity, RevisionKind
+
+if TYPE_CHECKING:
+    from iki_server.reviews.pins import Pin
 
 KINDS = (RevisionKind.EDITED, RevisionKind.ARCHIVED, RevisionKind.RESTORED)
 
@@ -86,7 +91,12 @@ def _regulated(records: Sequence[Entity], *, writing: bool) -> set[UUID]:
     }
 
 
-def rules(records: Sequence[Entity], *, writing: bool = False) -> dict[UUID, Reasons]:
+def rules(
+    records: Sequence[Entity],
+    *,
+    writing: bool = False,
+    pinned: Mapping[UUID, Pin | None] | None = None,
+) -> dict[UUID, Reasons]:
     """Read the records' own pins and signatures, including on shared facts, in batches."""
     from iki_server.entities import notebook_library, protocols
     from iki_server.reviews import pins
@@ -95,7 +105,8 @@ def rules(records: Sequence[Entity], *, writing: bool = False) -> dict[UUID, Rea
     # These definitions are written as drafts and approved as immutable editions.
     editions = {notebook_library.TEMPLATE, protocols.VERSION}
     protected = _regulated(records, writing=writing)
-    pinned = pins.pins_of(records)
+    if pinned is None:
+        pinned = pins.pins_of(records)
     pending = signatures.pending_targets(records)
     return {
         r.pk: Reasons(

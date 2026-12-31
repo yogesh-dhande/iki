@@ -424,13 +424,19 @@ def pin_of(entity: Entity) -> Pin | None:
         return None
     part = shape(entity.type).part_of("review_procedure")
     row = part.model._default_manager.filter(pk=entity.pk).values(*PINNED_FIELDS).first()
+    return _pin(row)
+
+
+def _pin(row: Mapping[str, Any] | None) -> Pin | None:
     if not row or not row["review_procedure"]:
         return None
     return Pin(row["review_procedure"], row["review_flow"])
 
 
-def pins_of(entities: Iterable[Entity]) -> dict[Any, Pin | None]:
-    """:func:`pin_of` for many records, by id: one read for each reviewed type."""
+def pins_of(
+    entities: Iterable[Entity], *, stored: Mapping[Any, Mapping[str, Any]] | None = None
+) -> dict[Any, Pin | None]:
+    """:func:`pin_of` for many records, from their stored values if already read."""
     from iki_server.entities.values import shape
 
     out: dict[Any, Pin | None] = {}
@@ -438,13 +444,15 @@ def pins_of(entities: Iterable[Entity]) -> dict[Any, Pin | None]:
     for entity in entities:
         out[entity.pk] = None
         if entity.registry_id is None and review_of(entity.type) is not None:
-            by_type.setdefault(entity.type, []).append(entity.pk)
+            if stored is None:
+                by_type.setdefault(entity.type, []).append(entity.pk)
+            else:
+                out[entity.pk] = _pin(stored[entity.pk])
     for type_name, ids in by_type.items():
         part = shape(type_name).part_of("review_procedure")
         rows = part.model._default_manager.filter(pk__in=ids).values("pk", *PINNED_FIELDS)
         for row in rows:
-            if row["review_procedure"]:
-                out[row["pk"]] = Pin(row["review_procedure"], row["review_flow"])
+            out[row["pk"]] = _pin(row)
     return out
 
 

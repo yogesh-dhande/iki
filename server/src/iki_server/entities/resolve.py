@@ -254,20 +254,20 @@ def lookup(
     ``files``. A reference to an identity names its registry entry (ADR 0115): it's titled
     by a record of it the user can read, the oldest; and for each of ``projects`` that has
     a record of it, by that one too, keyed by the entry's ID and the project's."""
-    found = list(access.visible(user).filter(pk__in=wanted["ref"])) if wanted["ref"] else []
-    entries = (
-        list(access.visible_entries(user).filter(pk__in=wanted["ref"] - {e.pk for e in found}))
-        if wanted["ref"]
-        else []
-    )
+    found: list[Entity] = []
+    entries: list[Entity] = []
+    if wanted["ref"]:
+        visible = access.visible(user)
+        found = list(visible.filter(pk__in=wanted["ref"]))
+        remaining = wanted["ref"] - {e.pk for e in found}
+        if remaining:
+            entries = list(access.visible_entries(user).filter(pk__in=remaining))
     preferred = {p for p in projects if p is not None}
     record_of: dict[Any, Entity] = {}
     record_in: dict[tuple[Any, Any], Entity] = {}
     if entries:
-        for record in (
-            access.visible(user)
-            .filter(entry__in=[e.pk for e in entries])
-            .order_by("-created_at", "-pk")
+        for record in visible.filter(entry__in=[e.pk for e in entries]).order_by(
+            "-created_at", "-pk"
         ):
             record_of[record.entry_id] = record
             if record.owner_project_id in preferred:
@@ -359,4 +359,6 @@ def _template(type_name: str) -> str | None:
 
 def title(entity: Entity, values: dict[str, Any]) -> str:
     """Its display title, from its values as JSON."""
-    return titles.render(_template(entity.type), values, entity.hrid, shape(entity.type).fields())
+    return titles.render(
+        _template(entity.type), values, entity.hrid, shape(entity.type).current_fields
+    )

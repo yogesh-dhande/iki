@@ -809,20 +809,22 @@ class Stale:
 
 
 def stale_of(
-    entities: Sequence[Entity], values: Mapping[Any, Mapping[str, Any]]
+    entities: Sequence[Entity],
+    values: Mapping[Any, Mapping[str, Any]],
+    services: Mapping[Any, Project],
 ) -> dict[Any, list[Stale]]:
     """For each record, who its assignment fields counting in its states name that can't
     be named there now, and why."""
     out: dict[Any, list[Stale]] = {}
     wanted: dict[Any, list[tuple[Entity, Assignment, uuid.UUID]]] = defaultdict(list)
-    services = requests.services_of(entities)
+    service_ids = {pk: project.pk for pk, project in services.items()}
     for entity in entities:
         if entity.owner_project_id is None:
             continue
         for a in of(entity.type):
             if not a.counts(values.get(entity.pk, {})):
                 continue
-            project_id = services.get(entity.pk) if a.service else entity.owner_project_id
+            project_id = service_ids.get(entity.pk) if a.service else entity.owner_project_id
             if project_id is None:
                 continue
             for person in _people_in(values.get(entity.pk, {}).get(a.name)):
@@ -910,13 +912,13 @@ def takeable(
     entities: Sequence[Entity],
     values: Mapping[Any, Mapping[str, Any]],
     stale: Mapping[Any, Sequence[Stale]],
+    services: Mapping[Any, Project],
 ) -> dict[Any, list[str]]:
     """For each record, the assignment fields ``user`` may take it in now: limited to a lab
     role they hold there, counting in its states, and naming nobody who can be named (a
     list: not them already). Lab-role work: a Viewer holding the role may. Not while a
     state locks it: its people are locked with its other values."""
     out: dict[Any, list[str]] = {}
-    services = requests.service_projects_of(entities)
     for entity in entities:
         owner = entity.owner_project
         if entity.locked or entity.archived_at is not None or owner is None:
@@ -985,8 +987,9 @@ def take(user: User, entity: Entity, name: str, *, expected_revision: int, reaso
     values = services.current_values_of([entity])
     if _withdrawn(entity.type, values[entity.pk]):
         raise Refused(f"{entity.hrid} was withdrawn and can't be taken.")
-    stale = stale_of([entity], values)
-    if name not in takeable(user, [entity], values, stale).get(entity.pk, []):
+    projects = requests.service_projects_of([entity])
+    stale = stale_of([entity], values, projects)
+    if name not in takeable(user, [entity], values, stale, projects).get(entity.pk, []):
         if not assignment.counts(values[entity.pk]):
             raise Refused(f"{entity.hrid} isn't {assignment.label}'s to work on in its state.")
         raise Refused(f"{entity.hrid} isn't open as {assignment.label}: someone has it.")

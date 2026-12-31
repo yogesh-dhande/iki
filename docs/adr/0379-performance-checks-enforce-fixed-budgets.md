@@ -45,6 +45,19 @@ the statement count fixed across the two cohort sizes. The limits live in
 | MCP run list      |                40 |                100 ms |
 | MCP notebook list |                45 |                150 ms |
 
+The grid also opens the archive's [first page](0445-the-record-list-asks-for-its-first-page-once-it-knows-the-project.md)
+of 100 current records, most recently updated first, in at most 72
+SQL calls. It includes a plate with 384 references, requests and
+notebook entries with signed state changes available. The page reads
+each type's values together and collects the IDs in each record once.
+State, assignment and signature checks share the service projects and
+use the review procedure and flow read with each record.
+
+For counts, the reader's projects are read once. A link into a project
+they can read establishes access to the record. In a project they can
+only see, a record counts only through a link into a project they can
+read. The checks on views and notebook templates apply in both cases.
+
 The check also downloads two request histories of 100 revisions each. One
 changes the title, the other alternates between two tubes. The CSV reader
 checks every value in order. Both histories share lookups within each batch
