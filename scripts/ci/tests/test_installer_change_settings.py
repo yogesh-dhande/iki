@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import copy
+import dataclasses
 import io
 import json
 import re
@@ -794,7 +795,7 @@ def test_every_code_the_server_reports_has_words() -> None:
     assert codes | {f"store_{word}" for word in stores} | {
         f"email_{word}" for word in certificates
     } == set(change_settings.PROBLEMS) | set(install.EMAIL_PROBLEMS)
-    settings = set(re.findall(r'"((?:database|files|https|email)\.[a-z_]+)"', text))
+    settings = set(re.findall(r'"((?:database|files|https|email|scanning)\.[a-z_]+)"', text))
     assert settings == set(change_settings.WORDS)
 
 
@@ -830,6 +831,84 @@ def test_services_the_installer_runs_have_no_such_settings(lab: Lab) -> None:
 def test_options_that_dont_make_sense_are_refused(options: list[str]) -> None:
     with pytest.raises(SystemExit):
         install.parse_args(["change-settings", *options])
+
+
+# --- File scanning ------------------------------------------------------------------------------
+
+
+def test_the_scan_ceiling_and_what_happens_above_it_change_together(lab: Lab) -> None:
+    # A lab whose BAM files outgrew the default 100 MiB ceiling.
+    assert "scanner" not in lab.values[-1]["files"]
+    assert lab.change("--scan-max-bytes", "536870912", "--scan-oversize-policy", "allow") == 0
+    lab.settled()
+    assert lab.values[-1]["files"]["scanner"] == {"maxBytes": 536870912, "oversizePolicy": "allow"}
+    state = lab.state()
+    assert (state.settings["scan_max_bytes"], state.settings["scan_oversize_policy"]) == (
+        536870912, "allow",
+    )  # fmt: skip
+    assert state.plan["file_scanning"] == {
+        "scanner": "ClamAV", "max_bytes": 536870912, "oversize_policy": "allow",
+    }  # fmt: skip
+    (told,) = lab.told
+    assert told["changes"] == [
+        {"setting": "scanning.max_bytes", "before": "104857600", "after": "536870912"},
+        {"setting": "scanning.oversize_policy", "before": "refuse", "after": "allow"},
+    ]
+    assert "The largest file ClamAV scans, in bytes: 104857600 → 536870912" in lab.output
+    assert "What happens to larger files: refuse → allow" in lab.output
+    # Nothing outside the cluster is asked: no settings pod, no lock in the database.
+    assert not lab.host.ran("exec", "check_settings")
+    assert not lab.host.ran("logs", change_settings.HOLD)
+    # A value Iki already uses changes nothing.
+    assert lab.change("--scan-max-bytes", "536870912") == 0
+    assert "already uses these settings" in lab.output
+    assert lab.change("--scan-oversize-policy", "refuse") == 0
+    lab.settled()
+    assert lab.values[-1]["files"]["scanner"] == {"maxBytes": 536870912, "oversizePolicy": "refuse"}
+
+
+def test_a_scan_change_that_iki_doesnt_come_up_with_is_undone(lab: Lab) -> None:
+    lab.health = "Iki isn't ready."
+    with pytest.raises(change_settings.UndoneError):
+        lab.change("--scan-max-bytes", "268435456")
+    assert "scanner" not in lab.values[-1]["files"]
+    settings = install.Settings(**lab.state().settings)
+    assert settings.scan_max_bytes == preflight.DEFAULT_SCAN_MAX_BYTES
+    assert lab.state().change is None
+
+
+def test_iki_on_this_machine_alone_is_asked_at_its_own_port(tmp_path: Path) -> None:
+    """A personal Iki at http://localhost:PORT, where a change of its scanning is told
+    whether it stayed available."""
+    import http.server
+    import threading
+    from types import SimpleNamespace
+
+    class Ready(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200 if self.path == "/healthz/ready" else 404)
+            self.end_headers()
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ready) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        state = install.State.load(installation(tmp_path).state)
+        assert state is not None
+        settings = dataclasses.replace(
+            install.Settings(**state.settings), loopback_port=server.server_address[1]
+        )
+        try:
+            assert change_settings.ChangeSettings.answers(SimpleNamespace(settings=settings))  # type: ignore[arg-type]
+        finally:
+            server.shutdown()
+
+
+@pytest.mark.parametrize("ceiling", ["0", "2147483648"])
+def test_a_scan_ceiling_clamav_cant_take_is_refused(ceiling: str) -> None:
+    with pytest.raises(SystemExit):
+        install.parse_args(["change-settings", "--scan-max-bytes", ceiling])
 
 
 # --- Iki's own certificate ----------------------------------------------------------------------

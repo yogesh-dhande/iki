@@ -16,8 +16,12 @@ it, the agent:
 7. upgrades Iki later, from a recovery point it has just proved restores.
 
 The agent runs the same commands as [Install Iki on one server](../installer.md).
-Every command in the skill is checked against the installer's own options, so
-the guide can't drift from the installer it describes.
+Iki's tests check both guides against the software they describe. Each
+installer command parses with the installer's own options, and each
+`iki-server` command with Iki's. The commands that stage a new invitation and
+change the sign-in run against Iki in a test. Each preflight check has its
+remedy in the skill, and each installer message it quotes is one the
+installer says.
 
 ## What you do yourself
 

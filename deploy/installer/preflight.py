@@ -238,6 +238,30 @@ def add_certificate_options(parser: argparse._ActionsContainer) -> None:
     parser.add_argument("--ca-file", type=Path, help="trusted institutional CA bundle")
 
 
+def add_scan_options(parser: argparse.ArgumentParser, *, change: bool = False) -> None:
+    """How ClamAV treats Iki's files: chosen at install, and changed with change-settings,
+    where only what's given changes."""
+    scanning = parser.add_argument_group("file scanning")
+    scanning.add_argument(
+        "--scan-max-bytes",
+        type=int,
+        default=None if change else DEFAULT_SCAN_MAX_BYTES,
+        help="largest file ClamAV scans, in bytes (default 104857600, below 2 GiB)",
+    )
+    scanning.add_argument(
+        "--scan-oversize-policy",
+        choices=["refuse", "allow"],
+        default=None if change else "refuse",
+        help="refuse files over the scan limit (default), or allow them with an audited "
+        "exception and no malware scan",
+    )
+
+
+def validate_scan(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.scan_max_bytes is not None and not 1 <= args.scan_max_bytes < 2 * 1024**3:
+        parser.error("Set --scan-max-bytes to a positive byte count below 2 GiB.")
+
+
 def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
     """The explicit choices that preflight checks and install applies."""
     parser.add_argument("--hostname", help="Iki's HTTPS DNS name")
@@ -279,20 +303,7 @@ def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--object-hostname", help="HTTPS DNS name for bundled S3 storage")
     parser.add_argument("--tls", choices=["acme", "provided"], help="not with --loopback")
     add_certificate_options(parser)
-    scanning = parser.add_argument_group("file scanning")
-    scanning.add_argument(
-        "--scan-max-bytes",
-        type=int,
-        default=DEFAULT_SCAN_MAX_BYTES,
-        help="largest file ClamAV scans, in bytes (default 104857600, below 2 GiB)",
-    )
-    scanning.add_argument(
-        "--scan-oversize-policy",
-        choices=["refuse", "allow"],
-        default="refuse",
-        help="refuse files over the scan limit (default), or allow them with an audited "
-        "exception and no malware scan",
-    )
+    add_scan_options(parser)
     parser.add_argument(
         "--backup-target",
         help="where backups go: a directory, nfs://HOST/EXPORT, smb://HOST/SHARE/DIR or "
@@ -304,8 +315,7 @@ def add_plan_arguments(parser: argparse.ArgumentParser) -> None:
 def validate_plan(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if not args.data_dir.is_absolute() or ".." in args.data_dir.parts or args.data_dir == Path("/"):
         parser.error("Provide an absolute data directory.")
-    if not 1 <= args.scan_max_bytes < 2 * 1024**3:
-        parser.error("Set --scan-max-bytes to a positive byte count below 2 GiB.")
+    validate_scan(parser, args)
     if args.loopback:
         validate_loopback(parser, args)
     else:
@@ -659,6 +669,78 @@ def resolves_to(hostname: str, expected: set[IPAddress]) -> bool:
     return addresses == expected
 
 
+#: Where the installation's time zone comes from, in words: the bootstrap file's
+#: ``time_zone``, or else this machine's.
+TIME_ZONE_SOURCES = {
+    "bootstrap_file": "set in the bootstrap file",
+    "tz_variable": "this machine's, from TZ",
+    "machine": "this machine's",
+    "default": "UTC, as this machine names no zone",
+}
+
+
+def host_time_zone(localtime: Path = Path("/etc/localtime")) -> tuple[str, str]:
+    """The IANA zone this machine runs in, and where it was found: what the installation's
+    calendar starts with when the bootstrap file sets no ``time_zone``."""
+    if zone := os.environ.get("TZ", "").removeprefix(":"):
+        return zone, "tz_variable"
+    if zone := str(localtime.resolve()).partition("/zoneinfo/")[2]:
+        return zone, "machine"
+    return "UTC", "default"
+
+
+def time_zone_line(zone: str, source: str, *, read_file: bool = True) -> str:
+    """The zone new projects start in, and where it came from. Preflight hasn't read the
+    bootstrap file, which may set another."""
+    line = f"Time zone: {zone}, {TIME_ZONE_SOURCES[source]}"
+    if source == "bootstrap_file":
+        return f"{line}."
+    if not read_file:
+        return f"{line}, unless the bootstrap file sets time_zone."
+    return f"{line}: the bootstrap file sets no time_zone."
+
+
+def clock_synchronized() -> bool | None:
+    """Whether systemd says the clock is synchronized to a time source, or None if it
+    can't say."""
+    try:
+        found = run_readonly("timedatectl", "show", "--property", "NTPSynchronized", "--value")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {"yes": True, "no": False}.get(found.decode().strip())
+
+
+def clock_check(synchronized: bool | None) -> Check:
+    """A warning, never a failure: a machine may keep time through a service systemd
+    doesn't see, and only the operator can tell that it's trusted (docs/installer.md)."""
+    if synchronized:
+        return Check("clock", True, "The clock is synchronized to a time source.")
+    said = (
+        "This machine says its clock isn't synchronized"
+        if synchronized is False
+        else "Could not read whether the clock is synchronized"
+    )
+    return Check(
+        "clock",
+        True,
+        f"Warning: {said}. Iki's records take their times from it. Turn on NTP "
+        "(sudo timedatectl set-ntp true) or check the time service, then run preflight again.",
+    )
+
+
+def unreadable(paths: list[Path]) -> Path | None:
+    """The first of these files this user can't open, without asking OpenSSL."""
+    for path in paths:
+        try:
+            with path.open("rb"):
+                pass
+        except PermissionError:
+            return path
+        except OSError:
+            continue
+    return None
+
+
 #: How long before Iki's certificate expires the installer warns.
 CERTIFICATE_WARNING = timedelta(days=30)
 #: What openssl's verification codes say of the certificate, in the operator's words.
@@ -681,8 +763,11 @@ def certificate_problem(
     names, and that the key is its own."""
     trust = ["-CAfile", str(ca_file.absolute())] if ca_file else []
     leaf, key = str(certificate.absolute()), str(private_key.absolute())
+    files = [path for path in (certificate, private_key, ca_file) if path]
+    if denied := unreadable(files):
+        return f"This user can't read {denied}. Run preflight with sudo."
     try:
-        if any(not path.is_file() for path in (certificate, private_key, ca_file) if path):
+        if any(not path.is_file() for path in files):
             return "The certificate, its key or the CA file can't be read."
         for name in names:
             found = subprocess.run(  # noqa: S603 - a fixed program, without a shell
@@ -752,6 +837,7 @@ def inspect_host(args: argparse.Namespace, arch: str | None, k3s: K3s, today: da
     if not supported:
         return checks
     checks.append(Check("automatic_updates", True, updates_message(daily_lock())))
+    checks.append(clock_check(clock_synchronized()))
 
     try:
         get_affinity: Callable[[int], set[int]] | None = getattr(os, "sched_getaffinity", None)
@@ -940,6 +1026,7 @@ def build_plan(
             "max_bytes": args.scan_max_bytes,
             "oversize_policy": args.scan_oversize_policy,
         },
+        "time_zone": dict(zip(("zone", "source"), host_time_zone(), strict=True)),
         "origin": origin(args),
         "object_origin": object_origin(args),
         "listen": listen(args),
@@ -969,6 +1056,8 @@ def print_plan(plan: dict[str, Any], title: str) -> None:
     print(f"  Object storage: {plan['object_store']}")
     scan = plan["file_scanning"]
     print(f"  {scan_summary(scan['max_bytes'], scan['oversize_policy'])}")
+    if zone := plan.get("time_zone"):
+        print(f"  {time_zone_line(zone['zone'], zone['source'], read_file=False)}")
     print(f"  Listens on: {plan['listen']}")
     print(f"  TLS: {plan['tls']}")
     print(f"  Origin: {plan['origin']}")

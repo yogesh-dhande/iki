@@ -4,9 +4,10 @@ import json
 import os
 import platform
 import re
+import subprocess
 from datetime import date
 from pathlib import Path
-from typing import Never
+from typing import Any, Never
 
 import pytest
 from deploy.installer import preflight
@@ -83,6 +84,7 @@ def ubuntu(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(preflight, "disk_available", lambda _: 40 * preflight.GIB)
     monkeypatch.setattr(preflight, "conflicting_ports", lambda *_: [])
     monkeypatch.setattr(preflight, "resolves_to", lambda *_: True)
+    monkeypatch.setattr(preflight, "clock_synchronized", lambda: True)
     read_text = Path.read_text
     monkeypatch.setattr(
         Path,
@@ -128,6 +130,10 @@ def test_plan_identifies_artifacts_and_choices_and_creates_no_data_directory(
     shown = capsys.readouterr().out
     assert "iki-server-first-party@sha256:" in shown
     assert "  Plugins: every first-party plugin, 3 in all\n" in shown
+    # Preflight hasn't read the bootstrap file: the zone it shows is this machine's.
+    zone = result["plan"]["time_zone"]
+    assert (zone["zone"], zone["source"]) == preflight.host_time_zone()
+    assert "unless the bootstrap file sets time_zone.\n" in shown
 
 
 @pytest.mark.usefixtures("ubuntu")
@@ -326,7 +332,7 @@ def test_a_loopback_plan_listens_on_this_machine_only_without_names_or_certifica
         10250,
     ]
     assert [check["id"] for check in result["checks"]] == [
-        "k3s_support", "platform", "automatic_updates", "cpu", "memory", "disk", "ports",
+        "k3s_support", "platform", "automatic_updates", "clock", "cpu", "memory", "disk", "ports",
     ]  # fmt: skip
 
 
@@ -426,3 +432,74 @@ def test_the_laptop_guest_holds_the_servers_minimum_and_fits_a_16_gb_laptop() ->
     drill = (root / "scripts/ci/laptop-drill-windows.ps1").read_text()
     assert f"\nmemory={guest}GB\n" in drill
     assert f"\nmemory={guest}GB\n" in (root / "docs/installer.md").read_text()
+
+
+@pytest.mark.usefixtures("ubuntu")
+@pytest.mark.parametrize("synchronized", [False, None])
+def test_a_clock_without_a_time_source_is_a_warning_never_a_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, synchronized: bool | None
+) -> None:
+    monkeypatch.setattr(preflight, "clock_synchronized", lambda: synchronized)
+    lock = json.loads((PACKAGE / "dependencies.json").read_text())["k3s"]
+    checks = preflight.inspect_host(
+        preflight.parse_args(options(tmp_path)), "arm64", lock, date(2026, 12, 31)
+    )
+    (clock,) = [check for check in checks if check.id == "clock"]
+    assert clock.passed
+    assert clock.detail.startswith("Warning: ")
+    assert "sudo timedatectl set-ntp true" in clock.detail
+    assert preflight.clock_check(True) == preflight.Check(
+        "clock", True, "The clock is synchronized to a time source."
+    )
+
+
+@pytest.mark.parametrize(("said", "expected"), [(b"yes\n", True), (b"no\n", False), (b"", None)])
+def test_the_clock_is_read_from_systemd(
+    monkeypatch: pytest.MonkeyPatch, said: bytes, expected: bool | None
+) -> None:
+    def timedatectl(*command: str) -> bytes:
+        assert command == ("timedatectl", "show", "--property", "NTPSynchronized", "--value")
+        return said
+
+    monkeypatch.setattr(preflight, "run_readonly", timedatectl)
+    assert preflight.clock_synchronized() is expected
+
+
+def test_a_key_this_user_cant_read_says_to_run_with_sudo_before_openssl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    certificate = tmp_path / "fullchain.pem"
+    certificate.write_text("-----BEGIN CERTIFICATE-----\n")
+    key = tmp_path / "key.pem"
+    key.write_text("-----BEGIN PRIVATE KEY-----\n")
+    key.chmod(0o600)
+    real_open = Path.open
+
+    def root_only(path: Path, *args: Any, **kwargs: Any) -> Any:
+        if path == key:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", root_only)
+    unread = "OpenSSL ran on a file it can't read"
+    monkeypatch.setattr(subprocess, "run", lambda *_, **__: pytest.fail(unread))
+    problem = preflight.certificate_problem(certificate, key, None, ["iki.lab.example.org"])
+    assert problem == f"This user can't read {key}. Run preflight with sudo."
+
+
+def test_the_time_zone_is_the_machines_unless_the_bootstrap_file_sets_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    zoneinfo = tmp_path / "usr/share/zoneinfo/America/Denver"
+    zoneinfo.parent.mkdir(parents=True)
+    zoneinfo.write_bytes(b"TZif")
+    localtime = tmp_path / "localtime"
+    localtime.symlink_to(zoneinfo)
+    monkeypatch.delenv("TZ", raising=False)
+    assert preflight.host_time_zone(localtime) == ("America/Denver", "machine")
+    assert preflight.host_time_zone(tmp_path / "missing") == ("UTC", "default")
+    monkeypatch.setenv("TZ", ":Europe/Berlin")
+    assert preflight.host_time_zone(localtime) == ("Europe/Berlin", "tz_variable")
+    assert preflight.time_zone_line("America/Denver", "machine", read_file=False) == (
+        "Time zone: America/Denver, this machine's, unless the bootstrap file sets time_zone."
+    )

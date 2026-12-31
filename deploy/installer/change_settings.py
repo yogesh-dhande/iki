@@ -2,8 +2,8 @@
 
 Run ``install.py change-settings`` as root from the installed release's extracted package,
 with the install's own options for what changes: an external PostgreSQL's address, logins,
-CA and networks; an external S3 store's endpoint, region, credentials, CA and networks; and
-Iki's own HTTPS certificate. It:
+CA and networks; an external S3 store's endpoint, region, credentials, CA and networks; the
+mail server; Iki's own HTTPS certificate; and how ClamAV scans Iki's files. It:
 
 1. puts the new settings in new Secrets, beside the ones Iki uses;
 2. checks them from a pod of their own, under the network policies they give: connection,
@@ -88,6 +88,8 @@ WORDS = {
     "email.from": "the email sender",
     "email.ca": "the mail server's CA",
     "email.networks": "the mail server's networks",
+    "scanning.max_bytes": "the largest file ClamAV scans, in bytes",
+    "scanning.oversize_policy": "what happens to larger files",
 }
 
 #: What ``iki-server check_settings`` found, by its code. ``{detail}`` is always safe to show.
@@ -172,6 +174,7 @@ def add_options(parser: argparse.ArgumentParser) -> None:
     install.add_object_options(parser, change=True)
     preflight.add_certificate_options(parser.add_argument_group("Iki's HTTPS certificate"))
     install.add_email_options(parser, change=True)
+    preflight.add_scan_options(parser, change=True)
 
 
 def given(args: argparse.Namespace) -> set[str]:
@@ -185,11 +188,13 @@ def given(args: argparse.Namespace) -> set[str]:
         }
         | ({"https"} if chosen & {"certificate", "private_key", "ca_file"} else set())
         | ({"email"} if any(n.startswith("email_") or n == "no_email" for n in chosen) else set())
+        | ({"scanning"} if any(n.startswith("scan_") for n in chosen) else set())
     )
 
 
 def validate_options(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     install.validate_store(parser, args)
+    preflight.validate_scan(parser, args)
     if bool(args.certificate) != bool(args.private_key):
         parser.error("Give --certificate and --private-key together.")
     if args.ca_file and not args.certificate:
@@ -361,10 +366,14 @@ class ChangeSettings(install.ClusterTools):
     def answers(self) -> bool:
         """Whether Iki answers on this machine. Its certificate isn't checked here: an
         expired one may be what the change replaces."""
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-        connection = install.LoopbackHTTPS(self.settings.hostname, context)
+        connection: http.client.HTTPConnection
+        if self.settings.loopback_port is not None:
+            connection = http.client.HTTPConnection("127.0.0.1", self.settings.loopback_port)
+        else:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            connection = install.LoopbackHTTPS(self.settings.hostname, context)
         connection.timeout = 5
         try:
             connection.request("GET", "/healthz/ready")
@@ -567,6 +576,8 @@ class ChangeSettings(install.ClusterTools):
             self.merge_https(candidate)
         if "email" in services:
             self.merge_email(candidate)
+        if "scanning" in services:
+            self.merge_scanning(candidate)
         if {"https", "files"} & services:
             self.merge_worker_ca(candidate)
         # A Secret is made only where its content differs.
@@ -752,6 +763,20 @@ class ChangeSettings(install.ClusterTools):
             "ca_sha256": install.sha256_bytes(ca) if ca else None,
             "unencrypted": scheme == "smtp",
         }
+
+    def merge_scanning(self, candidate: Candidate) -> None:
+        """The scan ceiling and what happens above it: the scanner and Iki's pods take them
+        from the chart's values, with no Secret and nothing outside the cluster to check."""
+        args, settings = self.args, self.settings
+        limit = args.scan_max_bytes or settings.scan_max_bytes
+        policy = args.scan_oversize_policy or settings.scan_oversize_policy
+        if limit != settings.scan_max_bytes:
+            candidate.change("scanning.max_bytes", str(settings.scan_max_bytes), str(limit))
+        if policy != settings.scan_oversize_policy:
+            candidate.change("scanning.oversize_policy", settings.scan_oversize_policy, policy)
+        self.replace(candidate, scan_max_bytes=limit, scan_oversize_policy=policy)
+        if "file_scanning" in candidate.state.plan:
+            candidate.state.plan["file_scanning"] |= {"max_bytes": limit, "oversize_policy": policy}
 
     def trust(self, candidate: Candidate, setting: str, ca: bytes, secret: str = FILES_CA) -> None:
         """A service's CA, in the Secret Iki's pods read it from."""

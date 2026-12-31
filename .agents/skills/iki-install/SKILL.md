@@ -24,7 +24,8 @@ You're setting up Iki for a person: on a Linux server or VM for their lab, on th
 4. **Database and files.** `--database bundled --object-store bundled` keeps both on the machine; recommend it unless the institution runs PostgreSQL or S3 for Iki already. An institution's PostgreSQL 17 or 18 needs three roles from its administrator: Iki's schema owner, its app role and a read-only role for upgrade checks. Each role's URI goes in a private file the person writes ([Use services you already run](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#use-services-you-already-run)).
 5. **Email,** optional: without a mail server, notifications stay in Iki. With one, its URL goes in a private file the person writes, with `--email-from`, `--email-test-to` (an address for the installer's test message) and `--email-network` ([Email](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#email)).
 6. **Sample data,** for personal access: `--samples` or `--no-samples`. Always pass one, because without a terminal the installer doesn't ask.
-7. **Where backups go.** A share or a bucket off the machine, or a directory on another disk. Plan them now: an upgrade needs them.
+7. **The largest file.** Ask for the largest file the lab uploads routinely, such as a BAM file or an imaging stack. ClamAV scans files up to 100 MiB by default, and Iki refuses larger ones. For larger files, give preflight and install the same `--scan-max-bytes`, below 2 GiB: `--scan-max-bytes 536870912` is 512 MiB. If the lab lets larger files in without a malware scan, add `--scan-oversize-policy allow`. `install.py change-settings` takes the same options later ([File scanning](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#choose-file-scanning-for-your-data)).
+8. **Where backups go.** A share or a bucket off the machine, or a directory on another disk. Plan them now: an upgrade needs them.
 
 ## 2. Download and verify the installer
 
@@ -73,13 +74,15 @@ python3 -IB preflight.py preflight \
   --object-hostname files.lab.example.org --tls acme --json
 ```
 
-Read `passed` and each entry of `checks`: its `id`, `passed` and `detail`. Exit status 0 means every check passed, 1 that one failed, and 2 that the options or the package couldn't be read. Show the person the plan (`plan`: the release, components, origin, ports and data directory) before installing. Correct each failed check with [Preflight checks](#preflight-checks), then run preflight again.
+With `--tls provided`, preflight reads the certificate and its key. When only root can read the key, run preflight with `sudo`.
+
+Read `passed` and each entry of `checks`: its `id`, `passed` and `detail`. Exit status 0 means every check passed, 1 that one failed, and 2 that the options or the package couldn't be read. A check whose `detail` starts with `Warning:` passed, but tell the person what it says. Show the person the plan before installing: `plan` has the release, components, origin, ports, data directory, `file_scanning` and `time_zone`, the zone new projects start in. Preflight doesn't read the bootstrap file, so `time_zone` is this machine's. Correct each failed check with [Preflight checks](#preflight-checks), then run preflight again.
 
 ## 4. Install
 
 ### The first person's settings
 
-Ask the person to write the bootstrap file in their terminal, with their own values. For personal access:
+Ask the person to write the bootstrap file in their terminal, with their own values. Ask them to set `time_zone` to the lab's IANA zone: new projects start in it. Without it, the installer uses this machine's zone and says so, and a new invitation later needs the file to name one. For personal access:
 
 ```bash
 sudo install -d -m 700 /root/iki-setup
@@ -152,7 +155,7 @@ If the install stops, its last lines in the log say why. Correct the cause and r
 
 ## 5. Verify the installation
 
-1. **The record.** `sudo python3 -IB install.py status --json` shows `completed_at` and `receipt`, the path of the read-only install receipt. Tell the person to keep the receipt with their installation records.
+1. **The record.** `sudo python3 -IB install.py status --json` shows `completed_at` and `receipt`: `receipt.path` is the read-only install receipt, and `receipt.sha256` its SHA-256. Check that `sudo sha256sum` of `receipt.path` prints `receipt.sha256`. Tell the person to keep the receipt with their installation records. The install's last lines also name the time zone new projects start in, and where it came from.
 2. **Health.** Iki's readiness check answers HTTP 200 when it's serving. On this machine only, `curl -fsS http://localhost:8460/healthz/ready`. On a server, `curl -fsS https://iki.lab.example.org/healthz/ready`, which also checks the certificate. With a certificate from the institution's private CA, add `--cacert /etc/iki/ca.pem`, the CA the installer kept.
 3. **Sign-in.** The person signs in; you can't do it for them. With personal access, they run `sudo cat /root/iki-setup/enrolment.link` in their own terminal, open the link in a browser on the machine, and create a passkey. On a server reached over SSH, `install.py status` prints the SSH tunnel command that brings Iki to their computer at the same address. With organization access, the first administrator opens `https://iki.lab.example.org` and signs in through the identity provider. Either way, within 30 minutes of the install finishing. Then the setup files can go: `sudo rm -f /root/iki-setup/bootstrap.json /root/iki-setup/enrolment.link`.
 4. **A team and its project.** Iki starts with no teams, and every project belongs to one. Walk the person through [Set up a team and its project](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#set-up-a-team-and-its-project): on Home, **Go to teams**, create a team (for example _Kinase screening_), add themselves under **Add a member**, then **New project** for the team (for example _EGFR inhibitor screen_). On the project's **Members**, they add the team under **Add a team** with a role such as **Editor**: a team owns its projects, but only a project's members can open it. Then, in **Project settings → Starters**, they choose a review flow for **Notebook entry review**, the people who write and sign entries (each with a membership of their own, from **Members → Add a person**), **Preview** and **Apply**. Until then Iki refuses new notebook entries in the project. Ask them to confirm the project opens and takes a notebook entry. Colleagues get an account when they first sign in through the identity provider, which decides who can ([Who gets an account](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#who-gets-an-account)); then they're added to the team.
@@ -231,18 +234,19 @@ Quote the installer's message to the person, with what you'll do about it. The m
 
 ### Preflight checks
 
-| Check               | What to do                                                                                                                                                                                                      |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `k3s_support`       | The installer release is too old to install. Download a current release.                                                                                                                                        |
-| `platform`          | Use Ubuntu Server 24.04 with systemd on amd64 or arm64. Preflight checks nothing else until this passes. On a Mac or Windows laptop, use `iki-personal` instead.                                                |
-| `automatic_updates` | Leave Ubuntu's timers on. If updates are not coordinated, install between updates. If Iki times out after 15 minutes, let the daily job finish and rerun the same command.                                      |
-| `cpu`               | Give the machine or VM 4 CPUs that Iki can use.                                                                                                                                                                 |
-| `memory`            | Free memory, or give the machine more: it needs 10.5 GiB in all, and 10 GiB must be available beyond what Ubuntu and its other services use. The detail says what PostgreSQL gets.                              |
-| `disk`              | Point `--data-dir` at a volume with 40 GiB free, or grow the volume.                                                                                                                                            |
-| `ports`             | The detail names the busy ports. `sudo ss -ltnup` shows what holds them. Ask before stopping it. With `--loopback`, `--port` chooses another pair.                                                              |
-| `dns`               | Each name must resolve to exactly the `--address` values. Correct the DNS records, or add each address with another `--address`.                                                                                |
-| `tls`               | With `--tls acme`, the addresses must be public, and ports 80 and 443 open from the internet. With `--tls provided`, the certificate must cover every name and match the key. Add `--ca-file` for a private CA. |
-| `backup`            | The detail says why: a directory that isn't empty, a share without its mount helper (`sudo apt install nfs-common` or `cifs-utils`), or a host that doesn't resolve.                                            |
+| Check               | What to do                                                                                                                                                                                                                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `k3s_support`       | The installer release is too old to install. Download a current release.                                                                                                                                                                                                   |
+| `platform`          | Use Ubuntu Server 24.04 with systemd on amd64 or arm64. Preflight checks nothing else until this passes. On a Mac or Windows laptop, use `iki-personal` instead.                                                                                                           |
+| `automatic_updates` | Leave Ubuntu's timers on. If updates are not coordinated, install between updates. If Iki times out after 15 minutes, let the daily job finish and rerun the same command.                                                                                                 |
+| `clock`             | Only ever a warning. Tell the person: Iki's records take their times from this clock. Ask before turning on NTP with `sudo timedatectl set-ntp true`. A server may keep time through a service systemd doesn't see.                                                        |
+| `cpu`               | Give the machine or VM 4 CPUs that Iki can use.                                                                                                                                                                                                                            |
+| `memory`            | Free memory, or give the machine more: it needs 10.5 GiB in all, and 10 GiB must be available beyond what Ubuntu and its other services use. The detail says what PostgreSQL gets.                                                                                         |
+| `disk`              | Point `--data-dir` at a volume with 40 GiB free, or grow the volume.                                                                                                                                                                                                       |
+| `ports`             | The detail names the busy ports. `sudo ss -ltnup` shows what holds them. Ask before stopping it. With `--loopback`, `--port` chooses another pair.                                                                                                                         |
+| `dns`               | Each name must resolve to exactly the `--address` values. Correct the DNS records, or add each address with another `--address`.                                                                                                                                           |
+| `tls`               | With `--tls acme`, the addresses must be public, and ports 80 and 443 open from the internet. With `--tls provided`, the certificate must cover every name and match the key. Add `--ca-file` for a private CA. If this user can't read a file, run preflight with `sudo`. |
+| `backup`            | The detail says why: a directory that isn't empty, a share without its mount helper (`sudo apt install nfs-common` or `cifs-utils`), or a host that doesn't resolve.                                                                                                       |
 
 On a laptop, `iki-personal preflight` checks `os`, `architecture`, `virtualization`, `cpu`, `memory`, `wsl`, `networking`, `disk`, `ports` and `guest`. Each detail names the fix, such as `wsl --update` or a setting in `%UserProfile%\.wslconfig`.
 
@@ -263,11 +267,13 @@ On a laptop, `iki-personal preflight` checks `os`, `architecture`, `virtualizati
 | `does not match its pinned SHA-256. Nothing was installed.`                   | A download was changed on its way, often by a proxy or mirror. Correct that, then run the same command again.                                 |
 | `The first migration failed.`                                                 | With an external PostgreSQL, ask its operator to empty Iki's database, then run the same command again.                                       |
 
-The first person's invitation lasts 30 minutes. For personal access, a new link is `sudo python3 -IB install.py owner-reset --invitation-out /root/iki-setup/enrolment-2.link`. For organization access before anyone has signed in, the person stages a new one with the same bootstrap file:
+The first person's invitation lasts 30 minutes. For personal access, a new link is `sudo python3 -IB install.py owner-reset --invitation-out /root/iki-setup/enrolment-2.link`. For organization access before anyone has signed in, the person stages a new one with the same bootstrap file. The file must name `time_zone`: if it doesn't, ask them to add the zone the install named. `--operator` names the person responsible, because under `sudo` the user is root:
 
 ```bash
-sudo sh -c 'k3s kubectl -n iki exec -i deploy/iki-web -c web -- iki-server operator_bootstrap --config - < /root/iki-setup/bootstrap.json'
+sudo sh -c 'k3s kubectl -n iki exec -i deploy/iki-web -c web -- iki-server operator_bootstrap --operator "Priya Raman" --config - < /root/iki-setup/bootstrap.json'
 ```
+
+[Stage a new invitation](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#stage-a-new-invitation) explains it. To change the identity provider or its client secret after setup, follow [Recover sign-in](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md#recover-sign-in).
 
 ### Backups
 

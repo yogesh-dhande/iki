@@ -1236,6 +1236,49 @@ def test_a_printed_link_comes_with_the_ssh_tunnel(tmp_path: Path) -> None:
     assert "It works once" in steps
 
 
+@pytest.mark.parametrize(
+    ("given", "source", "said"),
+    [
+        ({"time_zone": "Europe/Berlin"}, "bootstrap_file",
+         "Europe/Berlin, set in the bootstrap file."),
+        ({}, "machine", "America/Denver, this machine's: the bootstrap file sets no time_zone."),
+    ],
+)  # fmt: skip
+def test_the_install_says_which_time_zone_new_projects_start_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: dict[str, str], source: str, said: str
+) -> None:
+    monkeypatch.setattr(preflight, "host_time_zone", lambda: ("America/Denver", "machine"))
+    config = {"protocol": "saml", "organization_name": "Kinase screening lab", **given}
+    staged: list[dict[str, str]] = []
+
+    def cluster(*command: str, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        if "shell" in command:
+            return subprocess.CompletedProcess(command, 0, b"False\n", b"")
+        assert "operator_bootstrap" in command
+        staged.append(json.loads(kwargs["stdin"]))
+        return subprocess.CompletedProcess(command, 0, b"First administrator invited.", b"")
+
+    (tmp_path / "root" / "var/lib/iki").mkdir(parents=True, exist_ok=True)
+    args = parse(tmp_path, access="organization")
+    private(args.bootstrap_config, json.dumps(config))
+    subject = install.Installer(
+        args, package=package(tmp_path), paths=install.Paths(tmp_path / "root"),
+        runner=cluster, out=io.StringIO(),
+    )  # fmt: skip
+    assert subject.time_zone_choice() == (config.get("time_zone", "America/Denver"), source)
+    assert preflight.time_zone_line(*subject.time_zone_choice()) == f"Time zone: {said}"
+    subject._state = install.State("id", "now", "f", {}, {})
+    detail = subject.bootstrap()
+    # Iki stages the zone the installer said, and the record says where it came from.
+    assert staged[0]["time_zone"] == detail["time_zone"]
+    assert detail["time_zone_source"] == source
+    subject.state.steps["bootstrap"] = detail
+    words = preflight.TIME_ZONE_SOURCES[source]
+    assert f"New projects start in the time zone {detail['time_zone']} ({words})." in (
+        subject.next_steps()
+    )
+
+
 @pytest.mark.parametrize("access", ["organization", "personal"])
 def test_the_next_steps_end_at_the_guides_team_and_project_steps(
     tmp_path: Path, access: str

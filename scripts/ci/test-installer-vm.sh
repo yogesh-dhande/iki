@@ -2,7 +2,8 @@
 # Build the installer and exercise it on a fresh, disposable Ubuntu server guest: the
 # read-only preflight and its refusals, then a real install that is interrupted while
 # Helm installs Iki and resumed, Iki's readiness, the owner's passkey sign-in, a record
-# written and read back, a no-op rerun, backups to a directory and an NFS share with
+# written and read back, a no-op rerun, a raised file scan ceiling (install.py
+# change-settings) that ClamAV and Iki's pods take, backups to a directory and an NFS share with
 # restore tests (one on a damaged backup, which must fail as an alert), a restart during a
 # backup that waits for it, and the record again after the restart. Then upgrades: one
 # made to fail after its migration, through the drill's fault injection, which rolls back

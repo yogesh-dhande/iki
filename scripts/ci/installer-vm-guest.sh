@@ -289,6 +289,26 @@ timeout 900 python3 -B ../installer_vm_check.py enroll /root/drill/ca.crt /root/
 step "Run the install again: nothing changes"
 "${install_command[@]}" 2>&1 | tee ../install-3.log
 grep -F 'is complete' ../install-3.log
+grep -F 'Time zone: ' ../install-2.log
+
+step "Raise the file scan ceiling: ClamAV and Iki's pods take the new one"
+python3 -IB install.py change-settings --scan-max-bytes 268435456 2>&1 | tee ../scan.log
+grep -F 'The largest file ClamAV scans, in bytes: 104857600 → 268435456' ../scan.log
+kubectl -n iki get configmap iki-clamd -o 'jsonpath={.data.clamd\.conf}' | grep -Fx 'StreamMaxLength 268435456'
+test "$(kubectl -n iki exec deploy/iki-web -c web -- printenv IKI_FILES_SCAN_MAX_SIZE)" = 268435456B
+kubectl -n iki rollout status deploy/iki-clamd --timeout=600s
+kubectl -n iki get pods -l iki.science/scan-max-bytes=268435456,app.kubernetes.io/component=clamd \
+  -o 'jsonpath={.items[*].status.phase}' | grep -F Running
+python3 -IB - <<'PY'
+import json
+from pathlib import Path
+
+state = json.loads(Path("/var/lib/iki-installer/state.json").read_text())
+assert state["settings"]["scan_max_bytes"] == 268435456, state["settings"]
+assert state["changes"][-1]["settings"] == ["scanning.max_bytes"], state["changes"]
+assert state["changes"][-1]["result"] == "changed", state["changes"]
+print("The scan ceiling changed, with its receipt", state["changes"][-1]["receipt"]["path"])
+PY
 
 step "Back up to a directory and run the restore test"
 timeout 1500 python3 -B ../installer_vm_check.py upload /root/drill/ca.crt ../session.json

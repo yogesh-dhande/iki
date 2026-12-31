@@ -383,6 +383,8 @@ Setting = Literal[
     "email.from",
     "email.ca",
     "email.networks",
+    "scanning.max_bytes",
+    "scanning.oversize_policy",
 ]
 #: Whose values are never told: each side is ``SET`` when there is one, and null when not.
 SECRET_SETTINGS = {
