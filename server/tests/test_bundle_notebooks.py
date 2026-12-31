@@ -8,6 +8,7 @@ from typing import Any, cast
 
 import pytest
 from api_client import Api, seen
+from notebook_order import assert_notebook_order
 from org_world import World
 from test_bundle_history import BASES, PREP, plasmid, two_bundles
 from test_bundle_imports import (
@@ -354,6 +355,7 @@ def test_a_later_bundle_adds_the_edits_after_those_here(world: World, tmp_path: 
     entry = Entity.objects.get(type=notebooks.ENTRY)
     url = f"/notebook-entries/{entry.pk}"
     assert len(ledger(world, url)) == 3
+    assert_notebook_order()
     made = upload(api, world.project, two)
     edits = made["plan"]["sections"]["edits"]
     assert (edits["add"], edits["edits"]) == (1, 2)
@@ -365,6 +367,7 @@ def test_a_later_bundle_adds_the_edits_after_those_here(world: World, tmp_path: 
         (2, "autosave", None),
         (1, "checkpoint", 1),
     ]
+    assert_notebook_order()
 
 
 @pytest.mark.parametrize("fail", [False, True], ids=["published", "rolled-back"])

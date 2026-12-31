@@ -48,6 +48,11 @@ with the university’s IdP entity ID and the federation’s PEM signing certifi
 You can also declare `signing_assurance` and `signing_contexts` using the
 settings in the [signing assurance guide](guides/configure-signing-assurance.md).
 
+Each sign-in guide lists the fields its provider needs:
+[Google Workspace](guides/google-workspace-sign-in.md),
+[a campus identity provider over SAML](guides/campus-saml-sign-in.md) and
+[CILogon](guides/cilogon-sign-in.md).
+
 Choose an IANA time zone for `time_zone`. New projects start with that zone.
 
 ## Run through Helm
@@ -85,6 +90,47 @@ you issued an invitation by mistake or want to switch to the wizard before
 completion, run `iki-server setup_link --operator "$USER"` inside the deployment to withdraw
 the operator invitation and start manual setup. Use the existing
 `setup_link --recover` flow if you later need to recover sign-in.
+
+## If setup refuses the administrator's sign-in
+
+When the designated administrator signs in and Iki answers "Initial setup
+requires a current invitation for your identity", the sign-in didn't match
+the invitation. Iki keeps only a digest of `admin_subject`, and it doesn't
+say which identity arrived. Check each of these with your identity
+provider's administrator:
+
+1. **The issuer.** `issuer` is the realm, tenant or authorization server the
+   person signs in through. For SAML, the metadata is that of the identity
+   provider the person uses.
+2. **The app registration.** `client_id` is the client that Iki's callback
+   is registered on. Many providers give one person a different subject in
+   each client.
+3. **That client's subject.** `admin_subject` is the `sub` claim this client
+   receives for the person. It isn't their email address, their username or
+   an ID from another app. For SAML, it's the subject ID, pairwise ID or
+   persistent NameID the provider releases to Iki's entity ID, with the
+   prefix described above for campus metadata.
+4. **The account.** The person signs in with that account, not another one
+   the browser is already signed in to. A private browser window starts
+   without one.
+5. **The invitation's age.** An invitation works for 30 minutes after it's
+   staged, and staging another one replaces it.
+
+Correct the bootstrap file, stage a new invitation as
+[Run from the server](#run-from-the-server) shows, or as
+[Stage a new invitation](installer.md#stage-a-new-invitation) shows on a
+one-machine installation, and sign in again.
+
+Where the subject comes from depends on the provider:
+
+| Provider           | `admin_subject`                                                                                                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Keycloak           | The user's **ID** on their **Details** tab in the realm. Keycloak sends it as `sub`.                                                                                                                                                                   |
+| Okta               | The user's Okta ID, which starts with `00u`. It ends the address of their profile under **Directory → People**.                                                                                                                                        |
+| Microsoft Entra ID | The `sub` in an ID token issued to Iki's own app registration. Entra gives each app registration a different `sub`, and its admin center doesn't show it. Use the tenant's issuer, `https://login.microsoftonline.com/<tenant ID>/v2.0`, not `common`. |
+| Google Workspace   | See [Sign in through Google Workspace](guides/google-workspace-sign-in.md#with-the-installer-or-operator-bootstrap).                                                                                                                                   |
+| CILogon            | See [Connect CILogon](guides/cilogon-sign-in.md#with-the-installer-or-operator-bootstrap).                                                                                                                                                             |
+| Campus SAML        | See [Connect a campus identity provider over SAML](guides/campus-saml-sign-in.md#with-the-installer-or-operator-bootstrap).                                                                                                                            |
 
 ## Personal passkey setup
 

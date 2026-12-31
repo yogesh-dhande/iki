@@ -34,7 +34,10 @@ changes. It builds the image as a deployment does: the server image, then
 the plugins in [`plugins.lock.yaml`](plugins.lock.yaml), built with
 `iki deploy build --allow-local` and added by
 [`deploy/plugins.Dockerfile`](../plugins.Dockerfile). To try a plugin you
-are writing, add it there with `local:`. `iki deploy build` checks the
+are writing, add it there with `local:`. Paths are relative to the lockfile.
+For a plugin named `sample-intake` beside the Iki checkout, use
+`local: ../../../sample-intake`. Tilt watches the directory and rebuilds both
+images when you edit the plugin. `iki deploy build` checks the
 plugins' rules and guards with iki-wasm
 ([ADR 0127](../../docs/adr/0127-plugins-rules-are-checked-at-every-save.md)),
 which [`build-wasm.sh`](build-wasm.sh) builds first, in Docker as the server

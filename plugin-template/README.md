@@ -6,6 +6,20 @@ updates it. The `Sample` type stores a name and a storage location. The
 choose. The default is `-80 °C freezer`. The action uses Python's standard
 library and has no plugin dependencies.
 
+## Where your plugin runs
+
+Your plugin runs on a deployment built from its own plugin lock: a Helm
+deployment, or one on [AWS](https://github.com/yogesh-dhande/iki/tree/main/deploy/aws)
+or [Google Cloud](https://github.com/yogesh-dhande/iki/tree/main/deploy/gcp),
+each with a [deployment config repository](https://github.com/yogesh-dhande/iki/blob/main/deploy/config-template/README.md).
+To try it while you write it, add it to the
+[local dev cluster](https://github.com/yogesh-dhande/iki/blob/main/deploy/dev/README.md)
+with `local:`. An installation made with the
+[one-machine installer](https://github.com/yogesh-dhande/iki/blob/main/docs/installer.md)
+runs exactly Iki's own plugins, from the release's signed image. It doesn't
+load a lab's plugin
+([ADR 0400](https://github.com/yogesh-dhande/iki/blob/main/docs/adr/0400-a-one-machine-installation-runs-every-first-party-plugin.md)).
+
 ## Start with records only
 
 Your first plugin can be just the typed record your lab keeps. That takes two
@@ -80,6 +94,11 @@ binary for your machine on `PATH`. The local worker runs the action with Python 
 as `python`. If that command is missing, run `uv venv --python 3.13 ../iki-test-env`
 and activate it with `. ../iki-test-env/bin/activate` before testing. [Worker releases](https://github.com/yogesh-dhande/iki/releases)
 
+Each Iki release publishes the CLI on PyPI and the worker as a release
+asset. Until the first release is published, run both
+[from a source checkout](https://github.com/yogesh-dhande/iki/blob/main/cli/README.md#from-a-source-checkout)
+and leave out the `export` and `uv tool install` lines below.
+
 ```sh
 export IKI_VERSION=0.1.0  # use your deployment's release
 uv tool install --python 3.14 "iki-cli==$IKI_VERSION"
@@ -98,7 +117,9 @@ checks that their values and history survive upgrade and rollback.
 
 ## Deploy it
 
-Push your plugin repository. In the deployment's `plugins.lock.yaml`, add an
+A lab's plugin goes on a deployment with a plugin lock of its own, as
+[Where your plugin runs](#where-your-plugin-runs) describes. Push your plugin
+repository. In the deployment's `plugins.lock.yaml`, add an
 entry like this, replacing the repository URL and `sha` with your URL and the
 full commit ID from `git rev-parse HEAD`.
 
@@ -132,7 +153,8 @@ the Sample table.
 ## Make the first record
 
 Create an empty lab project in Iki and copy its project ID. Open a Python shell
-with `uv run --with "ikisci==$IKI_VERSION" python`. Use your deployment URL and
+with `uv run --with "ikisci==$IKI_VERSION" python`, or with `python` when
+you work from a source checkout, which has the SDK. Use your deployment URL and
 the plugin name from your lockfile. Sign in to that project with permission to
 read, write and run actions.
 

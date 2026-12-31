@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import statistics
+import time
 import traceback
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -38,14 +39,9 @@ GROWTH = 10
 
 @dataclass(frozen=True)
 class Budget:
-    """The median database time of a read's timed requests, in milliseconds.
-
-    A read that isn't ``held`` yet is timed and reported against its budget without
-    failing the check: holding it is setting ``held=True``, or removing the argument.
-    """
+    """The median database time of a read's timed requests, in milliseconds."""
 
     milliseconds: int
-    held: bool = True
 
 
 #: Each read, in the large project, the quiet project, or across the deployment.
@@ -57,7 +53,7 @@ BUDGETS = {
     "POST /entities/search, a word in 1% of names (large project)": Budget(300),
     "GET /projects/{id}/folder-contents (large project)": Budget(300),
     "GET /projects/{id}/folder-contents (quiet project)": Budget(300),
-    "GET /projects/{id}/notebook/entries (large project)": Budget(300, held=False),
+    "GET /projects/{id}/notebook/entries (large project)": Budget(300),
     "GET /projects/{id}/notebook/entries (quiet project)": Budget(300),
     # The header counts nothing: its tabs' counts are the project's counts, read beside it.
     "GET /projects/{id}/page (large project)": Budget(50),
@@ -83,7 +79,8 @@ BUDGETS = {
     "GET /search, a common word": Budget(1_000),
     "MCP search_entities (large project)": Budget(300),
     "MCP list_runs (large project)": Budget(300),
-    "MCP list_notebook_entries (large project)": Budget(300, held=False),
+    "MCP list_notebook_entries (large project)": Budget(300),
+    "MCP list_notebook_entries (large project, title)": Budget(300),
 }
 
 
@@ -105,23 +102,33 @@ class Result:
         times = sorted(sample.milliseconds for sample in self.samples)
         queries = sorted({sample.queries for sample in self.samples})
         state = "over" if self.over else "within"
-        held = "" if self.budget.held else ", not yet held"
         return (
             f"{self.name}: {self.milliseconds:.1f} ms [{times[0]:.1f}–{times[-1]:.1f}] "
             f"in {'/'.join(map(str, queries))} SQL calls, {state} "
-            f"{self.budget.milliseconds} ms{held}"
+            f"{self.budget.milliseconds} ms"
         )
 
 
 def check_first_pages(rows: int = performance.ARCHIVE.rows) -> None:
+    began = time.perf_counter()
+
+    def stage(message: str) -> None:
+        print(f"First pages +{time.perf_counter() - began:.1f}s: {message}", flush=True)  # noqa: T201
+
+    def loading(cohort: performance.Cohort) -> None:
+        stage(f"Loading {cohort.label} ({cohort.rows:,})")
+
+    stage("Preparing the lab")
     world = build_world("first-pages-")
     person = world.users["editor"]
-    seed = performance.load(person, archive_rows=rows)
+    seed = performance.load(person, archive_rows=rows, progress=loading)
+    stage("Checking the archive and collecting statistics")
     archive = Entity.objects.filter(owner_project=seed.archive, type=performance.TUBE)
     assert archive.count() == rows, f"The archive has {archive.count():,} tubes, not {rows:,}."
     with connection.cursor() as cursor:
         # As autovacuum leaves a deployment some time after a bulk load.
         cursor.execute("VACUUM (ANALYZE)")
+    stage("Preparing first-page requests")
     large, quiet = _targets(seed.archive.pk), _targets(seed.pilot.pk)
     hub = Entity.objects.get(owner_project=seed.archive, type=performance.PROTEIN).pk
     api = Api(world.browser("editor"))
@@ -214,6 +221,12 @@ def check_first_pages(rows: int = performance.ARCHIVE.rows) -> None:
             q="kinase",
             limit=PAGE_SIZE,
         ),
+        "MCP list_notebook_entries (large project, title)": mcp(
+            "list_notebook_entries",
+            project=str(large.project),
+            q="Development batch",
+            limit=PAGE_SIZE,
+        ),
         "MCP list_runs (large project)": mcp(
             "list_runs", project=str(large.project), limit=PAGE_SIZE
         ),
@@ -235,7 +248,7 @@ def check_first_pages(rows: int = performance.ARCHIVE.rows) -> None:
             failures.append(f"{name}: no valid answer to time ({detail})")
             continue
         print(result.line(), flush=True)  # noqa: T201
-        if result.over and budget.held:
+        if result.over:
             slowest = max(result.samples, key=lambda sample: sample.milliseconds).slowest
             failures.append(f"{result.line()}. Slowest: {slowest}")
     # In a deployment ten times this one, the quiet project is still counted, not left out

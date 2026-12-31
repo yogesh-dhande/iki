@@ -995,6 +995,7 @@ def _notebook_mentions(world: World, client: Api, rows: int, took: dict[str, flo
         ("iki_entity_project", "entity_id"),
         ("iki_revision", "entity_id"),
         ("iki_notebook_edit", "entity_id"),
+        ("iki_notebook_last_edit", "entity_id"),
         ("iki_notebook_search_document", "entity_id"),
         ("iki_notebook_search_passage", "document_id"),
     )

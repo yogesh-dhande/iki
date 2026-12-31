@@ -1380,6 +1380,28 @@ class NotebookFileBlock(models.Model):
         ]
 
 
+class NotebookLastEdit(models.Model):
+    """One ordering key per notebook entry, including drafts and empty entries."""
+
+    entity = models.OneToOneField(Entity, primary_key=True, on_delete=models.CASCADE)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, db_index=False)
+    archived = models.BooleanField()
+    edited_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "iki_notebook_last_edit"
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(
+                "project",
+                "archived",
+                "edited_at",
+                tie("entity_id"),
+                name="iki_notebook_recent",
+                include=("entity",),
+            ),
+        ]
+
+
 class NotebookSearchDocument(models.Model):
     """The numbered document currently indexed for an entry."""
 

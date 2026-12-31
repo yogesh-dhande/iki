@@ -77,7 +77,9 @@ def main() -> None:
 
     from django.db import connection, connections
     from django.utils import timezone
+    from notebook_order import assert_notebook_order
 
+    from iki_plugin_iki__core.models import NotebookEntry
     from iki_server.core import (
         read_only,
         recovery_mode,
@@ -88,6 +90,8 @@ def main() -> None:
     )
     from iki_server.core import recovery_authority as journal
     from iki_server.core.standby_publisher import configure_publication
+    from iki_server.entities.models import Entity
+    from iki_server.org.models import Project
 
     for name in ("historical", "replacement"):
         connections.databases[name] = {
@@ -107,8 +111,24 @@ def main() -> None:
     source_app = make_conninfo(os.environ["IKI_DATABASE_URL"], user=app_role, password=app_password)
     os.environ["IKI_APP_DATABASE_URL"] = source_app
 
-    configure_publication(PUBLICATION, "postgres")
+    entry = NotebookEntry.objects.create(
+        type=NotebookEntry.IKI_TYPE,
+        hrid="NBK-000001",
+        title="Standby notebook",
+        review="recorded",
+        review_procedure="iki/core.notebook_review@4",
+        review_flow="author_signed",
+        owner_project=Project.objects.get(name="Antibodies"),
+    )
+    assert_notebook_order()
+    published = configure_publication(PUBLICATION, "postgres")
+    assert "iki_notebook_last_edit" in published
     first = _seed("recovery", "iki_test_initial", inputs["publisher"])
+    # A full dump carries the keys. Logical apply also carries every later
+    # change, since the subscriber runs without the source's row triggers.
+    assert_notebook_order("recovery")
+    changed = Entity.objects.filter(pk=entry.pk).update(updated_at=timezone.now())
+    assert changed == 1
     with connection.cursor() as source:
         source.execute(
             "SELECT active_pid FROM pg_replication_slots WHERE slot_name = %s",
@@ -134,6 +154,7 @@ def main() -> None:
             time.sleep(0.1)
     differences = _compare("recovery")
     assert not differences, differences
+    assert_notebook_order("recovery")
 
     # A physical seed carries the guard to the recovery database. Logical
     # apply must still be able to reach the cutoff before that copy serves.
@@ -242,6 +263,7 @@ def main() -> None:
         operator="Historical recovery test",
     ).selected
     assert selected == old
+    assert_notebook_order("historical")
     with connections["historical"].cursor() as cursor:
         cursor.execute("SELECT name, count, old FROM acme__lab_sample")
         assert cursor.fetchall() == [("S1", 3, "not in the live schema after upgrade")]
@@ -285,6 +307,11 @@ def main() -> None:
     _seed("replacement", "iki_test_reseed", inputs["publisher"])
     assert not _compare("replacement")
     standby_subscription.detach("iki_test_reseed", using="replacement")
+    # The promoted copy maintains its own keys on its first local write.
+    records = Entity.objects.using("replacement").filter(pk=entry.pk)
+    changed = records.update(updated_at=timezone.now())
+    assert changed == 1
+    assert_notebook_order("replacement")
     with connections["replacement"].cursor() as cursor:
         cursor.execute("SELECT to_regclass('public.iki_standby_migration')")
         assert cursor.fetchone() == (None,)
