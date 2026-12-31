@@ -4,13 +4,18 @@ the pool never runs dry while the database has room."""
 import http.client
 import socket
 import time
+from collections.abc import Callable, Iterator
+from contextlib import closing
 from typing import Any
 
 import pytest
 from django.conf import settings
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from org_world import build_world
 from real_server import app_role, serve, server_env
+
+from iki_server.core.postgresql.base import REPLAN_AFTER, DatabaseWrapper
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -105,15 +110,10 @@ def test_connections_go_back_whatever_clients_do(django_db_blocker: Any, tmp_pat
             assert "db.connection_dropped" not in server.text, server.text[-3000:]
 
 
-def test_a_connection_dropped_while_out_of_the_pool_goes_back() -> None:
-    """asgiref ends each request's thread when it's done, and the thread's connection
-    wrapper with it. One dropped while it holds a pooled connection mustn't take its
-    place in the pool with it."""
-    import gc
-
+@pytest.fixture
+def one_slot() -> Iterator[Callable[[], DatabaseWrapper]]:
+    """Each request gets a new wrapper for the same pooled PostgreSQL session."""
     from django.db import connection
-
-    from iki_server.core.postgresql.base import DatabaseWrapper
 
     pool = {"min_size": 1, "max_size": 1, "timeout": 2}
     settings_dict = {
@@ -122,31 +122,70 @@ def test_a_connection_dropped_while_out_of_the_pool_goes_back() -> None:
     }
     # The test suite's own connection has no pool, so this one has the alias to itself.
     alias = "default"
-    # Django keeps each alias's pool here, made by the first connection.
     pools: dict[str, Any] = DatabaseWrapper._connection_pools  # type: ignore[attr-defined]
     assert alias not in pools
     try:
-        # The pool keeps the wrapper that made it (Django configures connections with
-        # it), so it's made first, as a server's first request does.
-        first = DatabaseWrapper(settings_dict, alias)
-        first.ensure_connection()
-        first.close()
-
-        dropped = DatabaseWrapper(settings_dict, alias)
-        dropped.ensure_connection()
-        del dropped
-        gc.collect()
-
-        again = DatabaseWrapper(settings_dict, alias)
-        again.ensure_connection()
-        with again.cursor() as cursor:
-            cursor.execute("SELECT 1")
-            assert cursor.fetchone() == (1,)
-        again.close()
+        yield lambda: DatabaseWrapper(settings_dict, alias)
     finally:
         made = pools.pop(alias, None)
         if made is not None:
             made.close()
+
+
+def test_a_connection_dropped_while_out_of_the_pool_goes_back(
+    one_slot: Callable[[], DatabaseWrapper],
+) -> None:
+    """asgiref ends each request's thread when it's done, and the thread's connection
+    wrapper with it. One dropped while it holds a pooled connection mustn't take its
+    place in the pool with it."""
+    import gc
+
+    # The pool keeps the wrapper that made it (Django configures connections with
+    # it), so it's made first, as a server's first request does.
+    first = one_slot()
+    first.ensure_connection()
+    first.close()
+
+    dropped = one_slot()
+    dropped.ensure_connection()
+    del dropped
+    gc.collect()
+
+    with closing(one_slot()) as again, again.cursor() as cursor:
+        cursor.execute("SELECT 1")
+        assert cursor.fetchone() == (1,)
+
+
+def test_insert_count_follows_the_session_across_requests(
+    one_slot: Callable[[], DatabaseWrapper],
+) -> None:
+    with (
+        closing(one_slot()) as first,
+        CaptureQueriesContext(first) as logs,
+        first.cursor() as cursor,
+    ):
+        cursor.execute("CREATE TEMP TABLE growing (id integer PRIMARY KEY)")
+        cursor.executemany("INSERT INTO growing VALUES (%s)", [(1,), (2,)])
+        cursor.execute("SELECT generate_series(1, %s)", [REPLAN_AFTER])
+        assert not any(q["sql"] == "DISCARD PLANS" for q in logs)
+
+    with (
+        closing(one_slot()) as again,
+        CaptureQueriesContext(again) as logs,
+        again.cursor() as cursor,
+    ):
+        cursor.execute(
+            "INSERT INTO growing SELECT generate_series(3, %s) RETURNING id", [REPLAN_AFTER]
+        )
+        assert cursor.rowcount == REPLAN_AFTER - 2
+        assert sorted(row[0] for row in cursor) == list(range(3, REPLAN_AFTER + 1))
+        assert [q["sql"] for q in logs].count("DISCARD PLANS") == 1
+        cursor.execute(
+            "INSERT INTO growing SELECT generate_series(1, %s) ON CONFLICT DO NOTHING",
+            [REPLAN_AFTER],
+        )
+        cursor.execute("INSERT INTO growing VALUES (0)")
+        assert [q["sql"] for q in logs].count("DISCARD PLANS") == 1
 
 
 def _request(path: str, cookie: str) -> dict[str, Any]:
