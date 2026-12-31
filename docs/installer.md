@@ -35,6 +35,10 @@ charges for a cloud VM and managed Kubernetes deployments.
 
 ## Verify the archive
 
+The installer comes with each Iki release, as a signed archive. Until the
+first release is published, try Iki from a source checkout on the
+[local dev cluster](../deploy/dev/README.md).
+
 On a machine with an authenticated GitHub CLI, download the versioned asset
 from the Iki release. Verify the attestation before extracting or running
 any of its contents. Use a private directory for the download and extraction.
@@ -195,16 +199,57 @@ install receipt and what to do next. Priya then signs in at
 minutes. Iki checks her subject against the file, makes her Org Admin and
 finishes setup. Delete the bootstrap file afterwards.
 
-### Set up the first project
+### Set up a team and its project
+
+If Iki refuses Priya's sign-in, see
+[If setup refuses the administrator's sign-in](operator-bootstrap.md#if-setup-refuses-the-administrators-sign-in).
 
 Every project belongs to a team, and a new Iki has none, so even the Org
 Admin can't create a project yet. Home says **Start by creating a team**.
 
 1. Choose **Go to teams**, then create a team, such as _Kinase screening_.
 2. On the team's page, under **Add a member**, enter your own email address
-   and confirm with **Add to team**. Add colleagues the same way once they've
-   signed in, and choose the team's Team Admins.
+   and confirm with **Add to team**. Add colleagues the same way once they
+   have an account ([Who gets an account](#who-gets-an-account)), and choose
+   the team's Team Admins.
 3. Choose **New project**, such as _EGFR inhibitor screen_, for the team.
+4. Open the project's **Members**. Under **Add a team**, choose
+   _Kinase screening_ and a role, such as **Editor**, then **Add team**.
+   Everyone in the team gets that role, including people who join it later.
+   A team owns its projects, but only a project's members can open it.
+5. Choose how the project's notebook entries are signed. A new Iki has no
+   default for every project (Admin → Review procedures), so until you
+   choose, Iki refuses new notebook entries in the project, experiments
+   included. In **Project settings → Starters**, find
+   **Notebook entry review** and choose a review flow:
+   - **Author sign-off**: the author signs and closes the entry.
+   - **Research**: a witness who didn't create or edit the entry signs it.
+   - **Regulated QC**: an independent reviewer reviews the entry, and QA
+     releases it.
+
+   Under **Who does what**, choose who writes entries and who signs them.
+   Each of them needs a membership of their own, because a team's role gives
+   no one a lab role. Add each under **Members → Add a person** first. Then
+   choose **Preview**, read what applying does, and choose **Apply**.
+
+The other starters on that page set up reviews for other records, such as
+notebook templates and protocols. Apply each one when the lab starts using
+those records.
+
+#### Who gets an account
+
+With organization access, Iki makes a person's account when they first sign
+in. Your identity provider decides who can: Iki admits each person the
+provider signs in to Iki's client there. Assign the client only to the
+people who should use Iki. Iki adds the rules you set for some providers:
+the Workspace domains for [Google Workspace](guides/google-workspace-sign-in.md),
+and the institutions for [CILogon](guides/cilogon-sign-in.md). With SCIM
+provisioning, only the people your provider provisions can sign in, and
+their accounts are there before they do. Once a colleague has an account,
+add them to the team. The team's role on the project then lets them open it.
+
+With personal access, the owner has the only account. To bring the lab in,
+see [Bring your lab in](#bring-your-lab-in).
 
 ### One owner with a passkey
 
@@ -239,7 +284,7 @@ within 30 minutes of the install staging it. Its code travels in the part of
 the link after `#`, which browsers never send to a server, and the page
 removes it from the address bar at once. Delete the bootstrap file
 afterwards. Once signed in, the owner
-[sets up the first project](#set-up-the-first-project) the same way, and
+[sets up a team and its project](#set-up-a-team-and-its-project) the same way, and
 can later [bring the lab in](#bring-your-lab-in) through your identity
 provider.
 

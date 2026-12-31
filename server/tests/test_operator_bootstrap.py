@@ -7,6 +7,7 @@ from contextlib import AbstractContextManager
 from datetime import timedelta
 from io import StringIO
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
@@ -167,6 +168,57 @@ def test_saml_verifies_the_assertion_before_enabling_the_provider(
     assert OrgRoleAssignment.objects.filter(
         user__email=attrs["mail"], role=OrgRole.ORG_ADMIN
     ).exists()
+
+
+DOCS = Path(__file__).resolve().parents[2] / "docs"
+
+
+def documented_bootstrap_files() -> list[Any]:
+    """Each organization bootstrap file the operator guide and the sign-in guides show."""
+    found = []
+    for page in [DOCS / "operator-bootstrap.md", *sorted((DOCS / "guides").glob("*-sign-in.md"))]:
+        for body in re.findall(r"^```json\n(.*?)^```", page.read_text(), re.S | re.M):
+            config = json.loads(body)
+            if "protocol" in config:
+                found.append(pytest.param(page, config, id=page.stem))
+    assert len(found) >= 4
+    return found
+
+
+@pytest.mark.parametrize(("page", "config"), documented_bootstrap_files())
+def test_each_documented_bootstrap_file_stages_an_invitation(
+    page: Path,
+    config: dict[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """As written, with only the provider's answers stood in for: its discovery document,
+    or the metadata at the documented URL."""
+    from iki_server.accounts import saml
+    from iki_server.accounts.oidc import ProviderMetadata
+
+    def discover(issuer: str, **_: object) -> ProviderMetadata:
+        return ProviderMetadata(
+            issuer, f"{issuer}/authorize", f"{issuer}/token", "client_secret_basic"
+        )
+
+    monkeypatch.setattr(
+        "iki_server.setup.management.commands.operator_bootstrap.discover", discover
+    )
+    if config["protocol"] == "saml":
+        served = request.getfixturevalue("saml_idp").metadata()
+        monkeypatch.setattr(
+            saml, "fetch_metadata", lambda _url, **k: saml.parse_metadata(served, **k)
+        )
+    path = tmp_path / "bootstrap.json"
+    path.write_text(json.dumps(config))
+    assert stage(path).startswith("First administrator invited until ")
+    provider = BootstrapInvitation.objects.get().provider
+    if config["protocol"] == "oidc":
+        # The callback the page has you register is the one this provider_id answers on.
+        assert provider.provider_id == config["provider_id"]
+        assert f"/accounts/oidc/{config['provider_id']}/login/callback/" in page.read_text()
 
 
 def test_discovery_errors_do_not_echo_configuration(
