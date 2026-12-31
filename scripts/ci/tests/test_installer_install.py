@@ -1236,6 +1236,22 @@ def test_a_printed_link_comes_with_the_ssh_tunnel(tmp_path: Path) -> None:
     assert "It works once" in steps
 
 
+@pytest.mark.parametrize("access", ["organization", "personal"])
+def test_the_next_steps_end_at_the_guides_team_and_project_steps(
+    tmp_path: Path, access: str
+) -> None:
+    subject = loopback_installer(tmp_path)
+    subject._state = install.State("id", "now", "f", {}, {})
+    detail = subject.hand_over(CODE, subject.args.invitation_out) if access == "personal" else {}
+    subject.state.steps["bootstrap"] = {"completed_at": "now", **detail, "access": access}
+    steps = subject.next_steps()
+    assert install.TEAM_AND_PROJECT in steps
+    assert "Initial setup was already complete" not in steps
+    # The section it names is one the installer guide has.
+    [heading] = re.findall(r"“(.+?)”", install.TEAM_AND_PROJECT)
+    assert f"\n### {heading}\n" in (ROOT / "docs" / "installer.md").read_text()
+
+
 def test_requests_go_only_to_iki_and_its_files_on_this_machine(tmp_path: Path) -> None:
     subject = loopback_installer(tmp_path)
     for url in ("http://localhost:22/", "http://example.org:8460/", "https://localhost:8460/"):

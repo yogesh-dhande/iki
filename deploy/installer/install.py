@@ -4461,11 +4461,12 @@ class Installer(ClusterTools):
     def next_steps(self) -> str:
         detail = self.state.steps.get("bootstrap", {})
         if detail.get("access") == "personal":
-            first = self.enrolment_steps(detail)
+            first = f"{self.enrolment_steps(detail)}\n{TEAM_AND_PROJECT}"
         elif detail.get("access") == "organization":
             first = (
                 f"The designated administrator signs in at {self.settings.origin} through the "
-                "identity provider within 30 minutes. Delete the bootstrap configuration file."
+                "identity provider within 30 minutes. Delete the bootstrap configuration file.\n"
+                f"{TEAM_AND_PROJECT}"
             )
         else:
             first = "Initial setup was already complete."
@@ -4492,6 +4493,14 @@ def check_link_file(target: Path, paths: Paths, *, staged: bool = False) -> None
     if target.exists() and not staged:
         raise InstallError("Choose a new path for the enrolment link's file.")
 
+
+#: Where the person goes once signed in: every project belongs to a team, and a new Iki has
+#: none, nor a review flow for notebook entries.
+TEAM_AND_PROJECT = (
+    "Then create a team and its project, give the team the project on its Members page, and "
+    "choose how its notebook entries are signed in Project settings → Starters "
+    "(docs/installer.md, “Set up a team and its project”)."
+)
 
 SAMPLES_QUESTION = (
     "Load sample data? A published public experiment goes into a project of its own, which "

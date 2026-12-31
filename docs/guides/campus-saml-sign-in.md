@@ -1,9 +1,48 @@
 # Connect a campus identity provider over SAML
 
-Start with the setup link from `iki-server setup_link --operator "$USER"` and choose **SAML
-2.0**. An existing installation uses `iki-server setup_link --operator "$USER" --recover`.
 Iki keeps one sign-in provider. To serve collaborators from several
 institutions through a single provider, see [CILogon](cilogon-sign-in.md).
+With the installer or operator bootstrap, start at the
+[bootstrap file](#with-the-installer-or-operator-bootstrap). In the setup
+wizard, start with the setup link from `iki-server setup_link --operator "$USER"`
+and choose **SAML 2.0**. An existing installation uses
+`iki-server setup_link --operator "$USER" --recover`.
+
+## With the installer or operator bootstrap
+
+The [installer](../installer.md#install) and
+[operator bootstrap](../operator-bootstrap.md#organization-sign-in) read
+these settings from the bootstrap file, with no setup wizard:
+
+```json
+{
+  "protocol": "saml",
+  "organization_name": "Example University genomics core",
+  "time_zone": "America/New_York",
+  "display_name": "Example University sign-in",
+  "metadata_url": "https://idp.example.edu/idp/shibboleth",
+  "admin_subject": "subject-id:<the administrator's subject ID, lowercased>"
+}
+```
+
+- **Iki's addresses.** Campus IT registers Iki as
+  [Ask campus IT to register Iki](#ask-campus-it-to-register-iki) describes.
+  The entity ID and ACS are the same for every SAML installation, relative
+  to its address: `/accounts/saml/sso/metadata/` and `/accounts/saml/sso/acs/`.
+- **The metadata.** `metadata_url` is the campus IdP's metadata, or put the
+  XML itself in `metadata_xml`. For a signed federation aggregate, also set
+  `aggregate_entity_id` and `federation_certificate`, as
+  [Trust the campus IdP metadata](#trust-the-campus-idp-metadata) describes.
+- **The subject.** `admin_subject` is the first administrator's
+  `subject-id` or `pairwise-id` as the IdP releases it to Iki's entity ID,
+  or their persistent NameID if it releases neither. A `pairwise-id` is
+  different for each service, so take the one released to Iki. With
+  `shibmd:Scope` in the metadata, lowercase it and add the `subject-id:` or
+  `pairwise-id:` prefix, as here. If setup refuses the sign-in, see
+  [If setup refuses the administrator's sign-in](../operator-bootstrap.md#if-setup-refuses-the-administrators-sign-in).
+
+To import new metadata later, recover sign-in as
+[Recover sign-in](../installer.md#recover-sign-in) shows.
 
 ## Ask campus IT to register Iki
 

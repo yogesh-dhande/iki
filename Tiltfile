@@ -19,16 +19,24 @@ slurm = os.getenv('IKI_DEV_SLURM') or str(read_file('build/dev/slurm/enabled', '
 if slurm not in ['0', '1']:
     fail('build/dev/slurm/enabled must say 0 or 1.')
 
-plugin_deps = [
-    'deploy/dev/build-plugins.sh', 'deploy/dev/config.py', 'deploy/dev/plugins.lock.yaml',
-    'deploy/dev/compute.yaml', 'deploy/dev/settings', 'plugins',
-]
+# Resolve each local source beside the lock that declares it, as config.py does.
+# Reading the lock here also refreshes the watches when a plugin moves.
+def plugin_inputs(directory):
+    lock = os.path.join(directory, 'plugins.lock.yaml')
+    inputs = [lock, os.path.join(directory, 'compute.yaml')]
+    for pin in decode_yaml(read_file(lock))['plugins']:
+        for key in ['local', 'settings']:
+            if key in pin:
+                inputs.append(os.path.join(directory, pin[key]))
+    return inputs
+
+plugin_deps = ['deploy/dev/build-plugins.sh', 'deploy/dev/config.py'] + plugin_inputs('deploy/dev')
 if slurm == '1':
     plugin_deps.append('deploy/dev/slurm/compute.yaml')
 overlays = 'IKI_DEV_FIXTURES=' + fixtures + ' IKI_DEV_SLURM=' + slurm
 chart_values = ['deploy/dev/values-dev.yaml']
 if fixtures == '1':
-    plugin_deps += ['deploy/dev/fixtures', 'examples/plugins/hosted_models', 'examples/plugins/lims_connector', 'examples/plugins/liquid_handling']
+    plugin_deps += plugin_inputs('deploy/dev/fixtures')
     chart_values.append('deploy/dev/fixtures/values.yaml')
 
 # --- Dependencies -------------------------------------------------------------
@@ -134,6 +142,19 @@ k8s_resource(
 
 # --- Iki ------------------------------------------------------------------------
 
+# Both images watch source files and skip tests and generated output.
+image_ignores = [
+    'server/tests', 'cli/tests', 'codegen/tests', '**/__pycache__', '**/node_modules',
+    'server/src/iki_server/web/static/app',
+    # deploy/dev/build-wasm.sh stages the modules and the plugin runtime wheel.
+    '**/iki_spec/iki_wasm*', '**/oligo-measurement.wasm',
+    '**/iki_spec/rust-standard-library.html', '**/iki_spec/modules/*.wasm',
+    '**/iki_spec/modules/*.wasm.notices.html',
+    '**/iki_spec/plugin_runtime/.build.*', '**/iki_spec/plugin_runtime/*.whl',
+    # Plugins' export writers and the modules built from them.
+    '**/writers/*/target', '**/writers/*.wasm',
+]
+
 # The server image, then the dev cluster's plugins on top (deploy/dev/plugins.lock.yaml),
 # the way a deployment builds its own image.
 custom_build(
@@ -158,17 +179,7 @@ custom_build(
         # The plugin runtime, whose wheel the image builds (ADR 0288).
         'runtime', 'scripts/build-plugin-runtime.sh',
     ],
-    ignore=[
-        'server/tests', 'cli/tests', 'codegen/tests', '**/__pycache__', '**/node_modules',
-        # A local `make web` build; the image builds its own.
-        'server/src/iki_server/web/static/app',
-        # What deploy/dev/build-wasm.sh writes.
-        '**/iki_spec/iki_wasm*', '**/oligo-measurement.wasm',
-        '**/iki_spec/rust-standard-library.html', '**/iki_spec/modules/*.wasm', '**/iki_spec/modules/*.wasm.notices.html',
-        '**/iki_spec/plugin_runtime/*.whl',
-        # Plugins' export writers: their Rust builds, and the modules built from them.
-        '**/writers/*/target', '**/writers/*.wasm',
-    ],
+    ignore=image_ignores,
 )
 
 # The worker image, then the dev cluster's plugins and their environments on top.
@@ -185,12 +196,7 @@ custom_build(
         # What `iki deploy build --workers` reads and runs, and the plugin runtime it installs.
         'cli', 'spec/src', 'runtime', 'scripts/build-plugin-runtime.sh',
     ],
-    ignore=[
-        '**/__pycache__', '**/iki_spec/iki_wasm*', '**/oligo-measurement.wasm',
-        '**/iki_spec/rust-standard-library.html',
-        '**/iki_spec/modules/*.wasm', '**/iki_spec/modules/*.wasm.notices.html', '**/iki_spec/plugin_runtime/*.whl',
-        '**/writers/*/target', '**/writers/*.wasm',
-    ],
+    ignore=image_ignores,
 )
 
 # Tilt builds a resource's image only once the resource may start, and the worker waits for its
