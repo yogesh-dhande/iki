@@ -14,6 +14,7 @@ from allauth.socialaccount.providers.oauth2.client import OAuth2Error
 from allauth.socialaccount.providers.oauth2.views import OAuth2CallbackView
 from allauth.socialaccount.providers.openid_connect.provider import OpenIDConnectProvider
 from allauth.socialaccount.providers.openid_connect.views import OpenIDConnectOAuth2Adapter
+from django.conf import settings
 from django.http import Http404, HttpRequest, HttpResponse
 
 from iki_server import __version__
@@ -49,6 +50,14 @@ class DiscoveryError(Exception):
     """The provider can't be used. The message is safe to show to the administrator."""
 
 
+class ProviderTLSError(DiscoveryError):
+    """The HTTPS connection failed certificate verification."""
+
+
+class ProviderConnectionError(DiscoveryError):
+    """The provider could not be reached in time."""
+
+
 @dataclass(frozen=True)
 class ProviderMetadata:
     issuer: str
@@ -73,6 +82,11 @@ def check_url(url: str, *, allow_http: bool, what: str, allow_query: bool = Fals
         raise DiscoveryError(f"The {what} must not have a query or fragment.")
 
 
+def provider_trust() -> str | bool:
+    """The CA bundle for discovery and sign-in, or Requests' default trust roots."""
+    return settings.IKI_IDENTITY_PROVIDER_CA_FILE or True
+
+
 @contextmanager
 def open_document(url: str, *, accept: str, redirect_hint: str) -> Iterator[requests.Response]:
     """Open a discovery or metadata response without following redirects."""
@@ -81,6 +95,7 @@ def open_document(url: str, *, accept: str, redirect_hint: str) -> Iterator[requ
         with requests.get(
             url,
             timeout=TIMEOUT,
+            verify=provider_trust(),
             allow_redirects=False,
             stream=True,
             headers={"Accept": accept, "User-Agent": f"iki-server/{__version__}"},
@@ -91,11 +106,11 @@ def open_document(url: str, *, accept: str, redirect_hint: str) -> Iterator[requ
                 raise DiscoveryError(f"{url} returned HTTP {response.status_code}.")
             yield response
     except requests.exceptions.SSLError:
-        raise DiscoveryError(f"Couldn't verify the TLS certificate of {host}.") from None
+        raise ProviderTLSError(f"Couldn't verify the TLS certificate of {host}.") from None
     except requests.exceptions.Timeout:
-        raise DiscoveryError(f"{host} didn't answer in time.") from None
+        raise ProviderConnectionError(f"{host} didn't answer in time.") from None
     except requests.exceptions.ConnectionError:
-        raise DiscoveryError(
+        raise ProviderConnectionError(
             f"Couldn't connect to {host}. Check the URL, and that Iki's network policy allows it."
         ) from None
     except requests.RequestException:
@@ -150,13 +165,15 @@ def _validate(issuer: str, doc: dict[str, Any], *, allow_http: bool) -> Provider
             raise DiscoveryError(f"The discovery document has no {key}.")
         check_url(value, allow_http=allow_http, what=key.replace("_", " "))
     response_types = doc.get("response_types_supported") or []
-    if "code" not in response_types:
+    if not isinstance(response_types, list) or "code" not in response_types:
         raise DiscoveryError("The provider doesn't support the authorization code flow.")
     pkce_methods = doc.get("code_challenge_methods_supported")
     # Some providers support PKCE without advertising it; only a list without S256 is fatal.
     if isinstance(pkce_methods, list) and "S256" not in pkce_methods:
         raise DiscoveryError("The provider doesn't support PKCE with S256.")
     auth_methods = doc.get("token_endpoint_auth_methods_supported") or ["client_secret_basic"]
+    if not isinstance(auth_methods, list):
+        raise DiscoveryError("The provider's token authentication methods must be a list.")
     if issuer == CILOGON_ISSUER and "client_secret_post" in auth_methods:
         # CILogon client IDs contain colons. POST keeps both credentials in separate fields.
         method = "client_secret_post"

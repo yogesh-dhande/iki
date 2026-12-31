@@ -2049,6 +2049,7 @@ class Backups(install.ClusterTools):
                 "IKI_FILES_PUBLIC_ENDPOINT_URL": endpoint,
                 "IKI_FILES_WORKER_ENDPOINT_URL": "",
                 "IKI_FILES_CA_BUNDLE": "",
+                "IKI_IDENTITY_PROVIDER_CA_FILE": "",
                 "IKI_HTTPS": "false",
                 # The point's keys, as its marker recorded them: a point from before a key
                 # rotation is checked against the keys it was taken with.
@@ -2056,7 +2057,7 @@ class Backups(install.ClusterTools):
                 # The copy sends no email: its notifications stay in the copy.
                 **dict.fromkeys(RESTORE_WITHOUT_EMAIL, ""),
             },
-            drop=("files-ca", "email-ca"),
+            drop=("files-ca", "email-ca", "identity-provider-ca"),
         )
         container = pod["spec"]["containers"][0]
         pod["spec"]["serviceAccountName"] = "default"

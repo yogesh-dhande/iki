@@ -150,6 +150,12 @@ selfHostedWorkers:
   autoUpdate: true
   downloadsUrl: https://github.com/yogesh-dhande/iki/releases/download
 
+# A PEM trust bundle for identity provider metadata and OIDC sign-in.
+identityProvider:
+  caSecret:
+    name: ""
+    key: ca.crt
+
 oauth:
   # Access tokens for apps, the CLI and service accounts last this long;
   # apps then use their refresh token for a new one.

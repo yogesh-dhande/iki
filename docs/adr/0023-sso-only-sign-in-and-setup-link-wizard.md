@@ -108,10 +108,20 @@ setup link, CSP reports) are rate limited per client address in each web
 process. The shared, Postgres-backed rate limiter arrives with the API
 foundation.
 
-Web pods may reach the identity provider over HTTPS on public addresses
-only. The NetworkPolicy blocks private ranges, link-local addresses (cloud
-metadata services) and loopback, so the discovery check can't be turned
-against the cluster.
+Web pods and the operator bootstrap Job reach the identity provider
+through the same NetworkPolicy rules. The default allows HTTPS on port
+443 at public addresses. An operator can replace the destinations with
+the provider's networks and port in `networkPolicy.egress.identityProvider`.
+This lets a lab use its internal sign-in service while keeping the rest
+of its network private.
+
+The [one-machine installer](../installer.md#install) checks the issuer or
+SAML metadata address and TLS connection before changing the host. It
+keeps loopback and link-local services outside the allowed networks. A
+lab can supply a CA bundle in `identityProvider.caSecret`. Discovery,
+metadata and sign-in use the same CA settings. Trust in that
+bundle is limited to identity provider requests. Bootstrap errors name
+the failing check and keep the provider's settings and responses private.
 
 **Operator bootstrap.** The same installation can start from
 [declared sign-in settings](../operator-bootstrap.md). Running the command or
