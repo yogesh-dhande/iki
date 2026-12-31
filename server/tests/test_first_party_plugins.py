@@ -53,6 +53,9 @@ def test_it_is_valid_and_its_migrations_are_current(
     checked = iki("plugin", "validate", plugin, *withs(dependencies), cwd=ROOT)
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert "is valid" in checked.stdout
+    if plugin == TEMPLATE:
+        # What a lab copies teaches only the spellings new declarations use: no notices.
+        assert "notice:" not in checked.stdout + checked.stderr, checked.stdout + checked.stderr
     current = iki(
         "plugin", "makemigrations", plugin, *withs(dependencies), "--check", "--no-input", cwd=ROOT
     )

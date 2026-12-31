@@ -59,6 +59,34 @@ pull. Setting the policy in a manifest has no effect, because Tilt replaces
 it with `IfNotPresent`. Give any new local image a name that starts with
 `iki-`.
 
+## Try a plugin you're writing
+
+Add the plugin to [`plugins.lock.yaml`](plugins.lock.yaml) with a `local:`
+path from this directory. For the plugin template copied beside the Iki
+checkout as `sample-intake`:
+
+```yaml
+- { name: yourlab/sample_intake, local: ../../../sample-intake, state: active }
+```
+
+The template's action runs on the container tier, so bind its environment to
+one of the cluster's container templates in [`compute.yaml`](compute.yaml).
+`container-structures` has 0.25 CPU and 1 GiB of memory, which covers the
+template's `tools` environment:
+
+```yaml
+apiVersion: iki/v1
+kind: EnvironmentBinding
+environment: yourlab/sample_intake.tools
+templates: [{ template: container-structures }]
+```
+
+Add one binding for each environment your plugin declares. A records-only
+plugin has none, so it needs no binding. Without a binding, the build warns
+that the environment is unbound, and Iki refuses its actions at launch. Then
+start the cluster with `make dev-up`. A container run you start from Python
+or the CLI waits for your approval: open it in Iki and approve it there.
+
 ## Which cluster to run
 
 For ordinary development, `make dev-up` builds the product plugins in

@@ -2693,17 +2693,56 @@ def test_an_upgrade_keeps_the_samples_and_rolls_back(versioned: Path, _postgres_
         lines[0],
     )
     assert header is not None, lines[0]
+    assert lines[1] == "          Samples by type: acme/lab.Sample 1."
     assert (
-        lines[1] == "  ok      each type whose record contract changed has a higher schema_version"
+        lines[2] == "  ok      each type whose record contract changed has a higher schema_version"
     )
-    assert lines[2].startswith("  ok      migrated to the earlier commit and made the samples")
-    assert lines[3].startswith("  ok      upgraded: the samples and their history are intact")
-    assert lines[4].startswith("  ok      rolled back: the samples have their values")
+    assert lines[3].startswith("  ok      migrated to the earlier commit and made the samples")
+    assert lines[4].startswith("  ok      upgraded: the samples and their history are intact")
+    assert lines[5].startswith("  ok      rolled back: the samples have their values")
     with psycopg.connect(_postgres_url) as connection:
         left = connection.execute(
             "SELECT datname FROM pg_database WHERE datname = %s", [header.group(1)]
         ).fetchall()
     assert left == []  # the scratch database is dropped
+
+
+def test_an_upgrade_names_untested_types_and_says_how_to_choose_samples(
+    lab: Path, _postgres_url: str
+) -> None:
+    """A worker test may give partial inputs, which make no valid sample, and the selected
+    samples may leave a changed type out: both show before or as the slow step fails."""
+    write_sample(
+        lab,
+        ("  name: { type: string, max_length: 100 }", "  name: { type: string, required: true }"),
+    )
+    rack = (
+        "apiVersion: iki/v1\nkind: EntityType\nname: Rack\nschema_version: 1\n"
+        "hrid: { prefix: RCK }\nfields:\n  shelf: { type: string }\n"
+    )
+    (lab / "types" / "rack.yaml").write_text(rack)
+    commit_weighing_fixture(lab, fixture=WEIGHED.replace("name: S1, ", ""))
+    (lab / "types" / "rack.yaml").write_text(
+        rack.replace("schema_version: 1", "schema_version: 2") + "  bay: { type: string }\n"
+    )
+    (lab / "plugin.yaml").write_text(LAB.replace("1.0.0", "1.1.0"))
+    made("lab", "--name", "bay", "--no-input", cwd=lab.parent)
+    result = upgrade(lab, _postgres_url, "-k", "none")
+    assert result.returncode == 1, result.stdout + result.stderr
+    lines = result.stdout.splitlines()
+    assert lines[1:3] == [
+        "          Samples by type: acme/lab.Sample 1.",
+        "          No sample is of acme/lab.Rack, whose record contract changed, so the upgrade "
+        "doesn't test its records. Mark an action test whose inputs are complete records of "
+        "it `upgrade: true`.",
+    ]
+    assert lines[4].startswith("  FAILED  migrated to the earlier commit and made the samples")
+    assert lines[5] == (
+        "          The sample from weighed's sample 1 isn't a valid acme/lab.Sample at the "
+        "earlier commit: name: is required. An upgrade sample is a complete record, "
+        "and an action test's inputs may be partial: complete this one, or mark the action "
+        "tests whose inputs are complete records `upgrade: true`, so only those are samples."
+    )
 
 
 @pytest.mark.parametrize("external", [False, True], ids=["base-commit", "baseline-lock"])

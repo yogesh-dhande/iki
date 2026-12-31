@@ -525,7 +525,7 @@ def _module(semantics: CheckerContext, component: Component, source: Document) -
     if not target.is_file():
         semantics.add(
             "missing-file",
-            f"There's no file `{component.module}` in this plugin.",
+            f"There's no file `{component.module}` at this plugin's root.",
             source,
             path,
             hint="Bundle the component into one module, with everything it needs.",
