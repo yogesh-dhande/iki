@@ -73,7 +73,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
     from iki.client import ApiDeprecationWarning
+    from iki_spec.builtin import CoreUnavailableError
 
-    with warnings.catch_warnings(action="default", category=ApiDeprecationWarning):
-        result: int = handler(args)
+    try:
+        with warnings.catch_warnings(action="default", category=ApiDeprecationWarning):
+            result: int = handler(args)
+    except CoreUnavailableError as error:
+        sys.stderr.write(f"error: {error}\n")
+        return 1
     return result

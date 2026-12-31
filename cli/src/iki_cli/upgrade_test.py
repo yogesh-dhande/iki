@@ -26,7 +26,7 @@ from typing import Any, TextIO
 
 from iki_cli import author_harness, plugin_loading, plugin_sources
 from iki_cli.fetch import FetchError
-from iki_spec import action_tests, naming, providers
+from iki_spec import action_tests, effective, naming, providers
 from iki_spec.builtin import core_plugin, using_core
 from iki_spec.contracts import field_contract
 from iki_spec.model import (
@@ -178,6 +178,10 @@ def run(
                     f"          The earlier commit has no action tests with entities in "
                     f"{action_tests.DIRECTORY}/, so only its migrations run.\n"
                 )
+            # Said before the slow steps, so a set that misses a changed type shows first.
+            out.write(
+                "".join(f"          {line}\n" for line in _coverage(samples, earlier, plugin))
+            )
             unversioned = version_problems(earlier_plugins, current_plugins.values())
             out.write(
                 f"  {'ok    ' if not unversioned else 'FAILED'}  each type whose record contract "
@@ -209,6 +213,44 @@ def run(
         if scratch.left:
             return False
     return True
+
+
+def _coverage(samples: Sequence[dict[str, Any]], earlier: Plugin, plugin: Plugin) -> list[str]:
+    """The samples by type, and the plugin's types whose record contract changed that no
+    sample is of, so the upgrade leaves their records untested (ADR 0094)."""
+    counts: dict[str, int] = {}
+
+    def count(sample: dict[str, Any]) -> None:
+        counts[sample["type"]] = counts.get(sample["type"], 0) + 1
+        for included in sample.get("included", {}).values():
+            for other in included:
+                count(other)
+
+    for sample in samples:
+        count(sample)
+    lines = []
+    if counts:
+        lines.append(
+            "Samples by type: " + ", ".join(f"{t} {n}" for t, n in sorted(counts.items())) + "."
+        )
+    types = {**BUILTIN_TYPES, **earlier.types, **plugin.types}
+    tested = {name for t in counts for name in effective.lineage(types, t)}
+    untested = [
+        name
+        for name, now in plugin.types.items()
+        if not now.is_lab_list
+        and name not in tested
+        and (then := earlier.types.get(name)) is not None
+        and (_changes(then, now) or then.schema_version != now.schema_version)
+    ]
+    if untested:
+        lines.append(
+            "No sample is of "
+            + ", ".join(sorted(untested))
+            + ", whose record contract changed, so the upgrade doesn't test its records. "
+            "Mark an action test whose inputs are complete records of it `upgrade: true`."
+        )
+    return lines
 
 
 def _unversioned(earlier: Plugin, current: Plugin) -> list[str]:

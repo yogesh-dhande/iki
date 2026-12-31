@@ -210,6 +210,12 @@ def test_bundled_values_render_the_production_chart_with_tight_policies(tmp_path
     assert ingress["metadata"]["annotations"] == {"cert-manager.io/cluster-issuer": install.ISSUER}
     policies = {d["metadata"]["name"]: d for d in docs if d["kind"] == "NetworkPolicy"}
     assert policies["iki-web-ingress"]["spec"]["ingress"][0]["from"] == [install.TRAEFIK]
+    assert "IKI_IDENTITY_PROVIDER_CA_FILE" not in env
+    [rule] = policies["iki-web-identity-provider"]["spec"]["egress"]
+    assert rule["ports"] == [{"protocol": "TCP", "port": 443}]
+    assert {cidr for peer in rule["to"] for cidr in peer["ipBlock"]["except"]} == {
+        str(n) for n in (*install.PRIVATE_NETWORKS, *install.LOCAL_NETWORKS)
+    }
     # They read forwarded client addresses only from the pod network, Traefik's: k3s's.
     assert env["IKI_FORWARDED_ALLOW_IPS"] == install.POD_NETWORK == "10.42.0.0/16"
     egress = json.dumps(policies["iki-egress"]["spec"]["egress"])

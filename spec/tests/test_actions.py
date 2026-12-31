@@ -473,8 +473,18 @@ def test_gpus_are_on_provisioned_tiers(tmp_path: Path) -> None:
 
 def test_files_must_exist(tmp_path: Path) -> None:
     env = BACKEND.replace("requirements.txt", "missing.txt")
-    message = only(make(tmp_path, ACTION, env), "missing-file")
-    assert message == "There's no file `missing.txt` in this plugin."
+    result = make(tmp_path, ACTION, env)
+    assert only(result, "missing-file") == "There's no file `missing.txt` at this plugin's root."
+    assert result.problems[0].hint == "Paths are from the plugin's root, where plugin.yaml is."
+
+
+def test_a_file_beside_its_manifest_is_named_from_the_plugins_root(tmp_path: Path) -> None:
+    env = BACKEND.replace("requirements.txt", "tools.txt")
+    result = make(tmp_path, ACTION, env, files={"environments/tools.txt": REQUIREMENTS})
+    assert only(result, "missing-file") == "There's no file `tools.txt` at this plugin's root."
+    assert result.problems[0].hint == (
+        "Paths are from the plugin's root, where plugin.yaml is: write `environments/tools.txt`."
+    )
 
 
 @pytest.mark.skipif(not hasattr(os, "symlink"), reason="needs symbolic links")

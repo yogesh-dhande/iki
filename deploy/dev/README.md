@@ -33,11 +33,9 @@ Tilt rebuilds the server image and redeploys whenever code under `server/`
 changes. It builds the image as a deployment does: the server image, then
 the plugins in [`plugins.lock.yaml`](plugins.lock.yaml), built with
 `iki deploy build --allow-local` and added by
-[`deploy/plugins.Dockerfile`](../plugins.Dockerfile). To try a plugin you
-are writing, add it there with `local:`. Paths are relative to the lockfile.
-For a plugin named `sample-intake` beside the Iki checkout, use
-`local: ../../../sample-intake`. Tilt watches the directory and rebuilds both
-images when you edit the plugin. `iki deploy build` checks the
+[`deploy/plugins.Dockerfile`](../plugins.Dockerfile). To add a plugin you
+are writing, see [Try a plugin you're writing](#try-a-plugin-youre-writing).
+`iki deploy build` checks the
 plugins' rules and guards with iki-wasm
 ([ADR 0127](../../docs/adr/0127-plugins-rules-are-checked-at-every-save.md)),
 which [`build-wasm.sh`](build-wasm.sh) builds first, in Docker as the server
@@ -61,6 +59,35 @@ arrives. Without it, the pod asks docker.io, and `tilt ci` ends on the failed
 pull. Setting the policy in a manifest has no effect, because Tilt replaces
 it with `IfNotPresent`. Give any new local image a name that starts with
 `iki-`.
+
+## Try a plugin you're writing
+
+Add the plugin to [`plugins.lock.yaml`](plugins.lock.yaml) with a `local:`
+path, relative to the lockfile. Tilt watches that directory and rebuilds both
+images when you edit the plugin. For the plugin template copied beside the
+Iki checkout as `sample-intake`:
+
+```yaml
+- { name: yourlab/sample_intake, local: ../../../sample-intake, state: active }
+```
+
+The template's action runs on the container tier, so bind its environment to
+one of the cluster's container templates in [`compute.yaml`](compute.yaml).
+`container-structures` has 0.25 CPU and 1 GiB of memory, which covers the
+template's `tools` environment:
+
+```yaml
+apiVersion: iki/v1
+kind: EnvironmentBinding
+environment: yourlab/sample_intake.tools
+templates: [{ template: container-structures }]
+```
+
+Add one binding for each environment your plugin declares. A records-only
+plugin has none, so it needs no binding. Without a binding, the build warns
+that the environment is unbound, and Iki refuses its actions at launch. Then
+start the cluster with `make dev-up`. A container run you start from Python
+or the CLI waits for your approval: open it in Iki and approve it there.
 
 ## Which cluster to run
 

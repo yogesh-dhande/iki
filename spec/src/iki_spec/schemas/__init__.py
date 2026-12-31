@@ -385,6 +385,19 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
         names = " or ".join(f"`{n}`" for n in negated["required"])
         yield SchemaIssue(path, f"Give {names}{_in(where)}, not both.")
         return
+    if (
+        validator == "not"
+        and isinstance(negated, dict)
+        and negated.get("pattern") == _EXPRESSION_BRACES
+        and isinstance(error.instance, str)
+    ):
+        rewritten = error.instance.replace("{{", "[[").replace("}}", "]]")
+        yield SchemaIssue(
+            path,
+            f"`{where}` writes its parts as `[[ field ]]`, not `{{{{ field }}}}`.",
+            hint=f"Write {json.dumps(rewritten, ensure_ascii=False)}.",
+        )
+        return
     if validator == "not" and path and path[-1] == "type":
         yield SchemaIssue(
             path,
@@ -394,6 +407,9 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
         return
     yield SchemaIssue(path, f"`{where}`: {_plain(error)}")
 
+
+#: What display text refuses: CEL's `{{ }}`, where its own parts are `[[ ]]` (ADR 0388).
+_EXPRESSION_BRACES = r"\{\{|\}\}"
 
 #: Keys a manifest might reasonably try that are refused on purpose, by the key they'd be
 #: under: what to say instead of "isn't allowed here", and the hint.

@@ -1,13 +1,16 @@
 import json
 import shutil
+import threading
 from pathlib import Path
 
 import pytest
 import yaml
 
 from iki_cli.main import main
+from iki_spec import builtin, wasm
 
 PLUGINS = Path(__file__).parents[2] / "spec" / "tests" / "plugins"
+TEMPLATE = Path(__file__).parents[2] / "plugin-template"
 
 
 @pytest.fixture(autouse=True)
@@ -47,6 +50,23 @@ def test_valid_plugins_pass(capsys: pytest.CaptureFixture[str]) -> None:
         "  procedures/    1 review procedure",
         "  starters/      1 starter",
     ]
+
+
+def test_a_checkout_without_iki_wasm_gets_one_line_naming_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(wasm, "WASM", tmp_path / "iki_wasm.wasm")
+    monkeypatch.setattr(wasm, "_compiled", None)
+    monkeypatch.setattr(wasm, "_local", threading.local())
+    # The core is read afresh, as a new process reads it, leaving this one's cached copy be.
+    monkeypatch.setattr(builtin, "shipped_core", lambda: builtin._load_core(builtin.CORE_DIRECTORY))
+    assert main(["plugin", "validate", str(TEMPLATE)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == (
+        "error: iki-wasm isn't built in this source checkout, and every plugin check needs it "
+        "for Iki's core plugin. Run `make test-wasm` at the checkout's root.\n"
+    )
 
 
 def test_the_summary_counts_a_plugins_writers(capsys: pytest.CaptureFixture[str]) -> None:

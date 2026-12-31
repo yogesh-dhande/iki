@@ -1,4 +1,4 @@
-"""Django's PostgreSQL backend, giving pooled connections back however a thread ends.
+"""Django's PostgreSQL backend, managing plans and pooled connections.
 
 Django returns a thread's connection to psycopg's pool when a request finishes. A thread
 that ends holding one (asgiref ends each request's thread once it's done) would take
@@ -18,6 +18,7 @@ real server's pool test fails on any warning.
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from typing import Any
 
 import structlog
@@ -27,8 +28,40 @@ from iki_server.core.postgresql import version
 
 logger = structlog.get_logger("iki.db")
 
+# A single statement can publish millions of rows. A bundle can grow the
+# same tables one record at a time. Count rows on the physical session
+# that owns the plans, across transactions and pool checkouts (ADR 0446).
+REPLAN_AFTER = 1_000
+
+
+def _replan_after_inserts(
+    execute: Callable[..., Any],
+    sql: str,
+    params: Any,  # noqa: ANN401 - Django cursor wrapper protocol
+    many: bool,
+    context: dict[str, Any],
+) -> Any:  # noqa: ANN401 - Django cursor wrapper protocol
+    result = execute(sql, params, many, context)
+    cursor = context["cursor"]
+    # The command tag covers CTEs and INSERT ... RETURNING. For executemany,
+    # psycopg reports the total affected rows across the batch.
+    if cursor.rowcount > 0 and (cursor.statusmessage or "").startswith("INSERT "):
+        session = cursor.connection
+        session.iki_inserts = getattr(session, "iki_inserts", 0) + cursor.rowcount
+        if session.iki_inserts >= REPLAN_AFTER:
+            # Use a separate cursor to preserve RETURNING and rowcount. Immediate
+            # checks run with the very next statement, before the import commits.
+            with context["connection"].cursor() as refresh:
+                refresh.execute("DISCARD PLANS")
+            session.iki_inserts = 0
+    return result
+
 
 class DatabaseWrapper(base.DatabaseWrapper):
+    def __init__(self, settings_dict: dict[str, Any], alias: str = "default") -> None:
+        super().__init__(settings_dict, alias)
+        self.execute_wrappers.append(_replan_after_inserts)
+
     def get_new_connection(self, conn_params: dict[str, Any]) -> Any:  # noqa: ANN401 - psycopg's
         connection = super().get_new_connection(conn_params)
         # Check the server's startup parameters before Django can issue any SQL.

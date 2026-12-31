@@ -5,7 +5,7 @@ description: Verify an Iki plugin's manifests, migrations, worker actions, and l
 
 # Test an Iki plugin
 
-Use an Iki CLI and `iki-worker` that match the deployment. `iki plugin test` runs the worker commands locally, so install their environment requirements as well. In the Iki source checkout, use the locked Python workspace and [build Wasm](https://github.com/yogesh-dhande/iki/blob/main/scripts/build-wasm.sh) for manifest rules and guards. The [worker build instructions](https://github.com/yogesh-dhande/iki/blob/main/worker/README.md) cover building from source.
+Use an Iki CLI and `iki-worker` that match the deployment. `iki plugin test` runs the worker commands locally, so install their environment requirements as well. In the Iki source checkout, use the locked Python workspace and run `make test-wasm` once at its root: every `iki plugin` command checks Iki's core plugin, whose guards need the [shared Wasm module](https://github.com/yogesh-dhande/iki/blob/main/scripts/build-wasm.sh). The [worker build instructions](https://github.com/yogesh-dhande/iki/blob/main/worker/README.md) cover building from source.
 
 ## Run the plugin checks
 

@@ -1295,7 +1295,7 @@ def _versioned_keys(schema: str, document: Document, checker: _Checker) -> None:
             use = mark.schema.get("x-iki-use", "")
             checker.add(
                 "deprecated-key",
-                f"`{key}` is deprecated since Iki {since}, and goes in the next minor release.",
+                f"`{key}` is deprecated since Iki {since}. Iki keeps reading it in v1.",
                 document,
                 mark.path,
                 key=True,
@@ -1330,10 +1330,26 @@ def _versioned_keys(schema: str, document: Document, checker: _Checker) -> None:
                 mark.path,
                 key=True,
                 severity=Severity.NOTICE,
+                hint=_display_template_hint(preferred, value),
             )
     for mark in marks:
         if mark.keyword == "x-iki-source-alias":
             _compile_source_alias(document, mark)
+
+
+#: Display text keys, which write their parts as `[[ ]]`, where their earlier spellings had `{{ }}`.
+_DISPLAY_TEMPLATES = frozenset({"title_template", "label_template", "body_template"})
+
+
+def _display_template_hint(preferred: str, value: object) -> str | None:
+    """The preferred spelling of an earlier display text, written out, such as
+    `title_template: "[[ name ]]"`."""
+    if preferred not in _DISPLAY_TEMPLATES or not isinstance(value, str) or "[[" in value:
+        return None
+    rewritten = value.replace("{{", "[[").replace("}}", "]]")
+    return (
+        f"Write `{preferred}: {json.dumps(rewritten, ensure_ascii=False)}`: its parts are `[[ ]]`."
+    )
 
 
 def _compile_source_alias(document: Document, mark: schemas.Mark) -> None:
@@ -2399,6 +2415,14 @@ class _Semantics:
         """What ``entity_type``'s records have (ADR 0282), as far as its ancestors are here."""
         return effective.resolve_one(self.types, entity_type.qualified_name)
 
+    def inherits_unavailable(self, entity_type: EntityType) -> bool:
+        """Whether an ancestor of ``entity_type`` is from a dependency that wasn't given, so
+        some of the fields it inherits can't be known."""
+        for name in effective.lineage(self.types, entity_type.qualified_name)[1:]:
+            if name not in self.types and name != naming.ENTITY:
+                return name.rpartition(".")[0] in self.unavailable
+        return False
+
     def registered(self, entity_type: EntityType) -> bool:
         """Whether its entities are registry entries (ADR 0115): it, or an ancestor, has an
         identity."""
@@ -2484,14 +2508,15 @@ class _Semantics:
                 self.field(f, source, ("fields", name), siblings=names)
         self.identity(entity_type, source, every)
         self.refines(entity_type, source)
-        if entity_type.display_title is not None:
-            present = {n: f for n, f in names.items() if not f.removed}
+        # Fields inherited from a dependency that isn't here are unknown: what names them is
+        # checked once it's given, and its absence is reported once, on the dependency.
+        inherits_unseen = self.inherits_unavailable(entity_type)
+        present = {n: f for n, f in names.items() if not f.removed}
+        if entity_type.display_title is not None and not inherits_unseen:
             self.title(entity_type.display_title, source, present)
-        if entity_type.viewers:
-            present = {n: f for n, f in names.items() if not f.removed}
+        if entity_type.viewers and not inherits_unseen:
             self.viewers(entity_type, source, present)
-        if entity_type.exports:
-            present = {n: f for n, f in names.items() if not f.removed}
+        if entity_type.exports and not inherits_unseen:
             self.exports(entity_type, source, present)
         for name, f in entity_type.fields.items():
             if f.type == "state" and not f.procedure:

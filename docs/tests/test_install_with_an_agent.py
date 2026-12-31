@@ -116,6 +116,19 @@ def test_every_installer_command_parses_with_the_installers_options(
             pytest.fail(f"The installer refuses this command ({refused.code}): {line}")
 
 
+def test_private_provider_options_fit_the_organization_install(install: ModuleType) -> None:
+    guide = ROOT / "docs" / "installer.md"
+    options = re.findall(r"`(--identity-provider-(?:network|ca-file) [^`]+)`", guide.read_text())
+    assert len(options) == 2
+    command = next(
+        args
+        for script, args, _ in installer_commands(guide)
+        if script == "install.py" and args[:1] == ["install"] and "organization" in args
+    )
+    parsed = install.parse_args([*command, *shlex.split(" ".join(options))])
+    assert parsed.identity_provider_network and parsed.identity_provider_ca_file
+
+
 def test_the_skill_walks_through_every_step(install: ModuleType) -> None:
     ran = {
         (script, " ".join(a for a in arguments[:2] if not a.startswith("-")))

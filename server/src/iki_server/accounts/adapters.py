@@ -40,7 +40,7 @@ from iki_server.accounts.models import (
     User,
     claim_placeholder,
 )
-from iki_server.accounts.oidc import CILOGON_ISSUER, is_shared_entra_issuer
+from iki_server.accounts.oidc import CILOGON_ISSUER, is_shared_entra_issuer, provider_trust
 from iki_server.audit import log as audit
 from iki_server.http import same_origin_redirects
 from iki_server.web.read_only import refused as read_only_refused
@@ -156,6 +156,7 @@ def sign_in_error(
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
     def get_requests_session(self) -> requests.Session:
         session: requests.Session = super().get_requests_session()
+        session.verify = provider_trust()
         return same_origin_redirects(session)
 
     def list_apps(

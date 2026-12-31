@@ -35,7 +35,7 @@ import urllib.request
 import uuid
 from base64 import b64decode, b64encode, urlsafe_b64encode
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import UTC, datetime, timedelta
 from importlib.machinery import ModuleSpec
 from importlib.util import module_from_spec
@@ -91,6 +91,7 @@ PREFLIGHT_SECRET = "iki-db-preflight"  # noqa: S105 - a Secret's name
 #: CAs its image has.
 WORKER_TOKEN = "iki-worker-registration"  # noqa: S105 - a Secret's name
 WORKER_CA = "iki-worker-ca"
+IDENTITY_PROVIDER_CA = "iki-identity-provider-ca"
 #: The token's label, as Compute settings shows it.
 WORKER_LABEL = "This machine's backend worker"
 #: What the worker's one job at a time may use: the machine's share of the backend
@@ -561,6 +562,20 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     add_database_options(install)
     add_object_options(install)
     add_email_options(install)
+    provider = install.add_argument_group("organization sign-in")
+    provider.add_argument(
+        "--identity-provider-network",
+        action="append",
+        type=network,
+        default=[],
+        metavar="CIDR",
+        help="allow sign-in requests to these networks on the issuer's port (repeatable)",
+    )
+    provider.add_argument(
+        "--identity-provider-ca-file",
+        type=Path,
+        help="PEM bundle of CAs that sign the identity provider's HTTPS certificates",
+    )
     acme = install.add_argument_group("Let's Encrypt")
     acme.add_argument("--acme-email", help="contact address for the ACME account")
     acme.add_argument("--acme-server", default=LETS_ENCRYPT, help="ACME directory URL")
@@ -718,6 +733,10 @@ TRUST_BINDING = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]{0,99})=(ed25519:[A-Za-z0
 
 
 def validate_install(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.access != "organization" and (
+        args.identity_provider_network or args.identity_provider_ca_file
+    ):
+        parser.error("Identity provider settings require --access organization.")
     if args.access == "organization" and args.invitation_out:
         parser.error("Use --invitation-out only with personal access.")
     if args.access == "organization" and args.samples:
@@ -806,6 +825,9 @@ class Settings:
     email_server: str | None = None
     email_from: str | None = None
     email_networks: tuple[str, ...] = ()
+    identity_provider_networks: tuple[str, ...] = ()
+    identity_provider_port: int = 443
+    identity_provider_ca: bool = False
 
     @classmethod
     def from_args(cls, args: argparse.Namespace) -> Settings:
@@ -830,6 +852,11 @@ class Settings:
             object_endpoint=object_endpoint,
             object_region="us-east-1" if bundled else args.object_region,
             database_networks=tuple(args.database_network),
+            identity_provider_networks=tuple(args.identity_provider_network),
+            identity_provider_port=getattr(args, "identity_provider_port", 443),
+            identity_provider_ca=bool(
+                args.identity_provider_ca_file or getattr(args, "identity_provider_ca", False)
+            ),
             object_networks=tuple(args.object_network),
             acme_server=args.acme_server if args.tls == "acme" else None,
             acme_email=args.acme_email if args.tls == "acme" else None,
@@ -867,6 +894,10 @@ class Settings:
             object_ca_file=None,
             object_credentials_file=None,
             database_network=list(self.database_networks),
+            identity_provider_network=list(self.identity_provider_networks),
+            identity_provider_port=self.identity_provider_port,
+            identity_provider_ca=self.identity_provider_ca,
+            identity_provider_ca_file=None,
             object_network=list(self.object_networks),
             scan_max_bytes=self.scan_max_bytes,
             scan_oversize_policy=self.scan_oversize_policy,
@@ -928,6 +959,12 @@ class Settings:
             del record["scan_max_bytes"]
         if self.scan_oversize_policy == "refuse":
             del record["scan_oversize_policy"]
+        if not self.identity_provider_networks:
+            del record["identity_provider_networks"]
+        if self.identity_provider_port == 443:
+            del record["identity_provider_port"]
+        if not self.identity_provider_ca:
+            del record["identity_provider_ca"]
         if self.email_server is None:
             for name in ("email_server", "email_from", "email_networks"):
                 del record[name]
@@ -1123,6 +1160,100 @@ def read_public_file(path: Path, what: str) -> bytes:
     if not payload.strip() or len(payload) > SECRET_FILE_LIMIT:
         raise InstallError(f"The {what} file is empty or too large.")
     return payload
+
+
+# The chart's identityProvider policy excludes these networks by default. Loopback and
+# link-local services stay outside the installer's sign-in policy even with explicit CIDRs.
+LOCAL_NETWORKS = tuple(
+    map(ipaddress.ip_network, ("127.0.0.0/8", "169.254.0.0/16", "::1/128", "fe80::/10"))
+)
+PRIVATE_NETWORKS = tuple(
+    map(
+        ipaddress.ip_network,
+        ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"),
+    )
+)
+
+
+def check_identity_provider(
+    config: dict[str, str], networks: tuple[str, ...], ca: bytes | None
+) -> int:
+    """Check the chart's egress rule and the TLS handshake before installing anything.
+    Only the web pod reads metadata. Keep provider settings out of diagnostics."""
+    oidc = config["protocol"] == "oidc"
+    url = config.get("issuer" if oidc else "metadata_url", "").strip()
+    if not oidc and not url and config.get("metadata_xml"):
+        if networks or ca:
+            raise InstallError("Inline SAML metadata needs no identity provider network or CA.")
+        return 443
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        host = parsed.hostname
+        port = parsed.port if parsed.port is not None else 443
+        if (
+            parsed.scheme != "https"
+            or not host
+            or parsed.username is not None
+            or not port
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError
+    except ValueError:
+        raise InstallError(
+            "Give an HTTPS OIDC issuer or SAML metadata URL in --bootstrap-config."
+        ) from None
+    allowed = [ipaddress.ip_network(n) for n in networks]
+    if any(n.overlaps(local) for n in allowed for local in LOCAL_NETWORKS):
+        raise InstallError(
+            "Keep loopback and link-local addresses out of --identity-provider-network."
+        )
+    hint = (
+        "Give --identity-provider-network for each network serving the identity provider. "
+        "Iki uses the port in the issuer or metadata URL. The default is public HTTPS on port 443."
+    )
+    if port != 443 and not allowed:
+        raise InstallError(hint)
+    try:
+        addresses = [
+            ipaddress.ip_address(answer[4][0])
+            for answer in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        ]
+    except (OSError, UnicodeError):
+        raise InstallError(
+            "Could not resolve the identity provider. Check its name and DNS."
+        ) from None
+    for address in addresses:
+        if (
+            any(address in n for n in LOCAL_NETWORKS)
+            or address.is_unspecified
+            or address.is_multicast
+        ):
+            raise InstallError("Use a routable address for the identity provider.")
+        if allowed:
+            if not any(address in n for n in allowed):
+                raise InstallError(hint)
+        elif any(address in n for n in PRIVATE_NETWORKS):
+            raise InstallError(hint)
+    try:
+        context = ssl.create_default_context(cadata=ca.decode("ascii") if ca else None)
+    except (ValueError, ssl.SSLError):
+        raise InstallError("Give a PEM CA bundle with --identity-provider-ca-file.") from None
+    for address in addresses:
+        try:
+            with (
+                socket.create_connection((str(address), port), timeout=5) as connection,
+                context.wrap_socket(connection, server_hostname=host),
+            ):
+                return port
+        except ssl.SSLError:
+            raise InstallError(
+                "Could not verify the identity provider's TLS certificate. Check its hostname "
+                "and chain. For a private CA, give --identity-provider-ca-file."
+            ) from None
+        except OSError:
+            continue
+    raise InstallError("Could not connect to the identity provider. Check its port and firewall.")
 
 
 def read_object_credentials(path: Path) -> dict[str, str]:
@@ -2171,6 +2302,11 @@ def iki_values(
         elif port != 443:
             # The chart's own networks, the public addresses, on the store's port.
             egress["objectStorage"] = {"ports": [port]}
+    if settings.identity_provider_networks:
+        egress["identityProvider"] = {
+            "ports": [settings.identity_provider_port],
+            "to": [{"ipBlock": {"cidr": c}} for c in settings.identity_provider_networks],
+        }
     email: dict[str, Any] = {}
     if settings.email_server:
         email = {
@@ -2227,6 +2363,10 @@ def iki_values(
         # them (docs/disaster-recovery.md): fingerprints of the keys, never the keys.
         "migrate": {"recovery": {"keyVersions": key_versions or {}}},
     }
+    if settings.identity_provider_ca:
+        values["identityProvider"] = {
+            "caSecret": {"name": secret_name(IDENTITY_PROVIDER_CA), "key": "ca.crt"}
+        }
     if email:
         values["email"] = email
     if worker:
@@ -2881,6 +3021,7 @@ class Installer(ClusterTools):
         self.arch = preflight.ARCHITECTURES.get(platform.machine())
         self.plan = preflight.build_plan(args, self.release, self.dependencies, self.arch)
         self._state: State | None = None
+        self._provider_ca: bytes | None = None
         self._link: str | None = None
 
     @property
@@ -2977,9 +3118,18 @@ class Installer(ClusterTools):
             return self._install()
 
     def _install(self) -> int:
+        state = State.load(self.paths.state)
+        self._state = state
+        if state is not None and state.completed_at:
+            # The operator can discard the bootstrap file once setup is complete.
+            self.settings = replace(
+                self.settings,
+                identity_provider_port=state.settings.get("identity_provider_port", 443),
+            )
+        else:
+            self.check_inputs()
         settings = self.settings.record()
         fingerprint = sha256_bytes(canonical({"settings": settings, "release": self.release}))
-        state = State.load(self.paths.state)
         if state is not None and state.fingerprint != fingerprint:
             previous = settings | {"database_networks": state.settings.get("database_networks")}
             if not (
@@ -3005,8 +3155,6 @@ class Installer(ClusterTools):
                 f"Receipt: {(state.receipt or {}).get('path')}"
             )
             return 0
-        self._state = state
-        self.check_inputs()
         # The plan, as the record and the receipt keep it, has the zone the file chose.
         zone, source = self.time_zone_choice()
         self.plan["time_zone"] = {"zone": zone, "source": source}
@@ -3079,6 +3227,15 @@ class Installer(ClusterTools):
                 ) and ask_samples(self.out)
         elif config.get("protocol") not in {"oidc", "saml"}:
             raise InstallError('Organization access needs "protocol": "oidc" or "saml".')
+        else:
+            if self.args.identity_provider_ca_file:
+                self._provider_ca = read_public_file(
+                    self.args.identity_provider_ca_file, "identity provider CA"
+                )
+            port = check_identity_provider(
+                config, self.settings.identity_provider_networks, self._provider_ca
+            )
+            self.settings = replace(self.settings, identity_provider_port=port)
         if self.settings.tls == "provided":
             read_public_file(self.args.certificate, "certificate")
             read_secret_file(self.args.private_key, "private key")
@@ -3324,6 +3481,9 @@ class Installer(ClusterTools):
             if labels.get(INSTALLATION_LABEL) != self.state.installation_id:
                 raise InstallError("The iki namespace belongs to another installation.")
         self.apply(namespace(self.state.installation_id), storage_class())
+        if self._provider_ca:
+            payload = secret(IDENTITY_PROVIDER_CA, {"ca.crt": self._provider_ca})
+            self.kubectl("apply", "-f", "-", stdin=json.dumps(payload).encode())
         generated = {
             "iki-secret-key": {"secret-key": token(48)},
             # Fernet: URL-safe base64 of 32 random bytes.

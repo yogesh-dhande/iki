@@ -737,6 +737,9 @@ ACCOUNT_SIGNUP_FIELDS = ["email*"]
 ACCOUNT_EMAIL_VERIFICATION = "none"
 ACCOUNT_SESSION_REMEMBER = False
 SOCIALACCOUNT_ONLY = True
+IKI_IDENTITY_PROVIDER_CA_FILE: str = env.str("IKI_IDENTITY_PROVIDER_CA_FILE", default="")
+if IKI_IDENTITY_PROVIDER_CA_FILE and not Path(IKI_IDENTITY_PROVIDER_CA_FILE).is_file():
+    raise environ.ImproperlyConfigured("IKI_IDENTITY_PROVIDER_CA_FILE must name a CA bundle.")
 SOCIALACCOUNT_ADAPTER = "iki_server.accounts.adapters.SocialAccountAdapter"
 SOCIALACCOUNT_AUTO_SIGNUP = True
 SOCIALACCOUNT_LOGIN_ON_GET = False  # starting a sign-in takes a POST with a CSRF token

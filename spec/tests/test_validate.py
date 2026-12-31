@@ -1894,6 +1894,27 @@ def test_display_alias_has_the_authored_location(tmp_path: Path) -> None:
     assert result.problems[0].location is not None
 
 
+def test_display_text_with_expression_braces_says_how_to_write_it(tmp_path: Path) -> None:
+    result = make(
+        tmp_path,
+        fields("name: { type: string }\n")
+        + "display: { title_template: 'Extraction {{ name }}' }\n",
+    )
+    assert only(result, "schema") == (
+        "`display.title_template` writes its parts as `[[ field ]]`, not `{{ field }}`."
+    )
+    assert result.problems[0].hint == 'Write "Extraction [[ name ]]".'
+
+
+def test_an_earlier_display_title_is_shown_in_the_preferred_spelling(tmp_path: Path) -> None:
+    result = make(
+        tmp_path, fields("name: { type: string }\n") + "display: { title: '{{ name }}' }\n"
+    )
+    assert result.ok
+    (notice,) = [p for p in result.notices if p.code == "legacy-source-spelling"]
+    assert notice.hint == 'Write `title_template: "[[ name ]]"`: its parts are `[[ ]]`.'
+
+
 def test_a_display_title_uses_one_spelling(tmp_path: Path) -> None:
     result = make(
         tmp_path,
@@ -1951,6 +1972,22 @@ def test_core_entity_needs_no_dependency(tmp_path: Path) -> None:
         "`iki/core.NotebookTemplate`, `iki/core.Organism`, `iki/core.Sequence`, `iki/core.View`."
     )
     assert provides in only(result, "unknown-type")
+
+
+def test_a_subtype_of_a_missing_dependencys_type_isnt_faulted_for_what_it_inherits(
+    tmp_path: Path,
+) -> None:
+    subtype = TYPE + (
+        "extends: acme/dna.DNASequence\n"
+        'display: { title_template: "[[ sequence_name ]] ([[ lot_code ]])" }\n'
+        "fields:\n  lot_code: { type: string }\n"
+    )
+    result = make(tmp_path, subtype, plugin=PLUGIN + "dependencies:\n  acme/dna: {}\n")
+    # The title names an inherited field that can't be seen: one problem, on the dependency.
+    assert codes(result) == ["dependency-not-available"]
+    own = TYPE + 'display: { title_template: "[[ sequence_name ]]" }\n'
+    result = make(tmp_path, own)
+    assert "`sequence_name`" in only(result, "display-title")
 
 
 def test_other_plugins_types_need_a_declared_dependency(tmp_path: Path) -> None:
@@ -2116,7 +2153,7 @@ def test_a_deprecated_key_is_warned_of_with_what_to_use(
     result = make(tmp_path, TYPE + "label_plural: Assays\n")
     assert result.ok
     assert only(result, "deprecated-key") == (
-        "`label_plural` is deprecated since Iki 0.2, and goes in the next minor release."
+        "`label_plural` is deprecated since Iki 0.2. Iki keeps reading it in v1."
     )
     assert result.problems[0].severity is Severity.WARNING
     assert result.problems[0].hint == "Use `display.plural` instead."
