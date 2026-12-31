@@ -15,8 +15,8 @@ from psycopg import sql
 _BYTES = "uuid_send"
 
 
-def tie() -> Func:
-    return Func(F("id"), function=_BYTES, output_field=BinaryField())
+def tie(key: str = "id") -> Func:
+    return Func(F(key), function=_BYTES, output_field=BinaryField())
 
 
 @dataclass(frozen=True)

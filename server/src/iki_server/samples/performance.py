@@ -35,6 +35,8 @@ from iki_server.storage.models import Container, Place
 from iki_spec.model import action_to_dict
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from iki_server.accounts.models import User
 
 
@@ -96,7 +98,12 @@ class Loaded:
 
 
 @transaction.atomic
-def load(person: User, *, archive_rows: int = ARCHIVE.rows) -> Loaded:
+def load(
+    person: User,
+    *,
+    archive_rows: int = ARCHIVE.rows,
+    progress: Callable[[Cohort], None] | None = None,
+) -> Loaded:
     """Populate once, then give the selected person access to the same five projects.
 
     ``archive_rows`` sizes the archive's cohort, which also makes the protein its tubes
@@ -133,7 +140,11 @@ def load(person: User, *, archive_rows: int = ARCHIVE.rows) -> Loaded:
         with log.cli(), pipeline.quietly():
             cohorts = (PILOT, SCREEN, replace(ARCHIVE, rows=archive_rows))
             for cohort, project in zip(cohorts, projects, strict=False):
+                if progress:
+                    progress(cohort)
                 _write_cohort(cohort, project, service, person)
+            if progress:
+                progress(WRITING)
             _write_notebook(writing, person)
     return Loaded(pilot, screen, archive, service, writing, created)
 

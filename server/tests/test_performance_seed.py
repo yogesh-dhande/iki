@@ -90,6 +90,7 @@ def check_seed() -> None:
 
 def _check_writing(seed: Any) -> None:
     from django.db import connection
+    from notebook_order import assert_notebook_order
 
     from iki_server.entities import notebooks
     from iki_server.entities.models import Entity, NotebookEdit
@@ -97,6 +98,7 @@ def _check_writing(seed: Any) -> None:
 
     entries = Entity.objects.filter(owner_project=seed.writing, type=notebooks.ENTRY)
     assert entries.count() == notebook_writing.ENTRIES
+    assert_notebook_order()
     edits = NotebookEdit.objects.filter(entity__in=entries)
     # An editor's last save before an ordinary checkpoint holds what the checkpoint published.
     published = 0

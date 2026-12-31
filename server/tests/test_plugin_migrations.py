@@ -93,10 +93,12 @@ def made(*args: str | Path, cwd: Path, answers: str = "") -> str:
     return result.stdout
 
 
-def django(build: Path, database: str, *args: str) -> subprocess.CompletedProcess[str]:
+def django(
+    build: Path, database: str, *args: str, stream: bool = False
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - this interpreter, Django
         [sys.executable, *args],
-        capture_output=True,
+        capture_output=not stream,
         text=True,
         check=False,
         env={

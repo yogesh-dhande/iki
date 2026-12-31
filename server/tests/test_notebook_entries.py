@@ -1,6 +1,7 @@
 """Notebook entries use ordinary entity history and the shared electronic signing flow."""
 
 import json
+from datetime import timedelta
 from typing import Any, cast
 from uuid import uuid4
 
@@ -10,6 +11,8 @@ from browser import Response
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 from django.db.utils import DatabaseError
+from django.utils import timezone
+from notebook_order import assert_notebook_order
 from org_world import World, build_world
 from scan_fixtures import clean_blob
 from test_signatures import begin, evidence, ready, second_factor_provider, signed
@@ -133,6 +136,7 @@ def test_autosaves_resume_and_checkpoint_with_attributed_block_history(world: Wo
     editor = Api(world.browser("editor"))
     other = Api(world.browser("via_team"))
     entry = make(world, title="Notebook for September", body=[section()])
+    assert_notebook_order()
     assert entry["hrid"].startswith("NBK-") and entry["entry"] is None
     url = draft_path(entry)
     initial = response(editor.get(url + "/draft"))
@@ -146,6 +150,7 @@ def test_autosaves_resume_and_checkpoint_with_attributed_block_history(world: Wo
         {"kind": "file", "file": str(file.pk), "caption": "Instrument output"},
     ]
     saved = response(save(editor, url, initial, body))
+    assert_notebook_order()
     assert saved["pending"] and saved["revision"] == 1
     assert len({b["block_id"] for b in saved["body"]}) == 5
     assert saved["body"][1]["prose"][0]["text"] == literal
@@ -168,6 +173,7 @@ def test_autosaves_resume_and_checkpoint_with_attributed_block_history(world: Wo
     updated = response(save(other, url, saved, revised))
     stored = checkpoint(editor, url, updated, "idle")
     assert stored["revision"] == 2 and not stored["pending"]
+    assert_notebook_order()
     assert stored["body"][1]["block_id"] == block_id
     assert [
         str(i)
@@ -630,6 +636,101 @@ def test_start_from_chosen_revision_only_copies_layout_and_method(world: World) 
     assert not FileUse.objects.filter(entity_id=duplicate["id"]).exists()
 
 
+def test_last_edit_uses_the_last_sequence_and_tracks_the_record(world: World) -> None:
+    entry = make(world, title="Saved elsewhere", body=[section()])
+    edit = NotebookEdit.objects.get(entity_id=entry["id"])
+    # A clock change puts the lower sequence later in wall time, and it
+    # arrives last. The effective time follows the highest sequence.
+    start = timezone.now()
+    for number in (3, 2):
+        edit.sequence = number
+        edit.created_at = start + timedelta(hours=4 - number)
+        edit.kind = "autosave"
+        edit.revision = None
+        notebooks.append([edit])
+        assert_notebook_order()
+    new_time = start + timedelta(days=1)
+    with transaction.atomic():
+        Entity.objects.filter(pk=entry["id"]).update(updated_at=new_time)
+        assert_notebook_order()
+        transaction.set_rollback(True)
+    assert_notebook_order()
+
+
+def test_a_tombstone_leaves_the_notebook_order(world: World) -> None:
+    from iki_server.plugins import purge
+
+    make(world, title="Retained")
+    entry = make(world, title="To retire")
+    target = Entity.objects.filter(pk=entry["id"])
+    assert_notebook_order()
+    references = purge._references("iki/core", target.values("pk"))
+    assert not any("last edit" in item["what"] for item in references)
+    target.update(purged_at=timezone.now())
+    assert_notebook_order()
+
+
+def test_cutover_compares_the_notebook_order(world: World) -> None:
+    from iki_server.core import cutover_data
+    from iki_server.core.models import UsageJournal
+    from iki_server.entities.models import NotebookLastEdit
+
+    UsageJournal.objects.get_or_create(pk=1)
+    entry = make(world, title="Monday", body=[section()])
+    with cutover_data.read_snapshot(60):
+        source = cutover_data.capture()
+    NotebookLastEdit.objects.filter(pk=entry["id"]).delete()
+    with cutover_data.read_snapshot(60):
+        copy = cutover_data.capture()
+    table = NotebookLastEdit._meta.db_table
+    assert source.tables[table].rows == copy.tables[table].rows + 1
+    assert source.tables[table].sha256 != copy.tables[table].sha256
+
+
+def test_existing_entries_get_the_same_order_at_upgrade(world: World) -> None:
+    from importlib import import_module
+
+    from django.db.migrations.state import ProjectState
+
+    from iki_server.entities.models import NotebookLastEdit
+
+    make(world, title="Empty")
+    entry = make(world, title="Notes", body=[section()])
+    url = draft_path(entry)
+    editor = Api(world.browser("editor"))
+    response(save(editor, url, response(editor.get(url + "/draft")), [section("Analysis")]))
+    NotebookLastEdit.objects.all().delete()
+    migration = import_module("iki_server.entities.migrations.0072_order_existing_entries")
+    with connection.schema_editor() as editor_db:
+        migration.Migration("0072", "iki_entities").apply(ProjectState(), editor_db)
+    assert_notebook_order()
+
+
+def test_notebook_text_fills_the_page_across_tied_edits(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("iki_server.api.notebooks._ENTRY_WINDOW", 3)
+    viewer = Api(world.browser("viewer"))
+    route = f"/projects/{world.project.pk}/notebook/entries"
+    oldest = make(world, title="Assay by title")
+    body = make(world, title="Observations", body=[section("Assay by heading")])
+    make(world, title="Unrelated")
+    head = make(world, title="Assay by both", body=[section("Assay")])
+    make(world, title="Newer unrelated")
+    all_entries = Entity.objects.filter(owner_project=world.project, type=notebooks.ENTRY)
+    all_entries.update(updated_at=timezone.now())
+
+    # Only one of the first three candidates matches. Fill the page and
+    # look-ahead from older hits, keeping the body hit and the UUID tie-break.
+    page = response(viewer.get(route, q="assay", limit=2))
+    assert [row["id"] for row in page["items"]] == [head["id"], body["id"]]
+    assert page["items"][1]["notebook_matches"]
+    assert page["next_cursor"]
+    last = response(viewer.get(route, q="assay", limit=2, cursor=page["next_cursor"]))
+    assert [row["id"] for row in last["items"]] == [oldest["id"]]
+    assert last["next_cursor"] is None
+
+
 def test_project_notebook_lists_entries_with_their_drafts(world: World) -> None:
     editor = Api(world.browser("editor"))
     viewer = Api(world.browser("viewer"))
@@ -639,6 +740,7 @@ def test_project_notebook_lists_entries_with_their_drafts(world: World) -> None:
     loose = make(world, title="Weekly meeting notes")
     archived = make(world, title="Abandoned draft")
     response(editor.patch(f"/entities/{archived['id']}", {"archived": True}, headers=seen(1)))
+    assert_notebook_order()
 
     # The other editor's autosave puts the entry first, named as its last save, pending.
     url = draft_path(filed)

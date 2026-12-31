@@ -1,6 +1,6 @@
 # 0379. Performance checks enforce fixed budgets
 
-- Status: Accepted (amended 2026-12-29: first pages are timed beside a 100,000-record project, and revision CSVs have a query budget; amended 2026-12-30: the short science budgets follow the hosted runners' medians, a timing failure reports its machine, and folder contents and project searches have fixed budgets)
+- Status: Accepted (amended 2026-12-29: first pages are timed beside a 100,000-record project, and revision CSVs have a query budget; amended 2026-12-30: the short science budgets follow the hosted runners' medians, a timing failure reports its machine, and folder contents, project searches and notebook lists have fixed budgets)
 - Date: 2026-12-11
 
 ## Context
@@ -147,14 +147,16 @@ read a few dozen rows.
 The same checks hold these reads to their budgets in
 `server/tests/performance_first_pages.py`:
 
-| Read                                          | Budget |
-| --------------------------------------------- | -----: |
-| The shared protein's record page              | 300 ms |
-| The palette's search for a common word        |    1 s |
-| The large project's folder contents           | 300 ms |
-| A search for the name every tube has          | 300 ms |
-| A search for a word in 1% of the tubes' names | 300 ms |
-| The MCP record search of the large project    | 300 ms |
+| Read                                             | Budget |
+| ------------------------------------------------ | -----: |
+| The shared protein's record page                 | 300 ms |
+| The palette's search for a common word           |    1 s |
+| The large project's folder contents              | 300 ms |
+| A search for the name every tube has             | 300 ms |
+| A search for a word in 1% of the tubes' names    | 300 ms |
+| The MCP record search of the large project       | 300 ms |
+| The large project's notebook list, API and MCP   | 300 ms |
+| The MCP notebook list with a common title phrase | 300 ms |
 
 Folders precede records. Each list contributes at most a page and one
 look-ahead row to their combined order. For name and position the records
@@ -163,8 +165,9 @@ one readable project and one type, the link to that project also establishes
 membership. The page checks the type and the record's read rules before
 taking any results.
 
-The large project's notebook list is timed against 300 ms through both
-the API and MCP. These two measurements are reported on each run.
+The project notebook's [last edit index](0444-project-notebooks-keep-their-last-edit-order.md)
+serves the first page through both the API and MCP. The MCP title search
+uses a phrase in the archive's entry titles.
 
 `make check-performance` runs the same reads on the seed's 12,000-record
 archive with every pull request, so each is known to answer before the
