@@ -33,11 +33,9 @@ Tilt rebuilds the server image and redeploys whenever code under `server/`
 changes. It builds the image as a deployment does: the server image, then
 the plugins in [`plugins.lock.yaml`](plugins.lock.yaml), built with
 `iki deploy build --allow-local` and added by
-[`deploy/plugins.Dockerfile`](../plugins.Dockerfile). To try a plugin you
-are writing, add it there with `local:`. Paths are relative to the lockfile.
-For a plugin named `sample-intake` beside the Iki checkout, use
-`local: ../../../sample-intake`. Tilt watches the directory and rebuilds both
-images when you edit the plugin. `iki deploy build` checks the
+[`deploy/plugins.Dockerfile`](../plugins.Dockerfile). To add a plugin you
+are writing, see [Try a plugin you're writing](#try-a-plugin-youre-writing).
+`iki deploy build` checks the
 plugins' rules and guards with iki-wasm
 ([ADR 0127](../../docs/adr/0127-plugins-rules-are-checked-at-every-save.md)),
 which [`build-wasm.sh`](build-wasm.sh) builds first, in Docker as the server
@@ -65,8 +63,9 @@ it with `IfNotPresent`. Give any new local image a name that starts with
 ## Try a plugin you're writing
 
 Add the plugin to [`plugins.lock.yaml`](plugins.lock.yaml) with a `local:`
-path from this directory. For the plugin template copied beside the Iki
-checkout as `sample-intake`:
+path, relative to the lockfile. Tilt watches that directory and rebuilds both
+images when you edit the plugin. For the plugin template copied beside the
+Iki checkout as `sample-intake`:
 
 ```yaml
 - { name: yourlab/sample_intake, local: ../../../sample-intake, state: active }
