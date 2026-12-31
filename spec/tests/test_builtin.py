@@ -1,6 +1,12 @@
+import shutil
+import threading
 from importlib.metadata import version
+from pathlib import Path
 
-from iki_spec.builtin import CORE_DIRECTORY, core_plugin
+import pytest
+
+from iki_spec import wasm
+from iki_spec.builtin import CORE_DIRECTORY, CoreUnavailableError, core_plugin, using_core
 from iki_spec.model import BUILTIN_TYPES
 from iki_spec.validate import load_plugin
 
@@ -9,6 +15,30 @@ def test_the_core_plugin_is_valid_and_strict() -> None:
     result = load_plugin(CORE_DIRECTORY, core=True)
     assert result.problems == []
     assert core_plugin().name == "iki/core"
+
+
+def test_without_iki_wasm_the_core_says_how_to_build_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(wasm, "WASM", tmp_path / "iki_wasm.wasm")
+    monkeypatch.setattr(wasm, "_compiled", None)
+    monkeypatch.setattr(wasm, "_local", threading.local())
+    with pytest.raises(CoreUnavailableError) as raised, using_core(CORE_DIRECTORY):
+        pass
+    assert str(raised.value) == (
+        "iki-wasm isn't built in this source checkout, and every plugin check needs it for "
+        "Iki's core plugin. Run `make test-wasm` at the checkout's root."
+    )
+
+
+def test_a_core_with_a_real_problem_names_it(tmp_path: Path) -> None:
+    core = shutil.copytree(CORE_DIRECTORY, tmp_path / "core")
+    organism = core / "types" / "organism.yaml"
+    organism.write_text(organism.read_text() + "colour: blue\n")
+    with pytest.raises(RuntimeError) as raised, using_core(core):
+        pass
+    assert str(raised.value).startswith("Iki's core plugin is invalid: types/organism.yaml: ")
+    assert not isinstance(raised.value, CoreUnavailableError)
 
 
 def test_its_types_are_the_builtin_ones() -> None:

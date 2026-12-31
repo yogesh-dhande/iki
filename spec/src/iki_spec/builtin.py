@@ -17,9 +17,20 @@ from pathlib import Path
 
 from iki_spec.model import Plugin
 
-__all__ = ["CORE_DIRECTORY", "core_plugin", "shipped_core", "using_core"]
+__all__ = [
+    "CORE_DIRECTORY",
+    "CoreUnavailableError",
+    "core_plugin",
+    "shipped_core",
+    "using_core",
+]
 
 CORE_DIRECTORY = Path(str(files("iki_spec").joinpath("core")))
+
+
+class CoreUnavailableError(RuntimeError):
+    """Iki's core plugin can't be read here: its rules and guards are checked with iki-wasm,
+    which this process can't load. The message says what to do, in one line."""
 
 
 _override: ContextVar[Plugin | None] = ContextVar("core_plugin_override", default=None)
@@ -48,8 +59,20 @@ def shipped_core() -> Plugin:
 
 
 def _load_core(directory: Path) -> Plugin:
+    from iki_spec import wasm
     from iki_spec.validate import load_plugin
 
+    # Every check of a plugin reads the core plugin, whose guards only iki-wasm can check.
+    # A release's iki-spec includes the module; a source checkout builds it.
+    try:
+        wasm.preload()
+    except wasm.UnavailableError as error:
+        if not wasm.WASM.is_file():
+            raise CoreUnavailableError(
+                "iki-wasm isn't built in this source checkout, and every plugin check needs "
+                "it for Iki's core plugin. Run `make test-wasm` at the checkout's root."
+            ) from None
+        raise CoreUnavailableError(f"Iki's core plugin can't be checked: {error}") from None
     result = load_plugin(directory, core=True)
     errors = [p for p in result.problems if p.is_error]
     if result.plugin is None or errors:

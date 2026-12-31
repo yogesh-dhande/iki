@@ -465,6 +465,25 @@ def test_bindings_name_real_environments_and_templates(
     assert problem.hint == "Did you mean `backend-small`?"
 
 
+def test_a_binding_for_a_plugin_without_environments_is_to_be_removed(
+    tmp_path: Path, plugins: list[Plugin]
+) -> None:
+    records = replace(plugins[0], name="acme/records", environments={}, actions={})
+    binding = (
+        "apiVersion: iki/v1\nkind: EnvironmentBinding\nenvironment: acme/records.tools\n"
+        "templates: [{ template: backend-small }]\n"
+    )
+    result = load(tmp_path, [*plugins, records], BACKEND, binding)
+    problem = next(p for p in result.problems if p.code == "unknown-environment")
+    assert (
+        problem.hint
+        == "`acme/records` has no environments, so it needs no binding: remove this one."
+    )
+    result = load(tmp_path, plugins, BACKEND, binding)
+    problem = next(p for p in result.problems if p.code == "unknown-environment")
+    assert problem.hint == "Check that `acme/records` is in the lockfile."
+
+
 def test_a_binding_gives_self_hosted_runs_this_deployments_labels(
     tmp_path: Path, plugins: list[Plugin]
 ) -> None:

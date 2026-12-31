@@ -144,13 +144,22 @@ Checks every manifest in a plugin against the `iki/v1` spec (see
 between types and plugins, the rules for tables, indexes, identities and
 settings, and what its actions read, write and run in.
 
-```console
-$ iki plugin validate plugins/protein --with plugins/oligo --with plugins/dna
-plugins/protein/types/protein.yaml:12:45: error: `Da` isn't a UCUM unit. [unknown-unit]
- 12 |   molecular_weight: { type: quantity, unit: Da, computed: true }
-    |                                             ^
-  hint: `u` is the unified atomic mass unit (the dalton); `g/mol` is molar mass.
+In Iki's source checkout, after changing the protein's `molecular_weight`
+unit from `u` to `Da`, validation with the development cluster's lockfile,
+which supplies the plugins protein depends on, finds the mistake:
 
+```console
+$ iki plugin validate plugins/protein --lock deploy/dev/plugins.lock.yaml --allow-local
+Resolved iki/dna from …/plugins/dna.
+Resolved iki/lots from …/plugins/lots.
+Resolved iki/oligo from …/plugins/oligo.
+Resolved iki/inventory from …/plugins/inventory.
+Resolved iki/lab_roles from …/plugins/lab_roles.
+plugins/protein/types/protein.yaml:31:11: error: `Da` isn't a UCUM unit. [unknown-unit]
+ 31 |     unit: Da
+    |           ^
+  hint: `u` is the unified atomic mass unit (the dalton); `g/mol` is molar mass.
+…
 1 error in plugins/protein.
 ```
 
@@ -175,18 +184,25 @@ alone. JSON output lists these diagnostics in `notices`.
 
 After changing a plugin's manifests, make the migration that changes the
 database to match, and commit it with the change. It needs no database.
+After renaming the protein's `gene` field to `gene_symbol`:
 
 ```console
-$ iki plugin makemigrations plugins/protein --with plugins/oligo --with plugins/dna
-Was protein.organism renamed to protein.host_organism (a CharField)? [y/N] y
+$ iki plugin makemigrations plugins/protein --lock deploy/dev/plugins.lock.yaml --allow-local
+…
+Was protein.gene renamed to protein.gene_symbol (a CharField)? [y/N] y
 Migrations for 'iki__protein':
-  plugins/protein/migrations/0002_rename_organism_protein_host_organism_and_more.py
-    - Remove constraint protein_protein__organism__not_empty from model protein
-    - Remove constraint protein_protein__organism__one_line from model protein
-    ~ Rename field organism on protein to host_organism
-    ~ Rename field organism on protein_history to host_organism
-    + Create constraint protein_protein__host_organism__not_empty on model protein
-    + Create constraint protein_protein__host_organism__one_line on model protein
+  plugins/protein/migrations/0002_part01_schema_remove_protein_gene_trgm_8bd0b30d217af9b5cd3e_and_more.py
+    - Remove constraint iki__protein_protein__gene__not_empty from model protein
+    - Remove constraint iki__protein_protein__gene__one_line from model protein
+    - Remove index gene_trgm_8bd0b30d217af9b5cd3e from protein
+    ~ Rename field gene on protein to gene_symbol
+    ~ Rename field gene on protein_history to gene_symbol
+  plugins/protein/migrations/0002_part02_data_remove_protein_gene_trgm_8bd0b30d217af9b5cd3e_and_more.py
+    ? Record that protein_history.gene is now gene_symbol
+  plugins/protein/migrations/0002_remove_protein_gene_trgm_8bd0b30d217af9b5cd3e_and_more.py
+    + Create index gene_symbo_trgm_d424d9df453ccb on field(s) gene_symbol of model protein
+    + Create constraint iki__protein_protein__gene_symbol__not_empty on model protein
+    + Create constraint iki__protein_protein__gene_symbol__one_line on model protein
 ```
 
 It runs Django's makemigrations, with its questions about renames, and adds
@@ -252,9 +268,12 @@ Compiles plugins into Django apps for the server: a package
 deployment installs; their dependencies must be among them.
 
 ```console
-$ iki plugin build plugins/oligo plugins/dna plugins/protein --output build/plugins
+$ iki plugin build plugins/lab_roles plugins/inventory plugins/lots plugins/oligo plugins/dna --output build/plugins
+Built build/plugins/iki_plugin_iki__lab_roles
+Built build/plugins/iki_plugin_iki__inventory
+Built build/plugins/iki_plugin_iki__lots
+Built build/plugins/iki_plugin_iki__oligo
 Built build/plugins/iki_plugin_iki__dna
-Built build/plugins/iki_plugin_iki__protein
 ```
 
 ## `iki plugin stubs`
@@ -342,6 +361,12 @@ is still there with its history. Last, it deploys the earlier commit again,
 as a rollback, and checks the samples' values came back. The database is
 dropped at the end.
 
+The samples are the action tests marked `upgrade: true` at the earlier commit,
+else the current ones marked so, else every action test's inputs at the
+earlier commit. A marked test's inputs are complete records, which an
+unmarked test's needn't be. Before the slow steps, it lists the samples by
+type, and names each changed type that no sample is of.
+
 The earlier build reads the base commit's dependencies from the same Git
 repository. For dependencies in other repositories, give it the deployed
 lockfile with `--from-lock`. The candidate uses `--lock`, the checkout's
@@ -400,6 +425,7 @@ $ iki plugin test plugins/protein --upgrade-from origin/main \
     --database postgres://postgres@localhost:5432/postgres
 …
 Upgrading iki/protein from 3f2a1c9b7e0d (0.7.0) to 0.8.0 on the scratch database iki_upgrade_5c1e9a07, with 2 sample(s):
+          Samples by type: iki/protein.Protein 2.
   ok      each type whose record contract changed has a higher schema_version
   ok      migrated to the earlier commit and made the samples  (9.9s)
   ok      upgraded: the samples and their history are intact  (1.1s)

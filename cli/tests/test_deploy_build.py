@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import tarfile
+import textwrap
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -1098,3 +1099,57 @@ def test_build_checks_provider_release_at_the_locked_commit(
     assert tree_hash(output) == original
     manifest.write_text(manifest.read_text().replace(">=0.9", ">=1,<2"))
     assert main(cmd) == 0, capsys.readouterr().err
+
+
+def _fenced(readme: Path, marker: str) -> str:
+    """The one fenced YAML example in ``readme`` that contains ``marker``."""
+    text = readme.read_text(encoding="utf-8")
+    blocks: list[str] = re.findall(r"^```yaml\n(.*?)^```$", text, re.M | re.S)
+    (found,) = [b for b in blocks if marker in b]
+    return found
+
+
+def test_the_template_deploys_as_its_readmes_say(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The template, copied beside Iki's checkout and named as its README says, builds on the
+    development cluster with the binding deploy/dev/README.md gives, and with the template
+    README's own. As a records-only plugin, it builds with no binding, and a binding left
+    from the action says to remove it."""
+    template = ROOT / "plugin-template"
+    plugin = shutil.copytree(template, tmp_path / "sample-intake", symlinks=True)
+    manifest = plugin / "plugin.yaml"
+    manifest.write_text(manifest.read_text().replace("acme/example", "yourlab/sample_intake"))
+    (plugin / "migrations" / "0001_initial.py").unlink()
+    assert main(["plugin", "makemigrations", str(plugin), "--no-input"]) == 0
+    dev = tmp_path / "iki" / "deploy" / "dev"
+    dev.mkdir(parents=True)
+    entry = _fenced(ROOT / "deploy/dev/README.md", "local:")
+    (dev / "plugins.lock.yaml").write_text(
+        "apiVersion: iki/v1\nkind: PluginLock\nplugins:\n" + textwrap.indent(entry, "  ")
+    )
+    documents = (ROOT / "deploy/dev/compute.yaml").read_text().split("\n---\n")
+    (structures,) = [d for d in documents if "name: container-structures\n" in d]
+    build = ["deploy", "build", str(dev), "-o", str(tmp_path / "out"), "--allow-local"]
+    capsys.readouterr()
+
+    dev_binding = _fenced(ROOT / "deploy/dev/README.md", "kind: EnvironmentBinding")
+    (dev / "compute.yaml").write_text(structures + "\n---\n" + dev_binding)
+    assert main(build) == 0, capsys.readouterr().err
+    readme_binding = _fenced(template / "README.md", "kind: EnvironmentBinding")
+    small = structures.replace("name: container-structures", "name: container-small")
+    (dev / "compute.yaml").write_text(small + "\n---\n" + readme_binding)
+    assert main(build) == 0, capsys.readouterr().err
+    assert "error:" not in errors(capsys.readouterr().err)
+
+    # Start with records only: the README's `rm -r actions environments scripts tests`.
+    for directory in ("actions", "environments", "scripts", "tests"):
+        shutil.rmtree(plugin / directory)
+    assert main(["plugin", "makemigrations", str(plugin), "--check", "--no-input"]) == 0
+    assert main(build) == 1
+    assert (
+        "hint: `yourlab/sample_intake` has no environments, so it needs no binding: remove "
+        "this one." in capsys.readouterr().err
+    )
+    (dev / "compute.yaml").unlink()
+    assert main(build) == 0, capsys.readouterr().err

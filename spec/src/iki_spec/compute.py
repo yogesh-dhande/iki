@@ -666,6 +666,13 @@ class _Rules:
                     "should run them.",
                 )
 
+    def _environments_hint(self, plugin: str, known: list[str]) -> str:
+        if known:
+            return "Its environments: " + ", ".join(f"`{e}`" for e in known) + "."
+        if plugin in self.plugin_versions:
+            return f"`{plugin}` has no environments, so it needs no binding: remove this one."
+        return f"Check that `{plugin}` is in the lockfile."
+
     def _bound(self, qualified: str, tier: str) -> bool:
         binding = self.bindings.get(qualified)
         if binding is None:
@@ -1043,11 +1050,7 @@ class _Rules:
                 document,
                 member,
                 hint=schemas._did_you_mean(binding.environment, known)
-                or (
-                    "Its environments: " + ", ".join(f"`{e}`" for e in known) + "."
-                    if known
-                    else f"Check that `{plugin}` is in the lockfile."
-                ),
+                or self._environments_hint(plugin, known),
             )
             return
         if binding.labels and "self_hosted" not in env.tiers:

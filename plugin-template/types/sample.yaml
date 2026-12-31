@@ -19,4 +19,4 @@ fields:
   name: { type: string, required: true, max_length: 200, indexed: true }
   storage: { type: string, max_length: 100 }
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

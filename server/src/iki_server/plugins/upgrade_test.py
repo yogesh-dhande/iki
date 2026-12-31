@@ -128,7 +128,9 @@ def _make(user: Any, project: Any, sample: dict[str, Any]) -> Any:  # noqa: ANN4
     except Invalid as invalid:
         raise _StepError(
             f"The sample from {sample['from']} isn't a valid {sample['type']} at the earlier "
-            f"commit: {invalid}"
+            f"commit: {invalid} An upgrade sample is a complete record, and an action test's "
+            "inputs may be partial: complete this one, or mark the action tests whose inputs "
+            "are complete records `upgrade: true`, so only those are samples."
         ) from None
 
 

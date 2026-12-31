@@ -36,7 +36,9 @@ Validation lists what it loaded from each directory, so check those counts
 against what you wrote. Iki reads each kind of manifest only from its own
 directory. A manifest anywhere else, such as under a misspelt `tpyes/`, is a
 `misplaced-manifest` error, not a file left out without a word. Then generate
-the migration and deploy it as below. To add an action, a workflow or a
+the migration and deploy it as below. A records-only plugin has no
+environments, so it needs no environment binding when you deploy it, and its
+first record is the sample you create. To add an action, a workflow or a
 component later, add its directory, then validate and test with the same
 commands.
 
@@ -135,9 +137,13 @@ Production builds refuse a pin to the template directory in Iki's repository
 or a configured mirror. For other recipes to copy into your own repository,
 see the [author examples](https://github.com/yogesh-dhande/iki/tree/main/examples/plugins).
 
-Add an environment binding to the deployment's `compute.yaml`. Use the name of
-a container-tier job template your deployment provides and the plugin name you
-chose above. The template must meet the requirements in `environments/tools.yaml`.
+A plugin with actions needs an environment binding in the deployment's
+`compute.yaml`. Use the name of a container-tier job template your deployment
+provides and the plugin name you chose above. The template must meet the
+requirements in `environments/tools.yaml`. A records-only plugin has no
+environments, so leave the binding out: the build refuses a binding for an
+environment the plugin doesn't have. To try the plugin on Iki's development
+cluster, follow [its steps for a plugin you're writing](https://github.com/yogesh-dhande/iki/blob/main/deploy/dev/README.md#try-a-plugin-youre-writing).
 
 ```yaml
 apiVersion: iki/v1
@@ -156,7 +162,8 @@ Create an empty lab project in Iki and copy its project ID. Open a Python shell
 with `uv run --with "ikisci==$IKI_VERSION" python`, or with `python` when
 you work from a source checkout, which has the SDK. Use your deployment URL and
 the plugin name from your lockfile. Sign in to that project with permission to
-read, write and run actions.
+read, write and run actions. A records-only plugin stops once the sample is
+created.
 
 ```python
 import iki
@@ -179,11 +186,20 @@ run = iki.run(
     params={"location": "Freezer 2, rack A"},
     reason="Placed the sample in rack A",
 )
+if run["status"] == "awaiting_approval":
+    print("Open this run in Iki to approve or decline it:", run["hrid"])
 iki.wait(run)
 saved = iki.entities.get(sample_id, project=project_id)
 assert saved["values"]["storage"] == "Freezer 2, rack A"
 print(saved["hrid"], saved["values"]["storage"])
 ```
+
+The action runs on the container tier, so a run you start from Python waits
+for your approval. Open the run in Iki's web app from the HRID it prints, and
+approve or decline it there. `iki.wait` returns once the run has finished. To
+let your scripts start such runs without waiting, set a monthly
+pre-authorisation for this sign-in in the web app. Each run it covers names it.
+[Approving runs](https://github.com/yogesh-dhande/iki/blob/main/sdk/python/README.md#running-actions)
 
 Omit `params` to use the default location. For a lab that prints storage labels,
 the worked lesson includes the extension, setting, workflow and trigger to copy
@@ -211,19 +227,32 @@ exact `groups` pins for the types and field groups you use.
 
 ## Change an installed plugin
 
-Run `iki plugin test . --upgrade-from REF` with the deployed commit as
-`REF`. If you break a public contract, such as adding a required action
-input, keep the old action alongside a new one or raise the plugin's
-major version (minor for 0.x). Publish a changed review procedure under
-a new procedure version.
-
 Keep the committed migrations. Increase a type's `schema_version` when its
-fields change, generate the next migration with `iki plugin makemigrations .`,
-and add action tests for changed behavior. For a backfill on existing records,
-use `iki.MigrateValues` in a migration made with `iki plugin makemigrations . --empty`,
-and give the expected fields in `after` on an `upgrade: true` fixture. Each
-record then carries the migration's reason. Migrations import only
-`iki_server.plugins.operations`, so they keep working on later Iki releases. [Backfill example](https://github.com/yogesh-dhande/iki/blob/main/spec/README.md#backfilling-values)
+fields change, raise the plugin's `version`, generate the next migration with
+`iki plugin makemigrations .`, and add action tests for changed behavior. If
+you break a public contract, such as adding a required action input, keep the
+old action alongside a new one or raise the plugin's major version (minor for
+0.x). Publish a changed review procedure under a new procedure version.
+
+Then run `iki plugin test . --upgrade-from REF` with the deployed commit as
+`REF`. It needs a PostgreSQL server where it can create a scratch database,
+such as a disposable local one: give its URL with `--database` or in
+`$IKI_TEST_DATABASE_URL`. It deploys the plugin as it was at `REF`, saves
+sample records, upgrades them to your change and rolls them back. That takes
+about two minutes, so run it when a change is ready rather than at every edit.
+
+The samples come from the action tests at `REF`. An action test may give only
+the fields its action reads, which isn't enough to save a record. Mark each
+action test whose inputs are complete records, with the references they need,
+`upgrade: true`. The marked tests at `REF` are then the samples, or your
+current marked tests if `REF` has none. Before the slow step, the output
+lists the samples by type and names each changed type that no sample is of.
+
+For a backfill on existing records, use `iki.MigrateValues` in a migration
+made with `iki plugin makemigrations . --empty`, and give the expected fields
+in `after` on an `upgrade: true` fixture. Each record then carries the
+migration's reason. Migrations import only `iki_server.plugins.operations`, so
+they keep working on later Iki releases. [Backfill example](https://github.com/yogesh-dhande/iki/blob/main/spec/README.md#backfilling-values)
 
 The copied agent skills cover
 [writing](.agents/skills/iki-write-plugin/SKILL.md),

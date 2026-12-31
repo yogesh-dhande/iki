@@ -400,7 +400,13 @@ class _Rules:
             )
             return None
         if not target.is_file():
-            self.add("missing-file", f"There's no file `{relative}` in this plugin.", source, path)
+            self.add(
+                "missing-file",
+                f"There's no file `{relative}` at this plugin's root.",
+                source,
+                path,
+                hint=_beside_the_manifest(self.root, relative, source.file),
+            )
             return None
         try:
             return target.read_text("utf-8")
@@ -1408,3 +1414,14 @@ def _imports_runtime(script: FilePath) -> set[str]:
                 if local.is_file() and not local.is_symlink():
                     pending.append(local)
     return found
+
+
+def _beside_the_manifest(root: FilePath, relative: str, manifest: str) -> str:
+    """Where a manifest's file paths are from, and the path to write for one it has beside it
+    rather than at the root."""
+    where = "Paths are from the plugin's root, where plugin.yaml is"
+    beside = FilePath(manifest).parent / relative
+    nested = FilePath(manifest).parent != FilePath() and ".." not in FilePath(relative).parts
+    if nested and (root / beside).is_file():
+        return f"{where}: write `{beside.as_posix()}`."
+    return f"{where}."
