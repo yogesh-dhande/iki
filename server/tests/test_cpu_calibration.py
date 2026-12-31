@@ -1,13 +1,16 @@
-"""How the slow-CPU notebook check finds its slowdown (ADR 0381), on made-up machines."""
+"""How Chromium calibrates page loads and notebook edits (ADR 0381), on made-up machines."""
 
 from collections.abc import Callable
 
 import pytest
 from browser_performance import (
     CALIBRATION_TRIES,
+    NATIVE_CPU_MS,
     NOTEBOOK_CPU_TARGET_MS,
     CPUCalibration,
     calibrate_cpu,
+    load_budget_ms,
+    over_budget,
 )
 
 
@@ -50,3 +53,29 @@ def test_a_slower_machine_runs_at_its_own_speed() -> None:
     found = calibrate_cpu(machine(150.0, 1.0))
     assert found == CPUCalibration(150.0, 1.0, 150.0)
     assert found.slow_enough and found.too_slow
+
+
+@pytest.mark.parametrize(
+    ("cpu_ms", "budget", "samples"),
+    [
+        # Warm loads on the test VM and two hosted runners.
+        (25.0, 660, [452, 468, 502]),
+        (23.4, 660, [535, 522, 546]),
+        (32.1, 847.44, [672, 687, 701]),
+    ],
+)
+def test_warm_record_list_budget(cpu_ms: float, budget: float, samples: list[float]) -> None:
+    measured = load_budget_ms("Record list (33,000 records)", cpu_ms)
+    assert measured == pytest.approx(budget)
+    assert not over_budget("time to usable", measured, {"records": samples})
+    assert over_budget("time to usable", measured, {"records": [0, budget + 1, budget + 2]})
+
+
+def test_the_vm_sets_the_minimum_page_budget() -> None:
+    assert load_budget_ms("Page", NATIVE_CPU_MS * 0.8) == 1000
+    assert load_budget_ms("Page", NATIVE_CPU_MS * 1.5) == 1500
+
+
+def test_cpu_speed_leaves_the_emulated_link_allowance_fixed() -> None:
+    assert load_budget_ms("First visit", NATIVE_CPU_MS, slow_link=True) == 2000
+    assert load_budget_ms("First visit", NATIVE_CPU_MS * 2, slow_link=True) == 3000

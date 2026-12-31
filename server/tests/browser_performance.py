@@ -35,7 +35,7 @@ INTERACTION_BUDGET_MS = 200.0
 LOAD_BUDGET_MS = 1_000.0
 #: The pages held to less (ADR 0445): the record list, opened again, asks for its first
 #: page as soon as it knows the project and the installed types.
-LOAD_BUDGETS_MS = {"Record list (33,000 records)": 800.0}
+LOAD_BUDGETS_MS = {"Record list (33,000 records)": 660.0}
 #: Main thread: no task holds it longer than this while a person works on the page.
 LONG_TASK_BUDGET_MS = 200.0
 #: The quiet a page's main thread has to keep, after its content is painted, for the page
@@ -58,6 +58,8 @@ SLOW_LINK = {
     "uploadThroughput": 10_000_000 / 8,
 }
 
+#: Native median on the test VM for the same fixed work as the notebook check.
+NATIVE_CPU_MS = 25.0
 #: Observed on the test VM at the original 4× slowdown.
 NOTEBOOK_CPU_TARGET_MS = 104.0
 #: How far from the target a calibrated CPU may be, as a fraction of it.
@@ -613,6 +615,14 @@ def calibrate_cpu(measure: Callable[[float], float]) -> CPUCalibration:
 
 def median_of(runs: list[float]) -> float:
     return float(statistics.median(runs))
+
+
+def load_budget_ms(name: str, cpu_ms: float, *, slow_link: bool = False) -> float:
+    """A first visit gets the full page budget for CPU work, plus a fixed link allowance."""
+    scale = max(1.0, cpu_ms / NATIVE_CPU_MS)
+    if slow_link:
+        return LOAD_BUDGET_MS * scale + (SLOW_LINK_BUDGET_MS - LOAD_BUDGET_MS)
+    return LOAD_BUDGETS_MS.get(name, LOAD_BUDGET_MS) * scale
 
 
 def over_budget(kind: str, budget: float, runs: dict[str, list[float]]) -> list[str]:
