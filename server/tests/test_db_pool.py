@@ -167,7 +167,7 @@ def test_insert_count_follows_the_session_across_requests(
         cursor.execute("CREATE TEMP TABLE growing (id integer PRIMARY KEY)")
         cursor.executemany("INSERT INTO growing VALUES (%s)", [(1,), (2,)])
         cursor.execute("SELECT generate_series(1, %s)", [REPLAN_AFTER])
-        assert not any(q["sql"] == "DISCARD PLANS" for q in logs)
+        assert first.connection.iki_inserts == 2
 
     with (
         closing(one_slot()) as again,
@@ -179,13 +179,17 @@ def test_insert_count_follows_the_session_across_requests(
         )
         assert cursor.rowcount == REPLAN_AFTER - 2
         assert sorted(row[0] for row in cursor) == list(range(3, REPLAN_AFTER + 1))
-        assert [q["sql"] for q in logs].count("DISCARD PLANS") == 1
+        # The refresh ran and started a new count, without adding to the queries the
+        # request made.
+        assert again.connection.iki_inserts == 0
+        assert len(logs) == 1
         cursor.execute(
             "INSERT INTO growing SELECT generate_series(1, %s) ON CONFLICT DO NOTHING",
             [REPLAN_AFTER],
         )
         cursor.execute("INSERT INTO growing VALUES (0)")
-        assert [q["sql"] for q in logs].count("DISCARD PLANS") == 1
+        assert again.connection.iki_inserts == 1
+        assert len(logs) == 3
 
 
 def _request(path: str, cookie: str) -> dict[str, Any]:

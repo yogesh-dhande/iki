@@ -51,7 +51,9 @@ def _replan_after_inserts(
         if session.iki_inserts >= REPLAN_AFTER:
             # Use a separate cursor to preserve RETURNING and rowcount. Immediate
             # checks run with the very next statement, before the import commits.
-            with context["connection"].cursor() as refresh:
+            # The refresh goes straight to the session, so a request's query count
+            # stays the same whichever statement it lands after.
+            with session.cursor() as refresh:
                 refresh.execute("DISCARD PLANS")
             session.iki_inserts = 0
     return result
