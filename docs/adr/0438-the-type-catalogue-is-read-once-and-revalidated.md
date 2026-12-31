@@ -65,8 +65,9 @@ database, that test fails, and the ETag has to take that state in too.
 
 The nightly first visit also checks that the catalogue comes once: its
 responses that list types carry no more bytes than the catalogue itself.
-ADR 0381's budgets are unchanged, including its 1,000 ms time to usable for
-a page opened again.
+The first visit gets ADR 0381's full page budget, scaled to the
+runner's CPU speed, plus a fixed 1,000 ms for the link. The table gives
+the total at the test VM's speed.
 
 ## Consequences
 
