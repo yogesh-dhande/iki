@@ -293,6 +293,9 @@ testpaths = [
   "scripts/ci/tests",
 ]
 xfail_strict = true
+# A test still running after 15 minutes has every thread's stack printed, so a hang names the
+# test and where it waits rather than ending as a cancelled job. Longer scale tests just print once.
+faulthandler_timeout = 900
 markers = [
   "performance: opt-in checks using the shared large performance seed",
   "browser: needs Playwright browsers for a synthetic page",
