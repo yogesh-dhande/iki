@@ -103,6 +103,72 @@ def _check_keys(world: World, size: int) -> None:
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("rows", "deferred"),
+    [(5_000, False), (5_000, True), pytest.param(100_000, False, marks=pytest.mark.scale)],
+)
+def test_foreign_keys_seek_after_the_first_publication(rows: int, deferred: bool) -> None:
+    """Check one project link per record on the session that published the records."""
+    from test_scale_grid import HRID, ID, LINK_ID
+
+    project = build_world().project.pk
+
+    def publish(start: int, end: int) -> None:
+        _sql(
+            f"""
+            INSERT INTO iki_entity (id, type, hrid, owner_project_id, revision)
+            SELECT {ID}, %s, {HRID}, %s, 1 FROM generate_series(%s::bigint, %s::bigint) n
+            """,  # noqa: S608 - the grid fixture's ID expressions
+            [TYPE, project, start, end],
+        )
+
+    def checks() -> tuple[int, int]:
+        ((scanned, probes),) = _sql("""
+            SELECT seq_tup_read, idx_scan FROM pg_stat_xact_user_tables
+            WHERE relid = 'iki_entity'::regclass
+        """)
+        return scanned, probes
+
+    def link(start: int, end: int) -> None:
+        # Generate the keys independently. Only the foreign key reads the parent.
+        _sql(
+            f"""
+            INSERT INTO iki_entity_project (id, entity_id, project_id)
+            SELECT {LINK_ID}, {ID}, %s FROM generate_series(%s::bigint, %s::bigint) n
+            """,  # noqa: S608 - the grid fixture's ID expressions
+            [project, start, end],
+        )
+
+    with transaction.atomic():
+        # File imports check constraints at the end of each statement. Keep the
+        # load uncommitted so autoanalyze cannot see it between these statements.
+        _sql("SET CONSTRAINTS ALL IMMEDIATE")
+        publish(1, 15)
+        _sql("ANALYZE iki_entity")
+        link(1, 15)  # Enough checks for PostgreSQL to choose a reusable plan.
+        if deferred:
+            # Bundles also write in small batches and check at commit.
+            _sql("SET CONSTRAINTS ALL DEFERRED")
+            for start in range(16, 16 + rows, 100):
+                publish(start, start + 99)
+        else:
+            publish(16, 15 + rows)
+        scanned_before, probes_before = checks()
+        link(16, 15 + rows)
+        if deferred:
+            _sql("SET CONSTRAINTS ALL IMMEDIATE")
+        scanned, probes = checks()
+        if rows == 100_000:
+            print(  # noqa: T201 - Scale reports the work along with its bounds
+                f"{rows:,} project links: {scanned - scanned_before:,} sequential row visits, "
+                f"{probes - probes_before:,} index scans"
+            )
+        assert scanned - scanned_before <= rows
+        assert probes - probes_before >= rows
+        transaction.set_rollback(True)
+
+
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("fresh", [False, True], ids=["near-empty", "fresh"])
 @pytest.mark.parametrize("rows", [10_000, pytest.param(100_000, marks=pytest.mark.scale)])
 def test_signature_checks_during_the_first_import(rows: int, fresh: bool) -> None:
