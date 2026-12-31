@@ -3,7 +3,9 @@
 Install with `pip install iki-cli` on Python 3.12 or later. Each release
 matches the server's OpenAPI `info.version` and pins its Python SDK,
 spec and compiler to that version. Use it with that release and later
-servers through the deprecation window of the operations you use.
+servers through the deprecation window of the operations you use. Each Iki
+release publishes the CLI on PyPI. Until the first release is published,
+run it [from a source checkout](#from-a-source-checkout).
 
 `iki bundle verify` and `iki bundle reconcile` work offline on Python 3.12
 and later. Run
@@ -23,6 +25,33 @@ keep reading JSON from standard output.
 The CLI uses the Python SDK for API calls. When a command creates or
 launches work, the SDK keeps the same `Idempotency-Key` through automatic
 retries. Running the command again starts a new submission.
+
+## From a source checkout
+
+Run the CLI, the Python SDK and `iki-worker` from a checkout of Iki's
+repository until the first release is published, or to match a
+[dev cluster](../deploy/dev/README.md) you run from the same checkout. You need
+[uv](https://docs.astral.sh/uv/) 0.13.7 or later, [rustup](https://rustup.rs/)
+and a C compiler (`build-essential` on Ubuntu). rustup installs the Rust
+toolchain the checkout pins.
+
+```sh
+git clone https://github.com/yogesh-dhande/iki.git
+cd iki
+uv sync --locked
+make test-wasm
+(cd worker && cargo build --release --locked -p iki-worker)
+export PATH="$PWD/.venv/bin:$PWD/worker/target/release:$PATH"
+iki --version
+iki-worker --version
+```
+
+`uv sync` installs the CLI, the SDK and the server engine on Python 3.14.
+`make test-wasm` builds iki-wasm, which `iki plugin validate` needs to check
+the rules of Iki's core plugin for any plugin. The `export` puts `iki`,
+`iki-worker` and the checkout's `python` on `PATH` in this shell. Run it
+again from the checkout in a new shell. Then work on your plugin in its own
+directory, outside the checkout.
 
 ## Signing in
 
