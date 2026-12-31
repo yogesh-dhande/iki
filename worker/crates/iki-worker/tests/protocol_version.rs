@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::process::Command;
     use std::sync::mpsc;
@@ -21,12 +21,22 @@ mod tests {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut request = String::new();
                 let _ = reader.read_line(&mut request);
+                let mut length = 0;
                 loop {
                     let mut line = String::new();
                     if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
                         break;
                     }
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
                 }
+                // Read the whole request before answering: closing a socket with unread
+                // data resets the connection, and the worker could lose the reply.
+                let mut body = vec![0; length];
+                let _ = reader.read_exact(&mut body);
                 let _ = seen.send(request.trim().to_owned());
                 let _ = write!(
                     stream,
