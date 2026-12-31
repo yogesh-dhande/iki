@@ -11,8 +11,9 @@ has loaded, a document that redraws all of its blocks for each keystroke, a
 request that waits on something no one is looking at. ADR 0379 holds the server's
 queries and the science to fixed budgets. This decision does the same for what people
 see in the browser: how soon the page answers what they do, how soon it is
-there, and whether anything holds the main thread. Each check passes or fails
-against a fixed number. Nothing tracks trends.
+there, and whether anything holds the main thread. Each check uses a fixed
+reference budget. The load checks adjust it
+for the speed of the machine running them.
 
 ## Decision
 
@@ -68,9 +69,25 @@ run, and holds the median of each measurement to its budget. A failure names
 the page or interaction, the budget and the measurement, and lists the three
 runs.
 
-The slow-CPU notebook check calibrates Chromium before opening the app. A
-blank page runs five rounds of fixed JavaScript work after warming up. The
-check targets 104 ms per round, the duration measured at the original 4×
+Both browser checks measure the runner with the same fixed JavaScript
+work on a blank Chromium page. Each sample takes the median of five
+rounds after a warm-up.
+
+**Page loads.** The test VM takes 25 ms per round at native speed.
+Nightly, sample the CPU before each flow and use the median across
+flows. On slower runners, multiply the page load budgets by that time
+divided by 25 ms. Faster runners keep the reference budgets.
+The reference budgets are 1,000 ms for a page and 660 ms for the
+[record list](0445-the-record-list-asks-for-its-first-page-once-it-knows-the-project.md).
+For a [first visit over a slow link](0438-the-type-catalogue-is-read-once-and-revalidated.md),
+sample before each timed visit and take the median of those samples.
+Allow the full page budget for loading and running the app, plus a
+fixed 1,000 ms for the emulated link. The browser runs at native speed.
+The report gives the samples, the resulting budgets and the actual page
+times. The 200 ms interaction and main-thread limits stay fixed.
+
+**Notebook editing.** The slow-CPU check targets 104 ms per round,
+the duration measured at the original 4×
 slowdown on the test VM. Chromium's slowdown is nominal, and some machines slow
 down by less than it says, so the check measures each rate it tries and
 corrects it until a round is within 10% of the target. It runs at native speed

@@ -20,18 +20,18 @@ from browser_performance import (
     CPU_ATTEMPTS,
     CPU_UNSTEADY,
     INTERACTION_BUDGET_MS,
-    LOAD_BUDGET_MS,
     LOAD_BUDGETS_MS,
     LONG_TASK_BUDGET_MS,
+    NATIVE_CPU_MS,
     OBSERVE,
     RUNS,
     SLOW_LINK,
-    SLOW_LINK_BUDGET_MS,
     CPUCalibration,
     Measured,
     Seeded,
     Watched,
     calibrate_cpu,
+    load_budget_ms,
     measure_cpu,
     median_of,
     over_budget,
@@ -238,16 +238,37 @@ def test_editing_a_long_notebook_stays_responsive_on_a_slow_cpu(
     assert not problems, "\n".join([calibration, *problems])
 
 
+def load_problems(
+    samples: list[float], loads: dict[str, list[float]], *, slow_link: bool = False
+) -> list[str]:
+    """Use the native reading of the notebook benchmark. Pages run at native speed."""
+    readings = ", ".join(f"{v:.1f}" for v in samples)
+    cpu_ms = median_of(samples)
+    budgets = {name: load_budget_ms(name, cpu_ms, slow_link=slow_link) for name in loads}
+    report(
+        f"Time to usable budgets (Chromium), native CPU {cpu_ms:.1f} ms "
+        f"({readings} ms), reference {NATIVE_CPU_MS:.1f} ms",
+        {name: f"{budget:5.0f} ms" for name, budget in budgets.items()},
+    )
+    problems = []
+    for name, values in loads.items():
+        budget = budgets[name]
+        problems.extend(over_budget("time to usable", budget, {name: values}))
+    return problems
+
+
 @pytest.mark.performance
 def test_interactions_and_pages_are_within_their_timing_budgets(
     seed: Seeded, engines: Playwright
 ) -> None:
     interactions: dict[str, list[float]] = {}
     loads: dict[str, list[float]] = {}
+    samples: list[float] = []
     tasks: dict[str, list[float]] = {}
     chromium = launch(engines, "chromium")
     try:
         for flow in FLOWS.values():
+            samples.append(measure_cpu(chromium, 1))
             for result in run(chromium, seed, flow, warm=True, samples=RUNS):
                 for key, value in result.interactions.items():
                     interactions.setdefault(key, []).append(value)
@@ -255,6 +276,7 @@ def test_interactions_and_pages_are_within_their_timing_budgets(
                     loads.setdefault(key, []).append(value)
                 for key, (value, _) in result.long_tasks.items():
                     tasks.setdefault(key, []).append(value)
+        page_problems = load_problems(samples, loads)
     finally:
         chromium.close()
     for title, runs in (
@@ -271,13 +293,7 @@ def test_interactions_and_pages_are_within_their_timing_budgets(
         )
     problems = (
         over_budget("next paint", INTERACTION_BUDGET_MS, interactions)
-        + [
-            problem
-            for name, values in loads.items()
-            for problem in over_budget(
-                "time to usable", LOAD_BUDGETS_MS.get(name, LOAD_BUDGET_MS), {name: values}
-            )
-        ]
+        + page_problems
         + over_budget("longest task", LONG_TASK_BUDGET_MS, tasks)
     )
     assert LOAD_BUDGETS_MS.keys() <= loads.keys(), LOAD_BUDGETS_MS.keys() - loads.keys()
@@ -292,6 +308,7 @@ def test_a_first_visit_over_a_slow_link_is_within_its_budget(
     latency: each run in a browser of its own, after one that warms the server. The
     catalogue comes once."""
     loads: dict[str, list[float]] = {}
+    samples: list[float] = []
     received: list[int] = []
     sizes: list[int] = []
 
@@ -302,6 +319,7 @@ def test_a_first_visit_over_a_slow_link_is_within_its_budget(
     try:
         run(chromium, seed, first_visit, warm=False, link=SLOW_LINK)
         for _ in range(RUNS):
+            samples.append(measure_cpu(chromium, 1))
             (result,) = run(
                 chromium,
                 seed,
@@ -314,6 +332,7 @@ def test_a_first_visit_over_a_slow_link_is_within_its_budget(
             for key, value in result.loads.items():
                 loads.setdefault(key, []).append(value)
             received.append(sum(result.catalogue.values()))
+        page_problems = load_problems(samples, loads, slow_link=True)
     finally:
         chromium.close()
     report(
@@ -330,7 +349,7 @@ def test_a_first_visit_over_a_slow_link_is_within_its_budget(
             for n, (got, whole) in enumerate(zip(received, sizes, strict=True))
         },
     )
-    problems = over_budget("time to usable", SLOW_LINK_BUDGET_MS, loads) + [
+    problems = page_problems + [
         f"A first visit received {got:,d} bytes of the type catalogue: more than the "
         f"{whole:,d} of the catalogue itself, so it came more than once"
         for got, whole in zip(received, sizes, strict=True)
