@@ -373,7 +373,14 @@ class Signable:
     evaluation: Evaluation | None = None
 
 
-def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> list[list[Slot]]:
+def slots_of(
+    user: User,
+    signings: Sequence[Signable],
+    *,
+    cant: str | None,
+    pinned: Mapping[Any, pins.Pin | None] | None = None,
+    services: Mapping[Any, Project] | None = None,
+) -> list[list[Slot]]:
     """:func:`slots` for each of ``signings``, a page of records' changes at once: the
     changes' guards and holds are checked together, for every signature at once."""
     out: list[list[Slot]] = []
@@ -381,14 +388,16 @@ def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> l
     pending: list[tuple[int, int, Signable, Mapping[int, Signature]]] = []
     # One of each signer, so what they hold in a project is read once for the page.
     signers: dict[Any, User] = {}
-    pinned = pins.pins_of({item.entity.pk: item.entity for item in signings}.values())
+    records = {item.entity.pk: item.entity for item in signings}
+    if pinned is None:
+        pinned = pins.pins_of(records.values())
     review_assignments = assignments.for_decisions(
         item.entity for item in signings if assignments.decision_stage(item.change) is not None
     )
     regulated = {
         pk
-        for pk, pin in pinned.items()
-        if pin is not None
+        for pk in records
+        if (pin := pinned[pk]) is not None
         and readiness.needs_second_factor(pins.installed(pin.procedure), pin.flow)
     }
     signing_problem = (
@@ -398,7 +407,7 @@ def slots_of(user: User, signings: Sequence[Signable], *, cant: str | None) -> l
     )
     for at, signing in enumerate(signings):
         entity, change = signing.entity, signing.change
-        owner = requests.field_project(entity, change.field)
+        owner = requests.field_project(entity, change.field, services)
         # Each signature's assignment: a parallel stage's are one each (ADR 0370).
         assignment_refusals = [
             assignments.refusal_of(

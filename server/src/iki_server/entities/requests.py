@@ -191,14 +191,6 @@ def sent_since(entity: Entity, revision: int) -> str | None:
     return f"{who} sent it to {sent.service.name}"
 
 
-def services_of(entities: Iterable[Entity]) -> dict[Any, Any]:
-    """The service each sent request among ``entities`` was sent to, by ID."""
-    wanted = [e.pk for e in entities if spec_of(e.type) is not None]
-    if not wanted:
-        return {}
-    return dict(Request.objects.filter(entity_id__in=wanted).values_list("entity_id", "service_id"))
-
-
 def service_projects_of(entities: Iterable[Entity]) -> dict[Any, Project]:
     """The service each sent request among ``entities`` was sent to."""
     wanted = [e.pk for e in entities if spec_of(e.type) is not None]

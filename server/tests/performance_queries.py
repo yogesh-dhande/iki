@@ -26,6 +26,7 @@ from iki_server.audit import log
 from iki_server.entities import notebook_references, notebooks, pipeline, search, services
 from iki_server.entities.models import Entity, EntityExport
 from iki_server.mcp import runtime
+from iki_server.reviews import pins
 from iki_server.samples import notebook_writing, performance
 
 if TYPE_CHECKING:
@@ -355,6 +356,10 @@ def check_queries() -> None:
         except Exception as error:
             failures.append(f"Search across types for {word} failed. {error}")
     try:
+        _record_list(api, seed)
+    except Exception:
+        failures.append(traceback.format_exc())
+    try:
         _revision_trails(world, api, seed)
     except Exception:
         failures.append(traceback.format_exc())
@@ -367,6 +372,46 @@ def check_queries() -> None:
     except Exception:
         failures.append(traceback.format_exc())
     assert not failures, "\n".join(failures)
+
+
+def _record_list(api: Api, seed: performance.Loaded) -> None:
+    """The record grid's first page mixes types, rows of references and signed states."""
+    body = {
+        "project": str(seed.archive.pk),
+        "archived": False,
+        "limit": PAGE_SIZE,
+        "sort": ["-updated_at"],
+    }
+
+    def first_page() -> list[dict[str, Any]]:
+        return list(_json(api.post("/entities/search", body))["items"])
+
+    first_page()
+    sample = measure(first_page)
+    items = sample.value
+    assert len(items) == PAGE_SIZE
+    assert {performance.PLATE, performance.TUBE, performance.REQUEST, notebooks.ENTRY} <= {
+        item["type"] for item in items
+    }
+    assert any(item["can"]["sign"] for item in items)
+    detail = (
+        f"Mixed record list ({PAGE_SIZE} records): {sample.queries} SQL calls, "
+        f"{sample.milliseconds:.2f} ms in the database"
+    )
+    print(detail, flush=True)  # noqa: T201 - performance report
+    assert 0 < sample.queries <= 72, f"{detail}, budget ≤ 72"
+
+    # Compare the batch with individual reads of each type, including the plate's rows.
+    examples = {item["type"]: item["id"] for item in items}
+    examples[performance.PLATE] = next(
+        item["id"]
+        for item in items
+        if item["type"] == performance.PLATE and len(item["refs"]) >= 384
+    )
+    records = list(Entity.objects.filter(pk__in=examples.values()))
+    stored = services.current_values_of(records)
+    assert stored == {e.pk: services.current_values(services.specific(e)) for e in records}
+    assert pins.pins_of(records, stored=stored) == {e.pk: pins.pin_of(e) for e in records}
 
 
 def _revision_trails(world: World, api: Api, seed: performance.Loaded) -> None:

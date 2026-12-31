@@ -158,6 +158,21 @@ def test_someone_who_sees_projects_but_reads_none_counts_nothing(
     }
 
 
+def test_a_visible_project_only_counts_records_readable_through_a_link(
+    world: World, lab: dict[str, Any]
+) -> None:
+    # An org admin can see both projects and has a role only in the first. Of the
+    # second project's records, only the one linked to the first is readable.
+    ProjectMembership.objects.create(
+        project=world.project, user=world.users["org_admin"], role=ProjectRole.VIEWER
+    )
+    found = counted(world, "org_admin", project=str(lab["elsewhere"].pk))
+    assert found == {
+        "types": [{"type": DNA, "label": "DNA sequence", "count": 1}],
+        "total": 1,
+    }
+
+
 def test_a_count_that_would_be_slow_is_left_out(
     world: World, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
