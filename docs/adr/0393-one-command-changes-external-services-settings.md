@@ -19,8 +19,8 @@ a password, and Iki's administrator hears about it from the outage.
 
 `install.py change-settings` changes any of them: the external database's
 address, three logins, CA and networks, the external store's endpoint,
-region, key, CA and networks, the mail server, and Iki's own HTTPS
-certificate and its CA. It
+region, key, CA and networks, the mail server, Iki's own HTTPS
+certificate and its CA, and how ClamAV scans Iki's files. It
 takes the install's own options, any number together, and runs from the
 installed release's package. `--check` stops after the checks. Role names
 and the bucket stay as installed.
@@ -194,6 +194,22 @@ change, `--no-email`.
 
 An email-only change touches neither the database nor the store, so it
 needs no recognition of the database and asks it nothing.
+
+### File scanning
+
+The install's `--scan-max-bytes` and `--scan-oversize-policy` are a lab's
+choice, and a lab's files outgrow it: a sequencing core starts producing BAM
+files over the ceiling. The command takes both options, on the same path. The
+copy of the record gets the new ceiling and policy, and the Helm upgrade
+gives them to the scanner and to Iki's pods together. The scanner restarts
+with its new limits, since its configuration is part of the pod template's
+checksum. A change that leaves Iki unready goes back to the old values like
+any other.
+
+The scanner runs inside the cluster, so there is nothing outside it to check
+first, and no Secret to make. The receipt and the audit event record the
+ceiling in bytes and the policy, before and after, as `scanning.max_bytes`
+and `scanning.oversize_policy`.
 
 ## Alternatives
 

@@ -1,7 +1,9 @@
 """The coding agents' setup guide (the iki-install skill and its docs page) runs the
-installer as it is: each command parses with the installer's own options, each preflight
-check has its remedy, and each message the guide quotes is one the installer says. The
-iki-personal commands are checked by its own parser (worker/crates/iki-personal/src/cli.rs)."""
+installer as it is: each command in it and in the installer guide parses with the
+installer's own options, each preflight check has its remedy, and each message the guide
+quotes is one the installer says. The iki-personal commands are checked by its own parser
+(worker/crates/iki-personal/src/cli.rs), and the iki-server commands by Iki's own
+(server/tests/test_documented_server_commands.py)."""
 
 from __future__ import annotations
 
@@ -22,6 +24,8 @@ INSTALLER = ROOT / "deploy" / "installer"
 SKILL = ROOT / ".agents" / "skills" / "iki-install" / "SKILL.md"
 PAGE = ROOT / "docs" / "guides" / "install-iki-with-a-coding-agent.md"
 GUIDES = (SKILL, PAGE)
+#: The guide the skill follows, whose commands are the installer's too.
+INSTALLER_GUIDE = ROOT / "docs" / "installer.md"
 MAIN_LINK = re.compile(r"https://github\.com/yogesh-dhande/iki/(?:blob|tree)/main/([^\s)#]+)")
 FENCE = re.compile(r"^```(\w*)\n(.*?)^```", re.S | re.M)
 #: Where a command's own words end and the shell's redirection or chaining starts.
@@ -90,7 +94,7 @@ def installer_commands(path: Path) -> list[tuple[str, list[str], str]]:
     return found
 
 
-@pytest.mark.parametrize("guide", GUIDES, ids=lambda p: p.name)
+@pytest.mark.parametrize("guide", (*GUIDES, INSTALLER_GUIDE), ids=lambda p: p.name)
 def test_every_installer_command_parses_with_the_installers_options(
     guide: Path, install: ModuleType, preflight: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -101,6 +105,9 @@ def test_every_installer_command_parses_with_the_installers_options(
         exact(self, *args, **{**kwargs, "allow_abbrev": False})  # type: ignore[arg-type]
 
     monkeypatch.setattr(argparse.ArgumentParser, "__init__", unabbreviated)
+    # The mail server's URL is in the person's own private file, which the parser reads.
+    relay = install.mail_server("smtp+tls://smtp.lab.example.org:587")
+    monkeypatch.setattr(install, "read_mail_server", lambda _: (b"", relay))
     for script, arguments, line in installer_commands(guide):
         parse = install.parse_args if script == "install.py" else preflight.parse_args
         try:

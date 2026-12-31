@@ -69,12 +69,35 @@ image digest and migration anchor, the Sigstore bundle that signs the
 manifest, and the k3s version and binary hashes.
 See the [release evidence](supply-chain.md).
 
+## Choose file scanning for your data
+
+Iki's bundled ClamAV scanner checks every file for malware, up to 100 MiB a
+file by default. Iki refuses a new upload or registration above that
+ceiling. Compare the ceiling with your lab's FASTQ, BAM and imaging files
+now, and give preflight and install the same options. Both report the
+ceiling and what happens above it.
+
+- Set `--scan-max-bytes` to a ceiling in bytes below 2 GiB that your machine
+  can scan. For example, `--scan-max-bytes 536870912` sets a 512 MiB ceiling.
+- Set `--scan-oversize-policy allow` if your lab permits larger files to be
+  used without a malware scan. Iki verifies the bytes and audits the exception.
+- Use the Helm deployment for an adapter that can scan larger objects.
+  [Helm file scanning setup](../deploy/config-template/README.md#setting-it-up)
+
+`install.py change-settings` takes the same two options later
+([Change your services' settings](#change-your-services-settings)). Other
+incomplete scans, including encrypted archives and archives that exceed
+ClamAV's inspection limits, remain held.
+
 ## Check the machine and see the plan
 
 Synchronize every server, worker and database host to trusted time using
 NTP or the platform's time service. Monitor synchronization and check the
 identity provider's time service too. For managed services, confirm the
-provider handles time synchronization.
+provider handles time synchronization. Preflight's `clock` check warns when
+systemd says this machine's clock isn't synchronized. It never stops the
+install, because a machine may keep time through a service systemd doesn't
+see.
 
 If `/healthz/ready` reports `"clock": "warn"`, check the server log and
 compare the host clocks. Iki warns when it cannot read the database clock
@@ -87,10 +110,12 @@ Use your own HTTPS names and the address that clients should resolve. Repeat
 `--address` for each expected IPv4 and IPv6 address. For bundled object storage,
 give it a separate hostname with the same addresses as Iki. This example uses
 an institution-supplied certificate with both names in its subject alternative
-names. Include `--ca-file` if a private CA issued the certificate.
+names. Include `--ca-file` if a private CA issued the certificate. Only
+root reads the key, so this preflight runs with `sudo`. When this user can't
+read a file it's given, preflight says so.
 
 ```bash
-python3 -IB preflight.py preflight \
+sudo python3 -IB preflight.py preflight \
   --hostname iki.lab.example.org --address 192.0.2.10 \
   --data-dir /var/lib/iki --access organization \
   --database bundled --object-store bundled \
@@ -169,8 +194,10 @@ JSON
 
 For SAML, Google Workspace or a campus federation, change the file as
 [Organization sign-in](operator-bootstrap.md#organization-sign-in)
-describes. The installer suggests its host time zone when the file leaves
-out `time_zone`.
+describes. New projects start in the file's `time_zone`. When the file
+leaves it out, the installer uses this machine's zone. Preflight's plan shows
+this machine's zone, and the install names the zone it used and where it
+came from.
 
 Run the install as root with the same choices you gave preflight. It runs
 the preflight first and stops if a check fails.
@@ -193,7 +220,8 @@ hold their contents afterwards. At the end it prints the address, the
 install receipt and what to do next. Priya then signs in at
 `https://iki.lab.example.org` through the identity provider within 30
 minutes. Iki checks her subject against the file, makes her Org Admin and
-finishes setup. Delete the bootstrap file afterwards.
+finishes setup. Delete the bootstrap file afterwards. If she misses the 30
+minutes, [stage a new invitation](#when-the-first-invitation-runs-out).
 
 ### Set up the first project
 
@@ -243,22 +271,22 @@ afterwards. Once signed in, the owner
 can later [bring the lab in](#bring-your-lab-in) through your identity
 provider.
 
-### Choose file scanning for your data
+### When the first invitation runs out
 
-The bundled ClamAV scanner defaults to 100 MiB per file. Iki refuses a new
-upload or registration above that ceiling. Use the same options for preflight
-and install. Both report the planned threshold and what happens above it.
+The first administrator's invitation lasts 30 minutes. If Priya misses it,
+stage a new one before anyone has signed in. Run the command as root, with
+the bootstrap file you installed with. Name the person responsible with
+`--operator`: under `sudo`, the user is root. The file must name
+`time_zone`. If it leaves the zone out, add the one the install named, such
+as `"time_zone": "America/Los_Angeles"`.
 
-- Set `--scan-max-bytes` to a ceiling in bytes below 2 GiB that your machine
-  can scan. For example, `--scan-max-bytes 536870912` sets a 512 MiB ceiling.
-- Set `--scan-oversize-policy allow` if your lab permits larger files to be
-  used without a malware scan. Iki verifies the bytes and audits the exception.
-- Use the Helm deployment for an adapter that can scan larger objects.
-  [Helm file scanning setup](../deploy/config-template/README.md#setting-it-up)
+```bash
+sudo sh -c 'k3s kubectl -n iki exec -i deploy/iki-web -c web -- iki-server operator_bootstrap --operator "Priya Raman" --config - < /root/iki-setup/bootstrap.json'
+```
 
-Compare the ceiling with your lab's FASTQ, BAM and imaging files before you
-install. Other incomplete scans, including encrypted archives and archives
-that exceed ClamAV's inspection limits, remain held.
+The new invitation replaces the old one and lasts another 30 minutes. With
+personal access, `sudo python3 -IB install.py owner-reset` gives the owner a
+new link instead ([Lost your passkey](#lost-your-passkey)).
 
 ### Use services you already run
 
@@ -934,8 +962,9 @@ through its S3 API.
 
 `install.py change-settings` changes how Iki reaches the services you run
 yourself: an external PostgreSQL, an external S3 store, the mail server, and
-Iki's own HTTPS certificate. Give the install's options for what changes, in one command, and
-leave out the rest. Run it from the package of the release that's installed.
+Iki's own HTTPS certificate. It also changes how ClamAV scans Iki's files.
+Give the install's options for what changes, in one command, and leave out
+the rest. Run it from the package of the release that's installed.
 
 | What changes                        | Options                                                                                       |
 | ----------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -949,6 +978,7 @@ leave out the rest. Run it from the package of the release that's installed.
 | Mail server, its login or sender    | `--email-url-file`, `--email-from`, with `--email-test-to`                                    |
 | Mail server's CA and networks       | `--email-ca-file`, `--email-network`                                                          |
 | Turn email off                      | `--no-email`                                                                                  |
+| The scan ceiling, and larger files  | `--scan-max-bytes`, `--scan-oversize-policy`                                                  |
 
 ```bash
 sudo python3 -IB install.py change-settings --check \
@@ -1103,10 +1133,21 @@ The log is in `/var/lib/iki-installer/changes`. Neither the log, the receipt
 nor the audit log has a password or key in it. Delete the files you gave them
 in when the command has finished.
 
-For a new identity provider or its client secret, run
-`iki-server setup_link --recover`, as in
-[Operator bootstrap](operator-bootstrap.md). To change the backup target, see
+To change the backup target, see
 [Change where backups go](#change-where-backups-go).
+
+### Change the sign-in
+
+A new identity provider or client secret goes through Iki's setup wizard, from
+a one-time recovery link. Run this as root, naming the person responsible:
+
+```bash
+sudo k3s kubectl -n iki exec deploy/iki-web -c web -- iki-server setup_link --recover --operator "Priya Raman"
+```
+
+It prints a link that works once, for 60 minutes. Open it yourself, and don't
+share it. The wizard takes the new provider's settings, then a sign-in
+through it, which makes the person who signs in an Org Admin.
 
 ## Upgrade Iki
 

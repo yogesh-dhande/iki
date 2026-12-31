@@ -2,7 +2,7 @@
 
 Run it inside the cluster, for example::
 
-    kubectl exec -n iki deploy/iki-web -- iki-server setup_link
+    kubectl exec -n iki deploy/iki-web -- iki-server setup_link --operator "$USER"
 
 Being able to run it is the proof of authority: there is no default
 password. The link works once, for 60 minutes, and creating a new link
@@ -59,7 +59,7 @@ class Command(OperatorCommand):
             if installation.is_set_up and not recover:
                 raise CommandError(
                     "Iki is already set up. To reconfigure sign-in (break-glass), "
-                    "run `iki-server setup_link --recover`."
+                    'run `iki-server setup_link --recover --operator "$USER"`.'
                 )
             base = _base_url(options.get("url"))
             installation.setup_profile = SetupProfile.ORGANIZATION

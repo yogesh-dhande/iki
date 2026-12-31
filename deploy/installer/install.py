@@ -628,9 +628,10 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     change = commands.add_parser(
         "change-settings",
-        help="change how Iki reaches its external PostgreSQL or S3 store, or its own HTTPS "
-        "certificate",
-        description="Change the settings of Iki's external services after installing "
+        help="change how Iki reaches its external PostgreSQL, S3 store or mail server, its own "
+        "HTTPS certificate, or how it scans files",
+        description="Change the settings of Iki's external services, its HTTPS certificate, or "
+        "how it scans files, after installing "
         "(docs/installer.md). Give only what changes; Iki keeps the rest. The new settings "
         "are checked first, and the old ones come back if anything fails. Passwords and keys "
         "are read from private files.",
@@ -1201,7 +1202,8 @@ class State:
             f"This machine holds Iki installation {self.installation_id}, started with "
             "other settings or another release. Run the same command that started it. To "
             "change a finished installation, use install.py change-settings for its external "
-            "services and HTTPS certificate, or install.py upgrade for a later release."
+            "services, HTTPS certificate and file scanning, or install.py upgrade for a later "
+            "release."
         )
 
     def secret_name(self, name: str) -> str:
@@ -3005,6 +3007,9 @@ class Installer(ClusterTools):
             return 0
         self._state = state
         self.check_inputs()
+        # The plan, as the record and the receipt keep it, has the zone the file chose.
+        zone, source = self.time_zone_choice()
+        self.plan["time_zone"] = {"zone": zone, "source": source}
         proof = self.release_proof()
         resuming = state is not None
         checks = self.machine_checks(resuming=resuming)
@@ -3034,6 +3039,8 @@ class Installer(ClusterTools):
         self.say(
             preflight.scan_summary(self.settings.scan_max_bytes, self.settings.scan_oversize_policy)
         )
+        if "bootstrap" not in state.steps:
+            self.say(preflight.time_zone_line(zone, source))
         steps = self.steps()
         for number, step in enumerate(steps, 1):
             label = f"[{number:>2}/{len(steps)}] {step.title}"
@@ -3123,12 +3130,16 @@ class Installer(ClusterTools):
             raise InstallError("The bootstrap configuration must be a JSON object.") from None
         if not isinstance(config, dict) or not all(isinstance(v, str) for v in config.values()):
             raise InstallError("The bootstrap configuration must be a JSON object of strings.")
-        # Pin the installer's host zone when the bootstrap document gives no override.
-        localtime = str(Path("/etc/localtime").resolve())
-        config.setdefault(
-            "time_zone", os.environ.get("TZ") or localtime.partition("/zoneinfo/")[2] or "UTC"
-        )
+        # The file's time zone, or else this machine's (time_zone_choice says which).
+        config.setdefault("time_zone", preflight.host_time_zone()[0])
         return config
+
+    def time_zone_choice(self) -> tuple[str, str]:
+        """The zone new projects start in, and where it comes from: the bootstrap file's
+        time_zone, or this machine's."""
+        payload = read_secret_file(self.args.bootstrap_config, "bootstrap configuration")
+        zone = json.loads(payload).get("time_zone")
+        return (zone, "bootstrap_file") if zone else preflight.host_time_zone()
 
     def object_credentials(self) -> dict[str, str]:
         return read_object_credentials(self.args.object_credentials_file)
@@ -4154,6 +4165,8 @@ class Installer(ClusterTools):
         if completed.decode().strip().splitlines()[-1:] == ["True"]:
             return {"skipped": "setup already complete"}
         config = self.bootstrap_config()
+        zone, source = self.time_zone_choice()
+        chosen = {"time_zone": zone, "time_zone_source": source}
         if self.settings.access == "organization":
             self.exec_web(
                 "operator_bootstrap",
@@ -4163,11 +4176,11 @@ class Installer(ClusterTools):
                 "-",
                 stdin=json.dumps(config).encode(),
             )
-            return {"access": "organization", "protocol": config["protocol"]}
+            return {"access": "organization", "protocol": config["protocol"], **chosen}
         code, _ = self.invitation(
             "operator_bootstrap --config -", stdin=json.dumps(config).encode()
         )
-        return self.hand_over(code, self.args.invitation_out)
+        return self.hand_over(code, self.args.invitation_out) | chosen
 
     def invitation(self, command: str, stdin: bytes = b"") -> tuple[str, str]:
         """An owner's invitation code from ``iki-server`` in the tasks pod, written to a
@@ -4309,6 +4322,12 @@ class Installer(ClusterTools):
             )
         else:
             first = "Initial setup was already complete."
+        if zone := detail.get("time_zone"):
+            words = preflight.TIME_ZONE_SOURCES[detail["time_zone_source"]]
+            first += (
+                f"\nNew projects start in the time zone {zone} ({words}). Org Admins can "
+                "change that default, and a project's admins the project's own."
+            )
         backups = self.state.steps.get("backups")
         if backups:
             return (
