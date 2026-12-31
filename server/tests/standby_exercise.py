@@ -115,7 +115,9 @@ def main() -> None:
         type=NotebookEntry.IKI_TYPE,
         hrid="NBK-000001",
         title="Standby notebook",
-        review="draft",
+        review="recorded",
+        review_procedure="iki/core.notebook_review@4",
+        review_flow="author_signed",
         owner_project=Project.objects.get(name="Antibodies"),
     )
     assert_notebook_order()
