@@ -8,7 +8,6 @@ same reads on the seed's 12,000-record archive with every pull request.
 """
 
 import os
-import sys
 from pathlib import Path
 
 import pytest
@@ -23,12 +22,15 @@ ROWS = int(os.environ.get("IKI_SCALE_FIRST_PAGE_ROWS", "100000"))
 
 
 def test_first_pages_in_a_large_deployment(database: str, tmp_path: Path) -> None:
+    # Show which stage is running even when the job times out.
+    print("Building, migrating and syncing the first-page deployment", flush=True)  # noqa: T201
     result = django(
         deployment(database, tmp_path),
         database,
+        "-u",
         "-c",
         "import django; django.setup(); "
         f"from performance_first_pages import check_first_pages; check_first_pages({ROWS})",
+        stream=True,
     )
-    sys.stdout.write(result.stdout)
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0

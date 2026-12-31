@@ -27,6 +27,7 @@ from iki_server.entities import registry, services, standing
 from iki_server.entities.models import (
     Entity,
     NotebookFileBlock,
+    NotebookLastEdit,
     NotebookSearchDocument,
     NotebookSearchValue,
     ProjectLink,
@@ -113,9 +114,14 @@ def _references(plugin: str, found: QuerySet[Entity, Any]) -> list[dict[str, Any
             getattr(field.remote_field, "parent_link", False)
             # The graph's edges (ADR 0123) are kept from the rows counted here.
             or model in (ProjectLink, Revision, Edge)
-            # The search index is rebuilt in the background, and goes with the entities,
-            # as what their file blocks held does.
-            or model in (NotebookSearchDocument, NotebookSearchValue, NotebookFileBlock)
+            # The notebook's ordering, search and file indexes go with its entries.
+            or model
+            in (
+                NotebookFileBlock,
+                NotebookLastEdit,
+                NotebookSearchDocument,
+                NotebookSearchValue,
+            )
             or model._meta.app_label == plugin
             # A record's entry, and the entry that superseded another, are the plugin's own.
             or (model is Entity and field.name in ("entry", "superseded_by"))

@@ -336,6 +336,16 @@ def fill(
                 hi,
                 worded=True,
             )
+            # The trigger is off for the copy. The order row travels with the
+            # entry and its edit times, just as it does in a database restore.
+            _copy(
+                "iki_notebook_last_edit",
+                "entity_id",
+                template,
+                {"entity_id": ENTRY, "project_id": project},
+                lo,
+                hi,
+            )
             _copy("iki_notebook_capture", "entity_id", template, {"entity_id": ENTRY}, lo, hi)
             captures = list(
                 NotebookCapture.objects.filter(entity_id=template).values_list("id", flat=True)
@@ -362,6 +372,7 @@ def fill(
         "iki__core_notebookentry__history",
         "iki__core_notebookentry__body",
         "iki_notebook_edit",
+        "iki_notebook_last_edit",
         "iki_notebook_capture",
         "iki_notebook_capture_row",
     ):

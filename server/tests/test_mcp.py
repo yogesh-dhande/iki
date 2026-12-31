@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 from asgiref.sync import sync_to_async
 from django.test import AsyncClient
+from notebook_order import assert_notebook_order
 from org_world import World, build_world, post
 from test_oauth import REDIRECT, code_from, form_post, pkce, registered, signed_in_token
 from test_runs import PREDICT, bind_vm, launch, protein
@@ -780,6 +781,7 @@ async def test_notebook_working_and_file_tools_share_the_draft_contract(world: W
         )
     )
     assert half["body"][1]["working_values"]["mw"]["value"] is None
+    await sync_to_async(assert_notebook_order)()
     working = [
         {
             "kind": "working_table",
