@@ -1,4 +1,4 @@
-"""Verify dependencies that keep the dev cluster's startup ordered."""
+"""Check the dev cluster's image inputs and startup order."""
 
 import ast
 import re
@@ -36,6 +36,28 @@ def _resource(name: str) -> ast.Call:
         and node.args[0].value == name
     ]
     return resource
+
+
+def test_both_images_watch_plugins_and_ignore_runtime_staging() -> None:
+    tree = ast.parse(TILTFILE.read_text())
+    (ignores,) = [
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "image_ignores"
+    ]
+    assert {"**/iki_spec/plugin_runtime/.build.*", "**/iki_spec/plugin_runtime/*.whl"} <= set(
+        ast.literal_eval(ignores)
+    )
+    builds = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "custom_build"
+    ]
+    assert {ast.literal_eval(build.args[0]) for build in builds} == {"iki-server", "iki-worker"}
+    for build in builds:
+        options = {arg.arg: arg.value for arg in build.keywords}
+        assert ast.unparse(options["ignore"]) == "image_ignores"
+        assert "plugin_deps" in ast.unparse(options["deps"])
 
 
 def test_the_worker_image_builds_without_waiting_for_the_web_pod_given_the_cpus() -> None:
