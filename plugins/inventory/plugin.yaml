@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: iki/inventory
 version: 0.4.1
-title: Inventory
+label: Inventory
 description: Physical storage locations, container contents, stock balances, withdrawal holds, and the suppliers material comes from.
 license: Apache-2.0
 iki: ">=0.1"

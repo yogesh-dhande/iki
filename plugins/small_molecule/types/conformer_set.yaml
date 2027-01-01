@@ -69,6 +69,6 @@ fields:
     immutable: true
     description: How far above the lowest the highest-energy conformer is.
 display:
-  title: "{{ hrid }}"
+  title_template: "[[ hrid ]]"
   viewers:
     - { viewer: structure, structure: structure, label: Conformers }

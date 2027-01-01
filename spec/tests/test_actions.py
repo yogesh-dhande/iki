@@ -42,7 +42,7 @@ name: Assay
 schema_version: 3
 hrid: { prefix: ASY }
 fields:
-  score: { type: float, computed: true }
+  score: { type: float, set_by_runs: true }
   barcode: { type: string, immutable: true }
   old: { type: int, removed: true }
 ---
@@ -902,7 +902,7 @@ def test_updates_reach_inherited_and_extension_fields(tmp_path: Path) -> None:
     )
     extension = (
         "apiVersion: iki/v1\nkind: EntityTypeExtension\nadds_to: acme/protein.Protein\n"
-        "fields: { acme_score: { type: float, computed: true } }\n"
+        "fields: { acme_score: { type: float, set_by_runs: true } }\n"
     )
     result = make(
         tmp_path,

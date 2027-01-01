@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: iki/plasmid
 version: 0.10.1
-title: Plasmids and vectors
+label: Plasmids and vectors
 description: >-
   Plasmids and vectors by the sequence that is each one, circular or linear, with what the
   sequence alone doesn't say: its selection markers, origins and copy number, the hosts it

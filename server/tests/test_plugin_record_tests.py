@@ -59,11 +59,13 @@ review:
 notifications:
   submitted:
     label: Submitted for review
-    on: changed
+    event: changed
     field: status
     to: submitted
     notify: { roles: [reviewer] }
-    message: { title: Inspection submitted, body: An inspection is ready for review. }
+    message:
+      title_template: Inspection submitted
+      body_template: An inspection is ready for review.
 """
 
 PROCEDURE = """\

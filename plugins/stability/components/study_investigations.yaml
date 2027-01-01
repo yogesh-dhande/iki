@@ -16,5 +16,5 @@ slots:
   - slot: entity.tab
     type: Study
     search:
-      where: { field: found_in, op: eq, value: "{{ entity }}" }
+      where: { field: found_in, op: eq, value_from: entity }
       sort: created_at

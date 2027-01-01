@@ -33,4 +33,4 @@ rules:
     message: List each plasmid only once. The strain is identified by its base and the set of plasmids.
     fields: [plasmids]
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

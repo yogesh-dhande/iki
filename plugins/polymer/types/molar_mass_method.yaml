@@ -3,7 +3,7 @@
 # How a polymer lot's Mn and Mw were measured: one lab list (ADR 0270) for both, as most
 # methods give both; each option says which averages it gives, which a lot's rules hold.
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: MolarMassMethod
 label: Molar mass method
 schema_version: 1

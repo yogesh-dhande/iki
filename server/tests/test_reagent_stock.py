@@ -130,7 +130,7 @@ fields:
   supply: { type: ref, to: Supply, required: true, immutable: true }
   reference: { type: string }
   packs: { type: int, required: true, immutable: true, min: 1 }
-  received: { type: int, computed: true, min: 0 }
+  received: { type: int, set_by_runs: true, min: 0 }
 """)
     (lab / "environments" / "tools.yaml").write_text("""\
 apiVersion: iki/v1

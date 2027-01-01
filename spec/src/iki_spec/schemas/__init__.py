@@ -114,13 +114,12 @@ def _validator(name: str, part: str | None = None) -> Draft202012Validator:
 
 #: The keywords a schema property says how it's versioned with (ADR 0293): the release it
 #: came in, that it's deprecated (with `x-iki-deprecated-since` and `x-iki-use`), and that
-#: it's provisional, so a minor release may change it. Source aliases tell the
-#: author the preferred spelling and compile it to the existing stored key.
+#: it's provisional, so a minor release may change it. Source keys name their stored keys
+#: where they differ (ADR 0447).
 MARKS = (
     "x-iki-since",
     "deprecated",
     "x-iki-provisional",
-    "x-iki-preferred-key",
     "x-iki-source-alias",
 )
 
@@ -181,7 +180,7 @@ def marks(name: str, document: Any) -> list[Mark]:  # noqa: ANN401 - manifest da
                 keyword = str(error.validator)
                 if path and (
                     not aliases_only
-                    or keyword in ("x-iki-preferred-key", "x-iki-source-alias")
+                    or keyword == "x-iki-source-alias"
                     or (keyword == "x-iki-since" and "x-iki-source-alias" in error.schema)
                 ):
                     found.setdefault((path, keyword), Mark(path, keyword, error.schema))
@@ -247,11 +246,49 @@ def _drop_redundant(issues: list[SchemaIssue]) -> list[SchemaIssue]:
     ]
 
 
+def _rewrite(path: Path, key: str, value: object) -> SchemaIssue:
+    """Show the authored line using the source key, preserving its stored meaning."""
+    if key.endswith("_template") and isinstance(value, str):
+        value = value.replace("{{", "[[").replace("}}", "]]")
+    if key == "literal_params" and isinstance(value, dict):
+        value = {
+            k: v[1:] if isinstance(v, str) and v.startswith("$$") else v for k, v in value.items()
+        }
+    line = f"{key}: {json.dumps(value, ensure_ascii=False)}"
+    return SchemaIssue(
+        path,
+        f"Use `{key}` for `{describe_path(path)}`.",
+        hint=f"Write `{line}`.",
+        at_key=True,
+        code="legacy-source-spelling",
+    )
+
+
+def _replaced(schema: object, name: str) -> str | None:
+    """A stored key is only a spelling hint in source (ADR 0447)."""
+    if not isinstance(schema, dict):
+        return None
+    for key, prop in schema.get("properties", {}).items():
+        if (
+            isinstance(prop, dict)
+            and prop.get("x-iki-source-alias", prop.get("x-iki-replaces")) == name
+        ):
+            return str(key)
+    return None
+
+
 def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  # noqa: ANN401 - manifest data is JSON-shaped
     # if/then and allOf wrap the real errors; report the leaves.
     if error.validator in ("allOf", "anyOf", "oneOf") and error.context:
-        for sub in error.context:
-            yield from _explain(sub, document)
+        issues = [issue for sub in error.context for issue in _explain(sub, document)]
+        # A spelling identifies the intended branch of a choice. Other branches
+        # would ask e.g. for "all" and "not" on a single field comparison.
+        if error.validator == "oneOf":
+            rewrites = [i for i in issues if i.code == "legacy-source-spelling"]
+            if rewrites:
+                yield from rewrites
+                return
+        yield from issues
         return
     path: Path = tuple(error.absolute_path)
     where = describe_path(path)
@@ -266,7 +303,7 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
         if (
             validator == "enum"
             and isinstance(document, dict)
-            and document.get("kind") in ("List", "Vocabulary")
+            and document.get("kind") == "Vocabulary"
             and len(path) == 2
             and path[0] == "fields"
         ):
@@ -315,6 +352,10 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
 
     if validator == "required":
         missing = _missing(error)
+        if isinstance(error.instance, dict) and any(
+            _replaced(error.schema, key) == missing for key in error.instance
+        ):
+            return  # The replacement already explains this missing key.
         yield SchemaIssue(
             path,
             f"`{missing}` is missing{_in(where)}.",
@@ -332,6 +373,9 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
     if validator in ("additionalProperties", "unevaluatedProperties"):
         allowed = sorted(_allowed_keys(error.schema))
         for name in _unexpected(error):
+            if replacement := _replaced(error.schema, name):
+                yield _rewrite((*path, name), replacement, _at(document, (*path, name)))
+                continue
             refused = _REFUSED_KEYS.get((str(path[-1]) if path else "", name))
             if refused is not None:
                 yield SchemaIssue((*path, name), refused[0], hint=refused[1], at_key=True)
@@ -358,6 +402,9 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
         )
         return
     if validator == "type":
+        if path[-1:] == ("computed",) and isinstance(error.instance, bool):
+            yield _rewrite(path, "set_by_runs", error.instance)
+            return
         expected = error.validator_value
         yield SchemaIssue(
             path,
@@ -381,6 +428,27 @@ def _explain(error: ValidationError, document: Any) -> Iterator[SchemaIssue]:  #
         yield SchemaIssue(path, _bad_value(where, error.instance, str(error.validator_value)))
         return
     negated = error.validator_value
+    if (
+        validator == "not"
+        and path[-1:] == ("value",)
+        and isinstance(negated, dict)
+        and "anyOf" in negated
+    ):
+        if isinstance(error.instance, list):
+            condition = _at(document, path[:-1])
+            token = _validator("component", "contextToken")
+            alternatives = []
+            for item in error.instance:
+                comparison = {"field": condition.get("field"), "op": "eq"}
+                if token.is_valid(item):
+                    comparison["value_from"] = "".join(item.split()).strip("{}")
+                else:
+                    comparison["value"] = item
+                alternatives.append(comparison)
+            yield _rewrite(path, "any", alternatives)
+        else:
+            yield _rewrite(path, "value_from", "".join(str(error.instance).split()).strip("{}"))
+        return
     if validator == "not" and isinstance(negated, dict) and set(negated) == {"required"}:
         names = " or ".join(f"`{n}`" for n in negated["required"])
         yield SchemaIssue(path, f"Give {names}{_in(where)}, not both.")
@@ -453,15 +521,27 @@ def _missing(error: ValidationError) -> str:
 
 def _outside_branch(error: ValidationError, path: Path, where: str) -> Iterator[SchemaIssue]:
     """Keys outside the branch a schema discriminated by ``if``/``then``/``else`` takes for
-    the document, such as a trigger's by its ``on:`` (ADR 0311): each named with the
+    the document, such as a trigger's by its ``event:`` (ADR 0311): each named with the
     branches it belongs to."""
     schema = error.schema
     if not isinstance(schema, dict) or not isinstance(error.instance, dict):  # pragma: no cover
+        return
+    # Explain the discriminant first. Only its corrected spelling can tell
+    # which other keys belong to this branch.
+    if (
+        "event" not in error.instance
+        and "on" in error.instance
+        and _replaced(schema, "on") == "event"
+    ):
+        yield _rewrite((*path, "on"), "event", error.instance["on"])
         return
     taken, every = _branches(schema, error.instance)
     allowed = _allowed_keys(schema) | _allowed_keys(taken)
     for name in error.instance:
         if name in allowed or any(re.match(p, name) for p in schema.get("patternProperties", {})):
+            continue
+        if replacement := _replaced(schema, name):
+            yield _rewrite((*path, name), replacement, error.instance[name])
             continue
         others = [str(b.get("title")) for b in every if name in _allowed_keys(b) and b.get("title")]
         if others and taken.get("title"):

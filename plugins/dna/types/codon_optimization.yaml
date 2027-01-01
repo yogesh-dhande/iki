@@ -189,12 +189,12 @@ fields:
       lab has had trouble with.
   codons:
     type: int
-    computed: true
+    set_by_runs: true
     min: 0
     description: The codons of the coding region, its stop codon's included.
   codons_changed:
     type: int
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       How many of them were written with a different codon. The protein is unchanged:
@@ -202,14 +202,14 @@ fields:
       refuses to register anything whose protein differs.
   protein_length:
     type: int
-    computed: true
+    set_by_runs: true
     min: 0
     label: Amino acids
     description: The amino acids the region codes for, a stop codon not counted.
   source_cai:
     type: quantity
     unit: "1"
-    computed: true
+    set_by_runs: true
     min: 0
     max: 1
     label: CAI before
@@ -222,7 +222,7 @@ fields:
   optimized_cai:
     type: quantity
     unit: "1"
-    computed: true
+    set_by_runs: true
     min: 0
     max: 1
     label: CAI after
@@ -230,7 +230,7 @@ fields:
   cai_reference:
     type: string
     max_length: 300
-    computed: true
+    set_by_runs: true
     label: CAI against
     description: >-
       The codon usage table the two indexes are against, with the assembly it was counted
@@ -238,7 +238,7 @@ fields:
   source_gc_content:
     type: quantity
     unit: "%"
-    computed: true
+    set_by_runs: true
     min: 0
     max: 100
     label: GC before
@@ -246,14 +246,14 @@ fields:
   optimized_gc_content:
     type: quantity
     unit: "%"
-    computed: true
+    set_by_runs: true
     min: 0
     max: 100
     label: GC after
     description: The share in the optimized region.
   constraints_met:
     type: bool
-    computed: true
+    set_by_runs: true
     label: Every constraint met
     description: >-
       Whether the optimized region breaks none of the constraints. Where a stretch of
@@ -262,7 +262,7 @@ fields:
       else is best effort, said to be.
   unmet_constraints:
     type: json
-    computed: true
+    set_by_runs: true
     label: What is still broken
     description: >-
       Each constraint the optimized region still breaks: what it is, where it lies within
@@ -287,7 +287,7 @@ fields:
           detail: { type: string, maxLength: 300 }
   codon_changes:
     type: json
-    computed: true
+    set_by_runs: true
     label: Codon by codon
     description: >-
       Every codon that changed: its place in the protein (from 1), the amino acid, the
@@ -310,11 +310,11 @@ fields:
   optimized_with:
     type: string
     max_length: 1000
-    computed: true
+    set_by_runs: true
     label: Optimized with
     description: >-
       Everything the design was worked out with, in words: the host and its table, the
       strategy, the translation table, and every constraint with the number it was set
       to. A sequence nobody can read these off is a sequence nobody can order again.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

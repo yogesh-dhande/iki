@@ -28,4 +28,4 @@ fields:
     min: 0
     description: Mass per unit volume, when known.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

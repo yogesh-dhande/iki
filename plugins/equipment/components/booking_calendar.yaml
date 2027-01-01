@@ -20,7 +20,7 @@ slots:
   - slot: entity.tab
     type: Instrument
     label: Bookings
-    search: { where: { field: instrument, op: eq, value: "{{ entity }}" }, sort: starts_at }
+    search: { where: { field: instrument, op: eq, value_from: entity }, sort: starts_at }
   # "Show as" in the grid of bookings: what the grid finds.
   - { slot: search.results, label: Calendar }
   # A section of the project's page: its bookings.
@@ -34,8 +34,8 @@ slots:
     search:
       where:
         any:
-          - { field: booked_by, op: eq, value: "{{ me }}" }
+          - { field: booked_by, op: eq, value_from: me }
           - all:
-              - { field: created_by, op: eq, value: "{{ me }}" }
+              - { field: created_by, op: eq, value_from: me }
               - { field: booked_by, op: is_set, value: false }
       sort: starts_at

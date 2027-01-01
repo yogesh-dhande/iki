@@ -15,4 +15,4 @@ fields:
     description: Select a raw instrument file or mzML registered in place from the source bucket.
   name: { type: string, required: true, max_length: 200 }
   sample: { type: ref, to: iki/core.Entity, immutable: true }
-display: { title: "{{ name }}" }
+display: { title_template: "[[ name ]]" }

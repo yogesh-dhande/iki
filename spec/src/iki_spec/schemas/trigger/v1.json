@@ -4,7 +4,7 @@
   "title": "Iki trigger (iki/v1)",
   "description": "Runs one of the plugin's actions by itself: when a record of a type is made, registered or changed, when a request arrives at a service, or on a schedule. It runs in a project only after one of the project's Admins turns it on there. Which keys it takes follows `event:` (ADR 0311).",
   "type": "object",
-  "required": ["apiVersion", "kind", "name", "action"],
+  "required": ["apiVersion", "kind", "name", "action", "event"],
   "properties": {
     "apiVersion": {
       "description": "The spec version this manifest follows.",
@@ -23,25 +23,6 @@
     },
     "description": {
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/description"
-    },
-    "on": {
-      "description": "What fires it: an entity of its type made in a project (`created`), a new registry entry of a type with an identity (`registered`, once for each identity, by the record that registered it: ADR 0115), a record of it edited or set to another state (`changed`), or a list of those; a request of its type arriving at the project as a service (`received`, ADR 0232); a matching new project file (`file_added`); or the time coming round (`schedule`, ADR 0081). On a schedule or a request's arrival, its runs are launched as a service account the Admin who turns it on chooses. Changes a triggered run makes never fire a trigger.",
-      "type": ["string", "array"],
-      "if": {
-        "type": "string"
-      },
-      "then": {
-        "enum": ["created", "registered", "changed", "received", "schedule", "file_added"]
-      },
-      "else": {
-        "minItems": 1,
-        "uniqueItems": true,
-        "items": {
-          "description": "An event of a record of its type.",
-          "enum": ["created", "registered", "changed"]
-        }
-      },
-      "x-iki-preferred-key": "event"
     },
     "event": {
       "description": "What fires it: an entity of its type made in a project (`created`), a new registry entry of a type with an identity (`registered`, once for each identity, by the record that registered it: ADR 0115), a record of it edited or set to another state (`changed`), or a list of those; a request of its type arriving at the project as a service (`received`, ADR 0232); a matching new project file (`file_added`); or the time coming round (`schedule`, ADR 0081). On a schedule or a request's arrival, its runs are launched as a service account the Admin who turns it on chooses. Changes a triggered run makes never fire a trigger.",
@@ -67,15 +48,6 @@
       "description": "The action it runs: on the entity, or, on a schedule, on nothing. A bare name is the plugin's own; `namespace/plugin.action` is a dependency's.",
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/actionRef"
     },
-    "params": {
-      "description": "The action's params, by name. A string starting with `$` is written `$$`. Those left out take their defaults.",
-      "type": "object",
-      "maxProperties": 100,
-      "propertyNames": {
-        "$ref": "https://ikisci.org/schemas/field/v1#/$defs/fieldName"
-      },
-      "x-iki-preferred-key": "literal_params"
-    },
     "literal_params": {
       "description": "Literal action parameter values, by name. A leading dollar is literal. Omitted parameters take their defaults.",
       "type": "object",
@@ -91,27 +63,15 @@
     }
   },
   "if": {
-    "anyOf": [
-      {
-        "required": ["event"],
-        "properties": {
-          "event": {
-            "const": "schedule"
-          }
-        }
-      },
-      {
-        "required": ["on"],
-        "properties": {
-          "on": {
-            "const": "schedule"
-          }
-        }
+    "required": ["event"],
+    "properties": {
+      "event": {
+        "const": "schedule"
       }
-    ]
+    }
   },
   "then": {
-    "title": "a trigger `on: schedule`",
+    "title": "a trigger `event: schedule`",
     "properties": {
       "schedule": {
         "description": "When it runs, in cron's five fields (minute, hour, day of the month, month, day of the week), such as `0 6 * * 1-5` for 6:00 on weekdays. At most every 5 minutes.",
@@ -129,27 +89,15 @@
   },
   "else": {
     "if": {
-      "anyOf": [
-        {
-          "required": ["event"],
-          "properties": {
-            "event": {
-              "const": "file_added"
-            }
-          }
-        },
-        {
-          "required": ["on"],
-          "properties": {
-            "on": {
-              "const": "file_added"
-            }
-          }
+      "required": ["event"],
+      "properties": {
+        "event": {
+          "const": "file_added"
         }
-      ]
+      }
     },
     "then": {
-      "title": "a trigger `on: file_added`",
+      "title": "a trigger `event: file_added`",
       "required": ["format", "file_param"],
       "properties": {
         "format": {
@@ -164,27 +112,15 @@
     },
     "else": {
       "if": {
-        "anyOf": [
-          {
-            "required": ["event"],
-            "properties": {
-              "event": {
-                "const": "received"
-              }
-            }
-          },
-          {
-            "required": ["on"],
-            "properties": {
-              "on": {
-                "const": "received"
-              }
-            }
+        "required": ["event"],
+        "properties": {
+          "event": {
+            "const": "received"
           }
-        ]
+        }
       },
       "then": {
-        "title": "a trigger `on: received`",
+        "title": "a trigger `event: received`",
         "properties": {
           "type": {
             "description": "The request type whose requests it fires for, with its subtypes.",
@@ -269,27 +205,5 @@
       "description": "A key for tools, such as `x-acme-reviewed`: kept in the file, ignored by Iki, and dropped from the build (ADR 0293)."
     }
   },
-  "unevaluatedProperties": false,
-  "allOf": [
-    {
-      "not": {
-        "required": ["params", "literal_params"]
-      }
-    },
-    {
-      "not": {
-        "required": ["on", "event"]
-      }
-    },
-    {
-      "anyOf": [
-        {
-          "required": ["on"]
-        },
-        {
-          "required": ["event"]
-        }
-      ]
-    }
-  ]
+  "unevaluatedProperties": false
 }

@@ -1,6 +1,6 @@
 """Lab lists (ADR 0270): the dropdowns a lab curates itself.
 
-A plugin declares a list with a ``kind: List`` manifest (ADR 0295), which builds
+A plugin declares a list with a ``kind: Vocabulary`` manifest (ADR 0295), which builds
 to an entity type. Its entities are its options, each a registry entry
 (ADR 0115) whose code is its identity and whose label, description and place in
 the list are facts, as are the list's other fields. They're numbered in one HRID

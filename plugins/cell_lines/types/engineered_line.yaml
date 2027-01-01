@@ -43,4 +43,4 @@ rules:
     message: Select a catalogue source for this parental line.
     fields: [parent, parent_source]
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

@@ -100,12 +100,12 @@ fields:
       sites, and the ones past the first few dozen are no use to anybody.
   guides_found:
     type: int
-    computed: true
+    set_by_runs: true
     min: 0
     description: How many places the nuclease could cut were found in the region.
   guides:
     type: json
-    computed: true
+    set_by_runs: true
     description: >-
       The guides, best specificity first: the protospacer and its PAM, which strand, where
       it lies, where the nuclease cuts, GC content, what is known to make a guide work
@@ -143,7 +143,7 @@ fields:
   searched:
     type: string
     max_length: 600
-    computed: true
+    set_by_runs: true
     label: Searched in
     description: >-
       Which sequences the off-target search read, and how many bases in all, so a
@@ -152,9 +152,9 @@ fields:
   designed_with:
     type: string
     max_length: 600
-    computed: true
+    set_by_runs: true
     description: >-
       The nuclease, its motif and where it cuts, with the papers each is from, and how
       specificity was computed, so a guide here can be compared with another tool's.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

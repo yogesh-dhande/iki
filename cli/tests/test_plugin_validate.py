@@ -115,10 +115,9 @@ def test_problems_show_where_and_how_to_fix_them(
     assert code == 1
     out = capsys.readouterr().out
     # This check exercises the error, the provisional notice and their source locations.
-    blocks = [b for b in out.rstrip().split("\n\n") if "[legacy-source-spelling]" not in b]
-    assert "\n\n".join(blocks).splitlines() == [
+    assert out.splitlines() == [
         "protein/types/protein.yaml:13:45: error: `Da` isn't a UCUM unit. [unknown-unit]",
-        " 13 |   molecular_weight: { type: quantity, unit: Da, display_unit: ku, computed: true,"
+        " 13 |   molecular_weight: { type: quantity, unit: Da, display_unit: ku, set_by_runs: true,"
         " indexed: true }",
         "    |                                             ^",
         "  hint: `u` is the unified atomic mass unit (the dalton); `g/mol` is molar mass.",
@@ -246,11 +245,7 @@ def test_github_annotations(
 ) -> None:
     monkeypatch.chdir(broken.parent)
     main(["plugin", "validate", "protein", "--with", str(PLUGINS / "dna"), "--format", "github"])
-    lines = [
-        line
-        for line in capsys.readouterr().out.splitlines()
-        if "title=legacy-source-spelling" not in line
-    ]
+    lines = capsys.readouterr().out.splitlines()
     assert lines == [
         "::error file=protein/types/protein.yaml,line=13,col=45,title=unknown-unit::"
         "`Da` isn't a UCUM unit.%0A`u` is the unified atomic mass unit (the dalton); "

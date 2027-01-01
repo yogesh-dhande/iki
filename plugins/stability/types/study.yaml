@@ -130,7 +130,7 @@ fields:
   scheduled:
     type: bool
     label: Pulls generated
-    computed: true
+    set_by_runs: true
   # Pinned when its pulls are scheduled against its shelf-life specification (ADR 0319), as
   # a release case pins the version in force on its testing date. A later version doesn't
   # change them: a protocol amendment is a new study revision.
@@ -138,7 +138,7 @@ fields:
     type: ref
     to: iki/qc.SpecificationSchedule
     label: Shelf-life specification
-    computed: true
+    set_by_runs: true
     description: >-
       The material's specification schedule its pulls were scheduled against, usually in
       its Shelf life context.
@@ -146,15 +146,15 @@ fields:
     type: ref
     to: iki/qc.SpecificationVersion
     label: Specification version
-    computed: true
+    set_by_runs: true
     description: >-
       The approved version in force on the study's start date, which its measurements are
       evaluated against.
-  specification_revision: { type: int, min: 1, computed: true }
+  specification_revision: { type: int, min: 1, set_by_runs: true }
   criteria:
     type: list
     label: Acceptance criteria
-    computed: true
+    set_by_runs: true
     max_items: 30
     description: >-
       The pinned version's criterion for each of the study's tests, as it states them: the
@@ -164,4 +164,4 @@ fields:
       identity: [test]
       includes: [iki/qc.AcceptanceCriterion]
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

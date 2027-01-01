@@ -12,5 +12,5 @@ slots:
   - slot: entity.tab
     type: iki/lots.Lot
     search:
-      where: { field: lot, op: eq, value: "{{ entity }}" }
+      where: { field: lot, op: eq, value_from: entity }
 events: { run: { actions: [open_release] } }

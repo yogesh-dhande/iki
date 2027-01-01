@@ -25,7 +25,7 @@ roles:
 #: and a standard, whose every value is fixed once it's registered.
 TYPES = """\
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: Method
 schema_version: 1
 fields:
@@ -42,7 +42,7 @@ hrid: { prefix: RGT }
 fields:
   code: { type: string, required: true, immutable: true }
   potency: { type: float }
-  standard_potency: { type: float, computed: true }
+  standard_potency: { type: float, set_by_runs: true }
   calibrated_by: { type: ref, to: Dose }
   lot_state:
     type: state
@@ -68,8 +68,8 @@ fields:
   standard: { type: ref, to: Standard, required: true, immutable: true }
   amount: { type: float }
   note: { type: string }
-  result: { type: float, computed: true }
-  verdict: { type: text, computed: true }
+  result: { type: float, set_by_runs: true }
+  verdict: { type: text, set_by_runs: true }
   review:
     type: state
     initial: draft
@@ -400,7 +400,7 @@ hrid: { prefix: KIT }
 fields:
   parts: { type: list, items: { type: ref, to: Kit }, immutable: true }
   label: { type: string }
-  reagents: { type: int, computed: true }
+  reagents: { type: int, set_by_runs: true }
 """
 
 COUNT = """\
@@ -450,7 +450,7 @@ def test_a_circle_within_one_record_is_refused(tmp_path: Path) -> None:
     root = tmp_path / "acme"
     make(tmp_path, more=more)
     (root / "types" / "kits.yaml").write_text(
-        KITS.replace("  label: { type: string }", "  label: { type: string, computed: true }")
+        KITS.replace("  label: { type: string }", "  label: { type: string, set_by_runs: true }")
     )
     message = only(load_plugin(root), "calculation-cycle")
     assert "`Kit.label` → `Kit.reagents` (count) → `Kit.label` (name_kit)" in message

@@ -123,7 +123,7 @@ fields:
     label: Service notes
     description: What the service says about it.
 display:
-  title: "{{ title }}"
+  title_template: "[[ title ]]"
 due: needed_by
 # Whom a request tells (ADR 0129), as GitHub tells a repository's watchers of a new issue
 # and its author and subscribers as it's closed: the service's coordinators, who accept or
@@ -134,17 +134,17 @@ notifications:
     description: >-
       The service's coordinators hear of each request sent to it, to accept or
       decline it.
-    on: received
+    event: received
     notify: { roles: [iki/lab_roles.coordinator] }
     message:
-      title: "{{ hrid }} arrived: {{ title }}"
-      body: "Needed by {{ needed_by or 'no date given' }}."
+      title_template: "[[ hrid ]] arrived: [[ title ]]"
+      body_template: "Needed by [[ needed_by or 'no date given' ]]."
   results_released:
     label: Its results are released
     description: >-
       Whoever made a request, and whoever watches it, hears as the service
       returns each deliverable.
-    on: released
+    event: released
     notify: { creator: true, watchers: true }
     message:
-      title: "{{ hrid }} has results: {{ title }}"
+      title_template: "[[ hrid ]] has results: [[ title ]]"

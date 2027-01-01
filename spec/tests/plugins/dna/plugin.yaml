@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: acme/dna
 version: 1.2.0
-title: DNA
+label: DNA
 description: DNA sequences and primers.
 license: Apache-2.0
 iki: ">=0.1"

@@ -115,12 +115,12 @@ fields:
   product_length:
     type: quantity
     unit: "{bp}"
-    computed: true
+    set_by_runs: true
     min: 0
     description: The mutant's bases.
   changes_made:
     type: json
-    computed: true
+    set_by_runs: true
     description: >-
       Each change as the record stated it and as HGVS names it where it lies, with what
       it is and how many bases it added or took away.
@@ -138,7 +138,7 @@ fields:
         required: [stated, name, kind]
   protein_changes:
     type: json
-    computed: true
+    set_by_runs: true
     description: >-
       What the changes do to the protein, where the record says where the coding region
       is: what each is -- silent, missense, nonsense, a frameshift, an in-frame insertion
@@ -153,7 +153,7 @@ fields:
         required: [effect, name]
   primers:
     type: json
-    computed: true
+    set_by_runs: true
     label: Primers designed
     description: >-
       The primers the run designed, in the order they were registered: which change each
@@ -184,16 +184,16 @@ fields:
         required: [change, role, bases, direction, length]
   primers_designed:
     type: int
-    computed: true
+    set_by_runs: true
     min: 0
     description: How many primers the run designed and registered.
   designed_with:
     type: string
     max_length: 600
-    computed: true
+    set_by_runs: true
     description: >-
       The protocol and the numbers the primers were designed to, with the melting
       temperature model named, so a primer here can be compared with a vendor's or
       another tool's.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

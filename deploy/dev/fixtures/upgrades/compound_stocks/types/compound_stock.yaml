@@ -28,4 +28,4 @@ fields:
     max_size: 1MiB
     description: The supplier's certificate of analysis.
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

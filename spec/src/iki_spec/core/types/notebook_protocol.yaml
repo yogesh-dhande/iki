@@ -8,4 +8,4 @@ hrid: { prefix: NPT }
 includes: [NotebookLibrarySharing]
 fields:
   title: { type: string, required: true, max_length: 200 }
-display: { title: "{{ title }}" }
+display: { title_template: "[[ title ]]" }

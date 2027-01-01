@@ -136,7 +136,7 @@ rules:
     label: Purity in specification
     check: record.purity >= 90.0
     message: Purity {{ record.purity }}% is below its specification, 90%.
-    hold: { reviewed_by: [qa] }
+    review_required: { reviewed_by: [qa] }
   pass_in_specification:
     label: A pass is in specification
     check: record.result != "pass" || record.purity >= 90.0
@@ -165,7 +165,7 @@ rules:
     check: record.protein.hazard != "bsl2"
     message: "{{ record.protein.hrid }} is BSL-2: biosafety reviews a batch of it."
     fields: [protein]
-    hold: { reviewed_by: [qa] }
+    review_required: { reviewed_by: [qa] }
   proteins_not_bsl3:
     label: None of its proteins is BSL-3
     check: '!record.proteins.exists(p, p.hazard == "bsl3")'

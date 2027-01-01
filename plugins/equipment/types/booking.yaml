@@ -68,7 +68,7 @@ notifications:
       Whoever a booking is for, and whoever booked it, hear when its instrument
       is put on hold before the booking ends, so they can book another. A
       cancelled booking tells no one.
-    on: changed
+    event: changed
     field: instrument.on_hold
     to: true
     where:

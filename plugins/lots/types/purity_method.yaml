@@ -4,7 +4,7 @@
 # RP-HPLC, finds each kind that has one. How a lot is purified is a list of its own, such
 # as an oligonucleotide lot's purification: this one is how its purity was measured.
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: PurityMethod
 label: Purity method
 schema_version: 1

@@ -1019,7 +1019,7 @@ class _Rules:
                     "string, text, int, float, quantity, bool, enum, date or datetime.",
                     source,
                     at,
-                    hint="Set it with an action (`computed: true`) instead.",
+                    hint="Set it with an action (`set_by_runs: true`) instead.",
                 )
                 continue
             if in_entry(f, identity):

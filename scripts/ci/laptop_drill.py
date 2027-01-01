@@ -775,7 +775,7 @@ timeout 3s k3s kubectl -n iki exec deploy/iki-tasks -c tasks -- \
             ).strip()
             manifest = {
                 "apiVersion": "v1",
-                "kind": "List",
+                "kind": "Vocabulary",
                 "items": [
                     {
                         "apiVersion": "v1",
