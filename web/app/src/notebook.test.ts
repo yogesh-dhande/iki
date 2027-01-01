@@ -331,6 +331,28 @@ describe("merging another person's save", () => {
     ]);
   });
 
+  it("matches a block saved here by its ID, and keeps the key the editor gave it", () => {
+    // Made in this session: its editor key stays after Iki gives it the ID "a".
+    const [made, kept] = fromServer([prose("a", "mine"), prose("b", "two")]).map((b, i) => ({
+      ...b,
+      key: `new-${String(i + 1)}`,
+    }));
+    const theirs = [prose("a", "theirs"), prose("b", "two, theirs")];
+    if (!made || !kept) throw new Error("Two blocks expected.");
+    const merged = merge(base, [made, kept], theirs);
+    expect(merged.conflicts.map((c) => [c.key, c.mine?.key])).toEqual([["new-1", "new-1"]]);
+    expect(merged.blocks.map((b) => [b.key, b.block_id])).toEqual([
+      ["new-1", "a"],
+      ["new-2", "b"],
+    ]);
+    const settled = merge(base, merged.blocks, theirs, new Map([["new-1", "theirs"]]));
+    expect(settled.conflicts).toEqual([]);
+    expect(settled.blocks.map((b) => [b.key, serialize(b)])).toEqual([
+      ["new-1", prose("a", "theirs")],
+      ["new-2", prose("b", "two, theirs")],
+    ]);
+  });
+
   it("keeps a paragraph under the heading I moved it to, with their edit to that heading", () => {
     const first = section("a", "Day 1");
     const paragraph = prose("p", "Recorded the measurement");

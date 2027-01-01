@@ -2,7 +2,8 @@
  * The note under an entry's status (CheckpointNote): what a checkpoint would make of what's
  * written. Both of its texts are always laid out, one shown, so a save answering or a
  * checkpoint being made changes which is shown without moving what's below. The browser test
- * (test_browser_feedback.py) measures that; this says which text is shown when.
+ * (test_browser_feedback.py) measures that; this says which text is shown when. A block the
+ * editor can't save yet is named in their place.
  */
 
 import { render } from "@testing-library/react";
@@ -34,6 +35,8 @@ const CLEAN: DraftSnapshot = {
   awaitingReason: false,
   checkpointProblem: null,
 };
+
+const TABLE = { columns: [{ name: "amount", label: "Amount", unit: "uL" }], rows: [] };
 
 const AHEAD = /^Autosaved and in the entry’s history\. Checkpoint to make it revision 4:/;
 const CURRENT = "Everything written here is in revision 3.";
@@ -94,5 +97,28 @@ describe("CheckpointNote", () => {
     ]) {
       expect(shown({ ...CLEAN, ...state } as DraftSnapshot)).toEqual([]);
     }
+  });
+
+  it("names each block not saved yet, rather than saying everything's in the revision", () => {
+    const tables = [
+      { key: "t1", block_id: "t1", kind: "working_table", working_table: TABLE },
+      { key: "new-1", kind: "working_table", working_table: TABLE },
+    ] as const;
+    const image = { key: "new-2", kind: "image", image: null, caption: "Gel, lane 3" } as const;
+    const blocks = [...tables, image] as unknown as DraftSnapshot["blocks"];
+    const note = (held: string[], state: Partial<DraftSnapshot> = {}) =>
+      texts({ ...CLEAN, ...state, blocks, held })
+        .filter((each) => each.shown)
+        .map((each) => each.text);
+    // An edit to a block Iki has, and a block new here.
+    expect(note(["t1"])).toEqual([
+      "Working table 1 isn’t saved yet. Only what’s saved goes in a revision, so signing and naming a reviewer wait till it’s put right.",
+    ]);
+    expect(note(["new-2"], { pending: true })).toEqual([
+      "Image “Gel, lane 3” isn’t saved yet. Only what’s saved goes in a revision, so signing and naming a reviewer wait till it’s put right.",
+    ]);
+    expect(note(["t1", "new-1"])).toEqual([
+      "Working table 1 and Working table 2 aren’t saved yet. Only what’s saved goes in a revision, so signing and naming a reviewer wait till they’re put right.",
+    ]);
   });
 });
