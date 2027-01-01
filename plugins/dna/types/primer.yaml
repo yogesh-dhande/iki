@@ -19,12 +19,12 @@ refines:
 fields:
   direction: { type: enum, values: [forward, reverse] }
   target: { type: ref, to: DNASequence, description: The sequence it binds. }
-  gc_content: { registry: derived, type: quantity, unit: "%", computed: true, min: 0, max: 100 }
+  gc_content: { registry: derived, type: quantity, unit: "%", set_by_runs: true, min: 0, max: 100 }
   melting_temperature:
     type: quantity
     registry: derived
     unit: Cel
-    computed: true
+    set_by_runs: true
     indexed: true
     label: Tm (50 mM Na⁺)
     description: >-
@@ -38,7 +38,7 @@ fields:
     type: quantity
     registry: derived
     unit: Cel
-    computed: true
+    set_by_runs: true
     indexed: true
     label: Tm in PCR buffer (1.5 mM Mg²⁺, 0.6 mM dNTPs)
     description: >-
@@ -51,7 +51,7 @@ fields:
     type: quantity
     registry: derived
     unit: kcal/mol
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       The free energy at 37 °C of the most stable hairpin it folds into, where
@@ -61,7 +61,7 @@ fields:
     type: quantity
     registry: derived
     unit: kcal/mol
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       The free energy at 37 °C of the most stable dimer it forms with another
@@ -70,7 +70,7 @@ fields:
     type: quantity
     registry: derived
     unit: kcal/mol
-    computed: true
+    set_by_runs: true
     description: >-
       The free energy at 37 °C of its last five bases against their
       complement: how firmly the 3' end a polymerase extends from is held. A
@@ -80,7 +80,7 @@ fields:
     type: quantity
     registry: derived
     unit: "{b}"
-    computed: true
+    set_by_runs: true
     description: >-
       Its longest run of one base. Four or more G in a row can stack into a
       quadruplex, and a long run of any base makes synthesis and priming less
@@ -90,7 +90,7 @@ fields:
     registry: derived
     label: How its checks were computed
     max_length: 2000
-    computed: true
+    set_by_runs: true
     description: >-
       Which of its bases its melting temperatures and checks are of, or why they
       weren't computed: they're computed when its strand is unmodified DNA, and a
@@ -98,4 +98,4 @@ fields:
   vendor: { type: string, max_length: 200 }
   order_number: { type: string, max_length: 100 }
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

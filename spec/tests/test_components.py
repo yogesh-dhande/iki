@@ -4,6 +4,8 @@ import hashlib
 import textwrap
 from pathlib import Path
 
+import pytest
+
 from iki_spec.components import MAX_MODULE_BYTES
 from iki_spec.model import (
     ComponentEntities,
@@ -236,7 +238,7 @@ def test_a_components_search_can_filter_on_a_state(tmp_path: Path) -> None:
     search:
       where:
         all:
-          - {field: assay, op: eq, value: "{{ entity }}"}
+          - {field: assay, op: eq, value_from: entity}
           - {field: review, op: in, value: [signed, released]}
 """
     manifest = many(slots=slots, entities="{ type: Readout, fields: [review] }")
@@ -341,7 +343,7 @@ rules:
   signal_in_range:
     check: record.signal < 10.0
     message: The signal is out of range.
-    hold: { reviewed_by: [qa] }
+    review_required: { reviewed_by: [qa] }
   well_named:
     check: record.well != "X"
     message: Name its well.
@@ -397,16 +399,15 @@ def test_a_search_sorts_by_what_sorts(tmp_path: Path) -> None:
 def test_the_entity_is_a_tabs_and_a_reference_to_its_type(tmp_path: Path) -> None:
     tab = "entity.tab, type: Assay"
     assert (
-        made(tmp_path, search('{ field: assays, op: has, value: "{{ entity }}" }', tab)).problems
-        == []
+        made(tmp_path, search("{ field: assays, op: has, value_from: entity }", tab)).problems == []
     )
-    on_project = made(tmp_path, search('{ field: assay, op: eq, value: "{{ entity }}" }'))
+    on_project = made(tmp_path, search("{ field: assay, op: eq, value_from: entity }"))
     assert "only a tab has one, not `project.page`" in only(on_project, "context-misplaced")
-    not_a_ref = made(tmp_path, search('{ field: well, op: eq, value: "{{ entity }}" }', tab))
+    not_a_ref = made(tmp_path, search("{ field: well, op: eq, value_from: entity }", tab))
     assert "compared with a reference, not `well`" in only(not_a_ref, "context-misplaced")
     other_type = made(
         tmp_path,
-        search('{ field: assay, op: eq, value: "{{ entity }}" }', "entity.tab, type: Readout"),
+        search("{ field: assay, op: eq, value_from: entity }", "entity.tab, type: Readout"),
     )
     assert "refers to `acme/lab.Assay`" in only(other_type, "context-misplaced")
 
@@ -417,7 +418,7 @@ def test_a_tab_on_every_record_names_the_record_it_shows_on(tmp_path: Path) -> N
     measured = {"types/types.yaml": TYPES + "  measured: { type: ref, to: iki/core.Entity }\n"}
     every = "entity.tab, type: iki/core.Entity"
     entities = "{ type: Readout, fields: [well, measured] }"
-    found = search('{ field: measured, op: eq, value: "{{ entity }}" }', every)
+    found = search("{ field: measured, op: eq, value_from: entity }", every)
     assert made(tmp_path, found.replace(ENTITIES, entities), **measured).errors == []
     unnamed = many(slots=f"[{{ slot: {every}, search: {{ sort: well }} }}]", entities=entities)
     assert "its search names it" in only(made(tmp_path, unnamed, **measured), "tab-on-every-record")
@@ -426,9 +427,9 @@ def test_a_tab_on_every_record_names_the_record_it_shows_on(tmp_path: Path) -> N
 
 
 def test_me_is_a_person(tmp_path: Path) -> None:
-    mine = made(tmp_path, search('{ field: created_by, op: eq, value: "{{ me }}" }'))
+    mine = made(tmp_path, search("{ field: created_by, op: eq, value_from: me }"))
     assert mine.errors == []
-    wrong = made(tmp_path, search('{ field: well, op: eq, value: "{{ me }}" }'))
+    wrong = made(tmp_path, search("{ field: well, op: eq, value_from: me }"))
     assert "compared with `created_by`, `assigned` or a field naming people, not `well`" in only(
         wrong, "context-misplaced"
     )
@@ -437,15 +438,23 @@ def test_me_is_a_person(tmp_path: Path) -> None:
         assert codes(found) == ["unknown-context"], value
 
 
-def test_explicit_search_context_preserves_the_compiled_filter(tmp_path: Path) -> None:
-    old = made(tmp_path, search('{ field: created_by, op: eq, value: "{{ me }}" }'))
-    new = made(tmp_path, search("{ field: created_by, op: eq, value_from: me }"))
-    assert old.errors == new.errors == []
-    assert old.plugin is not None and new.plugin is not None
-    assert old.plugin.components == new.plugin.components
-    (notice,) = [p for p in old.notices if p.code == "legacy-source-spelling"]
-    assert notice.path[-1] == "value"
-    assert not any(p.code == "legacy-source-spelling" for p in new.notices)
+@pytest.mark.parametrize("context", ["me", "entity", "now"])
+def test_a_context_needs_value_from(tmp_path: Path, context: str) -> None:
+    where = '{ field: created_by, op: eq, value: "{{ ' + context + ' }}" }'
+    result = made(tmp_path, search(where))
+    (error,) = result.errors
+    assert error.code == "legacy-source-spelling"
+    assert error.path[-1] == "value"
+    assert error.hint == f'Write `value_from: "{context}"`.'
+
+
+def test_context_in_a_list_gets_a_condition_for_each_value(tmp_path: Path) -> None:
+    where = '{ field: created_by, op: in, value: ["{{ me }}", "someone"] }'
+    (error,) = made(tmp_path, search(where)).errors
+    assert error.hint == (
+        'Write `any: [{"field": "created_by", "op": "eq", "value_from": "me"}, '
+        '{"field": "created_by", "op": "eq", "value": "someone"}]`.'
+    )
 
 
 def test_a_persons_home_is_theirs(tmp_path: Path) -> None:

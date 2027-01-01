@@ -142,7 +142,7 @@ class _Selector:
                 "event-no-identity",
                 f"`{name}` has no identity, so its entities are never registered.",
                 ("on",),
-                hint="Use `on: created`, which fires for each new entity.",
+                hint="Use `event: created`, which fires for each new entity.",
             )
 
     # Fields -------------------------------------------------------------------------------
@@ -158,7 +158,7 @@ class _Selector:
                 self.add(
                     "event-field",
                     f"Only a change has fields that changed: `{key}` narrows `changed`, and "
-                    f"this {self.noun} is `on: {shown}`.",
+                    f"this {self.noun} is `event: {shown}`.",
                     (key,),
                     key=True,
                     hint="Add `changed` to `on`, or remove it.",

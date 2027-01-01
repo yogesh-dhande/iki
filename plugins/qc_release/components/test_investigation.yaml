@@ -12,4 +12,4 @@ slots:
   - slot: entity.tab
     type: ReleaseTest
     search:
-      where: { field: original, op: eq, value: "{{ entity }}" }
+      where: { field: original, op: eq, value_from: entity }

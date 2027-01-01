@@ -36,7 +36,7 @@ schema_version: 1
 extends: Base
 hrid: { prefix: ASY }
 fields:
-  score: { type: float, computed: true }
+  score: { type: float, set_by_runs: true }
   plate: { type: string }
   stage:
     type: state
@@ -49,7 +49,7 @@ name: Readout
 schema_version: 1
 hrid: { prefix: RDO }
 fields:
-  total: { type: float, computed: true }
+  total: { type: float, set_by_runs: true }
 """
 
 ENVIRONMENT = """\
@@ -175,21 +175,18 @@ def only(result: Result, code: str) -> str:
 
 GOOD = trigger("""\
 label: Measure new assays
-on: created
+event: created
 type: Assay
 action: measure
-params: { mode: fast }
+literal_params: { mode: fast }
 """)
 
 
-def test_trigger_event_alias_compiles_the_same_selector(tmp_path: Path) -> None:
-    previous = make(tmp_path, GOOD)
-    preferred = make(tmp_path, GOOD.replace("on: created", "event: created"))
-    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
-    assert previous.plugin is not None and preferred.plugin is not None
-    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
-    assert any(n.path == ("on",) for n in previous.notices)
-    assert all(n.path != ("on",) for n in preferred.notices)
+def test_a_trigger_requires_event(tmp_path: Path) -> None:
+    result = make(tmp_path, GOOD.replace("event: created", "on: created"))
+    (error,) = result.errors
+    assert error.path == ("on",)
+    assert error.hint == 'Write `event: "created"`.'
 
 
 def test_a_good_trigger(tmp_path: Path) -> None:
@@ -215,16 +212,18 @@ def test_a_good_trigger(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("dollars", ["$", "$$"])
 def test_trigger_literal_params_preserve_leading_dollars(tmp_path: Path, dollars: str) -> None:
-    old = make(tmp_path, GOOD.replace("mode: fast", f'mode: fast, tag: "${dollars}20"'))
-    explicit = make(
-        tmp_path,
-        GOOD.replace("params: { mode: fast", f'literal_params: {{ mode: fast, tag: "{dollars}20"'),
+    result = make(tmp_path, GOOD.replace("mode: fast", f'mode: fast, tag: "{dollars}20"'))
+    assert result.ok and result.plugin is not None
+    assert literal(result.plugin.triggers["on_assay"].params["tag"]) == f"{dollars}20"
+
+
+def test_trigger_params_error_unescapes_one_dollar(tmp_path: Path) -> None:
+    source = GOOD.replace("literal_params:", "params:").replace(
+        "mode: fast", "mode: fast, tag: $$20"
     )
-    assert old.problems == explicit.problems == []
-    assert old.plugin is not None and explicit.plugin is not None
-    assert plugin_to_dict(old.plugin) == plugin_to_dict(explicit.plugin)
-    assert literal(explicit.plugin.triggers["on_assay"].params["tag"]) == f"{dollars}20"
-    assert any(p.path == ("params",) and p.code == "legacy-source-spelling" for p in old.notices)
+    (error,) = make(tmp_path, source).errors
+    assert error.path == ("params",)
+    assert error.hint == 'Write `literal_params: {"mode": "fast", "tag": "$20"}`.'
 
 
 def test_it_survives_the_json_the_server_reads(tmp_path: Path) -> None:
@@ -242,21 +241,21 @@ def test_plugins_built_before_triggers_have_none(tmp_path: Path) -> None:
 
 
 def test_a_label_defaults_to_the_name(tmp_path: Path) -> None:
-    result = make(tmp_path, trigger("on: created\ntype: Assay\naction: describe\n"))
+    result = make(tmp_path, trigger("event: created\ntype: Assay\naction: describe\n"))
     assert result.plugin is not None
     assert result.plugin.triggers["on_assay"].label == "On assay"
 
 
 def test_subtypes_fire_a_parents_input(tmp_path: Path) -> None:
     # describe takes any Base, and an Assay is one.
-    result = make(tmp_path, trigger("on: created\ntype: Assay\naction: describe\n"))
+    result = make(tmp_path, trigger("event: created\ntype: Assay\naction: describe\n"))
     assert result.problems == []
     assert result.plugin is not None
     assert result.plugin.triggers["on_assay"].input == "thing"
 
 
 def test_a_change_can_be_narrowed_to_fields_of_the_type_and_its_parents(tmp_path: Path) -> None:
-    body = "on: changed\ntype: Assay\nfield: [plate, note]\naction: describe\n"
+    body = "event: changed\ntype: Assay\nfield: [plate, note]\naction: describe\n"
     result = make(tmp_path, trigger(body))
     assert result.problems == []
     assert result.plugin is not None
@@ -266,7 +265,7 @@ def test_a_change_can_be_narrowed_to_fields_of_the_type_and_its_parents(tmp_path
 def test_one_trigger_fires_on_several_events(tmp_path: Path) -> None:
     """Create-or-change automation is one trigger (ADR 0311): `field` narrows `changed`
     only, so every new assay fires it, and a change only of its plate."""
-    body = "on: [created, changed]\ntype: Assay\nfield: plate\naction: describe\n"
+    body = "event: [created, changed]\ntype: Assay\nfield: plate\naction: describe\n"
     result = make(tmp_path, trigger(body))
     assert result.problems == []
     assert result.plugin is not None
@@ -276,33 +275,33 @@ def test_one_trigger_fires_on_several_events(tmp_path: Path) -> None:
 
 
 def test_the_fields_must_be_the_types(tmp_path: Path) -> None:
-    body = "on: changed\ntype: Assay\nfield: [plate, plat]\naction: describe\n"
+    body = "event: changed\ntype: Assay\nfield: [plate, plat]\naction: describe\n"
     message = only(make(tmp_path, trigger(body)), "unknown-field")
     assert message == "`plat` isn't a field of `acme/lab.Assay`."
 
 
 def test_a_new_entity_has_no_changed_fields(tmp_path: Path) -> None:
-    body = "on: created\ntype: Assay\nfield: plate\naction: describe\n"
+    body = "event: created\ntype: Assay\nfield: plate\naction: describe\n"
     message = only(make(tmp_path, trigger(body)), "event-field")
     assert message == (
         "Only a change has fields that changed: `field` narrows `changed`, and this trigger "
-        "is `on: created`."
+        "is `event: created`."
     )
 
 
 def test_the_event_is_one_it_knows(tmp_path: Path) -> None:
-    result = make(tmp_path, trigger("on: entity.deleted\ntype: Assay\naction: describe\n"))
+    result = make(tmp_path, trigger("event: entity.deleted\ntype: Assay\naction: describe\n"))
     assert codes(result) == ["schema"]
 
 
 def test_the_type_must_exist(tmp_path: Path) -> None:
-    result = make(tmp_path, trigger("on: created\ntype: Asay\naction: describe\n"))
+    result = make(tmp_path, trigger("event: created\ntype: Asay\naction: describe\n"))
     assert "unknown-type" in codes(result)
 
 
 def test_the_action_must_be_the_plugins(tmp_path: Path) -> None:
     message = only(
-        make(tmp_path, trigger("on: created\ntype: Assay\naction: measur\n")),
+        make(tmp_path, trigger("event: created\ntype: Assay\naction: measur\n")),
         "trigger-unknown-action",
     )
     assert message == "This plugin has no action `measur`."
@@ -310,14 +309,16 @@ def test_the_action_must_be_the_plugins(tmp_path: Path) -> None:
 
 def test_it_can_run_on_a_self_hosted_machine(tmp_path: Path) -> None:
     # A team's machine is there when the trigger fires, as a person's laptop may not be.
-    assert make(tmp_path, trigger("on: created\ntype: Assay\naction: view\n")).problems == []
+    assert make(tmp_path, trigger("event: created\ntype: Assay\naction: view\n")).problems == []
 
 
 def test_some_input_must_take_the_type(tmp_path: Path) -> None:
     message = only(
         make(
             tmp_path,
-            trigger("on: created\ntype: Readout\naction: measure\nparams: { mode: fast }\n"),
+            trigger(
+                "event: created\ntype: Readout\naction: measure\nliteral_params: { mode: fast }\n"
+            ),
         ),
         "trigger-wrong-type",
     )
@@ -327,7 +328,7 @@ def test_some_input_must_take_the_type(tmp_path: Path) -> None:
 
 
 def test_a_named_input_must_take_the_type(tmp_path: Path) -> None:
-    body = "on: created\ntype: Readout\naction: describe\ninput: thing\n"
+    body = "event: created\ntype: Readout\naction: describe\ninput: thing\n"
     message = only(make(tmp_path, trigger(body)), "trigger-wrong-type")
     assert message == (
         "The trigger fires for `acme/lab.Readout`, and `describe`'s `thing` takes `acme/lab.Base`."
@@ -335,23 +336,23 @@ def test_a_named_input_must_take_the_type(tmp_path: Path) -> None:
 
 
 def test_a_named_input_must_exist(tmp_path: Path) -> None:
-    body = "on: created\ntype: Assay\naction: describe\ninput: thng\n"
+    body = "event: created\ntype: Assay\naction: describe\ninput: thng\n"
     message = only(make(tmp_path, trigger(body)), "trigger-unknown-input")
     assert message == "`describe` has no input `thng`."
 
 
 def test_two_inputs_that_fit_need_one_named(tmp_path: Path) -> None:
-    result = make(tmp_path, trigger("on: created\ntype: Assay\naction: compare\n"))
+    result = make(tmp_path, trigger("event: created\ntype: Assay\naction: compare\n"))
     assert codes(result) == ["trigger-input-ambiguous"]
     # Naming one leaves the other, which a trigger can't give.
-    named = make(tmp_path, trigger("on: created\ntype: Assay\naction: compare\ninput: left\n"))
+    named = make(tmp_path, trigger("event: created\ntype: Assay\naction: compare\ninput: left\n"))
     message = only(named, "trigger-input-missing")
     assert message.startswith("`compare` also needs `right`")
 
 
 def test_it_gives_only_the_entity(tmp_path: Path) -> None:
     message = only(
-        make(tmp_path, trigger("on: created\ntype: Assay\naction: pair\n")),
+        make(tmp_path, trigger("event: created\ntype: Assay\naction: pair\n")),
         "trigger-input-missing",
     )
     assert "a trigger gives it only the entity that changed" in message
@@ -359,14 +360,14 @@ def test_it_gives_only_the_entity(tmp_path: Path) -> None:
 
 def test_optional_inputs_can_be_left(tmp_path: Path) -> None:
     # describe's note is optional.
-    result = make(tmp_path, trigger("on: created\ntype: Assay\naction: describe\n"))
+    result = make(tmp_path, trigger("event: created\ntype: Assay\naction: describe\n"))
     assert result.problems == []
 
 
 # --- Related entities (ADR 0123) ----------------------------------------------------------------
 
 REVIEW = """\
-on: changed
+event: changed
 type: Assay
 field: plate
 action: review
@@ -396,7 +397,7 @@ def test_inputs_can_be_given_what_is_related(tmp_path: Path) -> None:
 def test_an_input_given_what_is_related_is_not_the_entitys(tmp_path: Path) -> None:
     # Two take an Assay; one is given those upstream, so the entity goes to the other.
     body = """\
-on: created
+event: created
 type: Assay
 action: compare_many
 related:
@@ -452,10 +453,11 @@ def test_related_inputs_are_checked(tmp_path: Path, change: tuple[str, str], cod
 
 def test_a_schedule_has_nothing_related(tmp_path: Path) -> None:
     body = (
-        "on: schedule\nschedule: 0 6 * * *\naction: sync\nrelated: { x: { direction: upstream } }\n"
+        "event: schedule\nschedule: 0 6 * * *\naction: sync\n"
+        "related: { x: { direction: upstream } }\n"
     )
     assert [p.message for p in scheduled(tmp_path, body).problems] == [
-        "`related` isn't a key of a trigger `on: schedule`: it's for a trigger on a record's "
+        "`related` isn't a key of a trigger `event: schedule`: it's for a trigger on a record's "
         "events."
     ]
 
@@ -470,14 +472,8 @@ def test_a_schedule_has_nothing_related(tmp_path: Path) -> None:
     ],
 )
 def test_params_fit_the_action(tmp_path: Path, params: str, code: str) -> None:
-    body = f"on: created\ntype: Assay\naction: measure\nparams: {params}\n"
+    body = f"event: created\ntype: Assay\naction: measure\nliteral_params: {params}\n"
     assert codes(make(tmp_path, trigger(body))) == [code]
-
-
-def test_a_dollar_is_written_twice(tmp_path: Path) -> None:
-    body = "on: created\ntype: Assay\naction: measure\nparams: { mode: fast, tag: $$x }\n"
-    result = make(tmp_path, trigger(body))
-    assert result.problems == []
 
 
 def test_names_are_unique(tmp_path: Path) -> None:
@@ -488,7 +484,7 @@ def test_names_are_unique(tmp_path: Path) -> None:
 def test_a_state_change_is_a_change_of_its_field(tmp_path: Path) -> None:
     """A state is a field (ADR 0125): a trigger on one says `changed`, the field, and the
     states it enters (`to`) or leaves (`from`), as a notification does (ADR 0312)."""
-    body = "on: changed\ntype: Assay\nfield: stage\nfrom: queued\nto: [read, failed]\n"
+    body = "event: changed\ntype: Assay\nfield: stage\nfrom: queued\nto: [read, failed]\n"
     result = make(tmp_path, trigger(body + "action: describe\n"))
     assert result.problems == []
     assert result.plugin is not None
@@ -501,7 +497,7 @@ def test_a_state_change_is_a_change_of_its_field(tmp_path: Path) -> None:
 
 def test_a_trigger_can_select_records_by_their_values(tmp_path: Path) -> None:
     body = (
-        "on: [created, changed]\ntype: Assay\naction: describe\n"
+        "event: [created, changed]\ntype: Assay\naction: describe\n"
         "where: { all: [{ field: stage, op: eq, value: read }, { field: note, op: is_set, "
         "value: true }] }\n"
     )
@@ -547,7 +543,7 @@ command: [python, ./run.py]
 def test_a_trigger_fires_on_a_field_of_what_a_reference_names(tmp_path: Path) -> None:
     """`ref.field`, as a notification says it (ADR 0312): for each of the project's records
     naming the assay whose stage changed."""
-    body = "on: changed\ntype: Plated\nfield: assay.stage\nto: failed\naction: tally\n"
+    body = "event: changed\ntype: Plated\nfield: assay.stage\nto: failed\naction: tally\n"
     result = make(tmp_path, trigger(body), more={"types": PLATED, "actions": TALLY})
     assert result.problems == []
     assert result.plugin is not None
@@ -568,7 +564,7 @@ def test_a_trigger_fires_on_a_field_of_what_a_reference_names(tmp_path: Path) ->
     ],
 )
 def test_a_referenced_field_is_checked(tmp_path: Path, field: str, code: str, message: str) -> None:
-    body = f"on: changed\ntype: Plated\nfield: {field}\naction: tally\n"
+    body = f"event: changed\ntype: Plated\nfield: {field}\naction: tally\n"
     assert message in only(
         make(tmp_path, trigger(body), more={"types": PLATED, "actions": TALLY}), code
     )
@@ -577,22 +573,22 @@ def test_a_referenced_field_is_checked(tmp_path: Path, field: str, code: str, me
 @pytest.mark.parametrize(
     ("body", "code", "message"),
     [
-        ("on: changed\ntype: Assay\nfield: stage\nto: [done]\n", "unknown-state", "`done`"),
-        ("on: changed\ntype: Assay\nto: read\n", "event-field", "name it with `field`"),
-        ("on: changed\ntype: Assay\nfield: [stage, plate]\nfrom: read\n", "event-field", "2"),
-        ("on: changed\ntype: Assay\nfield: plate\nto: x\n", "event-values", "string field"),
-        ("on: created\ntype: Assay\nto: read\n", "event-field", "`to` narrows `changed`"),
+        ("event: changed\ntype: Assay\nfield: stage\nto: [done]\n", "unknown-state", "`done`"),
+        ("event: changed\ntype: Assay\nto: read\n", "event-field", "name it with `field`"),
+        ("event: changed\ntype: Assay\nfield: [stage, plate]\nfrom: read\n", "event-field", "2"),
+        ("event: changed\ntype: Assay\nfield: plate\nto: x\n", "event-values", "string field"),
+        ("event: created\ntype: Assay\nto: read\n", "event-field", "`to` narrows `changed`"),
         (
-            "on: changed\ntype: Assay\nwhere: { field: stage, op: eq, value: done }\n",
+            "event: changed\ntype: Assay\nwhere: { field: stage, op: eq, value: done }\n",
             "event-where",
             "no state `done`",
         ),
         (
-            "on: changed\ntype: Assay\nwhere: { field: stage, op: eq, value: '{{ now }}' }\n",
+            "event: changed\ntype: Assay\nwhere: { field: stage, op: eq, value_from: now }\n",
             "event-where",
             "only if it's a date or a time",
         ),
-        ("on: registered\ntype: Assay\n", "event-no-identity", "no identity"),
+        ("event: registered\ntype: Assay\n", "event-no-identity", "no identity"),
     ],
 )
 def test_the_selector_is_checked(tmp_path: Path, body: str, code: str, message: str) -> None:
@@ -603,31 +599,31 @@ def test_the_selector_is_checked(tmp_path: Path, body: str, code: str, message: 
     ("body", "message"),
     [
         (
-            "on: changed\ntype: Assay\nschedule: 0 6 * * *\n",
+            "event: changed\ntype: Assay\nschedule: 0 6 * * *\n",
             "`schedule` isn't a key of a trigger on a record's events: it's for a trigger "
-            "`on: schedule`.",
+            "`event: schedule`.",
         ),
         (
-            "on: received\ntype: Assay\nfield: plate\n",
-            "`field` isn't a key of a trigger `on: received`: it's for a trigger on a "
+            "event: received\ntype: Assay\nfield: plate\n",
+            "`field` isn't a key of a trigger `event: received`: it's for a trigger on a "
             "record's events.",
         ),
         (
-            "on: schedule\nschedule: 0 6 * * *\ntype: Assay\n",
-            "`type` isn't a key of a trigger `on: schedule`: it's for a trigger `on: received` "
-            "or a trigger on a record's events.",
+            "event: schedule\nschedule: 0 6 * * *\ntype: Assay\n",
+            "`type` isn't a key of a trigger `event: schedule`: it's for a trigger "
+            "`event: received` or a trigger on a record's events.",
         ),
-        ("on: changed\ntype: Assay\nfields: [plate]\n", "`fields` isn't allowed here."),
+        ("event: changed\ntype: Assay\nfields: [plate]\n", "`fields` isn't allowed here."),
         (
-            "on: [created, received]\ntype: Assay\n",
-            "`on[1]` can't be `received`. Choose one of: `created`, `registered`, `changed`.",
+            "event: [created, received]\ntype: Assay\n",
+            "`event[1]` can't be `received`. Choose one of: `created`, `registered`, `changed`.",
         ),
     ],
 )
 def test_a_key_outside_its_events_branch_is_refused(
     tmp_path: Path, body: str, message: str
 ) -> None:
-    """Its schema is a union on `on:` (ADR 0311): each event takes only its own keys, and
+    """Its schema is a union on `event:` (ADR 0311): each event takes only its own keys, and
     an editor completes only those."""
     result = make(tmp_path, trigger(body + "action: describe\n"))
     assert [(p.code, p.message) for p in result.problems] == [("schema", message)]
@@ -667,8 +663,15 @@ def scheduled(tmp_path: Path, body: str) -> Result:
         ACTIONS = saved
 
 
+def test_a_schedule_needs_event(tmp_path: Path) -> None:
+    result = scheduled(tmp_path, "on: schedule\nschedule: 0 6 * * *\naction: sync\n")
+    (error,) = result.errors
+    assert error.code == "legacy-source-spelling"
+    assert error.hint == 'Write `event: "schedule"`.'
+
+
 def test_a_scheduled_trigger(tmp_path: Path) -> None:
-    body = "on: schedule\nschedule: 0 6 * * MON-FRI\ntimezone: Europe/Zurich\naction: sync\n"
+    body = "event: schedule\nschedule: 0 6 * * MON-FRI\ntimezone: Europe/Zurich\naction: sync\n"
     result = scheduled(tmp_path, body)
     assert result.problems == []
     assert result.plugin is not None
@@ -686,16 +689,16 @@ def test_a_scheduled_trigger(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("body", "code"),
     [
-        ("on: schedule\naction: sync\n", "trigger-schedule-missing"),
-        ("on: schedule\nschedule: '* * * * *'\naction: sync\n", "trigger-schedule-invalid"),
-        ("on: schedule\nschedule: 0 6 * * * *\naction: sync\n", "trigger-schedule-invalid"),
-        ("on: schedule\nschedule: 0 6 31 2 *\naction: sync\n", "trigger-schedule-never"),
+        ("event: schedule\naction: sync\n", "trigger-schedule-missing"),
+        ("event: schedule\nschedule: '* * * * *'\naction: sync\n", "trigger-schedule-invalid"),
+        ("event: schedule\nschedule: 0 6 * * * *\naction: sync\n", "trigger-schedule-invalid"),
+        ("event: schedule\nschedule: 0 6 31 2 *\naction: sync\n", "trigger-schedule-never"),
         (
-            "on: schedule\nschedule: 0 6 * * *\ntimezone: Mars/Olympus\naction: sync\n",
+            "event: schedule\nschedule: 0 6 * * *\ntimezone: Mars/Olympus\naction: sync\n",
             "trigger-timezone-unknown",
         ),
-        ("on: schedule\nschedule: 0 6 * * *\naction: describe\n", "trigger-input-missing"),
-        ("on: created\naction: describe\n", "trigger-type-missing"),
+        ("event: schedule\nschedule: 0 6 * * *\naction: describe\n", "trigger-input-missing"),
+        ("event: created\naction: describe\n", "trigger-type-missing"),
     ],
 )
 def test_schedules_are_checked(tmp_path: Path, body: str, code: str) -> None:
@@ -703,7 +706,7 @@ def test_schedules_are_checked(tmp_path: Path, body: str, code: str) -> None:
 
 
 def test_a_schedules_problem_says_why(tmp_path: Path) -> None:
-    result = scheduled(tmp_path, "on: schedule\nschedule: '*/2 * * * *'\naction: sync\n")
+    result = scheduled(tmp_path, "event: schedule\nschedule: '*/2 * * * *'\naction: sync\n")
     assert only(result, "trigger-schedule-invalid") == (
         "It runs 2 minutes apart, and a schedule runs at most every 5 minutes."
     )
@@ -752,7 +755,7 @@ def received(tmp_path: Path, body: str) -> Result:
 
 
 def test_a_request_arriving_fires_its_services_trigger(tmp_path: Path) -> None:
-    result = received(tmp_path, "on: received\ntype: Ask\naction: rank\n")
+    result = received(tmp_path, "event: received\ntype: Ask\naction: rank\n")
     assert result.problems == []
     assert result.plugin is not None
     found = result.plugin.triggers["on_assay"]
@@ -766,11 +769,11 @@ def test_a_request_arriving_fires_its_services_trigger(tmp_path: Path) -> None:
     ("body", "code"),
     [
         (
-            "on: received\ntype: Assay\naction: measure\nparams: { mode: fast }\n",
+            "event: received\ntype: Assay\naction: measure\nliteral_params: { mode: fast }\n",
             "event-not-a-request",
         ),
         (
-            "on: received\ntype: Ask\naction: rank\ninput: ranking\n",
+            "event: received\ntype: Ask\naction: rank\ninput: ranking\n",
             "trigger-input-from-project",
         ),
     ],
@@ -781,7 +784,7 @@ def test_arrival_triggers_are_checked(tmp_path: Path, body: str, code: str) -> N
 
 
 def test_an_arrival_can_be_narrowed_by_the_requests_values(tmp_path: Path) -> None:
-    body = "on: received\ntype: Ask\naction: rank\nwhere: { field: rank, op: gt, value: 2 }\n"
+    body = "event: received\ntype: Ask\naction: rank\nwhere: { field: rank, op: gt, value: 2 }\n"
     result = received(tmp_path, body)
     assert result.problems == []
     assert result.plugin is not None
@@ -797,7 +800,7 @@ def test_an_input_from_the_project_takes_many(tmp_path: Path) -> None:
     saved = RANK
     RANK = saved.replace("cardinality: many, from_project", "from_project")
     try:
-        result = received(tmp_path, "on: received\ntype: Ask\naction: rank\n")
+        result = received(tmp_path, "event: received\ntype: Ask\naction: rank\n")
     finally:
         RANK = saved
     assert "from-project-one" in codes(result), result.problems
@@ -825,7 +828,7 @@ deterministic: true
 def test_a_trigger_cant_run_a_calculation(tmp_path: Path, on: str) -> None:
     """It already runs by itself, as its records are made and as what it reads changes, in
     every project: a trigger would run it twice, and as an Admin, not the editor."""
-    body = f"on: {on}\ntype: Assay\naction: score\n"
+    body = f"event: {on}\ntype: Assay\naction: score\n"
     message = only(
         make(tmp_path, trigger(body), more={"actions": SCORE}), "trigger-runs-calculation"
     )
@@ -834,7 +837,7 @@ def test_a_trigger_cant_run_a_calculation(tmp_path: Path, on: str) -> None:
 
 def test_recheck_and_watched_references_arent_a_triggers(tmp_path: Path) -> None:
     """What a calculation reads, and whether an edit clears it, is said on its action."""
-    body = "on: changed\ntype: Assay\naction: measure\nparams: { mode: fast }\n"
+    body = "event: changed\ntype: Assay\naction: measure\nliteral_params: { mode: fast }\n"
     for key in ("recheck", "watch_included"):
         result = make(tmp_path, trigger(f"{body}{key}: {{ plate: [code] }}\n"))
         assert [(p.code, p.message) for p in result.problems] == [
@@ -856,7 +859,7 @@ runs_on: { tier: backend, environment: tools }
 command: [python, ./run.py]
 """
     manifest = trigger("""\
-on: file_added
+event: file_added
 format: iki/core.pdb
 file_param: source
 action: import_file
@@ -870,6 +873,6 @@ action: import_file
     wrong = make(tmp_path, manifest, more={"actions": importer.replace("iki/core.pdb", "text/csv")})
     only(wrong, "trigger-file-format")
     overridden = make(
-        tmp_path, manifest + "params: { source: something }\n", more={"actions": importer}
+        tmp_path, manifest + "literal_params: { source: something }\n", more={"actions": importer}
     )
     assert "trigger-file-param" in codes(overridden)

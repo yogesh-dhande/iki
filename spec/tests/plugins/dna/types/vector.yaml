@@ -14,7 +14,7 @@ fields:
   description: { type: text, max_length: 10000 }
   annotated_features: { type: json }
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"
 exports:
   - export: sequence
     sequence: plasmid

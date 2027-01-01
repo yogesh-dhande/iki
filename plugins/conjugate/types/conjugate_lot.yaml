@@ -109,7 +109,7 @@ fields:
   distribution_dar:
     type: float
     label: DAR from its distribution
-    computed: true
+    set_by_runs: true
     min: 0
     max: 20
     description: >-
@@ -120,7 +120,7 @@ fields:
     type: quantity
     label: Unconjugated antibody (area)
     unit: "%"
-    computed: true
+    set_by_runs: true
     min: 0
     max: 100
     description: >-
@@ -168,4 +168,4 @@ rules:
       species of both.
     fields: [drug_loads]
 display:
-  title: "{{ lot_number or hrid }}"
+  title_template: "[[ lot_number or hrid ]]"

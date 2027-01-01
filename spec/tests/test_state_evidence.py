@@ -48,7 +48,7 @@ LOT = """\
                 label: Certificate of analysis
                 description: Its certificates of analysis, issued.
                 referrers: certificates
-                where: member.final && !member.archived
+                where_cel: member.final && !member.archived
     referred_by:
       certificates: { type: Certificate, field: lot, revision: lot_revision }
     """
@@ -102,11 +102,10 @@ def test_a_signed_state_names_the_records_it_is_set_on(tmp_path: Path) -> None:
 
 
 def test_the_explicit_evidence_predicate_keeps_the_compiled_condition(tmp_path: Path) -> None:
-    earlier = load(tmp_path)
-    explicit = load(tmp_path, LOT.replace("where:", "where_cel:"))
-    assert earlier.plugin is not None, problems(earlier)
-    assert explicit.plugin is not None, problems(explicit)
-    assert plugin_to_dict(explicit.plugin) == plugin_to_dict(earlier.plugin)
+    earlier = load(tmp_path, LOT.replace("where_cel:", "where:"))
+    (error,) = earlier.errors
+    assert error.path[-1] == "where"
+    assert error.hint == 'Write `where_cel: "member.final && !member.archived"`.'
 
 
 def test_evidence_is_what_signatures_are_given_on(tmp_path: Path) -> None:
@@ -143,7 +142,7 @@ def test_its_where_is_type_checked_against_the_sets_members(tmp_path: Path) -> N
     assert [(p.code, p.path) for p in result.problems] == [
         (
             "invalid-expression",
-            ("fields", "disposition", "states", "released", "evidence", "certificate", "where"),
+            ("fields", "disposition", "states", "released", "evidence", "certificate", "where_cel"),
         )
     ], problems(result)
     # Its members' values are read as the set's type has them.

@@ -37,4 +37,4 @@ fields:
     max_length: 100
     description: Where it is, such as "B2.14".
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

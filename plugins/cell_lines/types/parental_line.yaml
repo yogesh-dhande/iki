@@ -46,4 +46,4 @@ rules:
     message: A Cellosaurus line has its accession. A local line has the lab's accession and no Cellosaurus ID.
     fields: [cellosaurus_id, local_id]
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

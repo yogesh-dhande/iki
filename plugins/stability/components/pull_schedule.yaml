@@ -30,6 +30,6 @@ slots:
   - slot: entity.tab
     type: Study
     search:
-      where: { field: study, op: eq, value: "{{ entity }}" }
+      where: { field: study, op: eq, value_from: entity }
       sort: due_on
 events: { run: { actions: [schedule_pulls] } }

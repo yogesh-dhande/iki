@@ -87,7 +87,7 @@ fields:
   conjugate_class:
     type: enum
     registry: derived
-    computed: true
+    set_by_runs: true
     indexed: true
     label: Conjugate class
     values: [antibody_drug, protein_conjugate, pegylated_protein, oligo_conjugate]
@@ -100,14 +100,14 @@ fields:
   carrier_heavy_copies:
     type: int
     registry: derived
-    computed: true
+    set_by_runs: true
     min: 0
     label: Heavy chains per antibody
     description: Heavy chain copies in the carrier antibody, used to weight the lot's reduced-chain DAR.
   carrier_light_copies:
     type: int
     registry: derived
-    computed: true
+    set_by_runs: true
     min: 0
     label: Light chains per antibody
     description: Light chain copies in the carrier antibody, used to weight the lot's reduced-chain DAR.
@@ -135,4 +135,4 @@ rules:
     message: List each attachment at a site once and give its copies in that row.
     fields: [components]
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

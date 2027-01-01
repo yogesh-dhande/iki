@@ -36,7 +36,7 @@ fields:
           end: { type: integer, minimum: 1 }
           strand: { enum: [forward, reverse, mixed, none] }
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"
   viewers:
     - { viewer: sequence, sequence: bases, features: features }
 exports:

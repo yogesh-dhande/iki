@@ -181,7 +181,7 @@ class _Notification:
                 + (f", not {', '.join(f'`{k}`' for k in others)}." if others else "."),
                 ("notify",),
                 hint="The project asking knows it sent it: its people hear of it when its "
-                "results are released (`on: released`).",
+                "results are released (`event: released`).",
             )
 
     # Tell -----------------------------------------------------------------------------------
@@ -255,6 +255,5 @@ class _Notification:
             noun=f"The message's {part}",
             kinds=MESSAGE_TYPES,
             constant=True,
-            explicit=(*self.at, *path) in self.source.source_aliases,
         ):
             self.add("notification-message", problem, path, hint=hint)

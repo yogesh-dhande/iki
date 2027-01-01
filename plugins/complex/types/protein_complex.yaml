@@ -48,4 +48,4 @@ rules:
       peptide map that saw them.
     fields: [bonds_source]
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

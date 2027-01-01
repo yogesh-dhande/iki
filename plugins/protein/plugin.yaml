@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: iki/protein
 version: 0.17.1
-title: Protein
+label: Protein
 description: >-
   Proteins and their structures, with the properties of their sequences and folds, and their
   alignments; and lots of proteins and complexes, with their concentration by A280.

@@ -211,6 +211,10 @@
         }
       }
     },
+    "contextToken": {
+      "type": "string",
+      "pattern": "^(?:\\s*\\{\\{\\s*(?:me|entity)\\s*\\}\\}\\s*| *\\{ *\\{ *n *o *w *\\} *\\} *)$"
+    },
     "condition": {
       "description": "A condition on a field (`field`, `op`, `value`), or a group of them (`all`, `any` or `not`), as the search API takes it.",
       "type": "object",
@@ -244,8 +248,13 @@
               ]
             },
             "value": {
-              "description": "The literal comparison value. Legacy context tokens are still accepted.",
-              "x-iki-preferred-key": "value_from"
+              "description": "A literal comparison value. Use value_from for context.",
+              "not": {
+                "anyOf": [
+                  { "$ref": "#/$defs/contextToken" },
+                  { "type": "array", "contains": { "$ref": "#/$defs/contextToken" } }
+                ]
+              }
             },
             "value_from": {
               "description": "The comparison value comes from the clock (`now`), viewer (`me`), or record on this tab (`entity`). The viewer and record are available only in component searches.",
@@ -254,8 +263,17 @@
               "x-iki-source-alias": "value"
             }
           },
-          "anyOf": [{ "required": ["value"] }, { "required": ["value_from"] }],
-          "not": { "required": ["value", "value_from"] },
+          "anyOf": [
+            {
+              "required": ["value"]
+            },
+            {
+              "required": ["value_from"]
+            }
+          ],
+          "not": {
+            "required": ["value", "value_from"]
+          },
           "if": {
             "required": ["value_from"]
           },

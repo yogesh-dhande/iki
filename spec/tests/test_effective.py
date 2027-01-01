@@ -52,7 +52,7 @@ fields:
   material: { type: ref, to: iki/core.Entity }
   made_on: { type: date }
   expiry: { type: date }
-display: { title: "{{ name }}" }
+display: { title_template: "[[ name ]]" }
 storage: { barcode: code }
 amount: { unit: mg }
 sample: true
@@ -70,7 +70,7 @@ draws:
 notifications:
   expiring:
     label: A lot is expiring
-    on: changed
+    event: changed
     field: expiry
     notify: { creator: true }
 """
@@ -86,7 +86,7 @@ fields:
   concentration: { type: float, min: 0 }
 refines:
   material: { to: Protein }
-display: { title: "{{ name }} ({{ concentration }})" }
+display: { title_template: "[[ name ]] ([[ concentration ]])" }
 rules:
   concentrated:
     check: record.concentration == null || record.concentration > 0
@@ -389,7 +389,9 @@ def test_a_refinement_narrows_and_never_widens(tmp_path: Path) -> None:
 
 
 def test_a_computed_field_cant_be_required_below(tmp_path: Path) -> None:
-    computed = LOT.replace("  made_on: { type: date }", "  made_on: { type: date, computed: true }")
+    computed = LOT.replace(
+        "  made_on: { type: date }", "  made_on: { type: date, set_by_runs: true }"
+    )
     result = make(
         tmp_path,
         {

@@ -113,7 +113,7 @@ fields:
     label: Structure key
     max_length: 64
     pattern: "^[0-9a-f]{64}$"
-    computed: true
+    set_by_runs: true
     unique: true
     indexed: true
     description: >-
@@ -125,21 +125,21 @@ fields:
     registry: derived
     items: { type: string, max_length: 10 }
     max_items: 10
-    computed: true
+    set_by_runs: true
     description: Its attachment points and their caps, such as R1 (H).
   molecular_formula:
     type: string
     registry: derived
     max_length: 200
-    computed: true
+    set_by_runs: true
     description: Its formula unjoined, with its caps, in Hill order.
   molecular_weight:
     type: quantity
     registry: derived
     unit: g/mol
-    computed: true
+    set_by_runs: true
     min: 0
     description: Its average molecular weight unjoined, with its caps.
   description: { type: text, max_length: 10000 }
 display:
-  title: "{{ name or symbol }}"
+  title_template: "[[ name or symbol ]]"

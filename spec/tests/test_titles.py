@@ -166,7 +166,12 @@ def test_iki_s_own_types_are_called_by_their_names() -> None:
         lineage = _lineage(name, types)
         fields = {f for b in lineage for f in b.get("fields") or {}}
         title = next(
-            (b["display"]["title"] for b in lineage if "title" in (b.get("display") or {})), None
+            (
+                b["display"]["title_template"]
+                for b in lineage
+                if "title_template" in (b.get("display") or {})
+            ),
+            None,
         )
         called = next((f for f in CALLED_BY if f in fields), None)
         if called and not body.get("abstract") and (title is None or called not in title):

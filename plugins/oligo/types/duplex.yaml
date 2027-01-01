@@ -48,7 +48,7 @@ fields:
     type: quantity
     registry: derived
     unit: "{bp}"
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: >-
@@ -59,7 +59,7 @@ fields:
   mismatches:
     type: int
     registry: derived
-    computed: true
+    set_by_runs: true
     min: 0
     description: Mismatches and G·U wobbles inside its duplex region.
   sense_overhang_5:
@@ -67,7 +67,7 @@ fields:
       type: int,
       registry: derived,
       label: Sense 5′ overhang,
-      computed: true,
+      set_by_runs: true,
       description: "Nucleotides of the sense strand past the duplex at its 5′ end.",
     }
   sense_overhang_3:
@@ -75,7 +75,7 @@ fields:
       type: int,
       registry: derived,
       label: Sense 3′ overhang,
-      computed: true,
+      set_by_runs: true,
       description: "Nucleotides of the sense strand past the duplex at its 3′ end.",
     }
   antisense_overhang_5:
@@ -83,7 +83,7 @@ fields:
       type: int,
       registry: derived,
       label: Antisense 5′ overhang,
-      computed: true,
+      set_by_runs: true,
       description: "Nucleotides of the antisense strand past the duplex at its 5′ end.",
     }
   antisense_overhang_3:
@@ -91,13 +91,13 @@ fields:
       type: int,
       registry: derived,
       label: Antisense 3′ overhang,
-      computed: true,
+      set_by_runs: true,
       description: "Nucleotides of the antisense strand past the duplex at its 3′ end: 2 for a classic siRNA.",
     }
   pairing:
     type: json
     registry: derived
-    computed: true
+    set_by_runs: true
     description: >-
       The two strands' bases aligned antiparallel, and which positions of each pair:
       what its Duplex tab draws.
@@ -105,7 +105,7 @@ fields:
     type: quantity
     registry: derived
     unit: g/mol
-    computed: true
+    set_by_runs: true
     min: 0
     label: Molecular weight (sodium salt)
     description: >-
@@ -113,4 +113,4 @@ fields:
       siRNAs are: patisiran is 13,424 Da as the free acid and 14,304 Da as
       patisiran sodium (EMA). None unless both strands have one.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

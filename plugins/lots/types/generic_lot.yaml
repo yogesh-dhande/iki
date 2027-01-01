@@ -72,4 +72,4 @@ rules:
     message: A lot kept as whole items is drawn in items, not through a concentration.
     fields: [concentration]
 display:
-  title: "{{ lot_number or hrid }}"
+  title_template: "[[ lot_number or hrid ]]"

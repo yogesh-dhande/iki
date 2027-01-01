@@ -9,18 +9,18 @@ description: One cycle of a lot's tests against the specification in force on it
 # reviewed under that procedure for the life of the case (ADRs 0302, 0305).
 review: { opens: true }
 fields:
-  lot: { type: ref, to: iki/lots.Lot, computed: true, immutable: true }
-  lot_revision: { type: int, min: 1, computed: true, immutable: true }
+  lot: { type: ref, to: iki/lots.Lot, set_by_runs: true, immutable: true }
+  lot_revision: { type: int, min: 1, set_by_runs: true, immutable: true }
   lot_number:
     type: string
     max_length: 100
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The lot's number when its testing opened.
   renumbered:
     type: list
     label: Lot number reconciled
-    computed: true
+    set_by_runs: true
     max_items: 20
     description: >-
       Each correction of the lot's number since its testing opened that the case was
@@ -38,39 +38,39 @@ fields:
   material:
     type: ref
     to: iki/core.Entity
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The material the lot is of and the specification is for, which its certificate names.
-  schedule: { type: ref, to: iki/qc.SpecificationSchedule, computed: true, immutable: true }
-  schedule_revision: { type: int, min: 1, computed: true, immutable: true }
-  context: { type: string, max_length: 120, computed: true, immutable: true }
-  grade: { type: string, max_length: 120, computed: true, immutable: true }
+  schedule: { type: ref, to: iki/qc.SpecificationSchedule, set_by_runs: true, immutable: true }
+  schedule_revision: { type: int, min: 1, set_by_runs: true, immutable: true }
+  context: { type: string, max_length: 120, set_by_runs: true, immutable: true }
+  grade: { type: string, max_length: 120, set_by_runs: true, immutable: true }
   cycle:
     type: int
     min: 1
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The lot's first testing against this specification is cycle 1. A retest or retesting after rework is the next.
   previous:
     type: ref
     to: ReleaseCase
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The cycle before this one, whose attempts and decisions remain as they were.
   reason:
     type: text
     max_length: 2000
-    computed: true
+    set_by_runs: true
     immutable: true
     label: Reason for testing again
   superseded:
     type: bool
-    computed: true
+    set_by_runs: true
     description: A later cycle for the lot and specification has been opened. This case takes no more tests.
-  specification: { type: ref, to: iki/qc.SpecificationVersion, computed: true, immutable: true }
-  specification_revision: { type: int, min: 1, computed: true, immutable: true }
-  version: { type: string, max_length: 100, computed: true, immutable: true }
-  testing_on: { type: date, computed: true, immutable: true }
+  specification: { type: ref, to: iki/qc.SpecificationVersion, set_by_runs: true, immutable: true }
+  specification_revision: { type: int, min: 1, set_by_runs: true, immutable: true }
+  version: { type: string, max_length: 100, set_by_runs: true, immutable: true }
+  testing_on: { type: date, set_by_runs: true, immutable: true }
   attempts:
     type: list
     max_items: 250
@@ -81,11 +81,11 @@ fields:
         test: { type: string, max_length: 120, required: true }
         outcome: { type: enum, values: [pass, oos], required: true }
         purpose: { type: enum, values: [reportable, investigational], required: true }
-    computed: true
+    set_by_runs: true
     description: The sequence, test and outcome of every attempt. Certificate preparation checks this list for completeness.
   sealed:
     type: bool
-    computed: true
+    set_by_runs: true
     description: The certificate was assembled from all test attempts and their signed exception decisions.
 rules:
   lot_cycle:
@@ -110,4 +110,7 @@ rules:
       record.cycle != null &&
       record.context != null
     message: Open the lot release case with the effective specification action.
-display: { title: "{{ lot_number or hrid }} · {{ context }} cycle {{ cycle }} · {{ testing_on }}" }
+display:
+  {
+    title_template: "[[ lot_number or hrid ]] · [[ context ]] cycle [[ cycle ]] · [[ testing_on ]]",
+  }

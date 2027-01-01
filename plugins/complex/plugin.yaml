@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: iki/complex
 version: 0.4.0
-title: Complexes
+label: Complexes
 description: >-
   Protein complexes of any parts, by their parts and how many copies of each,
   with their Complex Portal IDs; and every complex's formula and masses, of any

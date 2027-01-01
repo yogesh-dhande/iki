@@ -44,4 +44,4 @@ rules:
     check: record.read_2 == null || record.read_1 != record.read_2
     message: Select two distinct FASTQ files for paired-end reads.
     fields: [read_1, read_2]
-display: { title: "{{ hrid }}" }
+display: { title_template: "[[ hrid ]]" }

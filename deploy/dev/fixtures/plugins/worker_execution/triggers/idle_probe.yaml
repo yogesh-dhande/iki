@@ -3,6 +3,6 @@ apiVersion: iki/v1
 kind: Trigger
 name: idle_probe
 label: Check worker activation on a schedule
-on: schedule
+event: schedule
 schedule: "0 3 * * *"
 action: idle_probe

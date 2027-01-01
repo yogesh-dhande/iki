@@ -21,7 +21,7 @@ slots:
     search:
       where:
         all:
-          - { field: created_by, op: eq, value: "{{ me }}" }
+          - { field: created_by, op: eq, value_from: me }
           - { field: booked_by, op: is_set, value: true }
-          - { field: booked_by, op: ne, value: "{{ me }}" }
+          - { field: booked_by, op: ne, value_from: me }
       sort: starts_at

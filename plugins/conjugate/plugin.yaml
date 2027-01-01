@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: iki/conjugate
 version: 0.5.1
-title: Conjugates
+label: Conjugates
 description: >-
   Register antibody–drug conjugates, oligo conjugates and PEGylated proteins
   as complexes of a carrier and attachments, by site and loading. Their

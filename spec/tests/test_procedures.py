@@ -640,8 +640,8 @@ states:
     set_by: [reviewer, statistician]
     locks: true
     signatures:
-      - { meaning: review, label: Scientific review, by: reviewer }
-      - { meaning: review, label: Statistical review, by: statistician }
+      - { meaning: review, label: Scientific review, role: reviewer }
+      - { meaning: review, label: Statistical review, role: statistician }
     independent_of: [creator, editors, signers: [submitted]]
   released:
     label: QA released
@@ -659,14 +659,11 @@ flows:
 PARALLEL_BINDING = {**BINDING, "statistician": "acme/qms.statistician"}
 
 
-@pytest.mark.parametrize("signer_key", ["role", "by"])
-def test_a_parallel_stage_is_one_state_signed_by_several_people(
-    tmp_path: Path, signer_key: str
-) -> None:
+def test_a_parallel_stage_is_one_state_signed_by_several_people(tmp_path: Path) -> None:
     plugin = (
         PLUGIN + "  statistician: { label: Statistician, description: Checks the statistics. }\n"
     )
-    source = PARALLEL.replace(", by:", f", {signer_key}:")
+    source = PARALLEL
     result = make(tmp_path, {"procedures/potency.yaml": source}, plugin)
     assert codes(result) == []
     assert result.plugin is not None
@@ -715,11 +712,15 @@ def test_a_parallel_stage_is_one_state_signed_by_several_people(
     )
 
 
-@pytest.mark.parametrize("signer", ["role: reviewer, by: statistician", "label: Scientific review"])
+@pytest.mark.parametrize(
+    "signer", ["role: reviewer, by: statistician", "by: reviewer", "label: Scientific review"]
+)
 def test_a_stage_signature_names_exactly_one_signer(signer: str) -> None:
-    source = PARALLEL.replace("label: Scientific review, by: reviewer", signer)
+    source = PARALLEL.replace("label: Scientific review, role: reviewer", signer)
     problems = schemas.check("review-procedure", _yaml(source))
     assert any(problem.path[:4] == ("states", "reviewed", "signatures", 0) for problem in problems)
+    if signer == "by: reviewer":
+        assert problems[0].hint == 'Write `role: "reviewer"`.'
 
 
 def test_compiled_parallel_guards_type_check() -> None:
@@ -750,13 +751,13 @@ def _problems(text: str) -> list[str]:
     ("old", "new", "code"),
     [
         (
-            "      - { meaning: review, label: Statistical review, by: statistician }",
-            "      - { meaning: review, label: Statistical review, by: qa }",
+            "      - { meaning: review, label: Statistical review, role: statistician }",
+            "      - { meaning: review, label: Statistical review, role: qa }",
             "parallel-slot-not-set-by",
         ),
         (
-            "      - { meaning: review, label: Scientific review, by: reviewer }",
-            "      - { meaning: authorship, label: Scientific review, by: reviewer }",
+            "      - { meaning: review, label: Scientific review, role: reviewer }",
+            "      - { meaning: authorship, label: Scientific review, role: reviewer }",
             "parallel-authorship",
         ),
         (

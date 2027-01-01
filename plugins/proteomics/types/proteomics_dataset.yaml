@@ -23,4 +23,4 @@ rules:
     check: size(record.raw_files) > 0 || record.archive != null
     message: Link registered raw files or the public archive that holds the acquisitions.
     fields: [raw_files, archive]
-display: { title: "{{ name }}" }
+display: { title_template: "[[ name ]]" }
