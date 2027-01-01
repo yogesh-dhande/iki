@@ -257,6 +257,22 @@ class MeDelegationOut(Schema):
     expires_at: datetime = Field(description="When the delegation, and its tokens, stop.")
 
 
+class MeSessionOut(Schema):
+    """When the browser session a request is signed in with ends (ADR 0153), in seconds
+    from the answer, so a browser warns on time whatever its clock says."""
+
+    idle_timeout_seconds: int = Field(
+        description="How long the session stays open with nothing the person does."
+    )
+    idle_ends_in_seconds: int = Field(
+        description="Until the idle timeout signs the person out, unless something they do "
+        "first moves it. This request moved it if it counted as activity."
+    )
+    ends_in_seconds: int = Field(
+        description="Until the session's absolute lifetime signs the person out. Nothing moves it."
+    )
+
+
 class MeOut(UserOut):
     org_roles: list[OrgRoleName]
     can: MeCan
@@ -269,6 +285,9 @@ class MeOut(UserOut):
     )
     unread_notifications: int | None = Field(
         None, description="The browser's initial unread notification count."
+    )
+    session: MeSessionOut | None = Field(
+        None, description="The browser session's deadlines. Null for a token."
     )
 
 

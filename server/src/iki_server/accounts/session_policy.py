@@ -2,7 +2,8 @@
 
 - **Idle timeout** (``IKI_SESSION_IDLE_TIMEOUT_MINUTES``, default 8 hours):
   ``SESSION_COOKIE_AGE``. The session's expiry in the database moves forward
-  as the user is active, refreshed at most once a minute to spare writes.
+  as the user is active, refreshed at most once a minute (a quarter of a shorter
+  timeout) to spare writes.
 - **Absolute lifetime** (``IKI_SESSION_MAX_AGE_HOURS``, default 24 hours):
   however active, a session ends this long after sign-in.
 - **Before sign-in**, a session only carries sign-in state (the OIDC state
@@ -13,6 +14,9 @@
   forward, so an unattended tab still signs out on time. Event streams are
   :func:`passive` views; the web app sends ``Iki-Background: 1`` on any other
   request made while the person isn't using the page.
+- **The web app warns before the idle timeout** (:func:`deadlines`, in ``GET /me``).
+  Pressing "Stay signed in" is a request the person makes, so it counts as activity.
+  Nothing moves the absolute lifetime.
 - The cookie itself lasts until the browser closes.
 """
 
@@ -62,6 +66,32 @@ def start(request: HttpRequest, **_: Any) -> None:  # noqa: ANN401 - signal rece
     request.session.set_expiry(0)  # browser-session cookie; idle expiry is server side
 
 
+def refresh_interval() -> float:
+    """How long after the last move of the idle timeout the next one can be: a minute, or a
+    quarter of a shorter timeout, so the web app's warning, shown before the last half of
+    it, always has a "Stay signed in" that moves it."""
+    idle: int = settings.SESSION_COOKIE_AGE
+    return min(REFRESH_INTERVAL_SECONDS, idle / 4)
+
+
+def deadlines(request: HttpRequest) -> dict[str, int]:
+    """When a signed-in browser session ends, in whole seconds from now, as this request
+    leaves it: after :meth:`SessionPolicyMiddleware.process_view` has moved the idle
+    timeout, if the request counts as activity. Nothing moves the absolute lifetime."""
+    session = request.session
+    now = time.time()
+    last_seen = session.get(LAST_SEEN, now)
+    authenticated_at = session.get(AUTHENTICATED_AT, now)
+    idle = settings.SESSION_COOKIE_AGE
+    return {
+        "idle_timeout_seconds": idle,
+        "idle_ends_in_seconds": max(0, int(last_seen + idle - now)),
+        "ends_in_seconds": max(
+            0, int(authenticated_at + settings.IKI_SESSION_MAX_AGE_SECONDS - now)
+        ),
+    }
+
+
 class SessionPolicyMiddleware(MiddlewareMixin):
     """Runs after ``AuthenticationMiddleware``."""
 
@@ -91,7 +121,7 @@ class SessionPolicyMiddleware(MiddlewareMixin):
         session = request.session
         now = time.time()
         last_seen = session.get(LAST_SEEN, 0)
-        if not isinstance(last_seen, int | float) or now - last_seen >= REFRESH_INTERVAL_SECONDS:
+        if not isinstance(last_seen, int | float) or now - last_seen >= refresh_interval():
             session[LAST_SEEN] = now  # marks the session modified, so its expiry moves forward
 
     def process_response(self, request: HttpRequest, response: HttpResponse) -> HttpResponse:

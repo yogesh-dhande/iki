@@ -22,10 +22,22 @@ import type { ReactNode } from "react";
 import { DefaultPluginUISpec } from "molstar/lib/mol-plugin-ui/spec.js";
 import { MolScriptBuilder as MS } from "molstar/lib/mol-script/language/builder.js";
 import { Script } from "molstar/lib/mol-script/script.js";
+import { Binding } from "molstar/lib/mol-util/binding.js";
 import { Color } from "molstar/lib/mol-util/color/index.js";
 import dark from "molstar/build/viewer/theme/dark.css?inline";
 import light from "molstar/build/viewer/theme/light.css?inline";
-import { fit as fitted, MAX_SPANS, spansOf, spanTest } from "./structure/residues.js";
+import { stepOfKey, stepped, type CameraStep } from "./structure/camera.js";
+import { controlsStyle, makeControls, type ChainChoice } from "./structure/controls.js";
+import {
+  chainsOf,
+  describeSurroundings,
+  fit as fitted,
+  MAX_SPANS,
+  readResidue,
+  spansOf,
+  spanTest,
+  surroundingsOf,
+} from "./structure/residues.js";
 
 /** Residues of a chain, by its authors' numbering, from `start` to `end`, each with its
  * insertion code if it has one. */
@@ -256,6 +268,234 @@ function stateNow(plugin: PluginContext, roots: string[]): SceneState {
   };
 }
 
+/** Whether a key binding's trigger is a character key, pressed with no modifier but Shift:
+ * a letter, a digit or the space bar. */
+function characterKey(trigger: Binding.Trigger): boolean {
+  const code = trigger.code;
+  const m = trigger.modifiers;
+  if (code === undefined || m?.control || m?.alt || m?.meta) return false;
+  return code.length === 1 || /^(Key[A-Z]|Digit\d|Space)$/.test(code);
+}
+
+/** Mol*'s key bindings without their character keys. Mol* takes its camera keys (I, O, T, G;
+ * W, A, S, D, R, F, Q, E) wherever the pointer rests, whatever has focus, so they'd turn or
+ * reset a model under a parked pointer as someone types or dictates elsewhere. The viewer's
+ * own keys act only in its focused 3D view, and its buttons do the same by click or tap. */
+function withoutCharacterKeys<T extends object>(bindings: T): T {
+  return Object.fromEntries(
+    Object.entries(bindings).map(([name, b]: [string, unknown]) => [
+      name,
+      Binding.isBinding(b)
+        ? Binding(
+            b.triggers.filter((t) => !characterKey(t)),
+            b.action,
+            b.description,
+          )
+        : b,
+    ]),
+  ) as T;
+}
+
+/** Mol*'s camera and trackball bindings, without their character keys. */
+async function withoutCharacterKeyBindings(plugin: PluginContext): Promise<void> {
+  const canvas = plugin.canvas3d;
+  if (canvas) {
+    canvas.setAttribs({
+      trackball: { bindings: withoutCharacterKeys(canvas.attribs.trackball.bindings) },
+    });
+  }
+  const controls = plugin.spec.behaviors.find(
+    (b) => b.transformer.definition.name === "camera-controls",
+  )?.transformer;
+  if (controls) {
+    await plugin.state.updateBehavior(controls, (old: { bindings?: object }) => ({
+      ...old,
+      bindings: withoutCharacterKeys(old.bindings ?? {}),
+    }));
+  }
+}
+
+/** Turns, moves or zooms the camera by one step, at once: a step taken while another still
+ * animated would start from where that one had got to. */
+function takeStep(plugin: PluginContext, step: CameraStep): void {
+  const camera = plugin.canvas3d?.camera.getSnapshot();
+  if (camera) plugin.managers.camera.setSnapshot(stepped(camera, step), 0);
+}
+
+/** Puts the camera back where the scene opened: where a saved camera was, or else as Mol*
+ * first shows a scene, looking down z with y up, the whole scene in view. (Mol*'s own
+ * Reset Zoom fits the scene in view but keeps the way the camera faces.) */
+function resetView(plugin: PluginContext, opened: StructureCamera | undefined): void {
+  if (opened) {
+    plugin.managers.camera.reset(toMolCamera(opened));
+    return;
+  }
+  plugin.canvas3d?.requestCameraReset({
+    snapshot: (scene, camera) =>
+      camera.getInvariantFocus(
+        scene.boundingSphereVisible.center,
+        scene.boundingSphereVisible.radius,
+        Vec3.create(0, 1, 0),
+        Vec3.create(0, 0, -1),
+      ),
+  });
+}
+
+/** The chains "Go to residue" offers: each structure's, by the name its file gives it. */
+function chainChoices(plugin: PluginContext, roots: string[], labels: string[]): ChainChoice[] {
+  return roots.flatMap((_, index) => {
+    const data = structureAt(plugin, roots, index)?.cell.obj?.data;
+    if (!data) return [];
+    return chainsOf(data).map((chain) => ({
+      value: JSON.stringify([index, chain]),
+      label: roots.length > 1 ? `${labels[index] ?? ""}, chain ${chain}` : chain,
+    }));
+  });
+}
+
+/** Selects a residue, focuses on it as Mol* does when it's clicked (the camera centred on
+ * it, its surroundings shown), and says what it is and what is within 5 Å of it. */
+function goTo(
+  plugin: PluginContext,
+  roots: string[],
+  labels: string[],
+  choice: string,
+  typed: string,
+): { said: string; found: boolean } {
+  const residue = readResidue(typed);
+  if (!residue) return { said: "Enter a residue number, such as 52 or 52A.", found: false };
+  const [index, chain] = JSON.parse(choice) as [number, string];
+  const data = structureAt(plugin, roots, index)?.cell.obj?.data;
+  const found = data ? surroundingsOf(data, chain, residue.number, residue.insertion) : null;
+  const of = roots.length > 1 ? `${labels[index] ?? ""}: ` : "";
+  if (!found) {
+    const number = `${String(residue.number)}${residue.insertion}`;
+    return { said: `${of}Chain ${chain} has no residue ${number}.`, found: false };
+  }
+  plugin.managers.structure.selection.fromLoci("set", found.loci);
+  plugin.managers.structure.focus.setFromLoci(found.loci);
+  plugin.managers.camera.focusLoci(found.loci);
+  return { said: of + describeSurroundings(found), found: true };
+}
+
+/** What can take focus in Mol*'s panels and menus. */
+const FOCUSABLE =
+  "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea, a[href], [tabindex='0']";
+
+/** What a control is called, to find it again once Mol* has drawn it anew. */
+function nameOf(control: Element): string {
+  return (
+    control.getAttribute("aria-label") ??
+    (control.textContent.trim() || (control.getAttribute("title") ?? ""))
+  );
+}
+
+/** Makes Mol*'s own interface work from the keyboard, as Mol* draws it: it names the
+ * project link; it gives the 3D view a name, a tab stop and the viewer's keys; it makes a
+ * side panel a tab stop only while it shows; and when a control opened from the keyboard
+ * takes focus with it as Mol* draws it anew, focus goes to the first item of what opened,
+ * or back to the control. */
+function fitMolstar(
+  target: HTMLElement,
+  root: ShadowRoot,
+  view: { label: string; hint: string; step: (step: CameraStep) => void },
+  signal: AbortSignal,
+): void {
+  // A panel Mol* has collapsed to nothing is hidden, not left as a tab stop of no size.
+  const show = (panel: HTMLElement) => {
+    const shown = panel.offsetWidth > 0 && panel.offsetHeight > 0;
+    panel.tabIndex = shown ? 0 : -1;
+    panel.style.visibility = shown ? "" : "hidden";
+  };
+  const panels = new ResizeObserver((entries) => {
+    for (const { target: panel } of entries) if (panel instanceof HTMLElement) show(panel);
+  });
+  let opened: { at: number; name: string; added: HTMLElement[] } | null = null;
+  const fit = (records: MutationRecord[]) => {
+    target
+      .querySelector("a.msp-logo:not([aria-label])")
+      ?.setAttribute("aria-label", "Mol* project website");
+    for (const viewport of target.querySelectorAll<HTMLElement>(".msp-viewport:not([tabindex])")) {
+      viewport.tabIndex = 0;
+      viewport.setAttribute("role", "application");
+      viewport.setAttribute("aria-roledescription", "3D view");
+      viewport.setAttribute("aria-label", view.label);
+      viewport.setAttribute("aria-describedby", view.hint);
+    }
+    // Mol*'s side panels overflow on narrow screens, so each scroll region is a keyboard
+    // stop with a name, even when its contents have no focus target, while it shows.
+    for (const panel of target.querySelectorAll<HTMLElement>(
+      ".msp-scrollable-container:not([role])",
+    )) {
+      panel.setAttribute("role", "region");
+      panel.setAttribute(
+        "aria-label",
+        panel.closest(".msp-layout-left") ? "Scene navigation" : "Structure controls",
+      );
+      show(panel);
+      panels.observe(panel);
+    }
+    if (!opened) return;
+    if (performance.now() - opened.at > 1000) {
+      opened = null;
+      return;
+    }
+    for (const record of records) {
+      for (const node of record.addedNodes)
+        if (node instanceof HTMLElement) opened.added.push(node);
+    }
+    const active = target.ownerDocument.activeElement;
+    if (root.activeElement || (active && active !== target.ownerDocument.body)) return;
+    const visible = (e: HTMLElement) => e.getClientRects().length > 0;
+    const into =
+      opened.added
+        .filter((n) => n.isConnected)
+        .flatMap((n) => [
+          ...(n.matches(FOCUSABLE) ? [n] : []),
+          ...n.querySelectorAll<HTMLElement>(FOCUSABLE),
+        ])
+        .find(visible) ??
+      [...target.querySelectorAll<HTMLElement>(FOCUSABLE)].find(
+        (e) => visible(e) && nameOf(e) === opened?.name,
+      );
+    if (into) {
+      into.focus();
+      opened = null;
+    }
+  };
+  const observer = new MutationObserver(fit);
+  observer.observe(target, { childList: true, subtree: true });
+  const activated = (event: KeyboardEvent) => {
+    const control = event.target;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    if (control instanceof HTMLElement && control.matches("button, [role='button']")) {
+      opened = { at: performance.now(), name: nameOf(control), added: [] };
+    }
+  };
+  target.addEventListener("keydown", activated, { capture: true, signal });
+  target.addEventListener("keyup", activated, { capture: true, signal });
+  target.addEventListener(
+    "keydown",
+    (event) => {
+      if (!(event.target instanceof HTMLElement) || !event.target.matches(".msp-viewport")) return;
+      const step = stepOfKey(event);
+      if (!step) return;
+      event.preventDefault();
+      view.step(step);
+    },
+    { signal },
+  );
+  signal.addEventListener(
+    "abort",
+    () => {
+      observer.disconnect();
+      panels.disconnect();
+    },
+    { once: true },
+  );
+  fit([]);
+}
+
 async function createPlugin(target: HTMLElement, render: (component: ReactNode) => void) {
   const base = DefaultPluginUISpec();
   return createPluginUI({
@@ -404,7 +644,9 @@ export class StructureViewer extends HTMLElement {
     const theme = () => {
       style.textContent =
         (media.matches ? dark : light) +
-        "\n:host{display:block;position:relative;height:28rem} .stage{position:absolute;inset:0}";
+        "\n:host{display:flex;flex-direction:column;height:32rem}" +
+        " .stage{position:relative;flex:1;min-height:0}" +
+        controlsStyle(media.matches);
     };
     theme();
     target.className = "stage";
@@ -412,20 +654,6 @@ export class StructureViewer extends HTMLElement {
     const root = createRoot(target);
     let plugin: PluginContext | undefined;
     const abort = new AbortController();
-    // Mol* mounts a fresh background-image link whenever the viewport becomes empty.
-    const logos = new MutationObserver(() => {
-      target
-        .querySelector("a.msp-logo:not([aria-label])")
-        ?.setAttribute("aria-label", "Mol* project website");
-    });
-    logos.observe(target, { childList: true, subtree: true });
-    abort.signal.addEventListener(
-      "abort",
-      () => {
-        logos.disconnect();
-      },
-      { once: true },
-    );
     try {
       plugin = await createPlugin(target, (component) => {
         root.render(component);
@@ -440,19 +668,24 @@ export class StructureViewer extends HTMLElement {
       };
       refresh();
       media.addEventListener("change", refresh, { signal: abort.signal });
+      await withoutCharacterKeyBindings(plugin);
       const roots: string[] = [];
       await show(plugin, data, roots);
       if (generation !== this.#generation) return;
-      // Mol*'s side panels overflow on narrow screens. Give each scroll region a
-      // keyboard stop and a name even when its current contents have no focus target.
-      for (const panel of target.querySelectorAll<HTMLElement>(".msp-scrollable-container")) {
-        panel.tabIndex = 0;
-        panel.setAttribute("role", "region");
-        panel.setAttribute(
-          "aria-label",
-          panel.closest(".msp-layout-left") ? "Scene navigation" : "Structure controls",
-        );
-      }
+      const labels = data.structures.map((s) => s.label);
+      const step = (to: CameraStep) => {
+        takeStep(active, to);
+      };
+      const { view, hint } = makeControls({
+        step,
+        reset: () => {
+          resetView(active, data.camera);
+        },
+        chains: chainChoices(plugin, roots, labels),
+        go: (chain, residue) => goTo(active, roots, labels, chain, residue),
+      });
+      this.#root.insertBefore(view, target);
+      fitMolstar(target, this.#root, { label: labels.join(", "), hint, step }, abort.signal);
       this.#scene = { plugin, roots };
       const changes = plugin.managers.structure.selection.events.changed.subscribe(() => {
         const selections = roots.map((_, i) => {
