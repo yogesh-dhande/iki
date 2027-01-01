@@ -15,6 +15,7 @@ import {
   KINASE,
   moreAction,
   moreActions,
+  nth,
   PROTEIN,
   PROTEIN_ID,
   renderApp,
@@ -401,7 +402,7 @@ describe("creating an entity", () => {
     await user.type(type, "samp");
     const listed = await screen.findAllByRole("option");
     expect(listed.map((o) => o.textContent)).toEqual(["Sample"]);
-    await user.click(listed[0] as HTMLElement);
+    await user.click(nth(listed, 0));
     // The chosen type's description, in a line.
     expect(type).toHaveAccessibleDescription("A portion drawn from one tube for identified work.");
     await user.click(screen.getByRole("button", { name: "Continue" }));
