@@ -769,6 +769,21 @@ export function ConfirmDialog({
       cancelAnimationFrame(frame);
     };
   }, [attempt, busy]);
+  useEffect(() => {
+    // A field the answer leaves needing attention can be drawn a render after it, as a
+    // Reason field Iki asks for is: the alert says so once it is, and focus goes to it
+    // unless someone's already typing in a field.
+    if (!attempt || busy || invalid) return;
+    const frame = requestAnimationFrame(() => {
+      const field = body.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+      if (!field) return;
+      setInvalid(true);
+      if (!document.activeElement?.matches("input, textarea, select")) field.focus();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  });
   const message = problemMessage(problem) ?? (invalid ? CHECK_FIELDS : undefined);
   return (
     <ModalOverlay
