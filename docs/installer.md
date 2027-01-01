@@ -278,6 +278,11 @@ The other starters on that page set up reviews for other records, such as
 notebook templates and protocols. Apply each one when the lab starts using
 those records.
 
+If the lab records samples, give the people who receive them the
+**Coordinator** or **Analyst** lab role, and the people who test them
+**Analyst**. On the project's **Members**, choose **Lab roles** beside each of
+them.
+
 #### Who gets an account
 
 With organization access, Iki makes a person's account when they first sign
