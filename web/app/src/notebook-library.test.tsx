@@ -750,7 +750,13 @@ describe("a project's protocols", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save sharing" }));
     const reason = await within(dialog).findByRole("textbox", { name: "Reason" });
     expect(reason).toHaveAccessibleDescription(new RegExp(`^${refused}`));
-    expect(within(dialog).queryByText("Check the highlighted fields.")).not.toBeInTheDocument();
+    // Said at the top as any refused field is, and focus goes to the reason Iki asks for.
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Check the highlighted fields.",
+    );
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
     answer(`PATCH /api/v1/notebook-protocols/${protocol.id}`, { ...protocol, revision: 5 });
     await user.type(reason, "Kept to this project until the method is validated.");
     await user.click(within(dialog).getByRole("button", { name: "Save sharing" }));
