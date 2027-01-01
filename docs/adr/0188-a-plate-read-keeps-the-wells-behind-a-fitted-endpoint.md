@@ -47,3 +47,11 @@ The fit assumes independent observations with constant residual variance on
 the raw detector scale. It estimates a midpoint relative to the two fitted
 plateaus. Assays that need a different normalization, weighting model, or
 absolute activity threshold need their own analysis method.
+
+## Saving plate outputs
+
+Each output type requires a value supplied by its action. Committing a
+reader file supplies the readout for each well measurement and the import
+key for the plate read. Fitting a curve supplies the method version for
+the assay result. These fields belong to the run. The type rules name the
+action to use when someone tries to create an output by hand.

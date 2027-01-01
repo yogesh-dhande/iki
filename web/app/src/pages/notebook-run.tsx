@@ -863,7 +863,6 @@ function MethodDialog({
             value={outsideRevision}
             onChange={setOutsideRevision}
             maxLength={256}
-            optional
             error={errors["values/protocol_revision"]}
           />
         </>

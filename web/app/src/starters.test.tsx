@@ -906,7 +906,7 @@ describe("a plugin's starter", () => {
       label: "Notebook entry review",
       description: "Choose how new notebook entries are signed in this project.",
       governs: NOTEBOOK,
-      procedure: "iki/core.notebook_review@4",
+      procedure: "iki/core.notebook_review@5",
       suggested: "research",
       flows: [
         flow("author_signed", "Author sign-off", [

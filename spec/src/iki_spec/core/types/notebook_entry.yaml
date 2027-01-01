@@ -135,4 +135,21 @@ fields:
             max_length: 2000,
             description: What was done in place of the published instruction.,
           }
+rules:
+  outside_protocol_revision:
+    check: record.protocol_id == null || record.protocol_revision != null
+    fields: [protocol_revision]
+    message: Give the revision of the outside protocol you cite.
+  outside_protocol_identifier:
+    check: record.protocol_revision == null || record.protocol_id != null
+    fields: [protocol_id]
+    message: Give the ID or URL of the outside protocol for this revision.
+  outside_entry_revision:
+    check: (record.eln_id == null && record.eln_url == null) || record.eln_revision != null
+    fields: [eln_revision]
+    message: Give the revision of the outside ELN entry you cite.
+  outside_entry_identifier:
+    check: record.eln_revision == null || record.eln_id != null || record.eln_url != null
+    fields: [eln_id]
+    message: Give the ID or URL of the outside ELN entry for this revision.
 display: { title_template: "[[ title ]]" }

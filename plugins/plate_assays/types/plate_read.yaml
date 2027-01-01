@@ -36,4 +36,9 @@ fields:
   request: { type: ref, to: iki/requests.Request, set_by_runs: true }
   measurements:
     { type: list, items: { type: ref, to: WellMeasurement }, max_items: 384, set_by_runs: true }
+rules:
+  committed_read:
+    check: record.import_key != null
+    fields: [import_key]
+    message: Plate reads are made by committing a reader file on the plate's Plate map.
 display: { title_template: "[[ name or hrid ]]" }

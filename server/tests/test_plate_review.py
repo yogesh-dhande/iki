@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from api_client import Api
+from api_client import Api, problem
 from django.core.exceptions import PermissionDenied
 from first_party_dependencies import PLUGINS, build_order
 from org_world import World, build_world
@@ -129,7 +129,7 @@ def exercise_reviews() -> None:
 
     request, qc_request, sample = _requests(world)
     editor, admin = world.users["editor"], world.users["admin"]
-    read_id = _read_evidence(world, str(sample.pk))
+    plate_id, read_id = _read_evidence(world, str(sample.pk))
 
     def result(answers: Entity) -> Entity:
         fields = {
@@ -146,6 +146,7 @@ def exercise_reviews() -> None:
     with pytest.raises(pins.ProcedureNotChosen):
         result(request)
     serve(admin, world.project, "research", RESULT)
+    _check_action_outputs(world, plate_id, read_id, str(sample.pk))
     research = result(request)
     assert pins.pin_of(research) == pins.Pin(CORE, "research")
     # An action can't choose another: the server pins what the project chose (ADR 0302).
@@ -294,9 +295,10 @@ def _exercise_one_person_acceptance(world: World) -> None:
     assert applied.status_code == 200, applied.content
 
     sample = services.create(editor, "iki/inventory.Tube", project, {"name": "Assay tube"}).entity
+    _, read_id = _read_evidence(world, str(sample.pk))
     fields = {
         "sample": str(sample.pk),
-        "read": _read_evidence(world, str(sample.pk)),
+        "read": read_id,
         "fit_version": "4PL-OLS/1",
         "fit_status": "unreportable",
     }
@@ -311,7 +313,7 @@ def _exercise_one_person_acceptance(world: World) -> None:
         services.update(editor, fit, {"notes": "Later change"}, expected_revision=fit.revision)
 
 
-def _read_evidence(world: World, sample_id: str) -> str:
+def _read_evidence(world: World, sample_id: str) -> tuple[str, str]:
     """A synthetic reviewed fit with an unreportable endpoint still needs a retained read."""
     blob = clean_blob(sha256="a" * 64, size=10, storage_uri="s3://iki/test")
     reader_file = File.objects.create(
@@ -332,7 +334,42 @@ def _read_evidence(world: World, sample_id: str) -> str:
         world.users["editor"],
         PREFIX + "PlateRead",
         world.project,
-        {"plate": str(plate.pk), "reader_file": str(reader_file.pk)},
+        {
+            "plate": str(plate.pk),
+            "reader_file": str(reader_file.pk),
+            "import_key": str(reader_file.pk),
+        },
         by_run=True,
     )
-    return str(saved.entity.pk)
+    return str(plate.pk), str(saved.entity.pk)
+
+
+def _check_action_outputs(world: World, plate: str, read: str, sample: str) -> None:
+    """Required references alone cannot stand for the action's evidence."""
+
+    def refused(kind: str, fields: dict[str, str], key: str, detail: str) -> None:
+        api = Api(world.browser("editor"))
+        response = api.post(
+            "/entities", {"project": str(world.project.pk), "type": PREFIX + kind, "values": fields}
+        )
+        (issue,) = problem(response, 422, "validation_failed")["errors"]
+        assert (issue["pointer"], issue["detail"]) == (f"#/values/{key}", detail)
+
+    refused(
+        "WellMeasurement",
+        {"plate": plate},
+        "readout",
+        "Well measurements are made by committing a reader file on the plate's Plate map.",
+    )
+    refused(
+        "PlateRead",
+        {"plate": plate},
+        "import_key",
+        "Plate reads are made by committing a reader file on the plate's Plate map.",
+    )
+    refused(
+        "AssayResult",
+        {"read": read, "sample": sample},
+        "fit_version",
+        "Use Fit a dose-response curve on a committed plate read to make an assay result.",
+    )
