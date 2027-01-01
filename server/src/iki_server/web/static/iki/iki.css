@@ -587,11 +587,13 @@ input:focus-visible {
   margin: 0 0 0.75rem;
 }
 
+/* Its height leaves Mol*'s own layout the room it had above the viewer's camera and
+   residue controls (4rem). */
 .structure-frame {
   display: block;
   width: 100%;
-  height: min(75vh, 900px);
-  min-height: 420px;
+  height: calc(min(75vh, 900px) + 4rem);
+  min-height: calc(420px + 4rem);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
