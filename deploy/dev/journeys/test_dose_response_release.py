@@ -263,7 +263,7 @@ def test_a_scientist_working_alone_accepts_a_fit_without_sign_off(
         ).to_be_visible()
         expect(page.get_by_role("button", name=re.compile(r"^Sign: "))).to_have_count(0)
         page.get_by_role("button", name="Set Review", exact=True).click()
-        dialog = page.get_by_role("alertdialog", name=f"Set Review of {result}")
+        dialog = page.get_by_role("dialog", name=f"Set Review of {result}")
         expect(
             dialog.get_by_role(
                 "radio",

@@ -113,6 +113,7 @@ function signedFor(to: string, signer: string): Schemas["SignCan"] {
     reason: null,
     allowed: true,
     why_not: null,
+    reversal: false,
     signatures: [slot(0, true), slot(1, false)],
     evidence: [],
   };

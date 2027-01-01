@@ -347,12 +347,19 @@ describe("confirmations over what has focus", () => {
     vi.restoreAllMocks();
   });
 
+  /** What each ResizeObserver the notices made is told when its box changes size. */
+  let resized: (() => void)[] = [];
+
   async function underANotice() {
     // jsdom lays nothing out: the notice is held at the window's foot, 600 to 700, and the
     // sample's box is under its top.
+    resized = [];
     vi.stubGlobal(
       "ResizeObserver",
       class {
+        constructor(callback: () => void) {
+          resized.push(callback);
+        }
         observe = vi.fn();
         disconnect = vi.fn();
       },
@@ -377,6 +384,22 @@ describe("confirmations over what has focus", () => {
       box.focus();
     });
     expect(scrollBy).toHaveBeenCalledWith(0, 714 - 600 + 8);
+  });
+
+  it("leave the page where it is when nothing has focus, as when a dialog closes", async () => {
+    const { box, scrollBy } = await underANotice();
+    act(() => {
+      box.focus();
+      box.blur();
+    });
+    scrollBy.mockClear();
+    // The page is scrolled down: its body starts above the window, and reaches under them.
+    placed(document.body, -600, 3000);
+    expect(document.activeElement).toBe(document.body);
+    act(() => {
+      for (const each of resized) each();
+    });
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 
   it("leave what a press focuses where it is, so the press's click lands on it", async () => {

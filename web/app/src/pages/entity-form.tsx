@@ -47,12 +47,14 @@ import {
   recordSearch,
   revisionQuery,
   stateLabel,
+  typeDisplayName,
   typesQuery,
   type Entity,
   type EntityType,
   type FieldDef,
 } from "../entities";
 import { FieldInput } from "../entity-inputs";
+import { SearchPicker } from "../search-picker";
 import { featuresContext } from "../feature-editor";
 import {
   blankMessage,
@@ -68,6 +70,7 @@ import {
 import { useForm, useUploadWait } from "../forms";
 import { filledFrom, importersOf } from "../importers";
 import { usePageTitle } from "../layout";
+import { isNotebookType, markJustMade } from "../notebook";
 import {
   Button,
   buttonClass,
@@ -76,8 +79,8 @@ import {
   PageHeader,
   RadioField,
   RelativeTime,
-  SelectField,
   TextField,
+  TypeName,
   useLeaveGuard,
   useMessages,
 } from "../ui";
@@ -96,7 +99,14 @@ import { fromStep, StepNote, type FromStep } from "./step-note";
 import { useRevisioned, type IfMatch } from "../revisioned";
 import { actionsQuery } from "../runs";
 
-import { breakErrors, useHeldBreaks, useRuleBreaks, type RuleBreak } from "../rules";
+import {
+  breakErrors,
+  neededFields,
+  neededNotes,
+  useHeldBreaks,
+  useRuleBreaks,
+  type RuleBreak,
+} from "../rules";
 
 import { AppPreview } from "./app-preview";
 import { FillWith, ImportForField, ImportNew, type FillChoice } from "./entity-import";
@@ -207,6 +217,7 @@ function Fields({
   const states = stateful.filter((f) => !service.includes(f.name));
   const served = stateful.filter((f) => service.includes(f.name));
   const keptFrom = [...new Set(kept.map((f) => f.plugin))].join(", ");
+  const needed = neededFields(type);
   return (
     <>
       {fields.map((field) => (
@@ -222,6 +233,7 @@ function Fields({
             error={errors[`values/${field.name}`]}
             errors={errors}
             note={notes[field.name]}
+            needed={needed.has(field.name)}
             disabled={locked.has(field.name)}
             projectId={typeof projectId === "string" ? projectId : projectId(field)}
             features={featuresContext(type, field.name, drafts)}
@@ -405,7 +417,8 @@ function entryValue(field: FieldDef): boolean {
   return field.registry !== null && field.registry !== undefined;
 }
 
-/** Rules people should know before typing: set once, unique, identity and registry. */
+/** Rules people should know before typing: set once, unique, identity and registry, and
+ * the type's rules that its fields left empty break, such as naming one of two. */
 function notesFor(
   type: EntityType,
   editing: boolean,
@@ -414,7 +427,8 @@ function notesFor(
 ): Record<string, string> {
   const notes: Record<string, string> = {};
   const label = inSentence(type.label);
-  for (const f of formFields(type)) {
+  const fields = formFields(type);
+  for (const f of fields) {
     const parts: string[] = [];
     const set = editing && !isBlank(f, drafts[f.name] ?? null);
     if (f.registry === "fact") {
@@ -444,6 +458,19 @@ function notesFor(
     }
     if (parts.length) notes[f.name] = parts.join(" ");
   }
+  const blank = (name: string) => {
+    const f = fields.find((each) => each.name === name);
+    return !f || isBlank(f, drafts[name] ?? null);
+  };
+  const needed = neededNotes(
+    type,
+    fields.map((f) => f.name),
+    blank,
+    editing,
+  );
+  for (const [name, text] of Object.entries(needed)) {
+    notes[name] = notes[name] ? `${notes[name]} ${text}` : text;
+  }
   return notes;
 }
 
@@ -462,18 +489,75 @@ export function NewEntity() {
   const search = useSearch({ from: "/projects/$slug/entities/new" });
   const step = fromStep(search);
   const type = creatableTypes(types, step).find((t) => t.name === search.type);
+  // Whether the type was chosen here: Continue gives way to the form, and its first field
+  // takes the focus Continue had.
+  const [chosen, setChosen] = useState(false);
   usePageTitle(`New ${type ? inSentence(type.label) : "entity"} · ${project.name}`);
-  if (!type) return <ChooseType step={step} />;
+  if (!type) {
+    return (
+      <ChooseType
+        step={step}
+        onChosen={() => {
+          setChosen(true);
+        }}
+      />
+    );
+  }
   // A new form for each type: drafts don't carry between types.
-  return <NewEntityForm key={type.name} type={type} types={types} step={step} />;
+  return (
+    <NewEntityForm key={type.name} type={type} types={types} step={step} focusFirst={chosen} />
+  );
 }
 
-function ChooseType({ step }: { step: FromStep | undefined }) {
+/** A type a new record may be, as the type picker offers it: its label, and its plugin
+ * where another type has the same label. */
+interface TypeOption {
+  id: string;
+  type: EntityType;
+  shown: { label: string; plugin?: string | undefined };
+}
+
+/** The types whose label, name or plugin has what's typed in it. */
+function matchTypes(options: readonly TypeOption[], typed: string): TypeOption[] {
+  const q = typed.trim().toLowerCase();
+  if (!q) return [...options];
+  return options.filter((o) =>
+    [o.type.label, o.type.name, o.type.plugin].some((text) => text.toLowerCase().includes(q)),
+  );
+}
+
+function typeText(option: TypeOption): string {
+  return option.shown.plugin
+    ? `${option.shown.label} (${option.shown.plugin})`
+    : option.shown.label;
+}
+
+function typeOption(option: TypeOption) {
+  return <TypeName shown={option.shown} />;
+}
+
+function noTypeMatches(typed: string): string {
+  return typed ? `No type matches “${typed}”.` : "No types to choose.";
+}
+
+/** A description's first sentence: what a type is, in a line. */
+function firstSentence(text: string): string {
+  const found = /^.*?[.!?](?=\s+[A-Z0-9“"(])/s.exec(text.trim());
+  return found ? found[0] : text.trim();
+}
+
+function ChooseType({ step, onChosen }: { step: FromStep | undefined; onChosen: () => void }) {
   const project = useProject();
   const types = useSuspenseQuery(typesQuery).data;
   const navigate = useNavigate({ from: "/projects/$slug/entities/new" });
   const creatable = creatableTypes(types, step).sort((a, b) => a.label.localeCompare(b.label));
-  const [choice, setChoice] = useState(creatable[0]?.name ?? "");
+  const options = creatable.map((t): TypeOption => ({
+    id: t.name,
+    type: t,
+    shown: typeDisplayName(t, creatable),
+  }));
+  const [choice, setChoice] = useState<TypeOption | null>(null);
+  const [error, setError] = useState<string | undefined>(undefined);
   return (
     <section className="card form-card" aria-labelledby="new-entity-title">
       <h2 className="section-title" id="new-entity-title">
@@ -488,16 +572,36 @@ function ChooseType({ step }: { step: FromStep | undefined }) {
         </p>
       ) : (
         <form
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            void navigate({ search: (was) => ({ ...was, type: choice }) });
+            if (!choice) {
+              setError("Choose a type.");
+              return;
+            }
+            onChosen();
+            void navigate({ search: (was) => ({ ...was, type: choice.id }) });
           }}
         >
-          <SelectField
+          <SearchPicker
             label="Type"
+            required
+            help={
+              choice
+                ? firstSentence(choice.type.description ?? "") ||
+                  `A record of the ${choice.type.plugin} plugin.`
+                : `Choose a type. Start typing its name, such as “${step ? "assay" : "sample"}”, to find it.`
+            }
+            error={error}
             value={choice}
-            onChange={setChoice}
-            options={creatable.map((t) => ({ value: t.name, label: t.label }))}
+            onChange={(value) => {
+              setChoice(value);
+              setError(undefined);
+            }}
+            find={{ options, match: matchTypes }}
+            textOf={typeText}
+            render={typeOption}
+            emptyText={noTypeMatches}
           />
           <div className="actions">
             <Button type="submit" variant="primary">
@@ -521,11 +625,14 @@ function NewEntityForm({
   type,
   types,
   step,
+  focusFirst,
 }: {
   type: EntityType;
   types: EntityType[];
   /** The notebook step it's sent from (ADR 0335): it's made and sent to a service at once. */
   step: FromStep | undefined;
+  /** Whether its first field takes focus as it opens: the control that had it has gone. */
+  focusFirst: boolean;
 }) {
   const project = useProject();
   const navigate = useNavigate();
@@ -576,6 +683,17 @@ function NewEntityForm({
     (ready.length === 1 ? ready[0] : undefined);
   const hold = needsHold(found);
   const form = useForm(formError(create.error), create.isPending);
+  useEffect(() => {
+    if (!focusFirst) return;
+    document
+      .getElementById(form.props.id)
+      ?.querySelector<HTMLElement>(
+        'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled)',
+      )
+      ?.focus();
+    // Once, as it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const said = breakMessages(
     found,
     notesFor(type, false, drafts, { project: project.name, registry: project.registry.name }),
@@ -642,6 +760,7 @@ function NewEntityForm({
           held.answered(error, values);
         },
         onSuccess: (made) => {
+          if (isNotebookType(type)) markJustMade(made.id);
           void navigate({
             to: "/entities/$ref/",
             params: { ref: made.hrid },

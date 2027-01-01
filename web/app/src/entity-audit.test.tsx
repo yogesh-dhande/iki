@@ -255,7 +255,11 @@ describe("a record's header", () => {
       "/entities/PLS-000001/viewers/sequence/",
     );
     const details = within(rail).getByRole("region", { name: "Details" });
-    expect(await within(details).findByText(/Approval by Ada Lovelace/)).toBeInTheDocument();
+    expect(
+      await within(details).findByText(
+        "Approved by Ada Lovelace on 2026-11-19 at 16:00:00 UTC. Meaning: Approval.",
+      ),
+    ).toBeInTheDocument();
     const lineage = within(rail).getByRole("region", { name: "Lineage" });
     expect(await within(lineage).findByRole("link", { name: /DNA-000007/ })).toHaveAttribute(
       "href",
@@ -398,9 +402,15 @@ describe("a record's audit trail", () => {
     ).toBeVisible();
     // It isn't the record's tabs: those are the record as it is now.
     expect(screen.queryByRole("navigation", { name: "Record" })).toBeNull();
-    expect(screen.getByRole("region", { name: "Values at revision 2" })).toHaveTextContent(
-      "Not set: Resistance.",
+    const unset = within(screen.getByRole("region", { name: "Values at revision 2" })).getByRole(
+      "list",
+      { name: "Not set:" },
     );
+    expect(
+      within(unset)
+        .getAllByRole("listitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Resistance"]);
   });
 
   it("narrows to a person and a field, in its address", async () => {

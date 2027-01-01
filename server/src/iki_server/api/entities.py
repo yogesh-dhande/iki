@@ -160,7 +160,7 @@ from iki_server.signatures import changes as sig_changes
 from iki_server.signatures import entries as signed_entries
 from iki_server.signatures import models as signing_models
 from iki_server.signatures import services as sig_services
-from iki_spec import conditions, titles, units
+from iki_spec import conditions, titles, units, wasm
 from iki_spec import rules as spec_rules
 from iki_spec.model import (
     SIGNATURE_MEANINGS,
@@ -286,6 +286,12 @@ class RuleOut(Schema):
     reads: list[str] = Field(
         description="The fields it reads: an edit is checked against it only if it changes "
         "one of them."
+    )
+    needs_a_value: bool = Field(
+        False,
+        description="A record with every field it reads empty breaks it, such as a rule that "
+        "one of two fields names the work: a save gives at least one of them a value, so a "
+        "form marks none of them optional.",
     )
     review_required: HoldRuleOut | None = Field(
         None,
@@ -1107,6 +1113,10 @@ class SignCan(Schema):
     )
     allowed: bool = Field(description="You may give one of its signatures now.")
     why_not: str | None = Field(description="Why you may not, when you may not.")
+    reversal: bool = Field(
+        description="It reverses a signed decision, returning the record to an unsigned "
+        "state (ADR 0126): each of its signatures reverses one the decision was signed with."
+    )
     signatures: list[SignatureCan]
     evidence: list[EvidenceOut] = Field(
         description="The records it's set on (ADR 0333), which each signature names."
@@ -2161,6 +2171,11 @@ def _export_out(type_name: str, e: AnyExport) -> dict[str, Any]:
 
 def _type_out(entity_type: EntityType) -> dict[str, Any]:
     form = shape(entity_type.qualified_name)
+    try:
+        needing = checking.needing_a_value(entity_type.qualified_name)
+    except wasm.UnavailableError:
+        # Each save checks every rule regardless: a form marks fewer fields needed.
+        needing = frozenset()
     owner = registry.identity_owner(entity_type)
     fields = []
     identity = set(owner.identity) if owner is not None else set()
@@ -2203,7 +2218,7 @@ def _type_out(entity_type: EntityType) -> dict[str, Any]:
             for e in registry.effective(entity_type.qualified_name).exports
         ],
         "due": assignments.due_field_name(name) if assignments.due_field(name) else None,
-        "rules": [_rule_out(r) for r in checking.rules_of(name)],
+        "rules": [_rule_out(r, needing) for r in checking.rules_of(name)],
         "rule_variables": checking.record_variables(name) if checking.checks_of(name) else None,
         "notifications": declared.describe(entity_type),
         "request": _request_type_out(name),
@@ -2236,7 +2251,7 @@ def _type_storage(type_name: str) -> dict[str, Any] | None:
     }
 
 
-def _rule_out(rule: Rule) -> dict[str, Any]:
+def _rule_out(rule: Rule, needing: frozenset[str]) -> dict[str, Any]:
     review = {"reviewed_by": list(rule.hold)} if rule.hold else None
     return {
         "name": rule.key,
@@ -2249,6 +2264,7 @@ def _rule_out(rule: Rule) -> dict[str, Any]:
         "message": rule.message,
         "fields": list(rule.fields or rule.reads),
         "reads": list(rule.reads),
+        "needs_a_value": rule.key in needing,
         "review_required": review,
         "unique": list(rule.unique),
         "within": rule.within if rule.unique else None,
@@ -3030,6 +3046,7 @@ def _signs_can(
                 "why_not": None
                 if allowed
                 else (open_slots[0].why_not if open_slots else "Its signatures are all given."),
+                "reversal": change.reversal,
                 "signatures": [_slot_out(s) for s in slots],
                 "evidence": on,
             }

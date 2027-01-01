@@ -84,6 +84,7 @@ import {
   OptionRef,
   registryNote,
   shownIn,
+  UnsetFields,
   Value,
 } from "./entity-value";
 import { CalculationsWatch } from "./calculations-watch";
@@ -821,9 +822,7 @@ function FieldRows({
           );
         })}
       </dl>
-      {unset.length ? (
-        <p className="muted field-rows-unset">Not set: {unset.map((f) => f.label).join(", ")}.</p>
-      ) : null}
+      <UnsetFields fields={unset} />
     </>
   );
 }
@@ -1012,11 +1011,10 @@ function Details({
             <dt className="rail-wide">Signed</dt>
             <dd className="rail-wide">
               <ul className="value-list rail-list">
+                {/* As every signature reads (ADR 0126), its time in UTC, as the
+                    Signatures card gives it. */}
                 {carried.map((s) => (
-                  <li key={s.id}>
-                    {s.meaning_label} by {s.signer_name || s.signer_email},{" "}
-                    <Time value={s.signed_at} />
-                  </li>
+                  <li key={s.id}>{s.manifestation}</li>
                 ))}
               </ul>
             </dd>

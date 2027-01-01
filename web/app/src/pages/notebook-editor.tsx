@@ -47,6 +47,7 @@ import {
   firstLine,
   grouped,
   heldNames,
+  isJustMade,
   MARKS,
   MAX_BLOCKS,
   mentionQuery,
@@ -54,6 +55,7 @@ import {
   mentionsOf,
   newKey,
   notSavedYet,
+  openedJustMade,
   orderRows,
   placedDifferently,
   sectionDate,
@@ -174,7 +176,7 @@ const KINDS: readonly { kind: Addable; label: string; hint: string; words: strin
   {
     kind: "entity",
     label: "Record, run or file",
-    hint: "Its key values and files, pinned when the entry is signed",
+    hint: "Its key values and files, pinned at the signing checkpoint",
     words: "record run file sample reference embed evidence mention",
   },
 ];
@@ -443,6 +445,28 @@ export function NotebookEditor({
     }
   }, [focusKey, blocks]);
 
+  // An entry the person just made opens where they write: its first place to type takes
+  // focus, with the editor's bar at the top of the window, once the page has put focus on
+  // its title. Later visits open as any page does, on the title.
+  const card = useRef<HTMLElement>(null);
+  const [arriving, setArriving] = useState(() => isJustMade(controller.entityId));
+  useEffect(() => {
+    if (!arriving || !draft.loaded) return;
+    const first = blocks.find((b) => focusers.current.has(b.key));
+    if (!first) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        openedJustMade(controller.entityId);
+        setArriving(false);
+        focusers.current.get(first.key)?.("start");
+        card.current?.scrollIntoView({ block: "start" });
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [arriving, draft.loaded, blocks, controller.entityId]);
+
   const change = (next: Block[]) => {
     controller.change(next);
   };
@@ -562,7 +586,7 @@ export function NotebookEditor({
       insertAfter(key, block, false);
     }
     const name = picked.get(recordId)?.title ?? references.targets.get(recordId)?.title;
-    say(`Shown as a block${name ? `: ${name}` : ""}. It’s pinned when the entry is signed.`);
+    say(`Shown as a block${name ? `: ${name}` : ""}. It’s pinned at the signing checkpoint.`);
   };
 
   /** Uploads files as image or file blocks after `after`, each with progress. */
@@ -937,7 +961,7 @@ export function NotebookEditor({
       <ProjectContext.Provider value={projectId}>
         <ReferencesContext.Provider value={references}>
           <WorkingContext.Provider value={working}>
-            <section className="card notebook" aria-labelledby={`${id}-title`}>
+            <section className="card notebook" aria-labelledby={`${id}-title`} ref={card}>
               <div className="nb-bar">
                 <h2 className="section-title" id={`${id}-title`}>
                   <span className="visually-hidden">{title}:</span> Entry
@@ -1281,9 +1305,7 @@ export function NotebookEditor({
                       insertAfter(recording.after, block, false);
                     }
                     setRecording(null);
-                    say(
-                      `Added ${choice.title}. It’s pinned when the entry is signed or submitted.`,
-                    );
+                    say(`Added ${choice.title}. It’s pinned at the signing checkpoint.`);
                   }}
                 />
               ) : null}

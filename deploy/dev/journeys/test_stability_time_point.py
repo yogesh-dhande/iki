@@ -273,7 +273,7 @@ def test_evaluate_a_stability_time_point_against_its_shelf_life_specification(
     with step("Alice draws the pull's millilitre from its tube, scanning the tube's label"):
         page = alice.record(tube)
         page.get_by_role("region", name="Volume").get_by_role("button", name="Draw").click()
-        dialog = page.get_by_role("alertdialog", name=f"Draw from {tube}")
+        dialog = page.get_by_role("dialog", name=f"Draw from {tube}")
         dialog.get_by_role("combobox", name="Purpose").select_option(label="QA sampling")
         pick(dialog.get_by_role("combobox", name="Used in (optional)"), pull, re.compile(pull))
         dialog.get_by_role("textbox", name="Scan its label").fill(arranged["barcode"])

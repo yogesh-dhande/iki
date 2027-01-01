@@ -1241,6 +1241,32 @@ export function entryTypes(types: readonly EntityType[]): EntityType[] {
     );
 }
 
+// --- Just made -------------------------------------------------------------------------------
+
+/** Entries made in this tab whose editor hasn't opened since, by ID: whoever made one did
+ * it to write in it, so its editor opens focused and in view, once. */
+const justMade = new Set<string>();
+
+/** Says an entry was just made here, as its page is opened for it. */
+export function markJustMade(id: string): void {
+  justMade.add(id);
+}
+
+/** Whether the entry was just made here and its editor hasn't opened on it yet. */
+export function isJustMade(id: string): boolean {
+  return justMade.has(id);
+}
+
+/** Its editor has opened on it: later visits open as any other page does. */
+export function openedJustMade(id: string): void {
+  justMade.delete(id);
+}
+
+/** For tests. */
+export function resetJustMade(): void {
+  justMade.clear();
+}
+
 export function draftQuery(id: string) {
   return queryOptions({
     queryKey: [...NOTEBOOK, "draft", id],

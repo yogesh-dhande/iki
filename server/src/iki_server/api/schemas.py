@@ -40,7 +40,9 @@ def parse_role(name: ProjectRoleName) -> ProjectRole:
 
 
 class NotebookSearchExcerptOut(Schema):
-    """Plain text around a matched phrase. Render every part as text."""
+    """Plain text around a matched phrase. Render every part as text. An object replacement
+    character (U+FFFC) stands where the text mentions a record: show it as a record mention,
+    as the passage doesn't say which record, whose name depends on who reads it."""
 
     before: str
     match: str

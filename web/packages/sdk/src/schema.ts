@@ -24983,7 +24983,9 @@ export interface components {
         };
         /**
          * NotebookSearchExcerptOut
-         * @description Plain text around a matched phrase. Render every part as text.
+         * @description Plain text around a matched phrase. Render every part as text. An object replacement
+         *     character (U+FFFC) stands where the text mentions a record: show it as a record mention,
+         *     as the passage doesn't say which record, whose name depends on who reads it.
          */
         NotebookSearchExcerptOut: {
             /** After */
@@ -33167,6 +33169,12 @@ export interface components {
              * @description Its name; an extension's is `plugin:name`.
              */
             name: string;
+            /**
+             * Needs A Value
+             * @description A record with every field it reads empty breaks it, such as a rule that one of two fields names the work: a save gives at least one of them a value, so a form marks none of them optional.
+             * @default false
+             */
+            needs_a_value: boolean;
             no_overlap?: components["schemas"]["OverlapOut"] | null;
             /** Plugin */
             plugin: string;
@@ -35778,6 +35786,11 @@ export interface components {
              * @description Whether each signer says why: required, optional, or not at all (null).
              */
             reason: ("required" | "optional") | null;
+            /**
+             * Reversal
+             * @description It reverses a signed decision, returning the record to an unsigned state (ADR 0126): each of its signatures reverses one the decision was signed with.
+             */
+            reversal: boolean;
             /** Signatures */
             signatures: components["schemas"]["SignatureCan"][];
             /**
@@ -40476,6 +40489,11 @@ export interface components {
              * @description UCUM, as a working table saves it.
              */
             code: string;
+            /**
+             * Factor
+             * @description Its size in UCUM's base units, exactly: a whole number or a fraction, such as 1/1000000000 for uL. An amount converts from one unit of a kind to another times the first's factor, divided by the second's.
+             */
+            factor: string;
             /**
              * Symbol
              * @description As people write it.

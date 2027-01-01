@@ -33,6 +33,7 @@ import {
   ENTITIES,
   entityQuery,
   personName,
+  stateFields,
   type Entity,
   type EntityType,
 } from "../entities";
@@ -369,6 +370,20 @@ function WritableEntry({
   );
 }
 
+/** Whether its review released it: a state locking it is set by an approval, as QA's
+ * release is, rather than by a witness or its author signing. */
+function released(entity: Entity, type: EntityType | undefined): boolean {
+  return stateFields(type).some(
+    (f) =>
+      entity.locked_by.includes(f.name) &&
+      f.states.some(
+        (s) =>
+          s.name === entity.values[f.name] &&
+          s.signatures.some((signature) => signature.meaning === "approval"),
+      ),
+  );
+}
+
 function ReadOnlyEntry({
   entity,
   type,
@@ -408,7 +423,7 @@ function ReadOnlyEntry({
   const why = entity.archived
     ? "It’s archived, so it can’t change."
     : amend
-      ? "It’s signed and released, so it can’t change. A correction is a signed addendum that amends it."
+      ? `It’s signed${released(entity, type) ? " and released" : ""}, so it can’t change. A correction is a signed addendum that amends it.`
       : entity.locked
         ? "It’s locked by its review state, so it can’t change."
         : entity.can.edit

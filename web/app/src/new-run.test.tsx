@@ -225,6 +225,7 @@ describe("starting a run", () => {
       reason: null,
       allowed: true,
       why_not: null,
+      reversal: false,
       evidence: [],
       signatures: [
         {

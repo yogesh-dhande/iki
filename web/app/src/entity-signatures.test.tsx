@@ -188,6 +188,7 @@ function lot(overrides: Partial<Schemas["EntityOut"]> = {}): Schemas["EntityOut"
           reason: "required",
           allowed: true,
           why_not: null,
+          reversal: false,
           signatures: [REVIEW, APPROVAL],
           evidence: [],
         },
@@ -282,6 +283,16 @@ describe("a record's signatures", () => {
     },
   );
 
+  it("reads a carried signature in the record's details as it does in its signatures", async () => {
+    onLot([{ ...GIVEN, status: "carried", carried_by: 2 }]);
+    await renderApp("/entities/LOT-000001/");
+    const details = await screen.findByRole("region", { name: "Details" });
+    // The same words and UTC time everywhere (ADR 0126), never a local date beside it.
+    expect(await within(details).findByText(GIVEN.manifestation)).toBeInTheDocument();
+    const section = screen.getByRole("region", { name: "Signatures" });
+    expect(within(section).getByRole("link", { name: GIVEN.manifestation })).toBeInTheDocument();
+  });
+
   it("lists the signatures a state needs, each one this person may give or why not", async () => {
     onLot();
     await renderApp("/entities/LOT-000001/");
@@ -296,6 +307,59 @@ describe("a record's signatures", () => {
       "aria-disabled",
     );
   });
+
+  it.each([false, true])(
+    "lists the decisions given first, and a reversal only to whoever may give it (may: %s)",
+    async (allowed) => {
+      const approved = lot({
+        values: { name: "Lot A", status: "approved" },
+        locked: true,
+        locked_by: ["status"],
+      });
+      const why = allowed ? null : "It needs someone with the Reviewer role in Kinase Atlas.";
+      const reversal: Schemas["SignCan"] = {
+        field: "status",
+        field_label: "Status",
+        to: "in_review",
+        to_label: "In review",
+        reason: "required",
+        allowed,
+        why_not: why,
+        reversal: true,
+        signatures: [
+          {
+            ...REVIEW,
+            label: "Reversal of Review",
+            statement: "I reverse the decision signed as Review.",
+            allowed,
+            why_not: why,
+          },
+        ],
+        evidence: [],
+      };
+      onLot([{ ...GIVEN, status: "carried", carried_by: 3 }]);
+      answer(
+        "GET /api/v1/entities/LOT-000001",
+        lot({ ...approved, can: { ...approved.can, sign: [reversal] } }),
+      );
+      await renderApp("/entities/LOT-000001/");
+      const section = await screen.findByRole("region", { name: "Signatures" });
+      const given = await within(section).findByRole("list", { name: "Signatures given" });
+      const back = within(section).queryByRole("list", { name: "Signatures for In review" });
+      if (!allowed) {
+        // Whoever can't reverse it has nothing to do there: it isn't offered them.
+        expect(back).toBeNull();
+        expect(within(section).queryByText(/Reversal of Review/)).toBeNull();
+        return;
+      }
+      expect(back).not.toBeNull();
+      if (!back) return;
+      expect(
+        within(back).getByRole("button", { name: "Sign: Reversal of Review" }),
+      ).not.toHaveAttribute("aria-disabled");
+      expect(given.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    },
+  );
 
   it("signs with a reason and an acknowledgment, then leaves to sign in again", async () => {
     onLot();

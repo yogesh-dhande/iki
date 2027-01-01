@@ -301,6 +301,25 @@ describe("search everything", () => {
     expect(screen.getByRole("combobox")).toHaveFocus();
   });
 
+  it("says a record with no name of its own by its ID once", async () => {
+    const unnamed = result({
+      hrid: "SMP-000003",
+      title: "SMP-000003",
+      detail: "Plain sample",
+      type: "iki/samples.PlainSample",
+      href: "/entities/SMP-000003/?project=kinase-atlas",
+    });
+    answer("GET /api/v1/search", (sent: { query: URLSearchParams }) =>
+      sent.query.get("q") ? found("SMP-000003", [group("entities", [unnamed])]) : RECENT,
+    );
+    const { user } = renderPalette();
+    act(openSearch);
+    await user.type(await opened(), "SMP-000003");
+    const entities = await screen.findByRole("group", { name: "Entities" });
+    const [option] = within(entities).getAllByRole("option");
+    expect(option?.textContent).toMatch(/^SMP-000003Plain sampleKinase Atlas/);
+  });
+
   it("says what short text searches, and when nothing matches", async () => {
     answerSearch();
     const { user } = renderPalette();
@@ -311,7 +330,10 @@ describe("search everything", () => {
     expect(screen.getByRole("group", { name: "Saved views" })).toBeInTheDocument();
     await user.clear(box);
     await user.type(box, "nothing");
-    expect(await screen.findByText("Nothing you can read matches “nothing”.")).toBeInTheDocument();
+    expect(await screen.findByText(/^Nothing you can read matches “nothing”\./)).toHaveTextContent(
+      "To find words in a record’s other fields, such as a sample’s notes, open its type’s list " +
+        "and filter by that field.",
+    );
     expect(box).toHaveAttribute("aria-expanded", "false");
     expect(box).not.toHaveAttribute("aria-activedescendant");
   });
@@ -643,7 +665,9 @@ describe("↵ opens what was typed", () => {
         LYS.groups.map((g) => ({ ...g, total: 0, results: [] })),
       ),
     );
-    expect(await screen.findByText("Nothing you can read matches “nothing”.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^Nothing you can read matches “nothing”\./),
+    ).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
     expect(opening).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
