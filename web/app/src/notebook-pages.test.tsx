@@ -155,11 +155,11 @@ describe("a project's notebook", () => {
     );
     const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/`);
     await user.click(await screen.findByRole("button", { name: "Write the first entry" }));
-    const note = await screen.findByRole("alertdialog", { name: "New note" });
+    const note = await screen.findByRole("dialog", { name: "New note" });
     const kinds = within(note).getByRole("group", { name: "Kind of entry" });
     expect(within(kinds).getByRole("radio", { name: /^Note/ })).toBeChecked();
     await user.click(within(kinds).getByRole("radio", { name: /^Experiment/ }));
-    const dialog = screen.getByRole("alertdialog", { name: "New experiment" });
+    const dialog = screen.getByRole("dialog", { name: "New experiment" });
     await user.type(within(dialog).getByRole("textbox", { name: /Title/ }), "IL-6 ELISA, plate 4");
     await user.click(within(dialog).getByRole("button", { name: "Create and start writing" }));
     await waitFor(() => {
