@@ -670,7 +670,7 @@ describe("a project's entities", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Save this search" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Save this search" });
+    const dialog = screen.getByRole("dialog", { name: "Save this search" });
     await user.type(within(dialog).getByLabelText("Name"), "Sorted");
     await user.click(within(dialog).getByLabelText(/Share with everyone in Kinase Atlas/));
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -726,7 +726,7 @@ describe("a project's entities", () => {
     );
     await screen.findByRole("navigation", { name: "Saved searches" });
     await user.click(screen.getByRole("button", { name: "Save this search" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Save this search" });
+    const dialog = screen.getByRole("dialog", { name: "Save this search" });
     await user.type(within(dialog).getByLabelText("Name"), "Kinases");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await screen.findByText("Saved “Kinases”.");
@@ -1670,7 +1670,7 @@ describe("an entity's page", () => {
     await user.click(
       await screen.findByRole("button", { name: "Watch: notifications about PST-000001" }),
     );
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Notifications about PST-000001",
     });
     expect(within(dialog).getByRole("radio", { name: /^As it names me/ })).toBeChecked();

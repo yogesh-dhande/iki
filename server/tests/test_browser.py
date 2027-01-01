@@ -454,6 +454,13 @@ def open_as(
     quiet()
 
 
+def assert_crumb_here(crumbs: Locator, here: str) -> None:
+    """The admin breadcrumb's last crumb is the page, and read without the separator drawn
+    before it."""
+    assert crumbs.get_by_text(here, exact=True).get_attribute("aria-current") == "page"
+    assert f"- listitem: {here}\n" in crumbs.aria_snapshot() + "\n"
+
+
 @pytest.mark.parametrize("scope", ["page", "context"])
 def test_a_retired_route_cannot_fail_the_next_browser_context(open_as: Any, scope: str) -> None:
     """Leave a real response body unread until the context that requested it has closed."""
@@ -1135,6 +1142,7 @@ def test_the_admin_area_has_a_frame_of_its_own(
     assert admin.get_by_role("link", name="Compute").get_attribute("aria-current") == "page"
     crumbs = page.get_by_role("navigation", name="Breadcrumb")
     assert crumbs.get_by_role("listitem").all_inner_texts() == ["Admin", "Compute"]
+    assert_crumb_here(crumbs, "Compute")
     page.get_by_role("banner").get_by_role("link", name="Register a worker").wait_for()
     page.get_by_role("row", name=re.compile("^Backend")).wait_for()
     assert_clean(page)
@@ -1157,6 +1165,7 @@ def test_the_admin_area_has_a_frame_of_its_own(
     page.get_by_role("button", name="Run preflight").wait_for()
     admin = page.get_by_role("navigation", name="Admin")
     assert admin.get_by_role("link", name="Plugins").get_attribute("aria-current") == "page"
+    assert_crumb_here(page.get_by_role("navigation", name="Breadcrumb"), "Plugins")
     assert page.get_by_role("navigation", name="Main").count() == 0
     assert_clean(page)
     admin.get_by_role("link", name="Webhooks").click()
@@ -1559,9 +1568,10 @@ def test_a_projects_automation_and_tabs_fit_any_screen(
         assert_clean(page)
         page.context.close()
 
-    # The last tab, on a phone: the ones before it are wider than the screen.
+    # The last tab, on the narrowest phone: the ones before it are wider than the screen,
+    # so they wrap onto more lines, and every tab, focused, is whole in view.
     page = open_as("admin", f"/projects/{world.project.slug}/members/")
-    page.set_viewport_size({"width": 390, "height": 844})
+    page.set_viewport_size({"width": 320, "height": 844})
     page.goto(f"/projects/{world.project.slug}/settings/")
     tabs = page.get_by_role("navigation", name="Project")
     settings = tabs.get_by_role("link", name="Settings")
@@ -1569,17 +1579,34 @@ def test_a_projects_automation_and_tabs_fit_any_screen(
         "() => document.querySelector('nav[aria-label=Project] [aria-current=page]')"
         "?.textContent === 'Settings'"
     )
-    page.wait_for_function(
-        "() => { const n = document.querySelector('nav[aria-label=Project]');"
-        " return n.scrollWidth > n.clientWidth && n.scrollLeft > 0; }"
-    )
-    box, current = tabs.bounding_box(), settings.bounding_box()
-    assert box and current
-    assert (
-        box["x"] <= current["x"] and current["x"] + current["width"] <= box["x"] + box["width"] + 1
-    )
+    assert assert_tabs_in_view(tabs) > 1
+    settings.focus()
+    assert_tabs_in_view(tabs)
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
     page.context.close()
+
+
+def assert_tabs_in_view(tabs: Locator) -> int:
+    """Every tab is whole within its row's width, which nothing scrolls across. Gives how
+    many lines they're on."""
+    placed = tabs.evaluate(
+        """(nav) => {
+          const box = nav.getBoundingClientRect();
+          return {
+            scrolls: nav.scrollWidth > nav.clientWidth + 1,
+            lines: new Set([...nav.querySelectorAll("a")].map((a) => a.offsetTop)).size,
+            out: [...nav.querySelectorAll("a")]
+              .filter((a) => {
+                const tab = a.getBoundingClientRect();
+                return tab.left < box.left - 1 || tab.right > box.right + 1;
+              })
+              .map((a) => a.textContent),
+          };
+        }"""
+    )
+    assert not placed["scrolls"] and placed["out"] == [], placed
+    lines: int = placed["lines"]
+    return lines
 
 
 def test_a_projects_tabs_stay_put_while_its_records_load(open_as: Any, world: World) -> None:
@@ -1694,8 +1721,7 @@ def test_a_records_tabs_stay_put_while_the_audit_trail_opens(open_as: Any, world
     strip = tabs.element_handle()
     before = trail.bounding_box()
     assert before
-    # Changing the current tab can scroll the strip horizontally. Check its position
-    # within the strip independently of that scrolling.
+    assert_tabs_in_view(tabs)
     geometry = "(tab) => [tab.offsetLeft, tab.offsetTop, tab.offsetWidth]"
     position = trail.evaluate(geometry)
     revisions = re.compile(r"/api/v1/entities/[^/?]+/revisions(\?|$)")
@@ -1864,6 +1890,12 @@ def test_the_grids_toolbar_is_one_row_above_one_row_of_types(open_as: Any) -> No
         "Changed, newest first"
     )
     assert_clean(page)
+    # A key typed away from a field is left alone: "/" doesn't take focus to the search.
+    filtering = page.get_by_role("button", name="Filter", exact=True)
+    filtering.focus()
+    page.keyboard.press("/")
+    expect(filtering).to_be_focused()
+    assert search.get_attribute("aria-keyshortcuts") is None
 
     page.set_viewport_size({"width": 390, "height": 844})
     tops = {
@@ -2075,7 +2107,7 @@ def test_saving_and_sharing_a_search(open_as: Any, world: World) -> None:
     page = open_as("editor", "/projects/kinase-atlas/entities/?type=acme/protein.Protein&q=abl")
     page.get_by_role("table", name="1 of 2 proteins").wait_for()
     page.get_by_role("button", name="Save this search").click()
-    dialog = page.get_by_role("alertdialog", name="Save this search")
+    dialog = page.get_by_role("dialog", name="Save this search")
     dialog.get_by_label("Name").fill("ABL proteins")
     dialog.get_by_label(re.compile("Share with everyone in Kinase Atlas")).check()
     assert_clean(page)
@@ -2108,7 +2140,7 @@ def test_saving_a_search_as_a_collection(open_as: Any, world: World) -> None:
     page = open_as("editor", "/projects/kinase-atlas/entities/?type=acme/protein.Protein&q=abl")
     page.get_by_role("table", name="2 of 3 proteins").wait_for()
     page.get_by_role("button", name="Save as collection").click()
-    dialog = page.get_by_role("alertdialog", name="Save as a collection")
+    dialog = page.get_by_role("dialog", name="Save as a collection")
     dialog.get_by_label("Name").fill("ABL kinases")
     assert_clean(page)
     dialog.get_by_role("button", name="Save collection").click()
@@ -2152,7 +2184,7 @@ def test_freezing_a_collection(open_as: Any, world: World) -> None:
     )
     page = open_as("editor", f"/entities/{made.hrid}/")
     page.get_by_role("button", name="Freeze as a fixed list").click()
-    dialog = page.get_by_role("alertdialog", name="Freeze ABL kinases?")
+    dialog = page.get_by_role("dialog", name="Freeze ABL kinases?")
     dialog.get_by_label(re.compile("Reason")).fill("For the paper")
     assert_clean(page)
     dialog.get_by_role("button", name="Freeze").click()
@@ -2793,7 +2825,7 @@ def test_importing_a_bundle_and_reading_its_plan(
     # Applying it asks why, and to confirm: then it's here, and its page says where from.
     page.get_by_role("textbox", name="Why").fill("Moving the kinase work")
     page.get_by_role("button", name="Import", exact=True).click()
-    dialog = page.get_by_role("alertdialog", name="Import into Kinase Atlas?")
+    dialog = page.get_by_role("dialog", name="Import into Kinase Atlas?")
     dialog.get_by_text("1 new entity and 0 entities with newer revisions").wait_for()
     assert_clean(page)
     dialog.get_by_role("button", name="Import", exact=True).click()
@@ -3593,6 +3625,28 @@ def test_a_duplex_in_its_viewer_shows_both_strands_and_says_what_is_selected(
     assert tools is not None and -1 <= tools["y"] <= 1, tools
 
 
+#: A field's placeholder's contrast with the field (axe leaves placeholders out).
+PLACEHOLDER_CONTRAST = """(field) => {
+  const rgb = (color) => color.match(/[\\d.]+/g).map(Number);
+  const luminance = (color) => {
+    const [r, g, b] = rgb(color).map((c) => {
+      const v = c / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  let under = field;
+  while (under && rgb(getComputedStyle(under).backgroundColor)[3] === 0) {
+    under = under.parentElement;
+  }
+  const hint = getComputedStyle(field, "::placeholder");
+  // Drawn at full opacity, as Iki's stylesheet says.
+  if (Number(hint.opacity) !== 1) return 0;
+  const [a, b] = [luminance(hint.color), luminance(getComputedStyle(under).backgroundColor)];
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}"""
+
+
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
 def test_finding_sites_in_a_plasmid_in_its_viewer(
     open_as: Any, world: World, color_scheme: str, tmp_path: Path
@@ -3606,6 +3660,8 @@ def test_finding_sites_in_a_plasmid_in_its_viewer(
     page = open_as("admin", f"/entities/{hrid}/viewers/sequence/", color_scheme)
     search = page.get_by_role("search", name="Find bases")
     box = search.get_by_role("searchbox", name="Find")
+    assert box.get_attribute("placeholder") == "Bases, in IUPAC codes"
+    assert box.evaluate(PLACEHOLDER_CONTRAST) >= 4.5
     box.fill("GAATTC")
     search.get_by_text("1 match.").wait_for()
     box.press("Enter")
@@ -3676,6 +3732,7 @@ def test_a_plasmids_coding_sequences_read_as_genbank_translates_them(
     frames = page.get_by_role("group", name="Reading frames")
     frames.get_by_role("checkbox", name="+1").check()
     frames.get_by_role("checkbox", name="\N{MINUS SIGN}3").check()
+    frames.get_by_role("combobox", name="Genetic code").wait_for()
     assert page.locator(".translation[data-label='+1']").first.is_visible()
     assert_clean(page)
     # On a phone, the rows scroll across within their figure; the page never does.
@@ -4072,9 +4129,22 @@ def test_a_structure_in_mol_star_in_its_frame(
     frame.get_by_text("Sequence of").first.wait_for()
     assert_clean(page)
 
-    # A saved view keeps where the camera is, and opens on its revision.
+    # The keyboard goes from the page into the frame to the viewer's own controls first.
+    # Go to residue selects a residue and says what's within 5 Å of it.
+    page.get_by_role("link", name="Download crambin.pdb").focus()
+    page.keyboard.press("Tab")
+    expect(frame.get_by_role("button", name="Rotate left")).to_be_focused()
+    residue = frame.get_by_role("textbox", name="Residue")
+    residue.fill("3")
+    residue.press("Enter")
+    expect(frame.get_by_role("status")).to_have_text(
+        "CYS 3, chain A; within 5 Å: THR 1, THR 2, CYS 4, PRO 5, ARG 10."
+    )
+
+    # A saved view keeps where the camera is and the residue selected, and opens on its
+    # revision.
     page.get_by_role("button", name="Save view").click()
-    dialog = page.get_by_role("alertdialog", name="Save this view")
+    dialog = page.get_by_role("dialog", name="Save this view")
     dialog.get_by_role("textbox", name="Name").fill("Crambin, N-terminus")
     dialog.get_by_role("button", name="Save view").click()
     page.wait_for_url(re.compile(r"/entities/VIEW-\d+/$"))
@@ -4083,7 +4153,8 @@ def test_a_structure_in_mol_star_in_its_frame(
     saved = entities.current_values_of([Entity.objects.get(type="iki/core.View")])
     (state,) = [v["state"] for v in saved.values()]
     assert set(state) == {"version", "camera", "targets"} and state["version"] == 2
-    assert len(state["camera"]["position"]) == 3 and state["targets"] == [{}]
+    assert len(state["camera"]["position"]) == 3
+    assert state["targets"] == [{"selection": [{"chain": "A", "start": 3, "end": 3}]}]
     assert_clean(page)
     page.goto(page.url.split("/entities/")[0] + f"/entities/{hrid}/viewers/structure/")
     page.get_by_role("link", name="Crambin, N-terminus").wait_for()
@@ -4286,7 +4357,7 @@ def test_an_alignment_in_its_viewer(
 
     # A saved view keeps where the cursor is.
     page.get_by_role("button", name="Save view").click()
-    dialog = page.get_by_role("alertdialog", name="Save this view")
+    dialog = page.get_by_role("dialog", name="Save this view")
     dialog.get_by_role("textbox", name="Name").fill("ABL1's last residue")
     dialog.get_by_role("button", name="Save view").click()
     page.wait_for_url(re.compile(r"/entities/VIEW-\d+/$"))
@@ -4977,7 +5048,7 @@ def test_a_service_that_cant_take_a_request_yet_says_so_before_its_sent(
 
     page: Page = open_as("editor", f"/entities/{hrid}/")
     page.get_by_role("button", name="Send to a service…").click()
-    dialog = page.get_by_role("alertdialog", name=f"Send {hrid} to a service")
+    dialog = page.get_by_role("dialog", name=f"Send {hrid} to a service")
     expect(dialog.get_by_role("radio", name="Genomics Core: Short reads")).to_be_checked()
     unready = dialog.get_by_role("radio", name=f"Long-read Core: not ready yet. {why}")
     expect(unready).to_be_disabled()
@@ -5075,7 +5146,7 @@ def test_a_count_made_while_someone_draws_is_recounted_not_recorded(
     page = open_as("admin", f"/entities/{sample.hrid}/", color_scheme)
     volume = page.get_by_role("region", name="Volume")
     volume.get_by_role("button", name="Adjust").click()
-    dialog = page.get_by_role("alertdialog", name=f"Adjust {sample.hrid}’s volume")
+    dialog = page.get_by_role("dialog", name=f"Adjust {sample.hrid}’s volume")
     expect(dialog).to_contain_text("It had 100 μL when this count began.")
     count = dialog.get_by_role("textbox", name="It has")
     count.fill("95")
@@ -5232,7 +5303,7 @@ def test_a_record_s_state_fields_are_set_by_their_lab_roles(open_as: Any, world:
     assert_clean(page)
 
     card.get_by_role("button", name="Set Status").click()
-    dialog = page.get_by_role("alertdialog", name=f"Set Status of {hrid}")
+    dialog = page.get_by_role("dialog", name=f"Set Status of {hrid}")
     assert dialog.get_by_role("radio", name=re.compile("^In testing")).is_checked()
     released = dialog.get_by_role("radio", name=re.compile("^Released"))
     assert released.is_disabled()
@@ -5245,7 +5316,7 @@ def test_a_record_s_state_fields_are_set_by_their_lab_roles(open_as: Any, world:
 
     # A state that locks it: its other values can't change, but its states can.
     card.get_by_role("button", name="Set Status").click()
-    dialog = page.get_by_role("alertdialog", name=f"Set Status of {hrid}")
+    dialog = page.get_by_role("dialog", name=f"Set Status of {hrid}")
     dialog.get_by_role("radio", name=re.compile("^Reviewed")).check()
     dialog.get_by_role("button", name="Set Status").click()
     card.get_by_text("Locked, as its Status is Reviewed").wait_for()
@@ -5283,7 +5354,7 @@ def test_a_state_is_set_from_the_revision_the_reviewer_saw(open_as: Any, world: 
     heading.wait_for()
     card = page.locator("section", has=heading)
     card.get_by_role("button", name="Set Status").click()
-    dialog = page.get_by_role("alertdialog", name=f"Set Status of {record.hrid}")
+    dialog = page.get_by_role("dialog", name=f"Set Status of {record.hrid}")
     dialog.get_by_role("textbox", name=re.compile("^Reason")).fill("Bench 4")
     entities.update(
         world.users["admin"],
@@ -5437,7 +5508,7 @@ def test_a_core_takes_requests_a_project_sends_one_and_the_core_works_it(
     page.get_by_role("heading", name="The service’s values").wait_for()
     assert_clean(page)
     card.get_by_role("button", name="Send to a service…").click()
-    dialog = page.get_by_role("alertdialog", name=f"Send {hrid} to a service")
+    dialog = page.get_by_role("dialog", name=f"Send {hrid} to a service")
     assert dialog.get_by_role("radio", name=re.compile("^Protein Core")).is_checked()
     dialog.get_by_text("It can’t be taken back").wait_for()
     assert_clean(page)
@@ -5683,7 +5754,7 @@ def test_a_rule_holds_a_record_and_someone_else_reviews_it(open_as: Any, world: 
     page.locator("section", has=heading).get_by_role(
         "button", name="Review Purity in specification", exact=True
     ).click()
-    dialog = page.get_by_role("alertdialog", name=f"Review {hrid} for “Purity in specification”")
+    dialog = page.get_by_role("dialog", name=f"Review {hrid} for “Purity in specification”")
     dialog.get_by_text(re.compile("^As one of its QA reviewers")).wait_for()
     dialog.get_by_role("button", name="Record review").click()
     dialog.get_by_text("Say why it may stand as it is.", exact=True).wait_for()
@@ -6433,7 +6504,7 @@ def test_a_guard_refuses_a_state_and_says_why(open_as: Any, world: World) -> Non
     states = page.locator("section", has=page.get_by_role("heading", name="States"))
     states.get_by_text("Status: In testing").wait_for()
     states.get_by_role("button", name="Set Status").click()
-    dialog = page.get_by_role("alertdialog", name=f"Set Status of {hrid}")
+    dialog = page.get_by_role("dialog", name=f"Set Status of {hrid}")
     # Approved only from In review: the guard's message by the state.
     assert dialog.get_by_role("radio", name=re.compile("^Approved")).is_disabled()
     dialog.get_by_text("A batch is approved from In review.").wait_for()
@@ -6443,7 +6514,7 @@ def test_a_guard_refuses_a_state_and_says_why(open_as: Any, world: World) -> Non
     states.get_by_text("Status: In review").wait_for()
 
     states.get_by_role("button", name="Set Status").click()
-    dialog = page.get_by_role("alertdialog", name=f"Set Status of {hrid}")
+    dialog = page.get_by_role("dialog", name=f"Set Status of {hrid}")
     approved = dialog.get_by_role("radio", name=re.compile("^Approved"))
     assert approved.is_disabled()
     dialog.get_by_text("You submitted L-8 for review, so someone else approves it.").wait_for()
@@ -6534,7 +6605,7 @@ def test_people_take_work_name_who_has_it_next_and_reassign_it(open_as: Any, wor
     page.get_by_role("listitem").filter(has_text="Reviewer: Admin").wait_for()
     for state in ("In testing", "In review"):
         states.get_by_role("button", name="Set Status").click()
-        dialog = page.get_by_role("alertdialog", name=f"Set Status of {hrid}")
+        dialog = page.get_by_role("dialog", name=f"Set Status of {hrid}")
         dialog.get_by_role("radio", name=re.compile(f"^{state}")).check()
         dialog.get_by_role("button", name="Set Status").click()
         page.get_by_text(f"{hrid}’s Status is {state} now.").wait_for()
@@ -6551,7 +6622,7 @@ def test_people_take_work_name_who_has_it_next_and_reassign_it(open_as: Any, wor
     grid.get_by_role("link", name=hrid).wait_for()
     grid.get_by_role("checkbox", name=f"Select {hrid}").check()
     page.get_by_role("button", name="Reassign").click()
-    dialog = page.get_by_role("alertdialog", name="Reassign 1 sample")
+    dialog = page.get_by_role("dialog", name="Reassign 1 sample")
     dialog.get_by_role("combobox", name="Field").select_option("Analyst")
     dialog.get_by_role("combobox", name="Analyst").fill("view")
     page.get_by_role("option").filter(has_text="viewer@example.com").click()
@@ -6559,7 +6630,7 @@ def test_people_take_work_name_who_has_it_next_and_reassign_it(open_as: Any, wor
     dialog.get_by_role("textbox", name="Reason").fill("Editor is away")
     assert_clean(page)
     dialog.get_by_role("button", name="Reassign").click()
-    page.get_by_role("alertdialog", name="Reassigned 1 of 1").wait_for()
+    page.get_by_role("dialog", name="Reassigned 1 of 1").wait_for()
     saved = type(made.entity)._default_manager.get(pk=made.entity.pk)
     assert str(entities.current_values(saved)["analyst"]) == str(world.users["viewer"].pk)
     page.context.close()
@@ -6596,7 +6667,7 @@ def test_a_reassignment_of_a_changed_selection_assigns_nothing_until_refreshed(
     for record in made:
         grid.get_by_role("checkbox", name=f"Select {record.hrid}").check()
     page.get_by_role("button", name="Reassign").click()
-    dialog = page.get_by_role("alertdialog", name="Reassign 2 samples")
+    dialog = page.get_by_role("dialog", name="Reassign 2 samples")
     dialog.get_by_role("combobox", name="Field").select_option("Analyst")
     dialog.get_by_role("combobox", name="Analyst").fill("view")
     page.get_by_role("option").filter(has_text="viewer@example.com").click()
@@ -6649,7 +6720,7 @@ def test_a_reassignment_of_a_changed_selection_assigns_nothing_until_refreshed(
         str(made[0].pk): 1,
         str(changed.pk): 2,
     }
-    page.get_by_role("alertdialog", name="Reassigned 2 of 2").wait_for()
+    page.get_by_role("dialog", name="Reassigned 2 of 2").wait_for()
     for record in made:
         saved = type(record)._default_manager.get(pk=record.pk)
         assert str(entities.current_values(saved)["analyst"]) == str(world.users["viewer"].pk)
@@ -6696,13 +6767,15 @@ def test_signing_a_record_signs_in_again_and_shows_the_signature(
     heading.wait_for()
     section = page.locator("section", has=heading)
     section.get_by_role("button", name="Sign: Authorship").click()
-    dialog = page.get_by_role("alertdialog", name=f"Sign {hrid}: Authorship")
+    dialog = page.get_by_role("dialog", name=f"Sign {hrid}: Authorship")
     dialog.get_by_text("Next, Test SSO asks you to sign in again").wait_for()
     assert dialog.get_by_text("second factor").count() == 0
     assert_clean(page)
-    # Without agreeing first, it says so, before asking Iki.
+    # Without agreeing first, it says so, before asking Iki, and focus goes to the agreement.
     dialog.get_by_role("button", name="Sign in again to sign").click()
     dialog.get_by_text("Agree to this before your first signature.").wait_for()
+    expect(dialog.get_by_role("alert").first).to_have_text("Check the highlighted fields.")
+    expect(dialog.get_by_role("checkbox", name="I agree")).to_be_focused()
     dialog.get_by_role("checkbox", name="I agree").check()
     dialog.get_by_role("button", name="Sign in again to sign").click()
     page.wait_for_url(re.compile(r"\?signing="))

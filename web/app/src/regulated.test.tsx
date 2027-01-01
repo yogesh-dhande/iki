@@ -51,7 +51,7 @@ describe("a project's regulated corrections", () => {
     );
 
     await user.click(within(card).getByRole("button", { name: "Turn on regulated corrections" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Make Kinase Atlas regulated?" });
+    const dialog = await screen.findByRole("dialog", { name: "Make Kinase Atlas regulated?" });
     expect(dialog).toHaveTextContent(
       "From now on, every correction to its records needs a reason: changing or clearing a saved value, whatever the record’s review flow, and archiving or restoring one. Nothing already recorded changes.",
     );

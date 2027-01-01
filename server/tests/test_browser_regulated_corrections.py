@@ -120,7 +120,10 @@ def test_a_regulated_correction_asks_why_and_a_first_fill_doesnt(
     ):
         page.get_by_role("button", name=f"More actions for {hrid}").click()
         page.get_by_role("menuitem", name=f"{verb}…").click()
-        dialog = page.get_by_role("alertdialog", name=f"{verb} {hrid}?")
+        # Archiving interrupts, as what's hard to undo does; restoring is a dialog.
+        dialog = page.get_by_role(
+            "alertdialog" if verb == "Archive" else "dialog", name=f"{verb} {hrid}?"
+        )
         reason = dialog.get_by_role("textbox", name="Reason", exact=True)
         expect(reason).to_have_accessible_description(
             f"{doing.capitalize()} a regulated record needs a reason. It’s kept in its history."

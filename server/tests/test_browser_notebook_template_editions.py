@@ -112,7 +112,7 @@ def test_a_template_manager_drafts_compares_publishes_and_retires_an_edition(
     assert_clean(page)
 
     card.get_by_role("button", name="Draft the next edition").click()
-    dialog = page.get_by_role("alertdialog", name="Draft edition 2 of “Western blot transfer”?")
+    dialog = page.get_by_role("dialog", name="Draft edition 2 of “Western blot transfer”?")
     expect(dialog).to_contain_text("Until it’s published, entries keep starting from edition 1.")
     assert_clean(page)
     dialog.get_by_role("button", name="Draft it").click()
@@ -336,7 +336,7 @@ def test_a_retired_template_is_found_under_retired_with_why_and_drafted_again(
     library.get_by_role("link", name="Kinase activity assay (ADP-Glo)").click()
     page.wait_for_url(re.compile(rf"/notebook/templates/{second.hrid}/$"))
     page.get_by_role("button", name="Draft a new edition").click()
-    dialog = page.get_by_role("alertdialog", name=re.compile("^Draft edition 3 of"))
+    dialog = page.get_by_role("dialog", name=re.compile("^Draft edition 3 of"))
     expect(dialog).to_contain_text("Edition 2 stays retired")
     assert_clean(page)
     dialog.get_by_role("button", name="Draft it").click()

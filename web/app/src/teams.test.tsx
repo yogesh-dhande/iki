@@ -292,7 +292,7 @@ describe("a team's roster", () => {
 
     await user.type(screen.getByRole("textbox", { name: "Email address" }), BEN.email);
     await user.click(screen.getByRole("button", { name: "Add member" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Add Ben Okafor to Structural Biology?",
     });
     const projects = await within(dialog).findByRole("list", { name: "In each project" });
@@ -447,7 +447,7 @@ describe("a team's roster", () => {
       "page",
     );
     await user.click(roster().getByRole("button", { name: "Change role of Ana Ruiz" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Change Ana Ruiz’s role in Structural Biology",
     });
     const change = within(dialog).getByRole("button", { name: "Change role" });

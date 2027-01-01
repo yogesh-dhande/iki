@@ -7,13 +7,18 @@
 
 import type { Schemas } from "@ikisci/sdk";
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { queryClient } from "./api";
 import { renderApp } from "./entity-fixtures";
 import fixtures from "./flow-fixtures.json";
 import { canStaff, eligible, type Member } from "./starters";
 import { answer, calls, ME, page, problem, project, sent, signedIn, TEAM } from "./test-server";
+
+beforeAll(() => {
+  // jsdom lays nothing out, so it has nothing to scroll into view.
+  Element.prototype.scrollIntoView = () => undefined;
+});
 
 const SERVICE = project({
   id: "00000000-0000-7000-8000-0000000000s1",
@@ -283,12 +288,20 @@ describe("a plugin's starter", () => {
       plan: "b2".repeat(32),
       replaces: null,
     });
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
     await user.click(within(card).getByRole("button", { name: "Preview" }));
     await within(card).findByRole("status", { name: "What applying will do" });
     expect(calls("POST", `/api/v1/starters/${SEARCH_REVIEW}/preview`)[0]?.body).toMatchObject({
       flow: "record_only",
       role_assignments: {},
     });
+    // With no reason to give, Apply, below the plan, is brought into view.
+    const apply = within(card).getByRole("button", { name: "Apply" });
+    await waitFor(() => {
+      expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+    });
+    expect(scrolled.mock.contexts.at(-1)).toBe(apply.parentElement);
+    scrolled.mockRestore();
   });
 
   it("draws its card once what it shows is read, so nothing moves under the pointer", async () => {
@@ -528,6 +541,12 @@ describe("a plugin's starter", () => {
       "Dorothy Hodgkin becomes Sample and result QA.",
     ]);
     expect(preview).not.toHaveTextContent("It replaces");
+    // The reason it asks for is where focus goes next.
+    await waitFor(() => {
+      expect(
+        within(card).getByRole("textbox", { name: "Reason for making it regulated" }),
+      ).toHaveFocus();
+    });
 
     // Making the project regulated needs the Admin's reason.
     answer(`POST /api/v1/starters/${SEARCH_REVIEW}/apply`, plan);

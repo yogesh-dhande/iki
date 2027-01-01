@@ -359,7 +359,7 @@ describe("a result table in an entry", () => {
     await screen.findByRole("region", { name: "Kinase panel expression: Entry" });
     await user.click(screen.getByRole("button", { name: "Insert" }));
     await user.click(screen.getByRole("menuitem", { name: /Result table/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Add a result table" });
+    const dialog = await screen.findByRole("dialog", { name: "Add a result table" });
     await user.type(within(dialog).getByRole("combobox", { name: /Record type/ }), "Prot");
     await user.click(await screen.findByRole("option", { name: /Protein/ }));
     await user.tab();
@@ -428,7 +428,7 @@ describe("a result table in an entry", () => {
 
     await user.click(screen.getByRole("button", { name: "Insert" }));
     await user.click(screen.getByRole("menuitem", { name: /Result table/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Add a result table" });
+    const dialog = await screen.findByRole("dialog", { name: "Add a result table" });
     await user.type(within(dialog).getByRole("combobox", { name: /Record type/ }), "Prot");
     await user.click(await screen.findByRole("option", { name: /Protein/ }));
     await user.tab();
@@ -541,7 +541,7 @@ describe("a protocol run in an entry", () => {
     expect(done?.headers.get("If-Match")).toBe('"3"');
 
     await user.click(screen.getByRole("button", { name: "Skip: Count with trypan blue" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Skip this step" });
+    const dialog = await screen.findByRole("dialog", { name: "Skip this step" });
     expect(within(dialog).getByRole("button", { name: "Skip step" })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -616,7 +616,7 @@ describe("a protocol run in an entry", () => {
         name: "Done with a deviation: Thaw one vial of HEK293 on ice",
       }),
     );
-    const dialog = await screen.findByRole("alertdialog", { name: "Done with a deviation" });
+    const dialog = await screen.findByRole("dialog", { name: "Done with a deviation" });
     await user.type(
       within(dialog).getByRole("textbox", { name: "What you did instead" }),
       "Thawed at 37 °C",
@@ -639,7 +639,7 @@ describe("a protocol run in an entry", () => {
     });
 
     await user.click(within(panel).getByRole("button", { name: "Mark the rest done" }));
-    const finish = await screen.findByRole("alertdialog", {
+    const finish = await screen.findByRole("dialog", {
       name: "Mark the remaining step done?",
     });
     await user.click(within(finish).getByRole("button", { name: "Mark done" }));
@@ -673,7 +673,7 @@ describe("a protocol run in an entry", () => {
     await user.click(
       await screen.findByRole("button", { name: "Done: Thaw one vial of HEK293 on ice" }),
     );
-    const dialog = await screen.findByRole("alertdialog", { name: "Mark this step done" });
+    const dialog = await screen.findByRole("dialog", { name: "Mark this step done" });
     await user.type(
       within(dialog).getByRole("textbox", { name: "Your reason for these changes" }),
       "Thaw was done; recording it as review asked",
@@ -721,7 +721,7 @@ describe("a protocol run's reasons (ADR 0392)", () => {
     const { user } = await renderApp("/entities/NBK-000001/");
     const thaw = "Thaw one vial of HEK293 on ice";
     await user.click(await screen.findByRole("button", { name: `Skip: ${thaw}` }));
-    const skip = await screen.findByRole("alertdialog", { name: "Skip this step" });
+    const skip = await screen.findByRole("dialog", { name: "Skip this step" });
     await user.type(
       within(skip).getByRole("textbox", { name: "Why you skipped it" }),
       "Cells were already thawed",
@@ -730,7 +730,7 @@ describe("a protocol run's reasons (ADR 0392)", () => {
 
     await user.click(await screen.findByRole("button", { name: `Change the outcome: ${thaw}` }));
     await user.click(await screen.findByRole("menuitem", { name: "Done as written" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Mark this step done" });
+    const dialog = await screen.findByRole("dialog", { name: "Mark this step done" });
     const field = within(dialog).getByRole("textbox", { name: "Your reason for these changes" });
     expect(field).toHaveAccessibleDescription(
       "Give a reason for changing a saved value. Changing what’s saved in a regulated entry needs a reason. It’s kept in its history.",
@@ -756,7 +756,7 @@ describe("a protocol run's reasons (ADR 0392)", () => {
         { status: "done", reason: "", performed: "" },
       ]);
     });
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Correction" })).not.toBeInTheDocument();
   });
 
@@ -781,7 +781,7 @@ describe("a protocol run's reasons (ADR 0392)", () => {
     const thaw = "Thaw one vial of HEK293 on ice";
     await user.click(await screen.findByRole("button", { name: `Change the outcome: ${thaw}` }));
     await user.click(await screen.findByRole("menuitem", { name: "Done as written" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Mark this step done" });
+    const dialog = await screen.findByRole("dialog", { name: "Mark this step done" });
     expect(
       within(dialog).getByRole("textbox", { name: "Your reason for these changes" }),
     ).toHaveValue("");
@@ -796,7 +796,7 @@ describe("a protocol run's reasons (ADR 0392)", () => {
     const { user } = await renderApp("/entities/NBK-000001/");
     const panel = await screen.findByRole("region", { name: "Protocol run" });
     await user.click(within(panel).getByRole("button", { name: "Mark the rest done" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Mark the remaining 2 steps done?",
     });
     expect(dialog).toHaveTextContent(
@@ -835,7 +835,7 @@ describe("a protocol run's reasons (ADR 0392)", () => {
     await user.click(
       await screen.findByRole("button", { name: "Done: Thaw one vial of HEK293 on ice" }),
     );
-    const dialog = await screen.findByRole("alertdialog", { name: "Mark this step done" });
+    const dialog = await screen.findByRole("dialog", { name: "Mark this step done" });
     expect(dialog).toHaveTextContent("Recording this outcome lapses a pending signature");
     const field = within(dialog).getByRole("textbox", { name: "Your reason for these changes" });
     expect(field).toHaveAccessibleDescription(new RegExp(`^${message}`));
@@ -865,7 +865,7 @@ describe("an experiment's method", () => {
     const card = await screen.findByRole("region", { name: "Method" });
     expect(card).toHaveTextContent(/Not recorded\./);
     await user.click(within(card).getByRole("button", { name: "Change the method" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "The method this entry followed",
     });
     await user.click(within(dialog).getByRole("radio", { name: /No established method/ }));
@@ -902,7 +902,7 @@ describe("an experiment's method", () => {
     const { user } = await renderApp("/entities/NBK-000001/");
     const card = await screen.findByRole("region", { name: "Method" });
     await user.click(within(card).getByRole("button", { name: "Change the method" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "The method this entry followed",
     });
     // Nothing changed yet: nothing to explain.
@@ -949,7 +949,7 @@ describe("an experiment's method", () => {
     const { user } = await renderApp("/entities/NBK-000001/");
     const card = await screen.findByRole("region", { name: "Method" });
     await user.click(within(card).getByRole("button", { name: "Change the method" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "The method this entry followed",
     });
     await user.type(

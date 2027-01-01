@@ -193,7 +193,7 @@ def test_a_new_entry_starts_from_another_entrys_method(open_as: Any, world: Worl
     page.get_by_role("table", name="Entries").get_by_text(source.title).wait_for()
     page.get_by_role("button", name="New entry").click()
     page.get_by_role("menuitem", name="Copy another entry…").click()
-    dialog = page.get_by_role("alertdialog", name="Copy another entry")
+    dialog = page.get_by_role("dialog", name="Copy another entry")
     dialog.get_by_role("combobox", name="Copy").fill("plate 3")
     page.get_by_role("option", name=re.compile("IL-6 ELISA, plate 3")).click()
     expect(dialog.get_by_role("combobox", name="Revision")).to_have_value("1")
@@ -228,7 +228,7 @@ def test_signing_a_parent_waits_for_a_checkpoint_and_pins_its_children(
     document(page, parent.title)
     children = page.get_by_role("group", name="Child entries")
     children.get_by_role("button", name="New child entry").click()
-    dialog = page.get_by_role("alertdialog", name=f"New child entry of {parent.hrid}")
+    dialog = page.get_by_role("dialog", name=f"New child entry of {parent.hrid}")
     dialog.get_by_role("textbox", name="Title").fill("Western blot of STAT3")
     dialog.get_by_role("button", name="Create child entry").click()
     document(page, "Western blot of STAT3")
@@ -481,7 +481,7 @@ def test_an_author_records_each_step_and_a_reader_sees_what_differs(
     expect(run).to_contain_text("1 of 2 required steps have an outcome.")
     # Done another way: what instead, and why.
     page.get_by_role("button", name="Done with a deviation: Count with trypan blue").click()
-    dialog = page.get_by_role("alertdialog", name="Done with a deviation")
+    dialog = page.get_by_role("dialog", name="Done with a deviation")
     dialog.get_by_role("textbox", name="What you did instead").fill("Counted on the Countess 3")
     dialog.get_by_role("textbox", name="Why you deviated").fill("Hemocytometer cracked")
     assert_clean(page)
@@ -521,7 +521,7 @@ def test_results_typed_in_a_table_are_checked_and_submitted_as_records(
     doc = document(page, made.title)
     doc.get_by_role("button", name="Insert").click()
     page.get_by_role("menuitem", name=re.compile("^Result table")).click()
-    dialog = page.get_by_role("alertdialog", name="Add a result table")
+    dialog = page.get_by_role("dialog", name="Add a result table")
     dialog.get_by_role("combobox", name="Record type").fill("Sample")
     page.get_by_role("option", name=re.compile(r"^Sample acme.protein")).click()
     dialog.get_by_role("list", name="Columns, in order").get_by_text("Label").wait_for()
@@ -595,7 +595,7 @@ def test_a_template_manager_adds_the_experiment_template_and_an_author_starts_fr
     page.get_by_text("No templates yet.").wait_for()
     assert_clean(page)
     page.get_by_role("button", name="Add the Experiment template").click()
-    page.get_by_role("alertdialog", name="Add the Experiment template").get_by_role(
+    page.get_by_role("dialog", name="Add the Experiment template").get_by_role(
         "button", name="Add template"
     ).click()
     page.wait_for_url(re.compile(r"/notebook/templates/NBT-\d+/$"))
@@ -611,7 +611,7 @@ def test_a_template_manager_adds_the_experiment_template_and_an_author_starts_fr
     page = open_as("editor", f"/projects/{world.project.slug}/notebook/templates/")
     expect(page.get_by_role("button", name="New template")).to_have_count(0)
     page.get_by_role("button", name="Use Experiment").click()
-    dialog = page.get_by_role("alertdialog", name="Start an entry from “Experiment”")
+    dialog = page.get_by_role("dialog", name="Start an entry from “Experiment”")
     dialog.get_by_role("textbox", name="Title of the new entry").fill(
         "SPR binding of ABL1 to imatinib"
     )
@@ -648,7 +648,7 @@ def test_a_template_manager_adds_the_experiment_template_and_an_author_starts_fr
     # An experiment says which method it followed: here, none established yet.
     method = page.get_by_role("region", name="Method")
     method.get_by_role("button", name="Change the method").click()
-    dialog = page.get_by_role("alertdialog", name="The method this entry followed")
+    dialog = page.get_by_role("dialog", name="The method this entry followed")
     dialog.get_by_role("radio", name=re.compile("^No established method")).check()
     dialog.get_by_role("textbox", name="Why there’s no established method").fill(
         "First SPR run on the new chip; the SOP is written from this work"
@@ -735,7 +735,7 @@ def test_an_admin_chooses_protocol_approval_and_a_scientists_protocol_is_approve
     page.get_by_text("No protocols yet.").wait_for()
     assert page.get_by_role("note").count() == 0
     page.get_by_role("button", name="New protocol").click()
-    dialog = page.get_by_role("alertdialog", name="New protocol")
+    dialog = page.get_by_role("dialog", name="New protocol")
     dialog.get_by_role("textbox", name="Title").fill(
         "Ni-NTA purification of His6-PRKACA from E. coli BL21(DE3)"
     )
@@ -788,7 +788,7 @@ def test_an_author_writes_publishes_and_runs_a_research_protocol_alone(
     page = open_as("editor", f"/projects/{world.project.slug}/notebook/protocols/")
     page.get_by_text("No protocols yet.").wait_for()
     page.get_by_role("button", name="New protocol").click()
-    dialog = page.get_by_role("alertdialog", name="New protocol")
+    dialog = page.get_by_role("dialog", name="New protocol")
     dialog.get_by_role("textbox", name="Title").fill("HEK293 passage")
     assert_clean(page)
     dialog.get_by_role("button", name="Create and write the method").click()
@@ -823,7 +823,7 @@ def test_an_author_writes_publishes_and_runs_a_research_protocol_alone(
     expect(method).to_contain_text("Signed. Its signing author publishes it")
     expect(method.get_by_role("button", name="Save method")).to_have_count(0)
     page.get_by_role("button", name="Set Publication").click()
-    dialog = page.get_by_role("alertdialog", name=re.compile("^Set Publication"))
+    dialog = page.get_by_role("dialog", name=re.compile("^Set Publication"))
     dialog.get_by_role("radio", name=re.compile("^Published")).check()
     dialog.get_by_role("button", name="Set Publication").click()
     expect(page.get_by_role("region", name="Method")).to_contain_text("Published and in effect")
@@ -833,7 +833,7 @@ def test_an_author_writes_publishes_and_runs_a_research_protocol_alone(
     page.get_by_role("region", name="Method").get_by_role("link", name="HEK293 passage").click()
     page.wait_for_url(re.compile(r"/notebook/protocols/NPT-\d+/$"))
     page.get_by_role("button", name="Sharing").click()
-    dialog = page.get_by_role("alertdialog", name="Share “HEK293 passage”")
+    dialog = page.get_by_role("dialog", name="Share “HEK293 passage”")
     dialog.get_by_role("radio", name=re.compile("^Every project")).check()
     dialog.get_by_role("button", name="Save sharing").click()
     expect(dialog).to_be_hidden()
@@ -841,7 +841,7 @@ def test_an_author_writes_publishes_and_runs_a_research_protocol_alone(
     family = Entity.objects.get(type=protocols.PROTOCOL)
     assert entities.current_values(entities.specific(family))["sharing"]["scope"] == "deployment"
     page.get_by_role("button", name="Run this protocol").click()
-    dialog = page.get_by_role("alertdialog", name="Run “HEK293 passage”")
+    dialog = page.get_by_role("dialog", name="Run “HEK293 passage”")
     dialog.get_by_role("textbox", name="Title of the new entry").fill("HEK293 passage, P14")
     dialog.locator(".nb-start-carried").get_by_text("Image the flask at 10×").wait_for()
     assert_clean(page)

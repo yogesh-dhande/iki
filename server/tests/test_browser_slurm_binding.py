@@ -125,7 +125,7 @@ def test_the_sign_dialog_reads_the_same_on_a_slurm_deployment(open_as: Any, worl
     heading = page.get_by_role("heading", name="Signatures", exact=True)
     heading.wait_for()
     page.locator("section", has=heading).get_by_role("button", name="Sign: Authorship").click()
-    dialog = page.get_by_role("alertdialog", name=f"Sign {lot.hrid}: Authorship")
+    dialog = page.get_by_role("dialog", name=f"Sign {lot.hrid}: Authorship")
     expect(dialog.get_by_text(re.compile("^Next, "))).to_have_text(
         f"Next, Test SSO asks you to sign in again. {SIGNATURE_IS}"
     )

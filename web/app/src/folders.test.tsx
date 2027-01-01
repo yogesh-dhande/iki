@@ -272,7 +272,7 @@ describe("a project's folders", () => {
     await screen.findByRole("table", { name: "Round 2 minipreps" });
     await user.click(await screen.findByRole("button", { name: "New entry" }));
     await user.click(await screen.findByRole("menuitem", { name: "Blank note" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "New note" });
+    const dialog = await screen.findByRole("dialog", { name: "New note" });
     expect(dialog).toHaveTextContent("It’s filed in Round 2 minipreps.");
     await user.type(
       within(dialog).getByRole("textbox", { name: /Title/ }),

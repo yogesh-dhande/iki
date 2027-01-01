@@ -99,7 +99,7 @@ def test_a_box_shows_what_its_tube_holds_and_whats_left_after_a_draw(
     card = page.get_by_role("region", name="Volume", exact=True)
     expect(card.locator(".amount-value")).to_have_text("500 μL")
     card.get_by_role("button", name="Draw", exact=True).click()
-    dialog = page.get_by_role("alertdialog", name=f"Draw from {tube['hrid']}")
+    dialog = page.get_by_role("dialog", name=f"Draw from {tube['hrid']}")
     dialog.get_by_role("textbox", name="How much").fill("100")
     dialog.get_by_role("textbox", name="Scan its label").fill("ADH1-0001")
     dialog.get_by_role("textbox", name=re.compile(r"^Reason")).fill("ADH activity assay")

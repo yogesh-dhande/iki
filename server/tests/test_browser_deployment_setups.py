@@ -188,7 +188,7 @@ def test_the_sign_dialog_says_how_the_signer_signs_in_again(
     heading = page.get_by_role("heading", name="Signatures", exact=True)
     heading.wait_for()
     page.locator("section", has=heading).get_by_role("button", name="Sign: Authorship").click()
-    dialog = page.get_by_role("alertdialog", name=f"Sign {lot.hrid}: Authorship")
+    dialog = page.get_by_role("dialog", name=f"Sign {lot.hrid}: Authorship")
     note = dialog.get_by_text(re.compile("^Next, "))
     second = " Iki requires a second factor for this signature." if setup == "second-factor" else ""
     expect(note).to_have_text(f"Next, Test SSO asks you to sign in again.{second} {SIGNATURE_IS}")

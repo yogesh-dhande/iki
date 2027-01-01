@@ -381,8 +381,9 @@ OPERATIONS = {
     ),
     "me": (
         "Returns the signed-in person or service account, with org roles and what they may do "
-        "across the organization. With a token, it also names the agent and any delegation it acts "
-        "under, and `unread_notifications` is null."
+        "across the organization. With the browser's session, `session` says how long until it "
+        "ends. With a token, it also names the agent and any delegation it acts under, and "
+        "`unread_notifications` and `session` are null."
     ),
     "my_signing": (
         "Says whether you can sign now and, if not, why. It also returns the statement you agree "
