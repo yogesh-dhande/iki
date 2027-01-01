@@ -1,7 +1,7 @@
 /**
- * Residues of a structure in Mol*, as the structure viewer saves and restores them, and how
- * closely two chains superpose: kept apart from the frame's page so they can be tested
- * against Mol* itself.
+ * Residues of a structure in Mol*, as the structure viewer saves, restores and goes to
+ * them, and how closely two chains superpose: kept apart from the frame's page so they can
+ * be tested against Mol* itself.
  *
  * A residue is its chain, its authors' number and its insertion code, as wwPDB defines it
  * (`_atom_site.pdbx_PDB_ins_code`): 35, 35A and 35B are three residues, as in Kabat's
@@ -20,11 +20,13 @@ import { AlignSequences } from "molstar/lib/mol-model/sequence/alignment/sequenc
 import {
   StructureElement,
   StructureProperties,
+  StructureSelection,
   Structure,
 } from "molstar/lib/mol-model/structure.js";
 import { getPositionTable } from "molstar/lib/mol-model/structure/structure/util/superposition.js";
 import { MolScriptBuilder as MS } from "molstar/lib/mol-script/language/builder.js";
 import type { Expression } from "molstar/lib/mol-script/language/expression.js";
+import { Script } from "molstar/lib/mol-script/script.js";
 
 import type { Span } from "../structure-viewer.js";
 /** At most this many ranges of residues are kept of a structure's selection. */
@@ -147,6 +149,103 @@ export function spanTest(span: Span): Expression {
     ]),
     "residue-test": MS.core.logic.and([fromStart, toEnd]),
   });
+}
+
+/** A residue as a person types it: its authors' number, with its insertion code if it has
+ * one, as 52 or 52A (and -3, where numbering starts before 1). */
+export function readResidue(text: string): { number: number; insertion: string } | null {
+  const found = /^\s*(-?\d+)\s*([A-Za-z]?)\s*$/.exec(text);
+  if (!found) return null;
+  return { number: Number(found[1]), insertion: (found[2] ?? "").toUpperCase() };
+}
+
+/** Each chain of a structure, by its authors' name, in the order the file has them. */
+export function chainsOf(structure: Structure): string[] {
+  const chains = new Set<string>();
+  StructureElement.Loci.forEachLocation(Structure.toStructureElementLoci(structure), (location) => {
+    chains.add(StructureProperties.chain.auth_asym_id(location));
+  });
+  return [...chains];
+}
+
+/** A residue, as the structure viewer names it: CYS 3 of chain A. */
+export interface NamedResidue {
+  name: string;
+  chain: string;
+  number: number;
+  insertion: string;
+}
+
+/** The residues of a loci, each once, in the model's order. */
+function namedResidues(loci: StructureElement.Loci): NamedResidue[] {
+  const seen = new Map<number, NamedResidue>();
+  StructureElement.Loci.forEachLocation(loci, (location) => {
+    const key = StructureProperties.residue.key(location);
+    if (seen.has(key)) return;
+    seen.set(key, {
+      name: StructureProperties.atom.label_comp_id(location),
+      chain: StructureProperties.chain.auth_asym_id(location),
+      number: StructureProperties.residue.auth_seq_id(location),
+      insertion: StructureProperties.residue.pdbx_PDB_ins_code(location).trim(),
+    });
+  });
+  return [...seen.entries()].sort(([a], [b]) => a - b).map(([, residue]) => residue);
+}
+
+/** How far around a residue the viewer looks for its neighbours, as Mol* shows them when
+ * it focuses on one ("Surroundings (5 Å)"). */
+export const SURROUNDINGS_ANGSTROMS = 5;
+
+/** A residue, and the other residues with an atom within 5 Å of one of its atoms. */
+export interface Surroundings {
+  residue: NamedResidue;
+  loci: StructureElement.Loci;
+  near: NamedResidue[];
+}
+
+/** The residue numbered `number` (with `insertion`, if it has one) in `chain`, and its
+ * surroundings as Mol*'s focus finds them: whole residues, the residue itself left out. */
+export function surroundingsOf(
+  structure: Structure,
+  chain: string,
+  number: number,
+  insertion: string,
+): Surroundings | null {
+  const code = insertion ? { start_insertion: insertion, end_insertion: insertion } : {};
+  const test = spanTest({ chain, start: number, end: number, ...code });
+  const loci = StructureSelection.toLociWithSourceUnits(
+    Script.getStructureSelection(test, structure),
+  );
+  const [residue] = namedResidues(loci);
+  if (!residue) return null;
+  const around = MS.struct.modifier.exceptBy({
+    0: MS.struct.modifier.includeSurroundings({
+      0: test,
+      radius: SURROUNDINGS_ANGSTROMS,
+      "as-whole-residues": true,
+    }),
+    by: test,
+  });
+  const near = StructureSelection.toLociWithSourceUnits(
+    Script.getStructureSelection(around, structure),
+  );
+  return { residue, loci, near: namedResidues(near) };
+}
+
+/** What the viewer says of a residue it went to: "CYS 3, chain A; within 5 Å: THR 2, …",
+ * naming the chain of each neighbour in another chain. */
+export function describeSurroundings({
+  residue,
+  near,
+}: Pick<Surroundings, "residue" | "near">): string {
+  const name = (r: NamedResidue) => `${r.name} ${String(r.number)}${r.insertion}`;
+  const neighbours = near.map((r) =>
+    r.chain === residue.chain ? name(r) : `${name(r)} (chain ${r.chain})`,
+  );
+  const around = neighbours.length
+    ? `within ${String(SURROUNDINGS_ANGSTROMS)} Å: ${neighbours.join(", ")}`
+    : `nothing else within ${String(SURROUNDINGS_ANGSTROMS)} Å`;
+  return `${name(residue)}, chain ${residue.chain}; ${around}.`;
 }
 
 /** How one chain superposes on another, as Mol*'s alignAndSuperpose does it: residues

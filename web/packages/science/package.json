@@ -148,6 +148,8 @@
     "!src/*.test.tsx",
     "wasm/iki_wasm.wasm",
     "style.d.ts",
+    "src/structure/camera.ts",
+    "src/structure/controls.ts",
     "src/structure/residues.ts",
     "LICENSE",
     "NOTICE",
@@ -182,7 +184,7 @@
     "./sequence-viewer": 104448,
     "./alignment-viewer": 80000,
     "./alignment-compare": 1500,
-    "./structure-viewer": 1200000,
+    "./structure-viewer": 1210000,
     "./chemical-depiction": 2500000,
     "./oligo-temperature": 7680
   },
