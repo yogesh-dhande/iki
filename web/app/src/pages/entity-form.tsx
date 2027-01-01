@@ -488,10 +488,24 @@ export function NewEntity() {
   const search = useSearch({ from: "/projects/$slug/entities/new" });
   const step = fromStep(search);
   const type = creatableTypes(types, step).find((t) => t.name === search.type);
+  // Whether the type was chosen here: Continue gives way to the form, and its first field
+  // takes the focus Continue had.
+  const [chosen, setChosen] = useState(false);
   usePageTitle(`New ${type ? inSentence(type.label) : "entity"} · ${project.name}`);
-  if (!type) return <ChooseType step={step} />;
+  if (!type) {
+    return (
+      <ChooseType
+        step={step}
+        onChosen={() => {
+          setChosen(true);
+        }}
+      />
+    );
+  }
   // A new form for each type: drafts don't carry between types.
-  return <NewEntityForm key={type.name} type={type} types={types} step={step} />;
+  return (
+    <NewEntityForm key={type.name} type={type} types={types} step={step} focusFirst={chosen} />
+  );
 }
 
 /** A type a new record may be, as the type picker offers it: its label, and its plugin
@@ -531,7 +545,7 @@ function firstSentence(text: string): string {
   return found ? found[0] : text.trim();
 }
 
-function ChooseType({ step }: { step: FromStep | undefined }) {
+function ChooseType({ step, onChosen }: { step: FromStep | undefined; onChosen: () => void }) {
   const project = useProject();
   const types = useSuspenseQuery(typesQuery).data;
   const navigate = useNavigate({ from: "/projects/$slug/entities/new" });
@@ -564,6 +578,7 @@ function ChooseType({ step }: { step: FromStep | undefined }) {
               setError("Choose a type.");
               return;
             }
+            onChosen();
             void navigate({ search: (was) => ({ ...was, type: choice.id }) });
           }}
         >
@@ -609,11 +624,14 @@ function NewEntityForm({
   type,
   types,
   step,
+  focusFirst,
 }: {
   type: EntityType;
   types: EntityType[];
   /** The notebook step it's sent from (ADR 0335): it's made and sent to a service at once. */
   step: FromStep | undefined;
+  /** Whether its first field takes focus as it opens: the control that had it has gone. */
+  focusFirst: boolean;
 }) {
   const project = useProject();
   const navigate = useNavigate();
@@ -664,6 +682,17 @@ function NewEntityForm({
     (ready.length === 1 ? ready[0] : undefined);
   const hold = needsHold(found);
   const form = useForm(formError(create.error), create.isPending);
+  useEffect(() => {
+    if (!focusFirst) return;
+    document
+      .getElementById(form.props.id)
+      ?.querySelector<HTMLElement>(
+        'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled)',
+      )
+      ?.focus();
+    // Once, as it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const said = breakMessages(
     found,
     notesFor(type, false, drafts, { project: project.name, registry: project.registry.name }),

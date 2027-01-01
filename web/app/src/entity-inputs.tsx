@@ -1296,6 +1296,10 @@ function FileInput({
   const [problem, setProblem] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const transfer = useRef<AbortController | null>(null);
+  const box = useRef<HTMLFieldSetElement>(null);
+  // Set when what has focus here is about to give way to another control: an upload's
+  // progress for the chooser, the file for its progress, the chooser for a removed file.
+  const refocus = useRef(false);
   const inList = itemLabel !== undefined;
   const help = inList
     ? undefined
@@ -1308,6 +1312,7 @@ function FileInput({
 
   async function send(file: File, acquiredAt = "") {
     setProblem(null);
+    if (!inList) refocus.current = true;
     if (maxSize != null && file.size > maxSize) {
       const said = sizeAgainstLimit(file.size, maxSize);
       setProblem(`${file.name} is ${said.size}: choose one up to ${said.limit}.`);
@@ -1361,6 +1366,27 @@ function FileInput({
   }, [given]);
 
   const chosen = picked && !picked.uploading && picked.id ? picked : null;
+  const phase = picked?.uploading ? (progress?.phase ?? "starting") : null;
+  // Focus goes to what took the place of the control that had it: Cancel while it
+  // uploads (the progress while it's checked), then Remove, or the chooser again if it
+  // failed. Only when nothing else has taken focus meanwhile.
+  useEffect(() => {
+    const here = box.current;
+    if (!refocus.current || !here) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && !here.contains(active)) {
+      refocus.current = false;
+      return;
+    }
+    const target =
+      here.querySelector<HTMLElement>(".upload button") ??
+      here.querySelector<HTMLElement>(".upload") ??
+      here.querySelector<HTMLElement>(".file-chosen button") ??
+      here.querySelector<HTMLElement>('input[type="file"]');
+    if (target && target !== active) target.focus();
+    if (!phase) refocus.current = false;
+  }, [phase, chosen?.id, problem]);
+
   if (inList && chosen) {
     return (
       <p className="list-input-file">
@@ -1373,6 +1399,7 @@ function FileInput({
 
   return (
     <fieldset
+      ref={box}
       className={shownError ? "field field-invalid" : "field"}
       aria-describedby={describedBy(shownError && `${id}-error`, !inList && `${id}-help`)}
       disabled={disabled}
@@ -1399,7 +1426,7 @@ function FileInput({
         {chosen ? `Chosen: ${chosen.title}` : ""}
       </p>
       {picked?.uploading && progress ? (
-        <div className="upload">
+        <div className="upload" tabIndex={-1}>
           {/* Screen readers hear each step, not every percent. */}
           <p className="visually-hidden" role="status">
             {progressLabel(progress, picked.title)}
@@ -1442,6 +1469,7 @@ function FileInput({
                 label={`Remove ${chosen.title}`}
                 onClick={() => {
                   setProblem(null);
+                  refocus.current = true;
                   void discardDraftUpload(chosen.id);
                   onChange(emptyDraft(field));
                 }}

@@ -408,6 +408,8 @@ describe("creating an entity", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByRole("heading", { level: 2, name: "New sample" });
     expect(router.state.location.search).toEqual({ type: "lab.Sample" });
+    // Continue has gone: the form's first field has its focus.
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
   });
 
   it("says before a save what a rule needs of fields left empty, and marks none optional", async () => {
@@ -1676,6 +1678,10 @@ describe("file fields", () => {
     );
     // Once it's checked, it's the field's file.
     expect(await within(structure).findByRole("status")).toHaveTextContent("Chosen: 1abc.pdb");
+    // The chooser gave way to the upload, then to the file: its Remove has the focus.
+    await waitFor(() => {
+      expect(within(structure).getByRole("button", { name: "Remove 1abc.pdb" })).toHaveFocus();
+    });
     expect(Storage.sent).toBe(12);
     expect(calls("POST", "/api/v1/uploads")[0]?.body).toMatchObject({
       name: "1abc.pdb",
