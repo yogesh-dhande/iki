@@ -117,6 +117,38 @@ def checks_of(type_name: str) -> tuple[Rule, ...]:
     return tuple(r for r in rules_of(type_name) if r.kind == "check")
 
 
+@cache
+def needing_a_value(type_name: str) -> frozenset[str]:
+    """The checks a record with every field it reads empty breaks, by key, such as one that
+    a sample names the work it's for by one of two fields: a save gives one of them a value,
+    so a form marks none of them optional. A rule that holds records is left out, as a
+    reason saves a record breaking it. Raises :class:`iki_spec.wasm.UnavailableError`
+    without iki-wasm."""
+    checks = [r for r in checks_of(type_name) if r.check is not None and r.reads and not r.hold]
+    if not checks:
+        return frozenset()
+    reads = sorted({name for r in checks for name in r.reads})
+    record = record_json(shape(type_name), lambda _: None, reads, {})
+    expressions: list[tuple[str, str]] = []
+    at: list[tuple[Rule, int, int | None]] = []
+    for rule in checks:
+        assert rule.check is not None  # noqa: S101 - a check rule
+        check = len(expressions)
+        expressions.append((rule.check, spec_rules.CONDITION))
+        when = None
+        if rule.when is not None:
+            when = len(expressions)
+            expressions.append((rule.when, spec_rules.CONDITION))
+        at.append((rule, check, when))
+    context = {"record": record, **Evaluation().date_for(None).variables}
+    outcomes = spec_rules.evaluate(record_variables(type_name), expressions, [context])[0]
+    return frozenset(
+        rule.key
+        for rule, check, when in at
+        if check_failure(outcomes[check], outcomes[when] if when is not None else None) == ""
+    )
+
+
 def ref_fields(name: str) -> tuple[str, Mapping[str, Field]] | None:
     """What a reference to ``name`` reads of the record it refers to, as the validator
     gives it: its fields, or its registry entry's (ADR 0115)."""

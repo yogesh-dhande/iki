@@ -604,10 +604,15 @@ def test_a_file_uploaded_to_a_form_and_removed_before_saving_is_shown_as_unused(
         }
     )
     remove = structure.get_by_role("button", name="Remove 4hjo-draft.pdb")
+    # The upload took the chooser's place, and the file the upload's: focus follows each.
+    expect(remove).to_be_focused()
     with page.expect_response(re.compile(r"/draft-discard$")) as discarded:
         remove.click()
     assert discarded.value.status == 204
     expect(remove).to_have_count(0)
+    # Removed, the file gives way to the chooser, which takes the focus.
+    expect(structure.get_by_label("Upload a file")).to_be_focused()
+    assert page.evaluate("document.activeElement !== document.body")
     # Taken out before the record was saved: Files says nothing uses it, and it ages out.
     page.goto("/projects/kinase-atlas/files/")
     row = page.get_by_role("table", name="Files in Kinase Atlas").get_by_role(

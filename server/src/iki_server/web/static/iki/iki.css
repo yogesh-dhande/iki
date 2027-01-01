@@ -3755,8 +3755,18 @@ a.lineage-node:focus-visible {
 
 .field-rows-empty,
 .field-rows-unset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.5rem;
   margin: 0;
   padding: calc(8rem / 13) calc(14rem / 13);
+}
+
+.field-rows-unset ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* A list of objects in a value (a plasmid's features, say): a small table, its numbers
@@ -5668,6 +5678,12 @@ input[type="file"]::file-selector-button {
   background: var(--accent-soft);
   color: var(--text);
   font-weight: 600;
+}
+
+/* Where the text mentions a record: which record isn't said, as its name is each reader's. */
+.search-mention {
+  font-style: italic;
+  color: var(--muted);
 }
 
 /* In the palette, a line under the entry's own. */

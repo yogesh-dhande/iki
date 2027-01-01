@@ -79,6 +79,9 @@ export interface SearchPickerProps<T extends Pickable, Q, K extends QueryKey> {
   help: string;
   error?: string | undefined;
   required?: boolean | undefined;
+  /** Its label says it's optional: by default, when it isn't required. A field a rule needs
+   * it or another given is neither. */
+  optional?: boolean | undefined;
   disabled?: boolean | undefined;
   /** In a list: the label screen readers hear, which the page doesn't show. */
   hiddenLabel?: boolean | undefined;
@@ -254,6 +257,7 @@ function PickerBox<T extends Pickable, Q, K extends QueryKey>({
   help,
   error,
   required = false,
+  optional = !required,
   disabled = false,
   hiddenLabel = false,
   value,
@@ -326,7 +330,7 @@ function PickerBox<T extends Pickable, Q, K extends QueryKey>({
     <div className={error ? "field field-invalid" : "field"}>
       <label {...labelProps} className={hiddenLabel ? "visually-hidden" : undefined}>
         {label}
-        {required || hiddenLabel ? null : <span className="optional"> (optional)</span>}
+        {optional && !hiddenLabel ? <span className="optional"> (optional)</span> : null}
       </label>
       {error ? (
         <p {...errorMessageProps} className="field-error">

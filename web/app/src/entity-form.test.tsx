@@ -15,6 +15,7 @@ import {
   KINASE,
   moreAction,
   moreActions,
+  nth,
   PROTEIN,
   PROTEIN_ID,
   renderApp,
@@ -181,7 +182,8 @@ describe("creating an entity", () => {
 
     await screen.findByRole("heading", { level: 1, name: /^Plasma A/ });
     expect(router.state.location.pathname).toBe("/entities/SMP-000001/");
-    expect(screen.getByText("Created SMP-000001.")).toBeInTheDocument();
+    // Said once the record's page is up, which may be a moment after its heading.
+    expect(await screen.findByText("Created SMP-000001.")).toBeInTheDocument();
     expect(calls("POST", "/api/v1/entities")[0]?.body).toEqual({
       type: "lab.Sample",
       project: KINASE.id,
@@ -374,13 +376,106 @@ describe("creating an entity", () => {
     });
   });
 
-  it("asks for a type first when none is given", async () => {
-    onLab();
+  it("asks for a type first when none is given, found by name and said in a line", async () => {
+    signedIn();
+    answer(
+      "GET /api/v1/entity-types",
+      page([
+        PROTEIN,
+        {
+          ...SAMPLE,
+          description:
+            "A portion drawn from one tube for identified work. Each kind is a procedure.",
+        },
+      ]),
+    );
+    answer("GET /api/v1/projects", page([KINASE]));
     const { user, router } = await renderApp("/projects/kinase-atlas/entities/new/");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Type" }), "lab.Sample");
+    // None is chosen for them: Continue asks for one.
+    const type = screen.getByRole("combobox", { name: "Type" });
+    expect(type).toHaveValue("");
+    expect(type).toHaveAccessibleDescription(
+      "Choose a type. Start typing its name, such as “sample”, to find it.",
+    );
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Choose a type.")).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({});
+
+    await user.type(type, "samp");
+    const listed = await screen.findAllByRole("option");
+    expect(listed.map((o) => o.textContent)).toEqual(["Sample"]);
+    await user.click(nth(listed, 0));
+    // The chosen type's description, in a line.
+    expect(type).toHaveAccessibleDescription("A portion drawn from one tube for identified work.");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByRole("heading", { level: 2, name: "New sample" });
     expect(router.state.location.search).toEqual({ type: "lab.Sample" });
+    // Continue has gone: the form's first field has its focus.
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+  });
+
+  it("says before a save what a rule needs of fields left empty, and marks none optional", async () => {
+    const rule = {
+      plugin: "acme/lab",
+      description: null,
+      kind: "check" as const,
+      when: null,
+      review_required: null,
+      unique: [],
+      no_overlap: null,
+      while: null,
+    };
+    const ALIQUOT: Schemas["EntityTypeOut"] = {
+      ...SAMPLE,
+      name: "lab.Aliquot",
+      label: "Aliquot",
+      label_plural: "Aliquots",
+      values_schema: {},
+      fields: [
+        field({ name: "purpose", label: "Purpose", type: "ref", to: ["iki/core.Entity"] }),
+        field({ name: "run", label: "Run", type: "string" }),
+        field({ name: "notes", label: "Notes", type: "text" }),
+      ],
+      rule_variables: null,
+      rules: [
+        {
+          ...rule,
+          name: "identified_work",
+          label: "Identified work",
+          check: "(record.purpose != null) != (record.run != null)",
+          message: "Identify the work with either a record or a run.",
+          fields: ["purpose", "run"],
+          reads: ["purpose", "run"],
+          needs_a_value: true,
+        },
+        {
+          ...rule,
+          name: "short_notes",
+          label: "Short notes",
+          check: "size(record.notes) < 500",
+          message: "Keep the notes short.",
+          fields: ["notes"],
+          reads: ["notes"],
+          needs_a_value: false,
+        },
+      ],
+    };
+    signedIn();
+    answer("GET /api/v1/entity-types", page([PROTEIN, ALIQUOT]));
+    answer("GET /api/v1/projects", page([KINASE]));
+    await renderApp("/projects/kinase-atlas/entities/new/?type=lab.Aliquot");
+    await screen.findByRole("heading", { level: 2, name: "New aliquot" });
+    // Either may be left empty when the other is given, so neither is marked optional; the
+    // rule is said once, under the first, before anything is typed.
+    const purpose = screen.getByRole("combobox", { name: "Purpose" });
+    expect(purpose).toHaveAccessibleDescription("Identify the work with either a record or a run.");
+    expect(purpose).not.toHaveAttribute("aria-required", "true");
+    const run = screen.getByRole("textbox", { name: "Run" });
+    expect(run).not.toHaveAccessibleDescription(/Identify the work/);
+    // A rule only on what's given leaves its field optional, and says nothing before.
+    const notes = screen.getByRole("textbox", { name: /^Notes/ });
+    expect(notes).toHaveAccessibleName("Notes(optional)");
+    expect(notes).not.toHaveAccessibleDescription(/short/);
   });
 
   it("is offered from the project's grid to its Editors", async () => {
@@ -1585,6 +1680,10 @@ describe("file fields", () => {
     );
     // Once it's checked, it's the field's file.
     expect(await within(structure).findByRole("status")).toHaveTextContent("Chosen: 1abc.pdb");
+    // The chooser gave way to the upload, then to the file: its Remove has the focus.
+    await waitFor(() => {
+      expect(within(structure).getByRole("button", { name: "Remove 1abc.pdb" })).toHaveFocus();
+    });
     expect(Storage.sent).toBe(12);
     expect(calls("POST", "/api/v1/uploads")[0]?.body).toMatchObject({
       name: "1abc.pdb",
@@ -1888,8 +1987,9 @@ describe("a detached plugin's data", () => {
     answer("GET /api/v1/entity-types", page([PROTEIN, DETACHED]));
     answer("GET /api/v1/projects", page([KINASE]));
     answer("GET /api/v1/entities", page([]));
-    await renderApp("/projects/kinase-atlas/entities/new/");
-    const options = within(screen.getByRole("combobox", { name: "Type" })).getAllByRole("option");
+    const { user } = await renderApp("/projects/kinase-atlas/entities/new/");
+    await user.click(screen.getByRole("combobox", { name: "Type" }));
+    const options = await screen.findAllByRole("option");
     expect(options.map((o) => o.textContent)).toEqual(["Protein"]);
     // Nor does its table offer one: the page's New makes a record of a type that can be.
     cleanup();

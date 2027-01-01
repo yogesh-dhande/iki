@@ -31,7 +31,7 @@ import { ChangesTable } from "./revision-changes";
 import { ExportButton } from "./entity-export";
 import { useEntity, useRecordAddress } from "./entity-header";
 import { InspectionDialog } from "./inspection-dialog";
-import { Value } from "./entity-value";
+import { UnsetFields, Value } from "./entity-value";
 import { NotFound } from "./errors";
 import { UtcTime } from "./revision-text";
 import { NotebookDocument } from "./notebook-document";
@@ -498,9 +498,7 @@ function RevisionValues({
           </div>
         ))}
       </dl>
-      {unset.length ? (
-        <p className="muted field-rows-unset">Not set: {unset.map((f) => f.label).join(", ")}.</p>
-      ) : null}
+      <UnsetFields fields={unset} />
       {notebook ? (
         <div className="nb-revision-body">
           <h3 className="section-title">The entry</h3>

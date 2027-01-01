@@ -2,6 +2,7 @@
 
 - Status: Accepted (amended by [0297](0297-a-value-worked-out-from-a-records-own-values-is-a-computed-field.md): computed values are worked out at every save, before the rules; and by the 2026-11-27 amendment of [0082](0082-unique-fields-link-records-in-other-systems.md): unique fields are one-field rules, and `within: registry`; refined by [0280](0280-every-change-is-checked-and-written-by-one-pipeline.md): every save is checked by one pipeline; extended by [0327](0327-release-and-stability-evidence-agrees-with-what-was-tested.md): `no_overlap` lets records alike by `unless_same` overlap)
 - Clarified 2026-11-27: a rule and a guard reading the same expression treat an empty value oppositely, documented side by side, with a validator warning
+- Amended 2027-01-01: a type says which rules a record with their fields empty breaks, and a form says them before anything is typed
 - Date: 2026-11-18
 - Refines: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
   [0056](0056-bulk-imports.md),
@@ -227,3 +228,25 @@ expects of an empty value. The warning names both and says how to make either ex
 
 No `on_empty` key is added. Each expression can already say what it means of an empty
 value, and a key would add a third way to say it without a case it fixes.
+
+## Amendment of 2027-01-01: what a rule needs of empty fields is said before typing
+
+Some rules need one of their fields given: a sample names the work it's for by a record
+or by a run, and exactly one. Each field is optional on its own, yet leaving both empty
+breaks the rule, so a form says so before the save. Each rule in a type's API now
+says whether a record with every field it reads empty breaks it (`needs_a_value`). The
+server works it out once per type, by evaluating the check, and its `when`, against a
+record whose fields it reads are all empty, as a save would. A rule that holds records is
+left out: a reason saves a record that breaks it.
+
+A form marks no field such a rule reads and points at as optional, though each may be
+left empty when another is given, and it isn't required either. Before anything is
+typed, it shows the rule's message once, under the first of its fields, for a rule it
+can't check as it's typed (one reading a reference) and whose message reads no values. A
+rule the form can check says what it breaks as it's typed. An edit shows the
+message only while the rule's fields are all empty.
+
+Only these rules are said in advance. A rule that constrains a value given, such as a
+date after another, reads as an error before there's anything wrong, so it's still said
+when a value breaks it. Working the answer out from the check, rather than a key the
+author sets, keeps one declaration: a plugin's rule says what it needs once.

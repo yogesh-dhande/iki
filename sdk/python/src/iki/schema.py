@@ -6337,7 +6337,10 @@ class NotebookSavedEditOut(TypedDict):
 
 
 class NotebookSearchExcerptOut(TypedDict):
-    """Plain text around a matched phrase. Render every part as text."""
+    """Plain text around a matched phrase. Render every part as text. An object replacement
+character (U+FFFC) stands where the text mentions a record: show it as a record mention,
+as the passage doesn't say which record, whose name depends on who reads it.
+    """
     after: str
     before: str
     match: str
@@ -10443,6 +10446,7 @@ RuleOut = TypedDict(
         'label': 'str',
         'message': 'str',
         'name': 'str',
+        'needs_a_value': 'NotRequired[bool]',
         'no_overlap': 'NotRequired[OverlapOut | None]',
         'plugin': 'str',
         'reads': 'list[str]',

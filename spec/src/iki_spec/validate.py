@@ -962,7 +962,7 @@ def hold_fields() -> dict[str, Field]:
         "held_because_revision": Field(
             name="held_because_revision",
             type="int",
-            label="Held because, at revision",
+            label="Hold source revision",
             description="The revision of `held_because` whose hold this one extends.",
             min=1,
             computed=True,

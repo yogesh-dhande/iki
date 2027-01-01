@@ -477,6 +477,27 @@ const OBJECTS_SHOWN = 10;
 
 /** A list of objects as a small table (see object-lists.ts): a column per key they share,
  * the first rows, and the rest on asking. */
+/** The fields a record leaves empty, under its values: each its own item, so two labels
+ * that start alike read as two fields. */
+export function UnsetFields({ fields }: { fields: readonly Pick<FieldDef, "name" | "label">[] }) {
+  const id = useId();
+  if (!fields.length) return null;
+  return (
+    <div className="field-rows-unset">
+      <span className="muted" id={id}>
+        Not set:
+      </span>
+      <ul className="tags" aria-labelledby={id}>
+        {fields.map((f) => (
+          <li key={f.name} className="badge badge-muted">
+            {f.label}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function ObjectTable({ list, label }: { list: ObjectList; label: string }) {
   const [all, setAll] = useState(false);
   const id = useId();

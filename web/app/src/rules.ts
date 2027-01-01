@@ -166,6 +166,42 @@ export function useRuleBreaks(
   return has ? found : [];
 }
 
+/** The fields a rule that a record with them all empty breaks (`needs_a_value`) reads and
+ * points at, such as a sample's record and run, of which it's given one: none is marked
+ * optional, though each may be left empty when another is given. */
+export function neededFields(type: EntityType): Set<string> {
+  const out = new Set<string>();
+  for (const rule of type.rules ?? []) {
+    if (!rule.needs_a_value) continue;
+    for (const name of rule.fields) if (rule.reads.includes(name)) out.add(name);
+  }
+  return out;
+}
+
+/**
+ * What a form says, before anything is typed, of the rules a record with their fields all
+ * empty breaks: each rule's message, once, under the first of its fields the form shows.
+ * A rule the form checks as it's typed says what it breaks then, so only those it can't
+ * check are said here, and only those whose message reads no values. An edit says them
+ * only while their fields are all empty.
+ */
+export function neededNotes(
+  type: EntityType,
+  shown: readonly string[],
+  blank: (name: string) => boolean,
+  editing: boolean,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const rule of type.rules ?? []) {
+    if (!rule.needs_a_value || checkable(type, rule) || rule.message.includes("{{")) continue;
+    const named = shown.filter((name) => rule.fields.includes(name));
+    const first = named[0];
+    if (first === undefined || (editing && !named.every(blank))) continue;
+    out[first] = out[first] ? `${out[first]} ${rule.message}` : rule.message;
+  }
+  return out;
+}
+
 /** Each field's first rule message, by `values/<name>` as the API points. */
 export function breakErrors(found: RuleBreak[]): Record<string, string> {
   const out: Record<string, string> = {};

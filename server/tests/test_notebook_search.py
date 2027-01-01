@@ -137,6 +137,42 @@ def test_a_match_names_its_block_and_the_section_it_is_in(world: World) -> None:
         assert group["results"] == [], term
 
 
+def test_a_passage_stands_for_each_mention_without_naming_it(world: World) -> None:
+    """A mention's span holds "@": its passage holds an object replacement character, which
+    the app shows as a record mention, and never the mentioned record's name."""
+    reader = Api(world.browser("viewer"))
+    template = make(world, title="pET28-sfGFP template")
+    aliquot = make(world, title="PURExpress kit aliquot")
+    entry = make(
+        world,
+        title="Cell-free sfGFP expression",
+        body=[
+            {
+                "kind": "prose",
+                "prose": [
+                    {"text": "Template: "},
+                    {"text": "@", "mention": template["id"]},
+                    {"text": " and aliquot "},
+                    {"text": "@", "mention": aliquot["id"]},
+                    {"text": " thawed on ice; a@b.org kept @ 4 °C."},
+                ],
+            }
+        ],
+    )
+    for results in section_results(reader, world, "and aliquot"):
+        [found] = [r for r in results if r["id"] == entry["id"]]
+        [match] = found["notebook_matches"]
+        assert match["excerpt"] == {
+            "before": "Template: \ufffc ",
+            "match": "and aliquot",
+            "after": " \ufffc thawed on ice; a@b.org kept @ 4 °C.",
+        }
+    # Nor is a mentioned record's name its text.
+    for term in ("sfGFP template", "kit aliquot"):
+        for results in section_results(reader, world, term):
+            assert entry["id"] not in {r["id"] for r in results}, term
+
+
 def test_search_reads_only_indexed_passages(world: World) -> None:
     from django.test.utils import CaptureQueriesContext
 

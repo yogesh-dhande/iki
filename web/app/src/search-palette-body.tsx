@@ -391,7 +391,13 @@ export function Palette({
             records, requests and runs.
           </p>
         ) : null}
-        {!action && nothing && !short ? <p>Nothing you can read matches “{q}”.</p> : null}
+        {!action && nothing && !short ? (
+          <p>
+            Nothing you can read matches “{q}”. Search finds records by ID and name, and notebook
+            entries by their text. To find words in a record’s other fields, such as a sample’s
+            notes, open its type’s list and filter by that field.
+          </p>
+        ) : null}
         {!action && ranOut ? (
           <p>
             <TookTooLong
@@ -613,7 +619,8 @@ function ResultRow({ result, active, q }: { result: SearchResult; active: boolea
         />
       )}
       {result.hrid ? <span className="palette-hrid">{result.hrid}</span> : null}
-      <span className="palette-title">{result.title}</span>
+      {/* A record with no name of its own is called by its ID, said once. */}
+      <span className="palette-title">{result.title !== result.hrid ? result.title : null}</span>
       <span className="palette-meta">
         <span className="palette-detail">
           {record || result.kind === "run"

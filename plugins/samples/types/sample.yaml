@@ -4,7 +4,7 @@ kind: EntityType
 name: Sample
 label: Sample
 abstract: true
-schema_version: 3
+schema_version: 4
 sample: true
 description: >-
   A portion drawn from one tube or lot for identified work, with its measurements. Each
@@ -14,6 +14,11 @@ draws:
   received: true
 due: due_on
 fields:
+  name:
+    type: string
+    max_length: 160
+    indexed: true
+    description: What the lab calls it, such as the label on its tube. Search finds it by this.
   source: { type: ref, to: [iki/inventory.Tube, iki/lots.Lot], required: true, immutable: true }
   purpose:
     type: ref
@@ -44,6 +49,8 @@ fields:
         notes: { type: text }
   notes: { type: text }
   due_on: { type: date }
+display:
+  title_template: "[[ name or hrid ]]"
 rules:
   identified_work:
     check: (record.purpose != null) != (record.run != null)
