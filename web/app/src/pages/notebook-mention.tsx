@@ -12,7 +12,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useCallback, useId, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 
 import { formatSize, typeLabel, type EntityType } from "../entities";
 import {
@@ -117,6 +117,19 @@ export function MentionChip({ id }: { id: string }) {
   const refs = useReferences();
   const cardId = useId();
   const [open, setOpen] = useState(false);
+  // Escape closes the card wherever focus is, so one shown by the pointer alone goes too,
+  // leaving the pointer and focus where they are (WCAG 1.4.13). It shows again on the next
+  // hover or focus.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
   const target = refs.targets.get(id);
   if (!target) {
     const shown = mentionText(id, refs);

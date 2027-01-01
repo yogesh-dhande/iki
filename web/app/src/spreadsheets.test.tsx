@@ -642,7 +642,7 @@ describe("an import's steps", () => {
     const open = screen.getByRole("button", { name: "Save this mapping…" });
     expect(open).toHaveAttribute("aria-disabled", "true");
     await user.click(open);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     const updated = sheet({
       revision: 3,
       columns: COLUMNS.map((c) => (c.index === 0 ? { ...c, field: null } : c)),
@@ -652,7 +652,7 @@ describe("an import's steps", () => {
       release(updated);
     });
     await user.click(open);
-    const dialog = within(await screen.findByRole("alertdialog"));
+    const dialog = within(await screen.findByRole("dialog"));
     const source = within(dialog.getByRole("region", { name: "Mapping to save" }));
     expect(source.getByRole("rowheader", { name: "Sequence" })).toBeVisible();
     expect(source.queryByRole("rowheader", { name: "Name" })).toBeNull();
@@ -705,7 +705,7 @@ describe("an import's steps", () => {
       const { user } = await renderApp(`/projects/kinase-atlas/entities/import/${ID}/`);
       await user.click(await screen.findByRole("button", { name: "Next: columns" }));
       await user.click(screen.getByRole("button", { name: "Save this mapping…" }));
-      const dialog = within(await screen.findByRole("alertdialog"));
+      const dialog = within(await screen.findByRole("dialog"));
       const originalTarget = await dialog.findByRole("region", { name: "Current saved mapping" });
       expect(within(originalTarget).getByRole("rowheader", { name: "Old label" })).toBeVisible();
       const changedMatch =

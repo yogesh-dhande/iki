@@ -210,7 +210,7 @@ def test_a_batch_of_samples_is_edited_and_added_to_as_a_sheet(
 
     # Saving shows every change, and needs a reason.
     page.get_by_role("button", name="Review and save").click()
-    dialog = page.get_by_role("alertdialog", name="Save 5 rows?")
+    dialog = page.get_by_role("dialog", name="Save 5 rows?")
     expect(dialog).to_contain_text("3 samples change, and 2 new samples are added")
     expect(dialog.get_by_role("row", name="Due on Empty 2027-04-03")).to_be_visible()
     expect(dialog.get_by_role("button", name="Save 5 rows")).to_have_attribute(
@@ -337,7 +337,7 @@ def test_new_tubes_are_put_away_with_their_volumes_and_a_changed_record_is_broug
         reason="Relabelled",
     )
     page.get_by_role("button", name="Review and save").click()
-    dialog = page.get_by_role("alertdialog", name="Save 3 rows?")
+    dialog = page.get_by_role("dialog", name="Save 3 rows?")
     expect(dialog).to_contain_text(f"{box.hrid} B3")
     expect(dialog).to_contain_text(f"{box.hrid} A2")
     dialog.get_by_role("textbox", name="Reason").fill("Aliquoted for stability")
@@ -353,7 +353,7 @@ def test_new_tubes_are_put_away_with_their_volumes_and_a_changed_record_is_broug
     expect(cell(page, 2, barcode)).to_have_text("TB-0001-R")
     settled(page)
     page.get_by_role("button", name="Review and save").click()
-    dialog = page.get_by_role("alertdialog", name="Save 3 rows?")
+    dialog = page.get_by_role("dialog", name="Save 3 rows?")
     expect(dialog).to_contain_text("TB-0001-A")
     dialog.get_by_role("textbox", name="Reason").fill("Aliquoted for stability")
     dialog.get_by_role("button", name="Save 3 rows").click()

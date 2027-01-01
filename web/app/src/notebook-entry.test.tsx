@@ -1565,7 +1565,7 @@ async function linking(child: Partial<Schemas["EntityOut"]>) {
   answer(`PATCH ${CHILD}`, { ...found, revision: 3 });
   const { user } = await renderApp("/entities/NBK-000001/");
   await user.click(await screen.findByRole("button", { name: "Link an existing entry" }));
-  const dialog = await screen.findByRole("alertdialog", {
+  const dialog = await screen.findByRole("dialog", {
     name: "Link an entry as part of NBK-000001",
   });
   await user.click(await within(dialog).findByRole("combobox", { name: "Entry" }));
@@ -1898,7 +1898,7 @@ describe("records in an entry", () => {
     const doc = await editor();
     await user.click(within(doc).getByRole("button", { name: "Insert" }));
     await user.click(await screen.findByRole("menuitem", { name: /^Record, run or file/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Show a record, run or file" });
+    const dialog = await screen.findByRole("dialog", { name: "Show a record, run or file" });
     const box = within(dialog).getByRole("combobox", { name: /Record, run or file/ });
     await user.click(box);
     await user.paste("SMP-");
@@ -1936,7 +1936,7 @@ describe("records in an entry", () => {
     const doc = await editor();
     await user.click(within(doc).getByRole("button", { name: "Insert" }));
     await user.click(await screen.findByRole("menuitem", { name: /^Record, run or file/ }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Show a record, run or file" });
+    const dialog = await screen.findByRole("dialog", { name: "Show a record, run or file" });
     await user.type(within(dialog).getByRole("combobox", { name: /Record, run or file/ }), "SMP-");
     await user.click(await screen.findByRole("option", { name: /HEK293 lysate/ }));
     await user.click(within(dialog).getByRole("button", { name: "Add it" }));
@@ -2004,6 +2004,15 @@ describe("records in an entry", () => {
     expect(mention).toHaveAccessibleDescription(/HEK293 lysate/);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    // Shown by the pointer alone, with focus elsewhere, Escape puts it away too.
+    act(() => {
+      mention.blur();
+    });
+    await user.hover(mention);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("HEK293 lysate");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await user.unhover(mention);
 
     expect(within(doc).getByText(/^Pinned at revision 2,/)).toBeInTheDocument();
     expect(within(doc).getByText("A newer version exists.")).toBeInTheDocument();

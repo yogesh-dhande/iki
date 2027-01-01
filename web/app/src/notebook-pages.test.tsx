@@ -132,7 +132,7 @@ describe("a project's notebook", () => {
       "Copy another entry…",
     ]);
     await user.click(screen.getByRole("menuitem", { name: "Assay notebook" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "New assay notebook" });
+    const dialog = await screen.findByRole("dialog", { name: "New assay notebook" });
     await user.type(within(dialog).getByRole("textbox", { name: /Title/ }), "IL-6 ELISA, plate 4");
     await user.click(within(dialog).getByRole("button", { name: "Create and start writing" }));
     await waitFor(() => {
@@ -168,14 +168,14 @@ describe("a project's notebook", () => {
       [...dialog.querySelectorAll("label")].map((l) => l.textContent);
     await user.click(screen.getByRole("button", { name: "New entry" }));
     await user.click(screen.getByRole("menuitem", { name: "Run a protocol…" }));
-    const run = await screen.findByRole("alertdialog", { name: "Run a protocol" });
+    const run = await screen.findByRole("dialog", { name: "Run a protocol" });
     // A protocol is what's run: never optional.
     expect(await within(run).findByRole("combobox", { name: "Protocol" })).toBeRequired();
     expect(labels(run)).toContain("Protocol");
     await user.click(within(run).getByRole("button", { name: "Cancel" }));
     await user.click(screen.getByRole("button", { name: "New entry" }));
     await user.click(screen.getByRole("menuitem", { name: "Copy another entry…" }));
-    const copy = await screen.findByRole("alertdialog", { name: /Copy/ });
+    const copy = await screen.findByRole("dialog", { name: /Copy/ });
     expect(within(copy).getByRole("combobox", { name: "Copy" })).toBeRequired();
     expect(labels(copy)).toContain("Copy");
   });

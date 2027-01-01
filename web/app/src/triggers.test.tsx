@@ -215,7 +215,7 @@ describe("a project's triggers", () => {
     }));
     const { user } = await renderApp("/projects/kinase-atlas/automation/triggers/");
     await user.click(await screen.findByRole("button", { name: "Turn on" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
       "Each new protein in Kinase Atlas will start a run of Predict structure, launched as you",
     );
@@ -249,7 +249,7 @@ describe("a project's triggers", () => {
     const fired = await screen.findByRole("list", { name: "Firings" });
     expect(fired).toHaveTextContent("given 3 tubes");
     await user.click(within(rows).getByRole("button", { name: "Turn on" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
       "Each run is also given what you can read in Kinase Atlas of: tubes,",
     );
@@ -320,7 +320,7 @@ describe("a project's triggers", () => {
     answer(`POST ${path}`, () => ({ ...NIGHTLY, enabled: true, run_as: ROBOT }));
     const { user } = await renderApp("/projects/kinase-atlas/automation/triggers/");
     await user.click(await screen.findByRole("button", { name: "Turn on" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("as the service account you choose, on your authority");
     expect(dialog).toHaveTextContent("One never starts while the last is still running");
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Runs as" }), ROBOT.name);
@@ -465,7 +465,7 @@ describe("a trigger that runs another plugin's action", () => {
     const [row] = within(rows).getAllByRole("listitem");
     expect(row).toHaveTextContent("starts a run of Predict structure, from the iki/protein plugin");
     await user.click(await screen.findByRole("button", { name: "Turn on" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
       "Predict structure is an action of the iki/protein plugin. Its runs are that plugin’s, as it declares them",
     );
@@ -478,7 +478,7 @@ describe("a trigger that runs another plugin's action", () => {
     const [row] = within(rows).getAllByRole("listitem");
     expect(row).not.toHaveTextContent("from the iki/protein plugin");
     await user.click(await screen.findByRole("button", { name: "Turn on" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     expect(dialog).not.toHaveTextContent("is an action of the");
   });
 });
@@ -495,7 +495,7 @@ describe("a trigger on a request's arrival", () => {
       /^Rank requests as they arrive.*another project sends to Kinase Atlas starts a run of Rank requests by project\./,
     );
     await user.click(await screen.findByRole("button", { name: "Turn on" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("as the service account you choose, on your authority");
     expect(dialog).toHaveTextContent("Another project sent the request");
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Runs as" }), ROBOT.name);
@@ -640,7 +640,7 @@ describe("a project's calculations", () => {
     expect(rows).toHaveTextContent("Alice Admin turned it off");
     expect(rows).toHaveTextContent(": Checking the coefficients");
     await user.click(within(rows).getByRole("button", { name: "Turn on" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Turn on" }));
     await waitFor(() => {
       expect(calls("POST", path)).toHaveLength(1);

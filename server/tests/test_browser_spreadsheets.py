@@ -501,7 +501,7 @@ def test_replacing_a_saved_mapping_keeps_its_reviewed_source_and_target(
         return int(response.value.json()["revision"])
 
     page = csv_columns(open_as, "dispatch.csv", manifest)
-    dialog = page.get_by_role("alertdialog", name="Save this mapping")
+    dialog = page.get_by_role("dialog", name="Save this mapping")
     open_review = page.get_by_role("button", name="Save this mapping…")
     open_review.click()
     dialog.get_by_role("textbox", name="Name").fill(name)
@@ -516,7 +516,7 @@ def test_replacing_a_saved_mapping_keeps_its_reviewed_source_and_target(
     other_import = other.url.rstrip("/").rsplit("/", 1)[-1]
     omit_tags(other)
     other.get_by_role("button", name="Save this mapping…").click()
-    other_save = other.get_by_role("alertdialog").get_by_role("button", name="Save changes")
+    other_save = other.get_by_role("dialog").get_by_role("button", name="Save changes")
     expect(other_save).to_be_enabled()
     import_id = page.url.rstrip("/").rsplit("/", 1)[-1]
     with page.expect_response(f"**/spreadsheet-imports/{import_id}") as source:

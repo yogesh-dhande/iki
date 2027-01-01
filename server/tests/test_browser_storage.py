@@ -1369,7 +1369,7 @@ def test_drawing_from_and_moving_a_tube_whose_label_another_shares(
     page: Page = open_as("admin", f"/entities/{ours['hrid']}/")
     card = page.get_by_role("region", name="Volume")
     card.get_by_role("button", name="Draw").click()
-    dialog = page.get_by_role("alertdialog")
+    dialog = page.get_by_role("dialog")
     dialog.get_by_role("textbox", name="How much").fill("5")
     dialog.get_by_role("textbox", name="Scan its label").fill(SHARED)
     dialog.get_by_role("button", name="Draw", exact=True).click()
@@ -1454,7 +1454,7 @@ def test_draw_holds_still_as_the_box_map_comes_above_it(open_as: Any, world: Wor
     pressed = draw.bounding_box()
     page.mouse.up()
     assert pressed == drawn, f"Draw drawn at {drawn}, then at {pressed} when let go."
-    dialog = page.get_by_role("alertdialog")
+    dialog = page.get_by_role("dialog")
     expect(dialog.get_by_role("textbox", name="How much")).to_be_visible()
     # And once it's let go, the map.
     expect(grid).to_be_visible()

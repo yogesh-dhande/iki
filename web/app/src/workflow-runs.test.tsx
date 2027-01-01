@@ -253,7 +253,7 @@ describe("a workflow run's page", () => {
       "Needs approval by a Runner or above",
     );
     await user.click(within(asking).getByRole("button", { name: "Approve" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Approve “Properties”?" });
+    const dialog = screen.getByRole("dialog", { name: "Approve “Properties”?" });
     await user.type(within(dialog).getByRole("textbox", { name: /Note/ }), "Frame 1 is right.");
     await user.click(within(dialog).getByRole("button", { name: "Approve" }));
     expect(await screen.findByText("Approved “Properties”. It starts now.")).toBeVisible();
@@ -320,7 +320,7 @@ describe("a workflow run's page", () => {
     answer("GET /api/v1/workflow-runs/WF-000002", again);
     const { user, router } = await renderApp("/workflow-runs/WF-000001/");
     await user.click(screen.getByRole("button", { name: "Re-run failed steps" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Re-run WF-000001?" });
+    const dialog = screen.getByRole("dialog", { name: "Re-run WF-000001?" });
     expect(dialog).toHaveTextContent(
       "Translate succeeded, so it’s carried over with its results; the other steps run again.",
     );

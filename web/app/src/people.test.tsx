@@ -186,7 +186,7 @@ describe("whom a record names", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Assigned" });
     await user.click(within(card).getByRole("button", { name: "Take it as Reviewer" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Take SMP-000001 as Reviewer?",
     });
     expect(within(card).queryByText("Check the highlighted fields.")).not.toBeInTheDocument();
@@ -392,7 +392,7 @@ describe("My work", () => {
     const { user } = await renderApp("/work/?open=true");
     const list = await screen.findByRole("list", { name: "Open work" });
     await user.click(within(list).getByRole("button", { name: "Take SMP-000001 as Reviewer" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Take SMP-000001 as Reviewer?",
     });
     expect(dialog).toHaveTextContent("You’ll be its Reviewer. This change to it needs a reason.");
@@ -553,13 +553,13 @@ describe("reassigning from the grid", () => {
     await user.click(within(nth(rows, 1)).getByRole("checkbox"));
     await user.click(within(nth(rows, 2)).getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Reassign" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Reassign 2 samples" });
+    const dialog = await screen.findByRole("dialog", { name: "Reassign 2 samples" });
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Field" }), "Analyst");
     await user.type(within(dialog).getByRole("combobox", { name: /^Analyst/ }), "Bo");
     await user.click(await screen.findByRole("option", { name: /Bo Chen/ }));
     await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "Ana left");
     await user.click(within(dialog).getByRole("button", { name: "Reassign" }));
-    const done = await screen.findByRole("alertdialog", { name: "Reassigned 1 of 2" });
+    const done = await screen.findByRole("dialog", { name: "Reassigned 1 of 2" });
     expect(done).toHaveTextContent("SMP-000002: Its state locks it.");
     expect(calls("POST", "/api/v1/entities/assign").at(-1)?.body).toEqual({
       entities: [SAMPLE_ID, second.id],
@@ -601,7 +601,7 @@ describe("reassigning from the grid", () => {
     const reassign = async (...picked: number[]) => {
       for (const n of picked) await user.click(within(nth(rows, n)).getByRole("checkbox"));
       await user.click(screen.getByRole("button", { name: "Reassign" }));
-      const dialog = await screen.findByRole("alertdialog", { name: /^Reassign / });
+      const dialog = await screen.findByRole("dialog", { name: /^Reassign / });
       await user.selectOptions(within(dialog).getByRole("combobox", { name: "Field" }), "Analyst");
       await user.type(within(dialog).getByRole("combobox", { name: /^Analyst/ }), "Bo");
       await user.click(await screen.findByRole("option", { name: /Bo Chen/ }));
@@ -658,7 +658,7 @@ describe("reassigning from the grid", () => {
     await user.click(within(nth(rows, 1)).getByRole("checkbox"));
     await user.click(within(nth(rows, 2)).getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Reassign" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Reassign 2 samples" });
+    const dialog = await screen.findByRole("dialog", { name: "Reassign 2 samples" });
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Field" }), "Analyst");
     await user.type(within(dialog).getByRole("combobox", { name: /^Analyst/ }), "Bo");
     await user.click(await screen.findByRole("option", { name: /Bo Chen/ }));
@@ -712,7 +712,7 @@ describe("reassigning from the grid", () => {
     expect(calls("POST", "/api/v1/entities/assign")).toHaveLength(1);
     expect(within(dialog).getByRole("textbox", { name: /Reason/ })).toHaveValue("Ana left");
     await user.click(within(dialog).getByRole("button", { name: "Reassign" }));
-    await screen.findByRole("alertdialog", { name: "Reassigned 2 of 2" });
+    await screen.findByRole("dialog", { name: "Reassigned 2 of 2" });
     expect(calls("POST", "/api/v1/entities/assign").at(-1)?.body).toEqual({
       entities: [SAMPLE_ID, second.id],
       expected_revisions: { [SAMPLE_ID]: 2, [second.id]: 5 },

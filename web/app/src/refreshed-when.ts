@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { ENTITIES } from "./entities";
 import { FILES } from "./files";
 import { artifactsQuery, attemptsQuery, RUNS } from "./runs";
+import { useMessages } from "./ui";
 
 /** Every list of runs: a project's, a batch's, a workflow's, and their counts by status. */
 export const RUN_LISTS = [...RUNS, "list"] as const;
@@ -57,9 +58,26 @@ export function refreshFor<E extends Ending>(
 }
 
 /**
+ * When `done` turns true as the page watches: `onEnd` runs, as the page last gave it.
+ * Undefined while it isn't known yet, so a page that opens on something already done runs
+ * nothing.
+ */
+function useWhenEnded(done: boolean | undefined, onEnd: () => void): void {
+  const was = useRef(done);
+  const ended = useRef(onEnd);
+  useLayoutEffect(() => {
+    ended.current = onEnd;
+  });
+  useEffect(() => {
+    if (done === true && was.current === false) ended.current();
+    if (done !== undefined) was.current = done;
+  }, [done]);
+}
+
+/**
  * When `done` turns true as the page watches, as when an import or a run it's showing ends,
- * what that end changed is read again wherever it shows. Undefined while it isn't known yet,
- * so a page that opens on something already done reads nothing again.
+ * what that end changed is read again wherever it shows. A page that opens on something
+ * already done reads nothing again.
  */
 export function useRefreshWhenDone<E extends Ending>(
   done: boolean | undefined,
@@ -67,19 +85,19 @@ export function useRefreshWhenDone<E extends Ending>(
   ...of: Parameters<(typeof REFRESHED_WHEN)[E]>
 ): void {
   const client = useQueryClient();
-  const was = useRef(done);
-  // What ended, as the page last showed it: read when it ends, not each time it's drawn.
-  const ended = useRef(() =>
-    (REFRESHED_WHEN[ending] as (...args: unknown[]) => readonly QueryKey[])(...of),
-  );
-  useLayoutEffect(() => {
-    ended.current = () =>
-      (REFRESHED_WHEN[ending] as (...args: unknown[]) => readonly QueryKey[])(...of);
+  useWhenEnded(done, () => {
+    refreshFor(client, ending, ...of);
   });
-  useEffect(() => {
-    if (done === true && was.current === false) {
-      for (const queryKey of ended.current()) void client.invalidateQueries({ queryKey });
-    }
-    if (done !== undefined) was.current = done;
-  }, [done, client]);
+}
+
+/**
+ * When `done` turns true as the page watches, the page says `said`, as a confirmation is
+ * said, so a screen reader announces how it ended wherever focus is. Said once, on the end
+ * itself: never for something already done when the page opens.
+ */
+export function useSayWhenDone(done: boolean | undefined, said: string | undefined): void {
+  const { say } = useMessages();
+  useWhenEnded(done, () => {
+    if (said) say(said);
+  });
 }

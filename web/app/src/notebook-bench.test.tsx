@@ -319,7 +319,7 @@ describe("bench work from an entry's step", () => {
       await screen.findByRole("button", { name: "Bench work: Thaw the lysate on ice" }),
     );
     await user.click(await screen.findByRole("menuitem", { name: "Draw stock…" }));
-    const choose = await screen.findByRole("alertdialog", { name: "Draw stock for this step" });
+    const choose = await screen.findByRole("dialog", { name: "Draw stock for this step" });
     expect(within(choose).getByRole("button", { name: "Continue" })).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -328,7 +328,7 @@ describe("bench work from an entry's step", () => {
     await user.click(await screen.findByRole("option", { name: /SMP-000003/ }));
     await user.click(within(choose).getByRole("button", { name: "Continue" }));
 
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Draw from SMP-000003 for this step",
     });
     expect(dialog).toHaveTextContent("For the step “Thaw the lysate on ice” in NBK-000001");

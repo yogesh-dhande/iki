@@ -6072,23 +6072,6 @@ td.nb-cell-found:focus-visible,
   opacity: 1;
 }
 
-.list-search-key {
-  flex: none;
-  padding: 0 calc(4rem / 13);
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  color: var(--muted);
-  font-family: inherit;
-  font-size: calc(11rem / 13);
-  line-height: 16px;
-}
-
-/* Typing, the shortcut has done its job. */
-.list-search:focus-within .list-search-key,
-.list-search:has(input:not(:placeholder-shown)) .list-search-key {
-  display: none;
-}
-
 /* Filters as chips: what each holds back, a button to change it, and one to remove it. */
 .filter-bar {
   display: flex;

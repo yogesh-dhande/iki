@@ -68,7 +68,7 @@ import { useProject } from "../project";
 import { ParkedNote, RunOutsideApis } from "./run-outside-apis";
 import { UsedRevision, UsedVersionNote } from "./notebook-amendments";
 import { StatusBadge } from "./run-text";
-import { refreshFor, useRefreshWhenDone } from "../refreshed-when";
+import { refreshFor, useRefreshWhenDone, useSayWhenDone } from "../refreshed-when";
 import { APPROVAL_STATE, ARTIFACT_STATE, RUN_STATUS } from "../status-words";
 
 const EFFECT: Record<Run["effects"][number]["kind"], string> = {
@@ -549,6 +549,7 @@ function ReproduceRun({ run }: { run: Run }) {
         isOpen={asking}
         title={`Reproduce ${original.hrid} exactly?`}
         confirmLabel="Reproduce"
+        confirmVariant="primary"
         cancelLabel="Don’t"
         busy={reproduce.isPending}
         problem={reproduce.error ? problemOf(reproduce.error) : undefined}
@@ -1852,7 +1853,15 @@ function RunPageRead({ runRef }: { runRef: string }) {
       setStarted(true);
     },
   );
-  useRefreshWhenDone(read.data && finished(read.data.run.status), "run ended", runRef);
+  const status = read.data?.run.status;
+  useRefreshWhenDone(status && finished(status), "run ended", runRef);
+  // How it ended, said as it ends, such as "RUN-000230 succeeded.": never on opening a run
+  // that's already ended, nor for each line of its log. A decision on its approval is said
+  // by whoever makes it, so only a run that's started, or waiting to, is watched here.
+  useSayWhenDone(
+    status && status !== "awaiting_approval" ? finished(status) : undefined,
+    read.data && `${read.data.run.hrid} ${read.data.run.status_info.label.toLowerCase()}.`,
+  );
 
   if (read.isError) throw read.error;
   if (!read.data) return <Loading label="Opening the run…" />;

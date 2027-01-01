@@ -136,7 +136,7 @@ describe("a project's templates", () => {
     );
     expect(await screen.findByText("No templates yet.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add the Experiment template" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Add the Experiment template" });
+    const dialog = await screen.findByRole("dialog", { name: "Add the Experiment template" });
     await user.click(within(dialog).getByRole("button", { name: "Add template" }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(
@@ -189,7 +189,7 @@ describe("a project's templates", () => {
     );
     const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/templates/`);
     await user.click(await screen.findByRole("button", { name: "Use Experiment" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Start an entry from “Experiment”",
     });
     // What it starts with, before it's made: the edition, by its number among the
@@ -266,7 +266,7 @@ describe("a project's templates", () => {
       await user.click(await screen.findByRole("button", { name: "New entry" }));
       await user.click(await screen.findByRole("menuitem", { name: "From a template…" }));
       const dialog = within(
-        await screen.findByRole("alertdialog", { name: "Start an entry from a template" }),
+        await screen.findByRole("dialog", { name: "Start an entry from a template" }),
       );
       const picker = await dialog.findByRole("combobox", { name: "Template" });
       await user.type(picker, "Working outline");
@@ -399,7 +399,7 @@ describe("a project's retired templates", () => {
     expect(within(card).queryByRole("button", { name: "Use template" })).not.toBeInTheDocument();
     expect(within(card).queryByRole("button", { name: "Retire" })).not.toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Draft a new edition" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Draft edition 3 of “Kinase activity assay (ADP-Glo)”?",
     });
     expect(dialog).toHaveTextContent(
@@ -464,7 +464,7 @@ describe("a project's protocols", () => {
     const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/protocols/`);
     expect(await screen.findByText("No protocols yet.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "New protocol" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "New protocol" });
+    const dialog = await screen.findByRole("dialog", { name: "New protocol" });
     await user.type(within(dialog).getByRole("textbox", { name: /Title/ }), protocol.title);
     expect(within(dialog).getByRole("textbox", { name: /Version/ })).toHaveValue("1");
     await user.click(within(dialog).getByRole("button", { name: "Create and write the method" }));
@@ -716,7 +716,7 @@ describe("a project's protocols", () => {
     const protocol = onProtocol({ correction_reason_required: true });
     const { user } = await renderApp(`/projects/${KINASE.slug}/notebook/protocols/NPT-000001/`);
     await user.click(await screen.findByRole("button", { name: "Rename" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Rename the protocol" });
+    const dialog = await screen.findByRole("dialog", { name: "Rename the protocol" });
     const title = within(dialog).getByRole("textbox", { name: "Title" });
     await user.clear(title);
     await user.type(title, "HEK293 transient transfection, PEI");
@@ -745,7 +745,7 @@ describe("a project's protocols", () => {
     );
     const { user } = await renderApp(`/projects/${KINASE.slug}/notebook/protocols/NPT-000001/`);
     await user.click(await screen.findByRole("button", { name: "Sharing" }));
-    const dialog = await screen.findByRole("alertdialog", { name: /^Share/ });
+    const dialog = await screen.findByRole("dialog", { name: /^Share/ });
     expect(within(dialog).queryByRole("textbox", { name: "Reason" })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Save sharing" }));
     const reason = await within(dialog).findByRole("textbox", { name: "Reason" });
@@ -849,7 +849,7 @@ describe("a project's notebook", () => {
     const { user } = await renderApp("/entities/NBK-000001/");
     await user.click(await screen.findByRole("button", { name: "More for NBK-000001’s entry" }));
     await user.click(screen.getByRole("menuitem", { name: "Copy into a new entry…" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Copy NBK-000001 into a new entry",
     });
     expect(await within(dialog).findByText("Coating")).toBeInTheDocument();

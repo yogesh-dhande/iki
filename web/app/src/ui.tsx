@@ -218,6 +218,8 @@ export function RadioField<T extends string>({
 }) {
   const id = useId();
   const name = `${id}-choice`;
+  // The form moves focus to the first invalid control: here, the first choice it can take.
+  const first = options.findIndex((option) => !option.disabled);
   return (
     <fieldset
       className={error ? "field field-choices field-invalid" : "field field-choices"}
@@ -231,13 +233,14 @@ export function RadioField<T extends string>({
         </p>
       ) : null}
       <div className="choices">
-        {options.map((option) => (
+        {options.map((option, index) => (
           <label className="choice" key={option.value} htmlFor={`${name}-${option.value}`}>
             <input
               type="radio"
               id={`${name}-${option.value}`}
               name={name}
               value={option.value}
+              aria-invalid={error && index === first ? "true" : undefined}
               checked={option.value === value}
               disabled={option.disabled}
               onChange={() => {
@@ -709,7 +712,15 @@ export function useMessages(): Messages {
 
 // --- Dialogs ---------------------------------------------------------------------
 
-/** Asks before something that's hard to undo. */
+/**
+ * A dialog that asks for something and confirms it: a short form, or a question before
+ * something that's hard to undo. What's hard to undo (`confirmVariant` "danger") interrupts
+ * as an alert dialog; the rest are dialogs.
+ *
+ * Each confirm is checked as a form is (`useForm`): once it's done what it does, if a field
+ * in the dialog needs attention, whether the page found it or Iki did, the alert at the top
+ * says to check the highlighted fields and focus moves to the first of them.
+ */
 export function ConfirmDialog({
   isOpen,
   onCancel,
@@ -738,6 +749,27 @@ export function ConfirmDialog({
   busy: boolean;
   problem?: Problem | undefined;
 }) {
+  const body = useRef<HTMLElement>(null);
+  // Each confirm, and whether the fields it left needing attention: kept till the next.
+  const [attempt, setAttempt] = useState(0);
+  const [invalid, setInvalid] = useState(false);
+  if (!isOpen && (attempt || invalid)) {
+    setAttempt(0);
+    setInvalid(false);
+  }
+  useEffect(() => {
+    // Once what the confirm did is drawn, and once the answer to what it sent comes.
+    if (!attempt || busy) return;
+    const frame = requestAnimationFrame(() => {
+      const field = body.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+      setInvalid(Boolean(field));
+      field?.focus();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [attempt, busy]);
+  const message = problemMessage(problem) ?? (invalid ? CHECK_FIELDS : undefined);
   return (
     <ModalOverlay
       className="dialog-overlay"
@@ -748,12 +780,16 @@ export function ConfirmDialog({
       }}
     >
       <Modal className="dialog">
-        <Dialog role="alertdialog" className="dialog-body">
+        <Dialog
+          ref={body}
+          role={confirmVariant === "danger" ? "alertdialog" : "dialog"}
+          className="dialog-body"
+        >
           <Heading slot="title" className="section-title">
             {title}
           </Heading>
           {/* Busy, it's being sent again: what it said stays till the answer comes. */}
-          <ProblemAlert problem={problem} pending={busy} />
+          <ErrorSummary message={message} pending={busy} />
           {children}
           <div className="actions">
             <Button
@@ -761,7 +797,10 @@ export function ConfirmDialog({
               busy={busy}
               busyText="Working…"
               disabled={confirmDisabled}
-              onClick={onConfirm}
+              onClick={() => {
+                onConfirm();
+                setAttempt((n) => n + 1);
+              }}
             >
               {confirmLabel}
             </Button>

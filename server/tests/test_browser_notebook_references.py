@@ -124,6 +124,18 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
     expect(card).to_contain_text(lysate.hrid)
     page.keyboard.press("Escape")
     expect(card).to_be_hidden()
+    # Shown by the pointer alone, with focus elsewhere, Escape puts it away too, and it
+    # stays away while the pointer rests there.
+    mention.evaluate("link => link.blur()")
+    mention.hover()
+    expect(card).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(card).to_be_hidden()
+    box = mention.bounding_box()
+    assert box is not None
+    page.mouse.move(box["x"] + box["width"] / 2 + 1, box["y"] + box["height"] / 2)
+    expect(card).to_be_hidden()
+    page.mouse.move(0, 0)
     assert_clean(page)
     fits_a_phone(page)
 
@@ -238,7 +250,7 @@ def test_an_author_adds_a_record_block_from_the_slash_menu(open_as: Any, world: 
     menu = doc.get_by_role("listbox", name="Add a block")
     expect(menu.get_by_role("option")).to_have_text([re.compile(r"^Record, run or file")])
     page.keyboard.press("Enter")
-    dialog = page.get_by_role("alertdialog", name="Show a record, run or file")
+    dialog = page.get_by_role("dialog", name="Show a record, run or file")
     dialog.get_by_role("combobox", name=re.compile("^Record, run or file")).fill(lysate.hrid)
     found(page.get_by_role("option", name=re.compile(rf"^{lysate.hrid}"))).click()
     assert_clean(page)
