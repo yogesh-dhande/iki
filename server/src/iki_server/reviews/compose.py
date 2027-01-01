@@ -384,7 +384,7 @@ def build(
                 {
                     "meaning": s.meaning,
                     **({"label": s.label.strip()} if s.label.strip() else {}),
-                    "by": slot_of[s.role],
+                    "role": slot_of[s.role],
                 }
                 for s in step.stages
             ]
