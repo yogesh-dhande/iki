@@ -513,6 +513,12 @@ def test_me_seeds_the_notification_bell(world: World) -> None:
 
 def test_me(world: World) -> None:
     body = api_as(world, "org_admin").get("/me").json()
+    # The web app's session, just signed in: the default idle timeout, then 24 hours at most.
+    assert body.pop("session") == {
+        "idle_timeout_seconds": 8 * 3600,
+        "idle_ends_in_seconds": pytest.approx(8 * 3600, abs=60),
+        "ends_in_seconds": pytest.approx(24 * 3600, abs=60),
+    }
     assert body == {
         "id": str(world.users["org_admin"].pk),
         "email": "org_admin@example.com",

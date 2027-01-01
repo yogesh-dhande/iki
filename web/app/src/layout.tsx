@@ -12,6 +12,7 @@ import { useLiveUpdates } from "./events";
 import { TopBarFrame } from "./page-top";
 import { isAppPath } from "./search";
 import { SearchPalette } from "./search-palette";
+import { SessionTimeout } from "./session-timeout";
 import { Brand, Sidebar } from "./sidebar";
 import { markNavigated, MessagesProvider } from "./ui";
 
@@ -115,6 +116,7 @@ export function Layout() {
           <ModeBanners />
           <div className={narrow ? "page-body page-narrow" : "page-body page-wide"}>
             <SignedOut />
+            <SessionTimeout />
             <MessagesProvider>
               <Outlet />
             </MessagesProvider>

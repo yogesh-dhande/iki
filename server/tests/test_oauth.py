@@ -186,6 +186,7 @@ def test_bearer_tokens_share_their_accounts_own_api_allowance(world: World, sett
     assert reply.status_code == 200
     assert reply["RateLimit-Policy"] == '"api";q=2;w=60'
     assert reply.json()["unread_notifications"] is None
+    assert reply.json()["session"] is None  # a token has no browser session to end
     assert bearer(second["access_token"], "GET", "/me").status_code == 200
     refused = bearer(first["access_token"], "GET", "/me")
     assert refused.status_code == 429
