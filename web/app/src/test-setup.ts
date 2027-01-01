@@ -8,6 +8,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 
 import { resetActivity } from "./activity";
 import { queryClient, resetSignedOut } from "./api";
+import { resetJustMade } from "./notebook";
 import { answer, CORE_FORMATS, page, resetApi, serverFetch, UPLOAD_LIMITS } from "./test-server";
 
 // jsdom has no Web Worker. Run the same working-table export on the test thread.
@@ -51,4 +52,5 @@ afterEach(() => {
   resetApi();
   resetSignedOut();
   resetActivity();
+  resetJustMade();
 });

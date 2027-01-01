@@ -1262,6 +1262,11 @@ export function openedJustMade(id: string): void {
   justMade.delete(id);
 }
 
+/** For tests. */
+export function resetJustMade(): void {
+  justMade.clear();
+}
+
 export function draftQuery(id: string) {
   return queryOptions({
     queryKey: [...NOTEBOOK, "draft", id],
