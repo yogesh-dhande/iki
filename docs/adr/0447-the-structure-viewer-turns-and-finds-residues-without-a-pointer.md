@@ -74,8 +74,7 @@ Iki's frame is 4rem taller, so Mol\*'s layout keeps the room it had.
 
 - The camera and a residue's surroundings can be reached by keyboard, tap
   or speech, as well as by drag.
-- The viewer module is about 5 KB larger gzipped. Its size budget is
-  1,210,000 bytes.
+- The viewer module is about 5 KB larger gzipped, within its size budget.
 - The viewer relies on Mol\*'s class names for its viewport
   (`.msp-viewport`), panels (`.msp-scrollable-container`) and secondary
   labels. It also relies on the names of Mol\*'s key bindings. A Mol\*

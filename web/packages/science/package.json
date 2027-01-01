@@ -184,7 +184,7 @@
     "./sequence-viewer": 104448,
     "./alignment-viewer": 80000,
     "./alignment-compare": 1500,
-    "./structure-viewer": 1210000,
+    "./structure-viewer": 1200000,
     "./chemical-depiction": 2500000,
     "./oligo-temperature": 7680
   },
