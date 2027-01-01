@@ -181,7 +181,8 @@ describe("creating an entity", () => {
 
     await screen.findByRole("heading", { level: 1, name: /^Plasma A/ });
     expect(router.state.location.pathname).toBe("/entities/SMP-000001/");
-    expect(screen.getByText("Created SMP-000001.")).toBeInTheDocument();
+    // Said once the record's page is up, which may be a moment after its heading.
+    expect(await screen.findByText("Created SMP-000001.")).toBeInTheDocument();
     expect(calls("POST", "/api/v1/entities")[0]?.body).toEqual({
       type: "lab.Sample",
       project: KINASE.id,
