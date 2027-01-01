@@ -41,14 +41,14 @@ fields:
     registry: derived
     label: InChI
     max_length: 20000
-    computed: true
+    set_by_runs: true
     description: Its standard InChI, from the InChI Trust's library.
   molfile:
     type: text
     registry: derived
     label: Molfile
     max_length: 4000000
-    computed: true
+    set_by_runs: true
     # Machine text: its "words" are coordinates and atom symbols (ADR 0233).
     searchable: false
     description: >-
@@ -70,7 +70,7 @@ fields:
     type: string
     registry: derived
     max_length: 200
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       Its formula in Hill order, with its charge if it has one, such as C9H8O4. An
@@ -80,7 +80,7 @@ fields:
     type: quantity
     registry: derived
     unit: g/mol
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: >-
@@ -90,17 +90,17 @@ fields:
     type: quantity
     registry: derived
     unit: u
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       Its monoisotopic mass, from each element's most abundant isotope, or the
       isotope an atom is drawn as.
   formal_charge:
-    { registry: derived, type: int, computed: true, indexed: true, description: Its net charge. }
+    { registry: derived, type: int, set_by_runs: true, indexed: true, description: Its net charge. }
   heavy_atoms:
     type: int
     registry: derived
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: How many atoms it has other than hydrogen.
@@ -108,7 +108,7 @@ fields:
     type: float
     registry: derived
     label: Crippen logP
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       Its octanol–water partition coefficient, as Wildman and Crippen's atom
@@ -118,7 +118,7 @@ fields:
     registry: derived
     label: TPSA
     unit: Ao2
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: >-
@@ -128,7 +128,7 @@ fields:
     type: int
     registry: derived
     label: H-bond donors
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: Its hydrogen-bond donors, as RDKit counts them.
@@ -136,14 +136,14 @@ fields:
     type: int
     registry: derived
     label: H-bond acceptors
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: Its hydrogen-bond acceptors, as RDKit counts them.
   rotatable_bonds:
     type: int
     registry: derived
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: >-
@@ -154,18 +154,18 @@ fields:
   rings:
     type: int
     registry: derived
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       Its rings, as RDKit counts them: its symmetrised smallest set of smallest
       rings, which counts each ring a symmetric cage could have chosen, so 6 for
       cubane, whose smallest set has 5.
-  aromatic_rings: { registry: derived, type: int, computed: true, indexed: true, min: 0 }
+  aromatic_rings: { registry: derived, type: int, set_by_runs: true, indexed: true, min: 0 }
   fraction_csp3:
     type: float
     registry: derived
     label: Fraction Csp3
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     max: 1
@@ -173,13 +173,13 @@ fields:
   stereocentres:
     type: int
     registry: derived
-    computed: true
+    set_by_runs: true
     min: 0
     description: Its tetrahedral stereocentres, defined or not.
   undefined_stereocentres:
     type: int
     registry: derived
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: Those whose configuration its structure doesn't give.
@@ -187,7 +187,7 @@ fields:
     type: float
     registry: derived
     label: QED
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     max: 1
@@ -197,7 +197,7 @@ fields:
   lipinski_violations:
     type: int
     registry: derived
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     max: 4
@@ -254,7 +254,7 @@ fields:
       racemate; a mixture of stereoisomers; or not known. Its structure says which
       stereocentres it has, not which of these the material is.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"
 # Its structure as a Molfile, and with its fields as an SDF's data, alone or with others
 # from the records table, written by Iki from its Molfile at any revision (ADR 0229).
 exports:

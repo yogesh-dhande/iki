@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: Trigger
 name: measure_samples_in_testing
 label: Measure samples as their testing starts
-on: changed
+event: changed
 type: Sample
 field: status
 to: in_testing

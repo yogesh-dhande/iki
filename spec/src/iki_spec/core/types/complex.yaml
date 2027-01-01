@@ -172,7 +172,7 @@ fields:
     label: Molecular formula
     pattern: "^((\\[[1-9][0-9]*[A-Z][a-z]?\\]|[A-Z][a-z]?)[0-9]*)+$"
     max_length: 255
-    computed: true
+    set_by_runs: true
     description: >-
       Its parts' formulas, each times its copies, in Hill order (C, then H,
       then the rest alphabetically): a protein's from its residues and water,
@@ -186,7 +186,7 @@ fields:
     label: Molecular weight
     unit: u
     display_unit: ku
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: >-
@@ -199,7 +199,7 @@ fields:
     registry: derived
     label: Monoisotopic mass
     unit: u
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       Its mass from each element's most abundant isotope (AME2020), each
@@ -209,7 +209,7 @@ fields:
     registry: derived
     label: Composition basis
     max_length: 1000
-    computed: true
+    set_by_runs: true
     description: >-
       What its formula and masses are of, such as an oligonucleotide's free acid
       or a protein's chains without their glycans, or why it has none: a part
@@ -218,7 +218,7 @@ fields:
     type: int
     registry: derived
     label: Chains
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       How many polymer chains it has, counting each copy, its parts' own
@@ -228,7 +228,7 @@ fields:
     registry: derived
     label: Extinction coefficient (reduced)
     unit: L/(mol.cm)
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       Its molar extinction coefficient at 280 nm (ε280) in water, each cysteine's thiol free (Pace
@@ -245,7 +245,7 @@ fields:
     # Its label says it isn't its bonds' count: an antibody's 16 disulfides are its own
     # bonds, and its chains have none of their own, so this is 0 beside its 16.
     label: Its parts' own disulfides, besides its bonds
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       The disulfides its parts have of their own, each times its copies, and
@@ -257,10 +257,10 @@ fields:
   part_bonds_complete:
     type: bool
     label: Its parts' bonds counted
-    computed: true
+    set_by_runs: true
     description: >-
       Whether its parts' disulfides are all counted: false when a part's bonds
       are said to be incomplete or only its predominant form's, or a part
       complex's own parts' weren't counted in this project.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

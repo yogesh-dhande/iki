@@ -60,20 +60,20 @@ fields:
   preview:
     {
       type: json,
-      computed: true,
+      set_by_runs: true,
       description: The well join and its problems for this layout and reader file.,
     }
   committed:
-    { type: bool, computed: true, description: "A read is committed, so the layout is fixed." }
+    { type: bool, set_by_runs: true, description: "A read is committed, so the layout is fixed." }
   committed_layout:
     type: json
-    computed: true
+    set_by_runs: true
     description: The size, assignments, procedure and request the plate's reads were joined to.
   committed_reads:
     type: json
-    computed: true
+    set_by_runs: true
     description: The reader file and content digest of each committed read, in commit order.
-display: { title: "{{ name }}" }
+display: { title_template: "[[ name ]]" }
 rules:
   committed_source:
     label: A committed plate retains its layout

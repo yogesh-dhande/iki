@@ -24,7 +24,7 @@ slots:
   - slot: entity.tab
     type: Instrument
     search:
-      where: { field: instrument, op: eq, value: "{{ entity }}" }
+      where: { field: instrument, op: eq, value_from: entity }
       sort: measurement_at
       descending: true
   # Any measured record's page, such as a QC deliverable's or an assay result's, once a
@@ -32,6 +32,6 @@ slots:
   - slot: entity.tab
     type: iki/core.Entity
     search:
-      where: { field: result, op: eq, value: "{{ entity }}" }
+      where: { field: result, op: eq, value_from: entity }
       sort: measurement_at
       descending: true

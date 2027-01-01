@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: iki/equipment
 version: 0.10.0
-title: Equipment service
+label: Equipment service
 description: Schedule calibration and maintenance, pin calibration evidence at use, and trace results after failed checks.
 license: Apache-2.0
 iki: ">=0.1"

@@ -23,7 +23,7 @@ fields:
     {
       type: int,
       min: 0,
-      computed: true,
+      set_by_runs: true,
       description: Updated atomically with the receipt lot. An empty value means no packs have arrived.,
     }
 rules:
@@ -31,4 +31,4 @@ rules:
     check: record.received_packs <= record.ordered_packs
     message: A line cannot receive more packs than ordered.
     fields: [received_packs]
-display: { title: "{{ order_reference }}" }
+display: { title_template: "[[ order_reference ]]" }

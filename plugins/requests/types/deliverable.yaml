@@ -52,4 +52,4 @@ fields:
     type: text
     description: What the analyst saw, and anything the project should know.
 display:
-  title: "{{ hrid }}"
+  title_template: "[[ hrid ]]"

@@ -164,7 +164,7 @@ class Field:
     description: str | None = None
     required: bool = False
     immutable: bool = False
-    #: Set by Iki, not by a person: by an action's runs (``computed: true``), or worked out
+    #: Set by Iki, not by a person: by an action's runs (``set_by_runs: true``), or worked out
     #: at every save from the record's own values by the CEL expression ``cel``
     #: (``computed: {cel: …}``, ADR 0297).
     computed: bool = False
@@ -277,7 +277,7 @@ class Field:
     @property
     def set_by_runs(self) -> bool:
         """Whether it's computed by an action's runs or by Iki's own code
-        (``computed: true``), not by an expression."""
+        (``set_by_runs: true``), not by an expression."""
         return self.computed and self.cel is None
 
     @property
@@ -1977,7 +1977,7 @@ class EntityType:
     #: narrower than its parent's, as its subtypes' are narrower than its own.
     refines: dict[str, Refinement] = field(default_factory=dict)
     #: Its entities are a lab list's options (ADR 0270): registry entries every project in
-    #: their registry may pick, curated by its registrars and list curators. A ``kind: List``
+    #: their registry may pick, curated by its registrars and list curators. A ``kind: Vocabulary``
     #: manifest declares it (ADR 0295).
     list_spec: ListSpec | None = None
     #: The field playing each role Iki knows (ADR 0284), by the role: ``residues``, its

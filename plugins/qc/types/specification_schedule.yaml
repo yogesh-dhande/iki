@@ -42,12 +42,12 @@ fields:
     type: list
     items: { type: ref, to: SpecificationVersion }
     max_items: 100
-    computed: true
+    set_by_runs: true
     description: The publication action appends approved versions in effective-date order.
   tested_through:
     type: date
     label: Latest date pinned
-    computed: true
+    set_by_runs: true
     description: >-
       The latest date a version was pinned from this schedule for: a release case's testing
       date, or a stability study's start. A successor version takes effect after it, so
@@ -57,4 +57,4 @@ rules:
     label: One specification schedule per material and context
     unique: [material, context]
     message: This project already has a specification schedule for the material in that context.
-display: { title: "{{ context }} specification · {{ hrid }}" }
+display: { title_template: "[[ context ]] specification · [[ hrid ]]" }

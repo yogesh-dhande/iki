@@ -7,25 +7,25 @@ hrid: { prefix: PSR }
 description: Search results and quantities imported from versioned reports, with links to their raw data and matched proteins.
 fields:
   dataset: { type: ref, to: ProteomicsDataset, required: true, immutable: true }
-  dataset_revision: { type: int, min: 1, computed: true, immutable: true }
+  dataset_revision: { type: int, min: 1, set_by_runs: true, immutable: true }
   raw_files:
     type: list
     items: { type: ref, to: MSFile }
     max_items: 300
-    computed: true
+    set_by_runs: true
     immutable: true
-  archive: { type: string, max_length: 400, computed: true, immutable: true }
+  archive: { type: string, max_length: 400, set_by_runs: true, immutable: true }
   proteins:
     type: list
     items: { type: ref, to: iki/protein.Protein }
     max_items: 200
-    computed: true
+    set_by_runs: true
     immutable: true
   reports:
     type: list
     items: { type: file }
     max_items: 8
-    computed: true
+    set_by_runs: true
     immutable: true
   format:
     type: enum
@@ -38,16 +38,16 @@ fields:
         diann_tsv: DIA-NN (TSV),
         fragpipe_tsv: FragPipe (TSV),
       }
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The supported report the importer read. Each source's table is in the summary.
   version:
     type: string
     label: Search engine or exporter version
     max_length: 120
-    computed: true
+    set_by_runs: true
     immutable: true
-  summary: { type: json, computed: true, immutable: true }
+  summary: { type: json, set_by_runs: true, immutable: true }
   notes: { type: text, max_length: 3000, description: Findings for the reviewer. }
 review:
   needs: { locks: signed }
@@ -56,4 +56,4 @@ rules:
     check: record.summary != null && record.dataset_revision != null
     message: Use Import proteomics search reports to capture the report and dataset revisions.
     fields: [summary, dataset_revision]
-display: { title: "{{ hrid }}" }
+display: { title_template: "[[ hrid ]]" }

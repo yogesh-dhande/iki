@@ -3,7 +3,7 @@ kind: Trigger
 name: measure_quarantined_samples
 label: Measure each sample quarantined before it's due
 # The same selector as Sample's `quarantined` notification (ADR 0312).
-on: changed
+event: changed
 type: Sample
 field: custody
 to: quarantined

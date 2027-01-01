@@ -76,4 +76,4 @@ holds:
     iki/lab_roles.engineer: [iki/lab_roles.engineer, qa]
   blocks: [book]
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

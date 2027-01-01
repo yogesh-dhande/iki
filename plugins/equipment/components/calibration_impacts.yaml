@@ -26,16 +26,16 @@ slots:
   - slot: entity.tab
     type: EquipmentService
     search:
-      where: { field: failure, op: eq, value: "{{ entity }}" }
+      where: { field: failure, op: eq, value_from: entity }
       sort: measurement_at
   - slot: entity.tab
     type: InstrumentUse
     search:
-      where: { field: use, op: eq, value: "{{ entity }}" }
+      where: { field: use, op: eq, value_from: entity }
       sort: measurement_at
   # Any measured record's page, once a failed calibration's impact names it (ADR 0237).
   - slot: entity.tab
     type: iki/core.Entity
     search:
-      where: { field: result, op: eq, value: "{{ entity }}" }
+      where: { field: result, op: eq, value_from: entity }
       sort: measurement_at

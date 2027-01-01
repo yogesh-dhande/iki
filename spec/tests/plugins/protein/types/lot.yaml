@@ -78,7 +78,7 @@ referred_by:
 notifications:
   in_review:
     label: Signed for review
-    on: changed
+    event: changed
     field: status
     to: in_review
     notify: { roles: [reviewer] }

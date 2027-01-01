@@ -4,7 +4,7 @@
 # lab names each of its own tests once, and every project records it by the same name.
 # Each says which results it can have, which a check's rule holds.
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: CellCheckTest
 label: Cell bank test
 schema_version: 1

@@ -10,9 +10,9 @@ build copies what was checked.
 A component that shows many entities says which: their type and the fields it reads,
 each of which must be the type's. Its slots' searches name the type's fields (or the
 columns every entity has) with the operators each kind takes, sort by one that sorts,
-and take the place's context only where there is one: `{{ entity }}` on a tab, as a
-reference to its type, and `{{ me }}` where a person is named. A date or a time can be
-compared with `{{ now }}`, when the search runs. A section on a person's
+and take the place's context only where there is one: `value_from: entity` on a tab, as a
+reference to its type, and `value_from: me` where a person is named. A date or a time can be
+compared with `value_from: now`, when the search runs. A section on a person's
 home must name them.
 """
 
@@ -50,7 +50,7 @@ __all__ = ["MAX_MODULE_BYTES", "check", "context_of", "read_component"]
 
 #: The largest module a component may have: Mol* and its like fit, bundled.
 MAX_MODULE_BYTES = 10 * 1024**2
-#: The context a condition's value can be: `{{ entity }}` or `{{ me }}`, and nothing else.
+#: A component can draw a comparison value from the viewer or the record on a tab.
 _CONTEXT = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
 #: The columns every entity has that a declared search can name.
 _COLUMNS = (
@@ -63,7 +63,7 @@ _COLUMNS = (
     "held",
     "breaks",
 )
-#: The columns `{{ me }}` can be compared with, beside the type's fields that name people
+#: The columns `value_from: me` can be compared with, beside the type's fields that name people
 #: (ADR 0122).
 _PEOPLE = ("created_by", "assigned")
 
@@ -311,11 +311,10 @@ class _Rules:
         self.add(
             "tab-on-every-record",
             "A tab on every record shows where its search finds something for the record: "
-            "its search names it, with `{{ entity }}`.",
+            "its search names it, with `value_from: entity`.",
             self.source,
             at,
-            hint="Add a search such as "
-            '`{ where: { field: result, op: eq, value: "{{ entity }}" } }`.',
+            hint="Add a search such as `{ where: { field: result, op: eq, value_from: entity } }`.",
         )
 
 
@@ -430,8 +429,8 @@ class _Search:
             if context == "":
                 self.add(
                     "unknown-context",
-                    f"`{value}` isn't a value a search can take: `{{{{ entity }}}}` and "
-                    "`{{ me }}` are accepted as legacy values. Use `value_from: entity`, "
+                    f"`{value}` isn't a value a search can take. "
+                    "Use `value_from: entity`, "
                     "`value_from: me`, or `value_from: now` for a date or time.",
                     self.source,
                     at,
@@ -441,7 +440,7 @@ class _Search:
             elif node["field"] not in _PEOPLE and (found is None or not names_people(found)):
                 self.add(
                     "context-misplaced",
-                    f"`{{{{ me }}}}` is a person, so it's compared with "
+                    f"`value_from: me` is a person, so it's compared with "
                     f"{', '.join(f'`{p}`' for p in _PEOPLE)} or a field naming people, not "
                     f"`{node['field']}`.",
                     self.source,
@@ -473,7 +472,7 @@ class _Search:
         if self.slot.slot != "entity.tab":
             self.add(
                 "context-misplaced",
-                f"`{{{{ entity }}}}` is the entity whose page it is: only a tab has one, not "
+                f"`value_from: entity` is the entity whose page it is: only a tab has one, not "
                 f"`{self.slot.slot}`.",
                 self.source,
                 at,
@@ -484,7 +483,7 @@ class _Search:
         if not targets:
             self.add(
                 "context-misplaced",
-                f"`{{{{ entity }}}}` is an entity, so it's compared with a reference, not "
+                f"`value_from: entity` is an entity, so it's compared with a reference, not "
                 f"`{node['field']}`.",
                 self.source,
                 at,
@@ -503,7 +502,7 @@ class _Search:
                 f"`{self.slot.type}`'s pages.",
                 self.source,
                 at,
-                hint="Compare `{{ entity }}` with a reference to the tab's type.",
+                hint="Compare `value_from: entity` with a reference to the tab's type.",
             )
 
 

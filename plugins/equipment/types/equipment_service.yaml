@@ -135,4 +135,4 @@ rules:
     message: For a failed calibration, record the possible start of the error and explain the chosen window.
     fields: [outcome, performed_at, suspect_since, notes]
 display:
-  title: "{{ kind }} · {{ due_on }}"
+  title_template: "[[ kind ]] · [[ due_on ]]"

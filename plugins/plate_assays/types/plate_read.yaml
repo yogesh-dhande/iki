@@ -8,13 +8,13 @@ description: >-
   One read of a plate: its reader file, the format it was read in and the measurement records
   committed together for the plate's layout.
 fields:
-  procedure: { type: string, computed: true, max_length: 200, label: Analytical procedure ID }
-  procedure_revision: { type: string, computed: true, max_length: 80, label: Procedure revision }
+  procedure: { type: string, set_by_runs: true, max_length: 200, label: Analytical procedure ID }
+  procedure_revision: { type: string, set_by_runs: true, max_length: 80, label: Procedure revision }
   plate: { type: ref, to: AssayPlate, required: true, immutable: true }
-  name: { type: string, computed: true, max_length: 200 }
+  name: { type: string, set_by_runs: true, max_length: 200 }
   import_key:
     type: string
-    computed: true
+    set_by_runs: true
     indexed: true
     unique: true
     max_length: 36
@@ -23,17 +23,17 @@ fields:
       plate once, including when commits race or requests overlap.
   reader_format:
     type: string
-    computed: true
+    set_by_runs: true
     max_length: 100
     label: Reader file format
     description: The format and its version the file was read in, such as bmg_mars_absorbance/1.
   acquisition:
     type: json
-    computed: true
+    set_by_runs: true
     description: The export header's own run identification, verbatim, such as its test name, run number, date and time.
-  plate_revision: { type: int, min: 1, computed: true }
-  reader_file: { type: file, computed: true }
-  request: { type: ref, to: iki/requests.Request, computed: true }
+  plate_revision: { type: int, min: 1, set_by_runs: true }
+  reader_file: { type: file, set_by_runs: true }
+  request: { type: ref, to: iki/requests.Request, set_by_runs: true }
   measurements:
-    { type: list, items: { type: ref, to: WellMeasurement }, max_items: 384, computed: true }
-display: { title: "{{ name or hrid }}" }
+    { type: list, items: { type: ref, to: WellMeasurement }, max_items: 384, set_by_runs: true }
+display: { title_template: "[[ name or hrid ]]" }

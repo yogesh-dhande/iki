@@ -1,7 +1,7 @@
 """Triggers: reading their manifests, and the rules beyond them (ADR 0080).
 
 A plugin's triggers live under `triggers/`. The schema checks each document's shape, which
-follows its ``on:`` (ADR 0311): a record's events (``created``, ``registered``, ``changed``,
+follows its ``event:`` (ADR 0311): a record's events (``created``, ``registered``, ``changed``,
 or a list of them), a request's arrival (``received``), or a schedule. The rules here check
 it against the plugin's types and actions: its events as a notification's are
 (:mod:`iki_spec.selectors`, ADR 0312), that the action it runs takes an entity of that type
@@ -118,7 +118,7 @@ class _Rules:
             on = ", ".join(trigger.when.on)
             self.add(
                 "trigger-type-missing",
-                f"A trigger `on: {on}` says which entities it fires for, with `type`.",
+                f"A trigger `event: {on}` says which entities it fires for, with `type`.",
                 source,
                 (),
                 hint="Add `type:`, such as `type: Protein`.",
@@ -187,7 +187,7 @@ class _Rules:
                     "and this trigger doesn't give it.",
                     source,
                     ("params",) if trigger.params else (),
-                    hint=f"Add `{name}:` under `params`, with a value.",
+                    hint=f"Add `{name}:` under `literal_params`, with a value.",
                 )
         if given and given != trigger.input:
             return Trigger(**{**trigger.__dict__, "input": given})
@@ -201,7 +201,7 @@ class _Rules:
         if field is None or field.type != "file" or name in trigger.params:
             self.add(
                 "trigger-file-param",
-                "Give the new file to an action file parameter left out of params.",
+                "Give the new file to an action file parameter left out of literal_params.",
                 source,
                 ("file_param",),
             )
@@ -282,7 +282,7 @@ class _Rules:
         if not trigger.schedule:
             self.add(
                 "trigger-schedule-missing",
-                "A trigger `on: schedule` says when it runs, with `schedule`.",
+                "A trigger `event: schedule` says when it runs, with `schedule`.",
                 source,
                 (),
                 hint="Add `schedule:` in cron's five fields, such as `0 6 * * 1-5`.",
@@ -382,15 +382,6 @@ class _Rules:
                 path,
                 key=True,
                 hint=schemas._did_you_mean(name, list(action.params)),
-            )
-            return
-        if isinstance(value, str) and value.startswith("$") and not value.startswith("$$"):
-            self.add(
-                "trigger-invalid-param",
-                "In trigger `params`, write an initial dollar as `$$`.",
-                source,
-                path,
-                hint="Use `literal_params` to write values without escaping dollars.",
             )
             return
         for message in value_problems(wanted, literal(value)):

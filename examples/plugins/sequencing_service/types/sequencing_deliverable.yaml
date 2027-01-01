@@ -30,7 +30,7 @@ fields:
     link: https://www.ebi.ac.uk/ena/browser/view/{value}
     description: A public INSDC run accession can supply the reads in place of uploaded files.
 display:
-  title: "{{ run_accession or hrid }}"
+  title_template: "[[ run_accession or hrid ]]"
 rules:
   reads_returned:
     when: record.outcome == "fulfilled"

@@ -4,7 +4,7 @@
 # its own assays, once, and every project picks the same. Iki works a concentration out
 # only for an option whose calculation says it can.
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: ProteinConcentrationMethod
 label: Protein concentration method
 schema_version: 1

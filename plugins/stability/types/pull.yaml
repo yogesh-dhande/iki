@@ -19,7 +19,7 @@ draws:
     unit: amount_unit
 fields:
   study: { type: ref, to: Study, required: true, immutable: true, indexed: true }
-  study_revision: { type: int, min: 1, computed: true }
+  study_revision: { type: int, min: 1, set_by_runs: true }
   lot: { type: ref, to: iki/lots.Lot, required: true, immutable: true }
   tube: { type: ref, to: iki/inventory.Tube, required: true, immutable: true }
   amount: { type: float, label: Planned amount, min: 0.000001, required: true, immutable: true }
@@ -139,4 +139,4 @@ rules:
     check: record.opens_on <= record.due_on && record.due_on <= record.closes_on
     message: The window must contain the due date.
 display:
-  title: "{{ condition_label }} · {{ time_point }}"
+  title_template: "[[ condition_label ]] · [[ time_point ]]"

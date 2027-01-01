@@ -40,7 +40,7 @@ fields:
     type: quantity
     registry: derived
     unit: "{bp}"
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: Its base pairs, the sequence's length.
@@ -48,7 +48,7 @@ fields:
     type: enum
     registry: derived
     indexed: true
-    computed: true
+    set_by_runs: true
     values: [circular, linear]
     description: >-
       Whether it is a circle or a molecule with two ends, as its sequence says (a
@@ -166,7 +166,7 @@ fields:
     description: "Its promoters, as the annotation finds them: T7, lac, CMV, SV40 early."
   annotated_features:
     type: json
-    computed: true
+    set_by_runs: true
     description: >-
       The parts of the library found along its sequence, as a sequence viewer's features
       (ADR 0085): each with where it lies, its strand, how much of the part matched, and
@@ -193,7 +193,7 @@ fields:
             additionalProperties: { type: string, maxLength: 1000 }
   orfs:
     type: json
-    computed: true
+    set_by_runs: true
     label: Open reading frames
     description: >-
       Its open reading frames, in all six frames, as the ORF action found them: each with
@@ -244,7 +244,7 @@ fields:
   orfs_found_with:
     type: string
     max_length: 200
-    computed: true
+    set_by_runs: true
     label: ORFs found with
     description: >-
       What the ORFs were found with, so they can be read years later: "ORFs of at least
@@ -252,7 +252,7 @@ fields:
       ATG only; read across its origin".
   primer_binding_sites:
     type: json
-    computed: true
+    set_by_runs: true
     label: Primer binding sites
     description: >-
       Where the primers a run was given bind it, on both strands: each with the primer it
@@ -322,7 +322,7 @@ fields:
   primer_binding_sites_found_with:
     type: string
     max_length: 300
-    computed: true
+    set_by_runs: true
     label: Binding sites found with
     description: >-
       How the sites were found and their melting temperatures computed: the 3' bases a
@@ -331,7 +331,7 @@ fields:
   annotated_with:
     type: string
     max_length: 200
-    computed: true
+    set_by_runs: true
     description: >-
       Which library annotated it, and the identity a hit needed: "iki/plasmid features
       1.0 (34 parts), at least 90% identity".
@@ -452,7 +452,7 @@ rules:
       approval: name it.
     fields: [biosafety_approval]
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"
 # Downloads as its sequence's GenBank or FASTA under its own name and description, with
 # the parts its annotation found after the sequence's own features (ADR 0171).
 exports:

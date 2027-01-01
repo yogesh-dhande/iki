@@ -53,4 +53,4 @@ fields:
     max_length: 4000
     description: The reported genotype in its original notation, with allele names and mating type where given.
 display:
-  title: "{{ name or accession }}"
+  title_template: "[[ name or accession ]]"

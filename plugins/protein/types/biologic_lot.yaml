@@ -68,7 +68,7 @@ fields:
     type: quantity
     label: ε280 used
     unit: mL/(mg.cm)
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       The absorbance of 1 mg/mL over 1 cm its concentration was worked out with: its
@@ -77,14 +77,14 @@ fields:
     type: enum
     label: ε280 basis
     values: [measured, cystines, reduced]
-    computed: true
+    set_by_runs: true
     description: >-
       What the ε280 used rests on: the lot's measured ε280, or its sequence's with its
       cysteines as cystines or reduced.
   a280_estimate:
     type: bool
     label: ε280 is an estimate
-    computed: true
+    set_by_runs: true
     description: >-
       Its sequence's ε280 rests on an assumption: its cysteines weren't stated, so
       they're taken as cystines, or its complex's disulfides may not all be counted.
@@ -93,7 +93,7 @@ fields:
     type: quantity
     label: Concentration by A280
     unit: mg/mL
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       What its A280 gives, while its concentration is by A280. Its concentration

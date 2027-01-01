@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: Trigger
 name: fetch_hemoglobin_nightly
 label: Fetch hemoglobin nightly
-on: schedule
+event: schedule
 schedule: 0 3 * * *
 timezone: Europe/Zurich
 action: fetch_proteins

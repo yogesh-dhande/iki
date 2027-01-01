@@ -16,11 +16,11 @@ fields:
     description: >-
       The registered strain, cell line or other material the library's sample represents, when
       the analyst names one.
-  report: { type: file, computed: true, immutable: true, max_size: 2GiB }
-  report_sha256: { type: string, max_length: 64, computed: true, immutable: true }
+  report: { type: file, set_by_runs: true, immutable: true, max_size: 2GiB }
+  report_sha256: { type: string, max_length: 64, set_by_runs: true, immutable: true }
   pipeline_context:
     type: json
-    computed: true
+    set_by_runs: true
     immutable: true
     description: Pipeline version, reference build, sample selector and pinned record revisions.
   format:
@@ -28,12 +28,12 @@ fields:
       type: enum,
       values: [vcf, counts, airr],
       value_labels: { vcf: VCF, airr: AIRR },
-      computed: true,
+      set_by_runs: true,
       immutable: true,
     }
   summary:
     type: json
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The selection, which rows it keeps, the report's counts and the first twelve selected rows.
   notes: { type: text, max_length: 3000, description: Findings for the reviewer. }
@@ -44,4 +44,4 @@ rules:
     check: record.report != null && record.summary != null && record.pipeline_context != null
     message: Import the VCF, count matrix or AIRR report to preserve it and its source.
     fields: [report, summary, pipeline_context]
-display: { title: "{{ hrid }}" }
+display: { title_template: "[[ hrid ]]" }

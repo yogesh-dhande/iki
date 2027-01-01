@@ -40,12 +40,12 @@ fields:
     default: double
     required: true
     immutable: true
-  length: { registry: derived, type: quantity, unit: "{bp}", computed: true, indexed: true }
+  length: { registry: derived, type: quantity, unit: "{bp}", set_by_runs: true, indexed: true }
   gc_content:
     type: quantity
     registry: derived
     unit: "%"
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     max: 100
@@ -145,7 +145,7 @@ fields:
             additionalProperties: { type: string, maxLength: 10000 }
   library_features:
     type: json
-    computed: true
+    set_by_runs: true
     description: >-
       Exact matches to the routine cloning-vector library, with their coordinates,
       strand and source record. An empty list records a completed search with no hits.
@@ -172,10 +172,10 @@ fields:
   library_annotated_with:
     type: string
     max_length: 200
-    computed: true
+    set_by_runs: true
     description: The name and version of the library that produced the record's library features.
 display:
-  title: "{{ name or accession or hrid }}"
+  title_template: "[[ name or accession or hrid ]]"
   # A tab with its bases, and its features as a track along them.
   viewers:
     - viewer: sequence

@@ -23,7 +23,7 @@ name: Assay
 schema_version: 1
 hrid: { prefix: ASY }
 fields:
-  score: { type: float, computed: true }
+  score: { type: float, set_by_runs: true }
   plate: { type: string }
 ---
 apiVersion: iki/v1
@@ -32,7 +32,7 @@ name: Readout
 schema_version: 1
 hrid: { prefix: RDO }
 fields:
-  total: { type: float, computed: true }
+  total: { type: float, set_by_runs: true }
 """,
     "actions/actions.yaml": """\
 apiVersion: iki/v1
@@ -96,10 +96,10 @@ TRIGGER = """\
 apiVersion: iki/v1
 kind: Trigger
 name: measure_new_screens
-on: created
+event: created
 type: Screen
 action: {action}
-params: {{ mode: fast }}
+literal_params: {{ mode: fast }}
 """
 
 WORKFLOW = """\
@@ -228,7 +228,7 @@ def test_a_dependencys_action_is_wired_as_strictly_as_its_own(tmp_path: Path) ->
     assert "trigger-wrong-type" in codes(make(tmp_path, **{"triggers/measure.yaml": readouts}))
     # Its required param is still required.
     unparameterized = TRIGGER.format(action="acme/lab.measure").replace(
-        "params: { mode: fast }\n", ""
+        "literal_params: { mode: fast }\n", ""
     )
     assert only(
         make(tmp_path, **{"triggers/measure.yaml": unparameterized}), "trigger-param-missing"

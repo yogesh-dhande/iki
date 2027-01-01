@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: EntityTypeExtension
 adds_to: acme/protein.ProteinStructure
 fields:
-  plddt_mean: { type: float, computed: true, indexed: true, min: 0, max: 100 }
+  plddt_mean: { type: float, set_by_runs: true, indexed: true, min: 0, max: 100 }
   job_id:
     type: string
     max_length: 64

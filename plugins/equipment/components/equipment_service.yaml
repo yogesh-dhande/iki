@@ -27,6 +27,6 @@ slots:
   - slot: entity.tab
     type: Instrument
     search:
-      where: { field: instrument, op: eq, value: "{{ entity }}" }
+      where: { field: instrument, op: eq, value_from: entity }
       sort: due_on
 events: { run: { actions: [schedule_service, record_instrument_use, trace_failed_calibrations] } }

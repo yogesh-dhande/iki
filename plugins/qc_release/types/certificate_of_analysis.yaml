@@ -36,14 +36,14 @@ fields:
   coa:
     type: json
     label: Certificate
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The certificate as its reviewed certificate record states it.
   digest:
     type: string
     label: SHA-256
     max_length: 64
-    computed: true
+    set_by_runs: true
     immutable: true
     indexed: true
     description: >-
@@ -68,4 +68,4 @@ rules:
     label: A certificate is issued once
     unique: [digest]
     message: This certificate has been issued already. Export it again to send another copy.
-display: { title: "Certificate of analysis · {{ hrid }}" }
+display: { title_template: "Certificate of analysis · [[ hrid ]]" }

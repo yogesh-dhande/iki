@@ -57,7 +57,7 @@ fields:
   plasmid_record_id:
     type: string
     label: Plasmid project record UUID
-    computed: true
+    set_by_runs: true
     immutable: true
     max_length: 36
     pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -66,27 +66,27 @@ fields:
     type: int
     label: Plasmid record revision
     min: 1
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The revision of that project record when the evidence was recorded for review.
   alignment:
     type: ref
     to: iki/core.Alignment
     label: Read alignment
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The alignment of this prep’s reads to the expected plasmid’s DNA sequence.
   alignment_revision:
     type: int
     label: Alignment revision
     min: 1
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The revision of the alignment available for this review.
   report:
     type: file
     label: External verification report
-    computed: true
+    set_by_runs: true
     immutable: true
     media_types: [application/pdf, text/plain, text/csv, chemical/seq-na-fasta]
     max_size: 50MiB
@@ -158,4 +158,4 @@ rules:
     message: The alignment must name this plasmid’s registered DNA sequence as its reference.
     fields: [alignment, plasmid]
 display:
-  title: "{{ hrid }}"
+  title_template: "[[ hrid ]]"

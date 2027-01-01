@@ -58,7 +58,7 @@ fields:
     description: The parent entry in this project. Each entry has its own review and signatures.
   started_from:
     type: list
-    computed: true
+    set_by_runs: true
     immutable: true
     max_items: 1
     description: The source revision chosen when starting this entry from another.
@@ -70,7 +70,7 @@ fields:
 
   amendment:
     type: list
-    computed: true
+    set_by_runs: true
     immutable: true
     max_items: 1
     description: The signed release this entry amends and the reason the addendum was opened.
@@ -83,7 +83,7 @@ fields:
 
   started_from_template:
     type: list
-    computed: true
+    set_by_runs: true
     immutable: true
     max_items: 1
     description: The exact edition of the notebook template used to start this entry.
@@ -101,7 +101,7 @@ fields:
     description: Why there is no established protocol. Record the method in this entry's body.
   protocol_version:
     type: list
-    computed: true
+    set_by_runs: true
     immutable: true
     max_items: 1
     description: The approved protocol revision this entry started from, set by Iki.
@@ -116,7 +116,7 @@ fields:
           description: Iki selected the current effective publication from the protocol library.
   protocol_steps:
     type: list
-    computed: true
+    set_by_runs: true
     max_items: 200
     description: The outcomes recorded against the pinned method's step block IDs, set by Iki.
     items:
@@ -135,4 +135,4 @@ fields:
             max_length: 2000,
             description: What was done in place of the published instruction.,
           }
-display: { title: "{{ title }}" }
+display: { title_template: "[[ title ]]" }

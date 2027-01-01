@@ -44,4 +44,4 @@ fields:
     indexed: true
     description: The code on its handle, if it has one; its HRID otherwise.
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

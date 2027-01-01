@@ -141,9 +141,9 @@ def test_a_parallel_review_is_saved_as_a_version_new_records_follow(world: World
     assert event.data["reason"] == REASON
     assert event.data["changes"] == found["changes"]
     assert event.data["based_on"] == CORE
-    assert event.data["definition"]["states"]["reviewed"]["signatures"][1]["label"] == (
-        "Statistical review"
-    )
+    signatures = event.data["definition"]["states"]["reviewed"]["signatures"]
+    assert signatures[1]["label"] == "Statistical review"
+    assert [sig["by"] for sig in signatures] == ["reviewer", "reviewer"]
     assert AuditEvent.objects.filter(
         action="review.procedure_chosen", data__procedure=qualified
     ).exists()
