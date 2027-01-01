@@ -954,7 +954,7 @@ def build() -> catalogue.Server:
         about itself: its facts (instrument, serial, operator, software, protocol, each with
         where in the file it's stated) and a SAM or BAM file's read groups. The samples page
         lists the samples it belongs to, each with the run it came through (null when the
-        sample holds it). The records page gives the revisions that held it. The runs page
+        sample holds it). The entities page gives the revisions that held it. The runs page
         lists the runs that read or made it. Each has its own next_cursor. file.scan gives
         the malware scan status. When file.scan.usable is true, get_file_content_url can
         issue a link to the bytes."""

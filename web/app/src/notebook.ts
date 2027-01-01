@@ -451,9 +451,18 @@ export function serialize(block: Block): ServerBlock {
   }
 }
 
+/** Which block this is, as Iki and the editor both know it: its ID once Iki gave it one,
+ * its editor key till then. A block keeps the editor key it was made with after it's saved,
+ * and a copy this browser kept keeps it too, so the two can differ: blocks are matched by
+ * this, never by key alone. */
+export function blockIdentity(block: { key: string; block_id?: string | null }): string {
+  return block.block_id ?? block.key;
+}
+
 /** What an autosave sends: each complete block as it is, each incomplete one as it was
- * last saved, or not at all if it never was. `keys` names each sent block's editor key,
- * in order, so the IDs Iki gives new blocks can be put on them. */
+ * last saved, or not at all if it never was. `lastSaved` is by `blockIdentity`. `keys`
+ * names each sent block's editor key, in order, so the IDs Iki gives new blocks can be put
+ * on them. */
 export async function savable(
   blocks: readonly Block[],
   lastSaved: ReadonlyMap<string, ServerBlock>,
@@ -465,14 +474,14 @@ export async function savable(
   const working = workingProblems(blocks, await checkWorking(grammarInput(blocks)), units);
   for (const block of blocks) {
     // A text block never typed in is a place to write, not yet part of the entry.
-    if (block.kind === "prose" && !block.prose.length && !lastSaved.has(block.key)) continue;
+    const saved = lastSaved.get(blockIdentity(block));
+    if (block.kind === "prose" && !block.prose.length && !saved) continue;
     if (blockProblem(block) === null && !working.has(block.key)) {
       body.push(serialize(block));
       keys.push(block.key);
       continue;
     }
     held.push(block.key);
-    const saved = lastSaved.get(block.key);
     if (saved) {
       body.push(asSent(saved));
       keys.push(block.key);
@@ -585,6 +594,31 @@ export function blockLabel(block: ServerBlock): string {
                   : "";
   const shown = clip(text);
   return shown ? `${kind} “${shown}”` : block.kind === "prose" ? "Empty text" : kind;
+}
+
+/** The blocks held here, not saved as they are (see `savable`), as a page names them: by
+ * what each is and says, numbered where two in the document would read the same. */
+export function heldNames(blocks: readonly Block[], held: readonly string[]): string[] {
+  if (!held.length) return [];
+  const labels = blocks.map((block) => blockLabel(serialize(block)));
+  const total = new Map<string, number>();
+  for (const label of labels) total.set(label, (total.get(label) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  const named = new Map<string, string>();
+  blocks.forEach((block, i) => {
+    const label = labels[i] ?? "";
+    const n = (seen.get(label) ?? 0) + 1;
+    seen.set(label, n);
+    named.set(block.key, (total.get(label) ?? 0) > 1 ? `${label} ${String(n)}` : label);
+  });
+  return held.flatMap((key) => named.get(key) ?? []);
+}
+
+const AND = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** Blocks held here, said in a sentence: “Working table isn’t saved yet.” */
+export function notSavedYet(names: readonly string[]): string {
+  return `${AND.format(names)} ${names.length === 1 ? "isn’t" : "aren’t"} saved yet.`;
 }
 
 /** How a section's date is written, made once: an entry draws one for each of its
@@ -1026,7 +1060,11 @@ export function merge(
   resolved: ReadonlyMap<string, "mine" | "theirs"> = new Map(),
 ): Merged {
   const baseById = new Map(base.flatMap((b) => (b.block_id ? ([[b.block_id, b]] as const) : [])));
-  const mineById = new Map(mine.map((b) => [b.key, b]));
+  // Matched by ID, and given back with the editor's keys, so a block saved here keeps its key.
+  const mineById = new Map(mine.map((b) => [blockIdentity(b), b]));
+  const keyOf = (id: string) => mineById.get(id)?.key ?? id;
+  const idOfKey = new Map(mine.map((b) => [b.key, blockIdentity(b)]));
+  const choices = new Map([...resolved].map(([key, side]) => [idOfKey.get(key) ?? key, side]));
   const theirsById = new Map(theirs.map((b) => [b.block_id ?? newKey(), b]));
   const baseOrder = [...baseById.keys()];
   const myOrder = [...mineById.keys()];
@@ -1046,15 +1084,15 @@ export function merge(
       if (!block) return undefined;
       taken.push(block);
       const [converted] = fromServer([block]);
-      return converted && { ...converted, key: id };
+      return converted && { ...converted, key: keyOf(id) };
     };
     if (!theirChanged) return my;
     if (!myChanged) return take(their);
     if (sameContent(myVersion, their)) return my;
-    const choice = resolved.get(id);
+    const choice = choices.get(id);
     if (choice === "mine") return my;
     if (choice === "theirs") return take(their);
-    conflicts.push({ key: id, base: was, mine: my, theirs: their });
+    conflicts.push({ key: keyOf(id), base: was, mine: my, theirs: their });
     // The editor remerges this preview on resolution. Keep our version, including
     // a local deletion, so it is still available when that choice is applied.
     return my;
@@ -1075,7 +1113,7 @@ export function merge(
     theirsShared,
     myMoves,
     theirMoves,
-    resolved.get(ORDER_CONFLICT),
+    choices.get(ORDER_CONFLICT),
   );
 
   if (!order) {
@@ -1087,12 +1125,13 @@ export function merge(
     const settled = (side: "mine" | "theirs") =>
       mergeOrder(shared, mineShared, theirsShared, myMoves, theirMoves, side) ??
       (side === "mine" ? mineShared : theirsShared);
+    const keys = (order: string[]) => order.map(keyOf);
     conflicts.push({
       key: ORDER_CONFLICT,
       base: id ? baseById.get(id) : undefined,
       mine: id ? mineById.get(id) : undefined,
       theirs: id ? theirsById.get(id) : undefined,
-      order: { mine: settled("mine"), theirs: settled("theirs") },
+      order: { mine: keys(settled("mine")), theirs: keys(settled("theirs")) },
     });
   }
 
@@ -1121,7 +1160,7 @@ export function merge(
   // already present in the preview. For the same anchor, our inserts come first.
   let at = 0;
   for (const id of myOrder) {
-    const placed = result.findIndex((block) => block.key === id);
+    const placed = result.findIndex((block) => blockIdentity(block) === id);
     if (placed >= 0) {
       at = placed + 1;
     } else {

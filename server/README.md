@@ -235,11 +235,12 @@ file ID both return 404.
   label, media type and count with all filters except `format` applied. Aliases count together.
 - `get_file(file_id)` returns `file` with its byte size, SHA-256,
   acquisition and origin. A registration's origin includes its URI and
-  pinned object version. `entities` lists revision spans and the fields
-  that held the file. `runs` lists how each run used it. Both are pages
-  with `items` and `next_cursor`. Continue them with `entities_cursor`
-  and `runs_cursor`, respectively. Both file tools that return pages take
-  `limit` (1–100, default 50).
+  pinned object version. `samples` lists the samples the file belongs to,
+  each with the run it came through. `entities` lists revision spans and the
+  fields that held the file. `runs` lists how each run used it. All three are
+  pages with `items` and `next_cursor`. Continue them with `samples_cursor`,
+  `entities_cursor` and `runs_cursor`, respectively. Both file tools that
+  return pages take `limit` (1–100, default 50).
 - `get_file_content_url(file_id)` returns `url`, `expires_at` and
   `sha256` when the file is usable. For a held file the tool returns the
   scan problem. Fetch the URL from object storage without an Iki token.

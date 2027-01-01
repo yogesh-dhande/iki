@@ -230,7 +230,7 @@ export class DraftController {
   private readonly listeners = new Set<() => void>();
   /** The document as Iki has it at `edit`. */
   private base: ServerBlock[] = [];
-  /** Each block as it was last saved, by editor key. */
+  /** Each block as Iki has it, by `blockIdentity`: what a block held here is sent as. */
   private readonly lastSaved = new Map<string, ServerBlock>();
   private quietTimer: ReturnType<typeof setTimeout> | undefined;
   private mostTimer: ReturnType<typeof setTimeout> | undefined;
@@ -316,7 +316,7 @@ export class DraftController {
     }
     this.adopt(read);
     const blocks = fromServer(read.body);
-    for (const block of blocks) this.lastSaved.set(block.key, serialize(block));
+    this.savedAs(read.body);
     this.set({ loaded: true, blocks, savedAt: null });
     const kept = readBackup(this.storageKey);
     if (!kept) return;
@@ -342,6 +342,12 @@ export class DraftController {
     this.base = kept.base;
     this.state = { ...this.state, blocks: kept.blocks, edit: kept.edit };
     await this.reconcile(read, "Brought back what you wrote here before the page closed.");
+  }
+
+  /** Keeps each block of `body` by its ID: a block held here is sent as Iki has it, rather
+   * than left out, which would remove it from the entry. */
+  private savedAs(body: readonly ServerBlock[]): void {
+    for (const block of body) if (block.block_id) this.lastSaved.set(block.block_id, block);
   }
 
   private async read(): Promise<Draft> {
@@ -617,11 +623,9 @@ export class DraftController {
       const ids = new Map<string, string>();
       keys.forEach((key, i) => {
         const block = savedBody[i];
-        if (block) {
-          this.lastSaved.set(key, block);
-          if (block.block_id) ids.set(key, block.block_id);
-        }
+        if (block?.block_id) ids.set(key, block.block_id);
       });
+      this.savedAs(savedBody);
       const blocks = this.state.blocks.map((b) => {
         const id = ids.get(b.key);
         return id && b.block_id !== id ? { ...b, block_id: id } : b;
@@ -731,7 +735,7 @@ export class DraftController {
       // Who it was is a courtesy: the merge doesn't need it.
     }
     const merged = merge(base, this.state.blocks, theirs.body);
-    for (const block of theirs.body) if (block.block_id) this.lastSaved.set(block.block_id, block);
+    this.savedAs(theirs.body);
     this.adopt(theirs);
     const who = by.length ? by.join(" and ") : "Someone";
     if (merged.conflicts.length) {

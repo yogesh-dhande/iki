@@ -181,6 +181,9 @@ class PlateMap extends HTMLElement {
         ),
         ...wellGrid(shape, assignments, refs),
       );
+      // The record's own editor holds every row; the map shows them and fills a series.
+      if (!values.committed)
+        out.push(node("p", {}, "Assign single wells and controls under Edit."));
       if (!values.committed && this.at?.runs?.includes(ASSIGN)) {
         const actions = node("div", { class: "actions" });
         this.offer(actions, ASSIGN, "Assign a dilution series");

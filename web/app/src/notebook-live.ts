@@ -2,10 +2,14 @@
  * The notebook drafts being written on this page, by entry ID: what the rest of a record's
  * page asks before signing (ADR 0335). A pending autosave, or a record block not yet
  * pinned, blocks signing until a signing checkpoint, so the Signatures card offers
- * "Checkpoint now" through this, without loading the editor itself.
+ * "Checkpoint now" through this, without loading the editor itself. A block that can't be
+ * saved yet blocks signing and naming a reviewer on this page till it's put right: only what's
+ * saved is in a revision.
  */
 
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
+
+import { heldNames, type Block } from "./notebook";
 
 export interface LiveState {
   /** Its draft is read: what follows is known. */
@@ -19,6 +23,11 @@ export interface LiveState {
   /** Signing waits for a signing checkpoint, even with nothing pending (Iki says). */
   signingCheckpoint: boolean;
   checkpointing: boolean;
+  /** The document as it's shown here. */
+  blocks: readonly Block[];
+  /** Blocks that can't be saved as they are yet, by editor key: Iki has each as it was last
+   * saved, or not at all. */
+  held: readonly string[];
 }
 
 export interface LiveDraft {
@@ -52,6 +61,8 @@ const NONE: LiveState = {
   dirty: false,
   signingCheckpoint: false,
   checkpointing: false,
+  blocks: [],
+  held: [],
 };
 const noop = () => () => undefined;
 
@@ -66,4 +77,11 @@ export function useLiveDraft(id: string): { draft: LiveDraft | undefined; state:
   );
   const state = useSyncExternalStore(draft?.subscribe ?? noop, () => draft?.getSnapshot() ?? NONE);
   return { draft, state };
+}
+
+/** The blocks of the entry's draft on this page that can't be saved yet, by name: none when
+ * there are none, or no draft is being written here. */
+export function useHeldBlocks(id: string): string[] {
+  const { state } = useLiveDraft(id);
+  return useMemo(() => heldNames(state.blocks, state.held), [state.blocks, state.held]);
 }

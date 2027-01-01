@@ -1018,3 +1018,292 @@ describe("reasons a regulated entry or a pending signature needs (ADR 0392)", ()
     expect(controller.getSnapshot().error).toBeNull();
   });
 });
+
+describe("a table held in this browser, through a reload", () => {
+  const CHECKPOINTS = `/api/v1/notebook-entries/${ID}/checkpoints`;
+  const BACKUP = `iki.notebook.${ME}.${ID}`;
+  const ROW = "00000000-0000-4000-8000-0000000000e1";
+  const OTHER_ROW = "00000000-0000-4000-8000-0000000000e2";
+  type Table = Extract<Block, { kind: "working_table" }>;
+
+  /** A buffer's volume, in µL, as a working table in the editor. */
+  const volumes = (key: string, row: string, item: string, amount: number): Table => ({
+    key,
+    kind: "working_table",
+    working_table: {
+      columns: [
+        { name: "item", label: "Item", type: "text" },
+        { name: "amount", label: "Amount", unit: "uL" },
+      ],
+      rows: [{ id: row, cells: { item, amount } }],
+    },
+  });
+
+  /** The table with `text` typed in its Amount, which isn't a number: held, not sent. */
+  const mistyped = (table: Table, text: string): Table => {
+    const [row] = table.working_table.rows;
+    if (!row) throw new Error("The table has no row.");
+    return {
+      ...table,
+      working_table: {
+        ...table.working_table,
+        rows: [
+          {
+            ...row,
+            cells: Object.fromEntries(
+              Object.entries(row.cells).filter(([name]) => name !== "amount"),
+            ),
+          },
+        ],
+      },
+      typed: { [`${row.id}:amount`]: text },
+    };
+  };
+
+  /** The table with `amount` in its Amount, and nothing held. */
+  const corrected = (table: Table, amount: number): Table => {
+    const [row] = table.working_table.rows;
+    if (!row) throw new Error("The table has no row.");
+    return {
+      ...table,
+      working_table: {
+        ...table.working_table,
+        rows: [{ ...row, cells: { ...row.cells, amount } }],
+      },
+      typed: {},
+    };
+  };
+
+  /** The entry as Iki keeps it, across sessions: each save checked as Iki checks one, with
+   * an edit from before another save refused, and a block Iki doesn't have refused too. */
+  function entry(body: ServerBlock[]) {
+    const kept = { revision: 3, edit: 1, pending: false, body };
+    let n = 200;
+    const now = () => draft({ ...kept, body: kept.body.map((b) => ({ ...b })) });
+    answer(`GET ${DRAFT}`, now);
+    answer(`PUT ${DRAFT}`, (call: Sent) => {
+      const sent = call.body as { edit: number; body: ServerBlock[] };
+      if (sent.edit !== kept.edit) return problem(409, "stale_notebook_draft", "Someone saved.");
+      const ids = new Set(kept.body.map((b) => b.block_id));
+      const unknown = sent.body.findIndex((b) => b.block_id && !ids.has(b.block_id));
+      if (unknown >= 0) {
+        return problem(422, "validation_failed", "Some values are invalid.", [
+          {
+            pointer: `#/values/body/${String(unknown)}/block_id`,
+            detail: "isn't one of this record's rows.",
+          },
+        ]);
+      }
+      kept.body = sent.body.map((b) => (b.block_id ? b : { ...b, block_id: `t${String(++n)}` }));
+      kept.edit += 1;
+      kept.pending = true;
+      return now();
+    });
+    answer(`POST ${CHECKPOINTS}`, () => {
+      kept.revision += 1;
+      kept.pending = false;
+      return now();
+    });
+    answer(`GET /api/v1/notebook-entries/${ID}/edits`, {
+      items: [{ sequence: 99, user: { id: "u-ana", name: "Ana Ruiz" }, agent: null }],
+      next_cursor: null,
+    });
+    return kept;
+  }
+
+  const amountIn = (body: readonly ServerBlock[], id: string | null | undefined) => {
+    const block = body.find((b) => b.block_id === id);
+    return block?.kind === "working_table"
+      ? block.working_table.rows[0]?.cells["amount"]
+      : undefined;
+  };
+
+  /** Writes, saves and checkpoints each table, then mistypes each one's amount and closes
+   * the page before it's put right: this browser keeps the typing. */
+  async function mistypeAndClose(
+    controller: DraftController,
+    tables: (blocks: Block[]) => Block[],
+  ): Promise<void> {
+    await started(controller);
+    controller.change(tables(controller.getSnapshot().blocks));
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().dirty).toBe(false);
+    });
+    expect(await controller.checkpoint("checkpoint")).toBe(true);
+    const blocks = controller
+      .getSnapshot()
+      .blocks.map((b) => (b.kind === "working_table" ? mistyped(b, "25 uL") : b));
+    controller.change(blocks);
+    await vi.waitFor(() => {
+      const held = controller.getSnapshot().held;
+      expect(held).toHaveLength(blocks.filter((b) => b.kind === "working_table").length);
+      expect(window.localStorage.getItem(BACKUP)).toContain("25 uL");
+    });
+    controller.dispose();
+  }
+
+  /** Opens the entry again, and waits for what this browser kept to be settled. */
+  async function reopened(): Promise<DraftController> {
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    await vi.waitFor(() => {
+      const state = controller.getSnapshot();
+      expect(state.notice).toMatch(/^Brought back what you wrote here/);
+      expect(state).toMatchObject({ dirty: false, saving: false });
+    });
+    return controller;
+  }
+
+  it("keeps the saved table on Iki, and saves the correction without rebuilding it", async () => {
+    const kept = entry([prose("b1", "Made 50 mL kinase buffer, pH 7.5")]);
+    const first = new DraftController(ID, ME);
+    await mistypeAndClose(first, (blocks) => [
+      ...blocks,
+      volumes("new-volumes", ROW, "ATP, 10 mM", 17),
+    ]);
+    const puts = calls("PUT", DRAFT).length;
+    const [, table] = kept.body;
+    expect(amountIn(kept.body, table?.block_id)).toBe(17);
+
+    const controller = await reopened();
+    // Opening the entry again removes nothing from it.
+    expect(calls("PUT", DRAFT)).toHaveLength(puts);
+    expect(amountIn(kept.body, table?.block_id)).toBe(17);
+    // What was typed is still here to put right, and still held.
+    const shown = controller.getSnapshot().blocks.find((b) => b.kind === "working_table");
+    expect(shown?.kind === "working_table" && shown.typed).toEqual({ [`${ROW}:amount`]: "25 uL" });
+    expect(controller.getSnapshot().held).toEqual([shown?.key]);
+
+    controller.change(
+      controller
+        .getSnapshot()
+        .blocks.map((b) => (b.kind === "working_table" ? corrected(b, 25) : b)),
+    );
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot()).toMatchObject({ dirty: false, held: [], error: null });
+    });
+    expect(kept.body.map((b) => b.block_id)).toEqual(["b1", table?.block_id]);
+    expect(amountIn(kept.body, table?.block_id)).toBe(25);
+  });
+
+  it("keeps both tables, one read from Iki and one made here, and saves both corrections", async () => {
+    const saved: ServerBlock = { ...serverTable(volumes("t1", OTHER_ROW, "MgCl2, 1 M", 5)) };
+    const kept = entry([prose("b1", "Made 50 mL kinase buffer, pH 7.5"), saved]);
+    const first = new DraftController(ID, ME);
+    await mistypeAndClose(first, (blocks) => [
+      ...blocks,
+      volumes("new-volumes", ROW, "ATP, 10 mM", 17),
+    ]);
+    const ids = kept.body.map((b) => b.block_id);
+    expect(ids).toHaveLength(3);
+    const puts = calls("PUT", DRAFT).length;
+
+    const controller = await reopened();
+    expect(calls("PUT", DRAFT)).toHaveLength(puts);
+    expect(kept.body.map((b) => b.block_id)).toEqual(ids);
+    expect(controller.getSnapshot().held).toHaveLength(2);
+
+    controller.change(
+      controller
+        .getSnapshot()
+        .blocks.map((b) => (b.kind === "working_table" ? corrected(b, 25) : b)),
+    );
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot()).toMatchObject({ dirty: false, held: [], error: null });
+    });
+    expect(kept.body.map((b) => b.block_id)).toEqual(ids);
+    expect(amountIn(kept.body, ids[1])).toBe(25);
+    expect(amountIn(kept.body, ids[2])).toBe(25);
+  });
+
+  it("merges a save made meanwhile, keeping its removal and the held table", async () => {
+    const saved: ServerBlock = { ...serverTable(volumes("t1", OTHER_ROW, "MgCl2, 1 M", 5)) };
+    const kept = entry([prose("b1", "Made 50 mL kinase buffer, pH 7.5"), saved]);
+    const first = new DraftController(ID, ME);
+    // Only the table made here is mistyped: the one read from Iki is left as it was.
+    await started(first);
+    first.change([...first.getSnapshot().blocks, volumes("new-volumes", ROW, "ATP, 10 mM", 17)]);
+    await vi.waitFor(() => {
+      expect(first.getSnapshot().dirty).toBe(false);
+    });
+    expect(await first.checkpoint("checkpoint")).toBe(true);
+    const made = kept.body[2]?.block_id;
+    first.change(
+      first
+        .getSnapshot()
+        .blocks.map((b) =>
+          b.block_id === made && b.kind === "working_table" ? mistyped(b, "25 uL") : b,
+        ),
+    );
+    await vi.waitFor(() => {
+      expect(first.getSnapshot().held).toHaveLength(1);
+      expect(window.localStorage.getItem(BACKUP)).toContain("25 uL");
+    });
+    first.dispose();
+    // Someone else, meanwhile, rewords the text and removes the MgCl2 table.
+    kept.body = [prose("b1", "Made 50 mL kinase buffer, pH 7.4"), ...kept.body.slice(2)];
+    kept.edit += 1;
+
+    const controller = await reopened();
+    expect(controller.getSnapshot().conflict).toBeNull();
+    expect(kept.body.map((b) => b.block_id)).toEqual(["b1", made]);
+    expect(kept.body[0]).toEqual(prose("b1", "Made 50 mL kinase buffer, pH 7.4"));
+    expect(amountIn(kept.body, made)).toBe(17);
+    expect(controller.getSnapshot().blocks.map((b) => b.block_id)).toEqual(["b1", made]);
+
+    controller.change(
+      controller
+        .getSnapshot()
+        .blocks.map((b) => (b.kind === "working_table" ? corrected(b, 25) : b)),
+    );
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot()).toMatchObject({ dirty: false, held: [], error: null });
+    });
+    expect(kept.body.map((b) => b.block_id)).toEqual(["b1", made]);
+    expect(amountIn(kept.body, made)).toBe(25);
+  });
+
+  it("puts a table both changed to the person as one block, with what's typed here", async () => {
+    const kept = entry([prose("b1", "Made 50 mL kinase buffer, pH 7.5")]);
+    const first = new DraftController(ID, ME);
+    await mistypeAndClose(first, (blocks) => [
+      ...blocks,
+      volumes("new-volumes", ROW, "ATP, 10 mM", 17),
+    ]);
+    const made = kept.body[1]?.block_id;
+    // Someone else, meanwhile, sets the same amount to 20.
+    kept.body = kept.body.map((b) =>
+      b.block_id === made && b.kind === "working_table"
+        ? {
+            ...b,
+            working_table: {
+              ...b.working_table,
+              rows: [{ id: ROW, cells: { item: "ATP, 10 mM", amount: 20 } }],
+            },
+          }
+        : b,
+    );
+    kept.edit += 1;
+
+    const controller = new DraftController(ID, ME);
+    await started(controller);
+    await vi.waitFor(() => {
+      expect(controller.getSnapshot().conflict).not.toBeNull();
+    });
+    const conflicts = controller.getSnapshot().conflict?.conflicts ?? [];
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]?.mine?.kind === "working_table" && conflicts[0].mine.typed).toEqual({
+      [`${ROW}:amount`]: "25 uL",
+    });
+    expect(controller.getSnapshot().blocks.filter((b) => b.kind === "working_table")).toHaveLength(
+      1,
+    );
+    // Nothing is saved till the person chooses.
+    expect(amountIn(kept.body, made)).toBe(20);
+  });
+});
+
+/** A table as Iki has it, with its key as its ID. */
+function serverTable(table: Extract<Block, { kind: "working_table" }>): ServerBlock {
+  return { block_id: table.key, kind: "working_table", working_table: table.working_table };
+}

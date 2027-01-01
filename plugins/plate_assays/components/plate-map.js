@@ -177,6 +177,7 @@ var PlateMap = class extends HTMLElement {
 		if (shape) {
 			const assignments = values.assignments ?? [];
 			out.push(node("p", {}, `${shape[0] * shape[1]} wells · ${assignments.length} assignment${assignments.length === 1 ? "" : "s"}`), ...wellGrid(shape, assignments, refs));
+			if (!values.committed) out.push(node("p", {}, "Assign single wells and controls under Edit."));
 			if (!values.committed && this.at?.runs?.includes(ASSIGN)) {
 				const actions = node("div", { class: "actions" });
 				this.offer(actions, ASSIGN, "Assign a dilution series");
