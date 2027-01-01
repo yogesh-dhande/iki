@@ -337,50 +337,50 @@ notifications:
   released:
     label: Released
     description: Whoever made a lot, and whoever's responsible for it, hear when QA releases it.
-    on: changed
+    event: changed
     field: disposition
     to: released
     notify: { fields: [made_by, responsible], watchers: true }
     message:
-      title: "{{ hrid }} was released"
-      body: "QA released lot {{ lot_number or hrid }} for use."
+      title_template: "[[ hrid ]] was released"
+      body_template: "QA released lot [[ lot_number or hrid ]] for use."
   available:
     label: Made available
     description: >-
       Whoever made a lot, and whoever's responsible for it, hear when a stock keeper makes
       it available without a QA release.
-    on: changed
+    event: changed
     field: disposition
     to: available
     notify: { fields: [made_by, responsible], watchers: true }
     message:
-      title: "{{ hrid }} is available"
-      body: "Lot {{ lot_number or hrid }} is available for use under the lab's procedure, not QA released."
+      title_template: "[[ hrid ]] is available"
+      body_template: "Lot [[ lot_number or hrid ]] is available for use under the lab's procedure, not QA released."
   held:
     label: Put on hold
     description: >-
       Whoever made a lot, whoever's responsible for it, and the project's stock keepers
       hear when it's put on hold. It's required: material that can't be used needs
       following up.
-    on: changed
+    event: changed
     field: on_hold
     to: true
     notify: { fields: [made_by, responsible], roles: [stock_keeper], watchers: true }
     required: true
     message:
-      title: "{{ hrid }} is on hold"
-      body: "Lot {{ lot_number or hrid }} can't be used until its hold is lifted: {{ hold_reason }}"
+      title_template: "[[ hrid ]] is on hold"
+      body_template: "Lot [[ lot_number or hrid ]] can't be used until its hold is lifted: [[ hold_reason ]]"
   rejected:
     label: Rejected
     description: >-
       Whoever made a lot, whoever's responsible for it, and the project's stock keepers
       hear when QA rejects it. It's required: material that can't be used needs following
       up.
-    on: changed
+    event: changed
     field: disposition
     to: rejected
     notify: { fields: [made_by, responsible], roles: [stock_keeper], watchers: true }
     required: true
     message:
-      title: "{{ hrid }} was rejected"
-      body: "Lot {{ lot_number or hrid }} can't be used. Its history says why."
+      title_template: "[[ hrid ]] was rejected"
+      body_template: "Lot [[ lot_number or hrid ]] can't be used. Its history says why."

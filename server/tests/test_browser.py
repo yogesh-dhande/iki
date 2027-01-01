@@ -454,6 +454,13 @@ def open_as(
     quiet()
 
 
+def assert_crumb_here(crumbs: Locator, here: str) -> None:
+    """The admin breadcrumb's last crumb is the page, and read without the separator drawn
+    before it."""
+    assert crumbs.get_by_text(here, exact=True).get_attribute("aria-current") == "page"
+    assert f"- listitem: {here}\n" in crumbs.aria_snapshot() + "\n"
+
+
 @pytest.mark.parametrize("scope", ["page", "context"])
 def test_a_retired_route_cannot_fail_the_next_browser_context(open_as: Any, scope: str) -> None:
     """Leave a real response body unread until the context that requested it has closed."""
@@ -1135,6 +1142,7 @@ def test_the_admin_area_has_a_frame_of_its_own(
     assert admin.get_by_role("link", name="Compute").get_attribute("aria-current") == "page"
     crumbs = page.get_by_role("navigation", name="Breadcrumb")
     assert crumbs.get_by_role("listitem").all_inner_texts() == ["Admin", "Compute"]
+    assert_crumb_here(crumbs, "Compute")
     page.get_by_role("banner").get_by_role("link", name="Register a worker").wait_for()
     page.get_by_role("row", name=re.compile("^Backend")).wait_for()
     assert_clean(page)
@@ -1157,6 +1165,7 @@ def test_the_admin_area_has_a_frame_of_its_own(
     page.get_by_role("button", name="Run preflight").wait_for()
     admin = page.get_by_role("navigation", name="Admin")
     assert admin.get_by_role("link", name="Plugins").get_attribute("aria-current") == "page"
+    assert_crumb_here(page.get_by_role("navigation", name="Breadcrumb"), "Plugins")
     assert page.get_by_role("navigation", name="Main").count() == 0
     assert_clean(page)
     admin.get_by_role("link", name="Webhooks").click()
@@ -1559,9 +1568,10 @@ def test_a_projects_automation_and_tabs_fit_any_screen(
         assert_clean(page)
         page.context.close()
 
-    # The last tab, on a phone: the ones before it are wider than the screen.
+    # The last tab, on the narrowest phone: the ones before it are wider than the screen,
+    # so they wrap onto more lines, and every tab, focused, is whole in view.
     page = open_as("admin", f"/projects/{world.project.slug}/members/")
-    page.set_viewport_size({"width": 390, "height": 844})
+    page.set_viewport_size({"width": 320, "height": 844})
     page.goto(f"/projects/{world.project.slug}/settings/")
     tabs = page.get_by_role("navigation", name="Project")
     settings = tabs.get_by_role("link", name="Settings")
@@ -1569,17 +1579,34 @@ def test_a_projects_automation_and_tabs_fit_any_screen(
         "() => document.querySelector('nav[aria-label=Project] [aria-current=page]')"
         "?.textContent === 'Settings'"
     )
-    page.wait_for_function(
-        "() => { const n = document.querySelector('nav[aria-label=Project]');"
-        " return n.scrollWidth > n.clientWidth && n.scrollLeft > 0; }"
-    )
-    box, current = tabs.bounding_box(), settings.bounding_box()
-    assert box and current
-    assert (
-        box["x"] <= current["x"] and current["x"] + current["width"] <= box["x"] + box["width"] + 1
-    )
+    assert assert_tabs_in_view(tabs) > 1
+    settings.focus()
+    assert_tabs_in_view(tabs)
     assert page.evaluate(NO_SIDEWAYS_SCROLL)
     page.context.close()
+
+
+def assert_tabs_in_view(tabs: Locator) -> int:
+    """Every tab is whole within its row's width, which nothing scrolls across. Gives how
+    many lines they're on."""
+    placed = tabs.evaluate(
+        """(nav) => {
+          const box = nav.getBoundingClientRect();
+          return {
+            scrolls: nav.scrollWidth > nav.clientWidth + 1,
+            lines: new Set([...nav.querySelectorAll("a")].map((a) => a.offsetTop)).size,
+            out: [...nav.querySelectorAll("a")]
+              .filter((a) => {
+                const tab = a.getBoundingClientRect();
+                return tab.left < box.left - 1 || tab.right > box.right + 1;
+              })
+              .map((a) => a.textContent),
+          };
+        }"""
+    )
+    assert not placed["scrolls"] and placed["out"] == [], placed
+    lines: int = placed["lines"]
+    return lines
 
 
 def test_a_projects_tabs_stay_put_while_its_records_load(open_as: Any, world: World) -> None:
@@ -1694,8 +1721,7 @@ def test_a_records_tabs_stay_put_while_the_audit_trail_opens(open_as: Any, world
     strip = tabs.element_handle()
     before = trail.bounding_box()
     assert before
-    # Changing the current tab can scroll the strip horizontally. Check its position
-    # within the strip independently of that scrolling.
+    assert_tabs_in_view(tabs)
     geometry = "(tab) => [tab.offsetLeft, tab.offsetTop, tab.offsetWidth]"
     position = trail.evaluate(geometry)
     revisions = re.compile(r"/api/v1/entities/[^/?]+/revisions(\?|$)")
@@ -3593,6 +3619,28 @@ def test_a_duplex_in_its_viewer_shows_both_strands_and_says_what_is_selected(
     assert tools is not None and -1 <= tools["y"] <= 1, tools
 
 
+#: A field's placeholder's contrast with the field (axe leaves placeholders out).
+PLACEHOLDER_CONTRAST = """(field) => {
+  const rgb = (color) => color.match(/[\\d.]+/g).map(Number);
+  const luminance = (color) => {
+    const [r, g, b] = rgb(color).map((c) => {
+      const v = c / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  let under = field;
+  while (under && rgb(getComputedStyle(under).backgroundColor)[3] === 0) {
+    under = under.parentElement;
+  }
+  const hint = getComputedStyle(field, "::placeholder");
+  // Drawn at full opacity, as Iki's stylesheet says.
+  if (Number(hint.opacity) !== 1) return 0;
+  const [a, b] = [luminance(hint.color), luminance(getComputedStyle(under).backgroundColor)];
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}"""
+
+
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
 def test_finding_sites_in_a_plasmid_in_its_viewer(
     open_as: Any, world: World, color_scheme: str, tmp_path: Path
@@ -3606,6 +3654,8 @@ def test_finding_sites_in_a_plasmid_in_its_viewer(
     page = open_as("admin", f"/entities/{hrid}/viewers/sequence/", color_scheme)
     search = page.get_by_role("search", name="Find bases")
     box = search.get_by_role("searchbox", name="Find")
+    assert box.get_attribute("placeholder") == "Bases, in IUPAC codes"
+    assert box.evaluate(PLACEHOLDER_CONTRAST) >= 4.5
     box.fill("GAATTC")
     search.get_by_text("1 match.").wait_for()
     box.press("Enter")
@@ -3676,6 +3726,7 @@ def test_a_plasmids_coding_sequences_read_as_genbank_translates_them(
     frames = page.get_by_role("group", name="Reading frames")
     frames.get_by_role("checkbox", name="+1").check()
     frames.get_by_role("checkbox", name="\N{MINUS SIGN}3").check()
+    frames.get_by_role("combobox", name="Genetic code").wait_for()
     assert page.locator(".translation[data-label='+1']").first.is_visible()
     assert_clean(page)
     # On a phone, the rows scroll across within their figure; the page never does.

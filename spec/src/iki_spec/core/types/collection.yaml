@@ -38,4 +38,4 @@ fields:
         where: { type: object }
         sort: { type: string }
         descending: { type: boolean }
-display: { title: "{{ name }}" }
+display: { title_template: "[[ name ]]" }

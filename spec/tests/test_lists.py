@@ -1,4 +1,4 @@
-"""Lab lists (ADR 0270, ADR 0295): `kind: List`, its options' fields, and starting options."""
+"""Lab lists (ADR 0270, ADR 0295): `kind: Vocabulary`, its options' fields, and starting options."""
 
 import textwrap
 from pathlib import Path
@@ -18,7 +18,7 @@ iki: ">=0.1"
 
 METHOD = """\
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: PurificationMethod
 label: Purification method
 schema_version: 1
@@ -38,7 +38,7 @@ fields:
 
 CATEGORY = """\
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: Category
 label_plural: Categories
 schema_version: 1
@@ -143,7 +143,7 @@ def test_a_list_with_no_starting_options(tmp_path: Path) -> None:
         "identity: [category]\n",
         "extends: Category\n",
         "abstract: true\n",
-        "display: { title: '{{ code }}' }\n",
+        "display: { title_template: '[[ code ]]' }\n",
         "rules: { named: { label: Named, check: 'sop != null', message: Give its SOP. } }\n",
         "due: sop\n",
         "storage: { holds: [Batch] }\n",
@@ -226,7 +226,10 @@ def test_a_list_has_its_own_fields_already(tmp_path: Path) -> None:
     ("field", "problem"),
     [
         # Nothing computes an option's facts, and every one is a fact already.
-        ("weight: { type: float, computed: true }", "`computed` isn't an option for a list's"),
+        (
+            "weight: { type: float, set_by_runs: true }",
+            "`set_by_runs` isn't an option for a list's",
+        ),
         ("weight: { type: float, registry: derived }", "`registry` isn't an option for a list's"),
         # An option is offered or archived: it has no states.
         (
@@ -404,7 +407,7 @@ def test_a_state_guard_reading_a_list_options_code_is_warned_of(tmp_path: Path) 
 
 GRADE = """\
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: Grade
 schema_version: 1
 options:

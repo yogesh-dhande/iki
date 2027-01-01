@@ -35,4 +35,4 @@ fields:
     max_length: 500
     description: Its website or online catalogue.
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

@@ -6,4 +6,4 @@ extends: StockStore
 schema_version: 1
 hrid: { prefix: SAR }
 description: A cabinet, shelf or cold room that holds receipt lots without numbered positions.
-display: { title: "{{ name }}" }
+display: { title_template: "[[ name ]]" }

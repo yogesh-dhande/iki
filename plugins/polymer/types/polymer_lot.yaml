@@ -113,4 +113,4 @@ rules:
       weight average is never below the number average of the same chains.
     fields: [mw]
 display:
-  title: "{{ lot_number or hrid }}"
+  title_template: "[[ lot_number or hrid ]]"

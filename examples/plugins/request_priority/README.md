@@ -28,7 +28,7 @@ coordinators set each request's `priority`.
   whole ranking itself (`from_project`), so nobody picks the ranking when
   launching it.
 - **Rank requests as they arrive** (`rank_arriving_requests`) runs it on each
-  Sequencing request as it's sent to the core (`on: received`).
+  Sequencing request as it's sent to the core (`event: received`).
 
 ## Set up the core
 
@@ -68,7 +68,7 @@ loses its rank, and its requests sort after the ranked ones.
   and both of its sides (`request.asking_project`, `request.service`).
 - To let a rank set the priority, add `priority` to the action's `updates` and
   set it in the script. Coordinators can still change it by hand afterwards.
-- `project_rank` is `computed`, so only the action sets it. To let coordinators
+- `project_rank` has `set_by_runs: true`, so only the action sets it. To let coordinators
   override a rank on one request, make it a plain service field. The next
   re-rank then overwrites the override.
 

@@ -45,7 +45,7 @@ fields:
     type: ref
     to: iki/core.Entity
     label: Lot
-    computed: true
+    set_by_runs: true
     immutable: true
     indexed: true
     description: >-
@@ -55,13 +55,13 @@ fields:
     type: ref
     to: iki/core.Entity
     label: Original result
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The out-of-specification result it investigates, as first recorded.
   observed_by:
     type: person
     label: Observed by
-    computed: true
+    set_by_runs: true
     immutable: true
     description: Who recorded the original result.
   investigator:
@@ -95,4 +95,4 @@ fields:
     description: The investigation report or other evidence for the assignable cause.
     media_types: [application/pdf, text/plain, text/csv, image/png, image/jpeg]
     max_size: 50MiB
-display: { title: "OOS investigation · {{ hrid }}" }
+display: { title_template: "OOS investigation · [[ hrid ]]" }

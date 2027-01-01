@@ -97,7 +97,7 @@ def test_rules_and_guards_are_checked_and_say_what_they_read(tmp_path: Path) -> 
     label: Purity in specification
     check: record.purity >= 95.0
     message: Purity {{ record.purity }}% is out of specification.
-    hold: { reviewed_by: [qa] }
+    review_required: { reviewed_by: [qa] }
   pass_in_spec:
     check: record.result != "pass" || record.purity >= 95.0
     message: It can't pass.
@@ -160,10 +160,8 @@ def test_preferred_review_and_amount_spellings_keep_their_meaning(tmp_path: Path
         assay.replace("hold: {", "review_required: {").replace("holds_amount:", "blocks_amount:"),
         ROLES,
     )
-    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
-    assert previous.plugin is not None and preferred.plugin is not None
-    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
-    assert {n.path[-1] for n in previous.notices} == {"hold", "holds_amount"}
+    assert preferred.ok and preferred.plugin is not None
+    assert {error.path[-1] for error in previous.errors} == {"hold", "holds_amount"}
     assert preferred.notices == []
 
 
@@ -380,7 +378,7 @@ def test_a_rule_and_a_guard_on_the_same_check_are_told_they_read_empty_values_op
 
 def test_a_hold_names_lab_roles(tmp_path: Path) -> None:
     body = (
-        "  x:\n    check: record.purity > 1.0\n    hold: { reviewed_by: [nobody] }\n"
+        "  x:\n    check: record.purity > 1.0\n    review_required: { reviewed_by: [nobody] }\n"
         "    message: No.\n"
     )
     assert codes(make(tmp_path, rules(body), ROLES)) == ["unknown-role"]

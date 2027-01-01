@@ -54,7 +54,7 @@ fields:
     required: true
     description: Whether it meets its specification.
 display:
-  title: "{{ analysis or hrid }}"
+  title_template: "[[ analysis or hrid ]]"
 rules:
   requested_analysis:
     check: record.request.analyses != null && record.analysis in record.request.analyses

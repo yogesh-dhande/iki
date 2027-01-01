@@ -7,33 +7,39 @@ hrid: { prefix: WME }
 description: One reading of its readout, joined to the recorded assignment of its well.
 fields:
   plate: { type: ref, to: AssayPlate, required: true, immutable: true }
-  plate_revision: { type: int, min: 1, computed: true }
-  well: { type: string, computed: true, max_length: 4 }
-  sample: { type: ref, to: iki/core.Entity, computed: true }
-  control: { type: string, computed: true, max_length: 100 }
+  plate_revision: { type: int, min: 1, set_by_runs: true }
+  well: { type: string, set_by_runs: true, max_length: 4 }
+  sample: { type: ref, to: iki/core.Entity, set_by_runs: true }
+  control: { type: string, set_by_runs: true, max_length: 100 }
   concentration:
-    { type: quantity, unit: mol/L, units: [nmol/L, umol/L, mmol/L, mol/L], computed: true, min: 0 }
-  replicate: { type: int, computed: true, min: 1 }
-  channel: { type: string, computed: true, max_length: 100 }
+    {
+      type: quantity,
+      unit: mol/L,
+      units: [nmol/L, umol/L, mmol/L, mol/L],
+      set_by_runs: true,
+      min: 0,
+    }
+  replicate: { type: int, set_by_runs: true, min: 1 }
+  channel: { type: string, set_by_runs: true, max_length: 100 }
   readout:
     type: enum
-    computed: true
+    set_by_runs: true
     values: [absorbance, normalized_activity]
     description: What the reading measures, which names the field that holds it.
   signal:
     type: quantity
     unit: "1"
-    computed: true
+    set_by_runs: true
     label: Absorbance (AU)
     description: Absorbance, the dimensionless decimal logarithm of the incident to transmitted radiant power ratio (IUPAC Gold Book A00028).
   activity_percent:
     type: quantity
     unit: "%"
-    computed: true
+    set_by_runs: true
     label: Normalized activity (%)
     description: The signed percent activity reported by the source, including values outside the reference range.
-  reader_file: { type: file, computed: true }
-  source_row: { type: int, min: 1, computed: true }
+  reader_file: { type: file, set_by_runs: true }
+  source_row: { type: int, min: 1, set_by_runs: true }
 rules:
   one_readout:
     label: A reading is held in its readout's field
@@ -43,4 +49,4 @@ rules:
       record.signal == null && record.activity_percent == null
     fields: [readout]
     message: An absorbance reading is held as absorbance and a normalized activity as a percentage, never both.
-display: { title: "{{ well }} · {{ channel }}" }
+display: { title_template: "[[ well ]] · [[ channel ]]" }

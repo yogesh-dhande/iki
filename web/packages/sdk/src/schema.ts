@@ -3844,7 +3844,7 @@ export interface paths {
         };
         /**
          * Who you are
-         * @description Returns the signed-in person or service account, with org roles and what they may do across the organization. With a token, it also names the agent and any delegation it acts under, and `unread_notifications` is null.
+         * @description Returns the signed-in person or service account, with org roles and what they may do across the organization. With the browser's session, `session` says how long until it ends. With a token, it also names the agent and any delegation it acts under, and `unread_notifications` and `session` are null.
          */
         get: operations["me"];
         put?: never;
@@ -23217,11 +23217,35 @@ export interface components {
             name: string;
             /** Org Roles */
             org_roles: ("org_admin" | "compute_admin" | "auditor" | "quarantine_admin")[];
+            /** @description The browser session's deadlines. Null for a token. */
+            session?: components["schemas"]["MeSessionOut"] | null;
             /**
              * Unread Notifications
              * @description The browser's initial unread notification count.
              */
             unread_notifications?: number | null;
+        };
+        /**
+         * MeSessionOut
+         * @description When the browser session a request is signed in with ends (ADR 0153), in seconds
+         *     from the answer, so a browser warns on time whatever its clock says.
+         */
+        MeSessionOut: {
+            /**
+             * Ends In Seconds
+             * @description Until the session's absolute lifetime signs the person out. Nothing moves it.
+             */
+            ends_in_seconds: number;
+            /**
+             * Idle Ends In Seconds
+             * @description Until the idle timeout signs the person out, unless something they do first moves it. This request moved it if it counted as activity.
+             */
+            idle_ends_in_seconds: number;
+            /**
+             * Idle Timeout Seconds
+             * @description How long the session stays open with nothing the person does.
+             */
+            idle_timeout_seconds: number;
         };
         /** MentionBlock */
         MentionBlock: {

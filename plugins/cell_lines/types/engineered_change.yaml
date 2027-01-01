@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://ikisci.org/schemas/manifest/v1
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: EngineeredChange
 label: Engineered change
 schema_version: 1

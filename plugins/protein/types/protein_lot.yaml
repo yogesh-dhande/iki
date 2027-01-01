@@ -42,4 +42,4 @@ fields:
       125 L/(mol·cm) more. Left empty, they're taken as cystines, and its ε280 is
       marked an estimate.
 display:
-  title: "{{ lot_number or hrid }}"
+  title_template: "[[ lot_number or hrid ]]"

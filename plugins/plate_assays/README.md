@@ -37,21 +37,22 @@ them chooses, a fit can't be recorded: the run is refused with 409
 
 ## Run an assay
 
-1. Create an **Assay plate**, choose its size and open the **Plate map** tab.
-   Assign samples and controls by well. Record replicate numbers and the
-   concentrations of samples in a series. **Assign a dilution series** fills
-   an empty block from its starting well, nominal concentration, fold dilution
-   and number of concentrations. Replicates occupy parallel rows or columns.
+1. Create an **Assay plate** and choose its size. Under **Edit → Well
+   assignments**, add a row for each sample or control well, with its replicate
+   number and, for a sample in a series, its concentration. The **Plate map**
+   tab shows the layout. Its **Assign a dilution series** fills an empty block
+   from one sample's starting well, nominal concentration, fold dilution and
+   number of concentrations. Replicates occupy parallel rows or columns.
    If the assay answers a request, select the request the project's service received.
 2. Choose the plate's **reader file format** and attach the export. Iki reads
    two formats, each a declared subset with a version recorded on every read:
    a BMG LABTECH MARS absorbance endpoint CSV in OD (`bmg_mars_absorbance/1`),
    and Iki's plate matrix of normalized activity in percent
-   (`iki_plate_matrix/1`). Choose **Preview** and inspect the measured and
-   assigned wells and the export's run header. Resolve missing, repeated and
-   unassigned wells, then commit the preview. The plate read links to the
-   original file, its format and each well's measurement, and the plate's
-   layout is then fixed. To read the same plate again, at another time or
+   (`iki_plate_matrix/1`). On the **Plate map** tab, choose **Preview reader
+   file** and inspect the measured and assigned wells and the export's run
+   header. Resolve missing, repeated and unassigned wells, then choose
+   **Commit measurements**. The plate read links to the original file, its
+   format and each well's measurement, and the plate's layout is then fixed. To read the same plate again, at another time or
    wavelength, attach that export and commit it as the plate's next read. An
    export already committed to the plate is refused.
    [Formats, export settings and public example files](data/reader.md)

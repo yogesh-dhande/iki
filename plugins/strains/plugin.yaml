@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: iki/strains
 version: 0.4.0
-title: Bacterial and yeast strains
+label: Bacterial and yeast strains
 description: >-
   Register base strains by their source's accession and transformed strains by the
   base and its set of plasmids; their isolates and glycerol stock vials; and the strain

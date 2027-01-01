@@ -67,7 +67,7 @@ fields:
     type: quantity
     label: Yield (nmol)
     unit: nmol
-    computed: true
+    set_by_runs: true
     min: 0
     description: Its yield in nmol, from its OD260 and ε260 (nmol = OD × 10⁶ / ε260).
   concentration:
@@ -124,14 +124,14 @@ fields:
   expected_mass:
     type: quantity
     unit: u
-    computed: true
+    set_by_runs: true
     min: 0
     description: Its oligonucleotide's monoisotopic or average mass, as the free acid.
   mass_error:
     type: quantity
     label: Mass difference
     unit: u
-    computed: true
+    set_by_runs: true
     description: Its measured mass less its expected mass, exactly as the two differ.
 # Its identity by ESI-MS is checked at every save from what's measured and what its
 # oligonucleotide's HELM gives, not from the mass difference a run writes later, so a
@@ -163,7 +163,7 @@ rules:
       mass, {{ record.mass_basis == "average" ? record.oligonucleotide.molecular_weight :
       record.oligonucleotide.monoisotopic_mass }} Da.
     fields: [measured_mass]
-    hold: { reviewed_by: [iki/lots.qa] }
+    review_required: { reviewed_by: [iki/lots.qa] }
   mass_tolerance_is_stated:
     label: A measured mass has its specification's tolerance
     description: >-
@@ -192,7 +192,7 @@ rules:
       Its measured mass can't be checked: its oligonucleotide's {{ record.mass_basis }}
       mass isn't computed, as for a monomer whose structure isn't known.
     fields: [measured_mass]
-    hold: { reviewed_by: [iki/lots.qa] }
+    review_required: { reviewed_by: [iki/lots.qa] }
   extinction_260_is_positive:
     label: Its ε260 is more than 0
     check: record.extinction_260 > 0
@@ -201,4 +201,4 @@ rules:
       an ε260 above 0.
     fields: [extinction_260]
 display:
-  title: "{{ lot_number or hrid }}"
+  title_template: "[[ lot_number or hrid ]]"

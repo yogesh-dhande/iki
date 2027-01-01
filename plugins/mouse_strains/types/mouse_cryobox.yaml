@@ -15,4 +15,4 @@ storage:
   holds: [MouseCryostock, iki/inventory.Container]
   grid: { rows: rows, columns: columns, labels: letter_number, order: by_row }
   barcode: barcode
-  label: "{{ contents }}"
+  label_template: "[[ contents ]]"

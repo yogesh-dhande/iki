@@ -20,7 +20,7 @@ fields:
     type: enum
     registry: derived
     values: [heavy, kappa, lambda, heavy_and_light]
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       The variable domains numbering found: a heavy chain's, a kappa or a lambda
@@ -30,7 +30,7 @@ fields:
     registry: derived
     label: Closest species
     values: [human, mouse, rat, rabbit, rhesus, pig, cow, alpaca]
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       The species whose germline V gene its first variable domain is closest
@@ -42,7 +42,7 @@ fields:
     registry: derived
     label: Germline set
     max_length: 100
-    computed: true
+    set_by_runs: true
     description: >-
       The germline genes its closest species, V and J genes and humanness were
       assigned against, by the release that carries them, such as ANARCI
@@ -51,7 +51,7 @@ fields:
     type: enum
     values: [imgt, kabat, chothia, martin, aho]
     value_labels: { imgt: IMGT, aho: AHo }
-    computed: true
+    set_by_runs: true
     description: >-
       The scheme its domains were numbered in: IMGT's, Kabat's, Chothia's,
       Martin's (enhanced Chothia) or AHo's.
@@ -60,24 +60,24 @@ fields:
     label: CDR definition
     values: [imgt, kabat, chothia, abm, contact]
     value_labels: { imgt: IMGT, abm: AbM }
-    computed: true
+    set_by_runs: true
     description: >-
       Which definition says where its CDRs are: IMGT's, Kabat's, Chothia's,
       AbM's or Contact's, each read in the numbering it's published in.
   # Room for the longest CDR ANARCI numbers: IMGT's CDR3 positions 105-117 and 52
   # insertions either side of the loop's top, 117 (bovine B11's CDR-H3, PDB 5IHU, is 65).
-  cdr_h1: { type: string, label: CDR-H1, max_length: 128, computed: true }
-  cdr_h2: { type: string, label: CDR-H2, max_length: 128, computed: true }
-  cdr_h3: { type: string, label: CDR-H3, max_length: 128, computed: true, indexed: true }
-  cdr_l1: { type: string, label: CDR-L1, max_length: 128, computed: true }
-  cdr_l2: { type: string, label: CDR-L2, max_length: 128, computed: true }
-  cdr_l3: { type: string, label: CDR-L3, max_length: 128, computed: true, indexed: true }
+  cdr_h1: { type: string, label: CDR-H1, max_length: 128, set_by_runs: true }
+  cdr_h2: { type: string, label: CDR-H2, max_length: 128, set_by_runs: true }
+  cdr_h3: { type: string, label: CDR-H3, max_length: 128, set_by_runs: true, indexed: true }
+  cdr_l1: { type: string, label: CDR-L1, max_length: 128, set_by_runs: true }
+  cdr_l2: { type: string, label: CDR-L2, max_length: 128, set_by_runs: true }
+  cdr_l3: { type: string, label: CDR-L3, max_length: 128, set_by_runs: true, indexed: true }
   heavy_v_gene:
     type: string
     registry: derived
     label: Heavy V gene
     max_length: 64
-    computed: true
+    set_by_runs: true
     indexed: true
     description: The human germline V gene its heavy domain is closest to, such as IGHV3-66*01.
   heavy_germline_identity:
@@ -87,19 +87,19 @@ fields:
     unit: "%"
     min: 0
     max: 100
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       How much of its heavy domain's V region is the same as that gene's: its
       humanness. A human antibody is usually above 90%, a humanized one above 80%.
   heavy_j_gene:
-    { registry: derived, type: string, label: Heavy J gene, max_length: 64, computed: true }
+    { registry: derived, type: string, label: Heavy J gene, max_length: 64, set_by_runs: true }
   light_v_gene:
     type: string
     registry: derived
     label: Light V gene
     max_length: 64
-    computed: true
+    set_by_runs: true
     indexed: true
     description: The human germline V gene its light domain is closest to, such as IGKV1-39*01.
   light_germline_identity:
@@ -109,14 +109,14 @@ fields:
     unit: "%"
     min: 0
     max: 100
-    computed: true
+    set_by_runs: true
     indexed: true
     description: How much of its light domain's V region is the same as that gene's.
   light_j_gene:
-    { registry: derived, type: string, label: Light J gene, max_length: 64, computed: true }
+    { registry: derived, type: string, label: Light J gene, max_length: 64, set_by_runs: true }
   variable_domains:
     type: json
-    computed: true
+    set_by_runs: true
     description: >-
       Each variable domain numbering found, in order along the chain: its chain
       type, where it starts and ends (from 1), each residue's number and
@@ -175,7 +175,7 @@ fields:
   liability_screen:
     type: json
     label: Liability screen
-    computed: true
+    set_by_runs: true
     description: >-
       What its liabilities were found by: the screen's rule set and the
       numbering scheme and CDR definition it read. Numbering it again in another
@@ -192,7 +192,7 @@ fields:
   liabilities:
     type: json
     label: Potential sequence liabilities
-    computed: true
+    set_by_runs: true
     description: >-
       The sequence liabilities a developability screen predicts, one per motif
       found in its variable domains or at its N-terminus, in order along the
@@ -232,7 +232,7 @@ fields:
   liability_counts:
     type: json
     label: Sequence liabilities by kind
-    computed: true
+    set_by_runs: true
     description: >-
       How many liabilities of each kind it has, by the kind's name, leaving out
       the kinds it has none of.
@@ -252,7 +252,7 @@ fields:
     type: int
     label: Sequence liabilities found
     min: 0
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       How many potential sequence liabilities its screen found in all, so chains

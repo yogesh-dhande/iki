@@ -50,13 +50,13 @@ fields:
   product_length:
     type: quantity
     unit: "{bp}"
-    computed: true
+    set_by_runs: true
     min: 0
     description: The product's base pairs, both primers' whole lengths included.
   forward_melting_temperature:
     type: quantity
     unit: Cel
-    computed: true
+    set_by_runs: true
     label: Forward primer Tm (50 mM Na⁺)
     description: >-
       The forward primer's melting temperature where it binds: of the bases that annealed,
@@ -64,13 +64,13 @@ fields:
   reverse_melting_temperature:
     type: quantity
     unit: Cel
-    computed: true
+    set_by_runs: true
     label: Reverse primer Tm (50 mM Na⁺)
     description: The reverse primer's, the same way.
   primer_dimer_free_energy:
     type: quantity
     unit: kcal/mol
-    computed: true
+    set_by_runs: true
     indexed: true
     label: Primer dimer ΔG
     description: >-
@@ -82,18 +82,18 @@ fields:
   tm_method:
     type: string
     max_length: 300
-    computed: true
+    set_by_runs: true
     label: Tm method
     description: >-
       How the melting temperatures were computed, with the conditions they hold under, so
       they can be compared with a vendor's or another tool's.
   products_found:
     type: int
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       How many molecules the two primers amplify from this template. One is the product;
       more than one and the run registers none, since the reaction doesn't say which it
       means.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

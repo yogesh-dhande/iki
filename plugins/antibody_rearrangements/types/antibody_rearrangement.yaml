@@ -18,27 +18,27 @@ fields:
   sequence_id:
     { type: string, label: AIRR sequence_id, required: true, immutable: true, max_length: 250 }
   repertoire_id:
-    { type: string, label: AIRR repertoire ID, computed: true, immutable: true, max_length: 250 }
+    { type: string, label: AIRR repertoire ID, set_by_runs: true, immutable: true, max_length: 250 }
   locus:
     type: enum
     values: [IGH, IGK, IGL]
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The row's locus, or the one its V and J calls share when the report leaves it empty.
   rearrangement:
     type: json
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The row's productive flag, gene calls, duplicate count and junction, as the report gives them.
   curator:
     type: person
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The person who linked the rearrangement to the antibody.
   nonproductive_reason:
     type: text
     label: Why a non-productive call encodes the chain
-    computed: true
+    set_by_runs: true
     immutable: true
     max_length: 1000
     description: >-
@@ -46,7 +46,7 @@ fields:
       it encodes the antibody's chain anyway.
   inputs:
     type: json
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The AIRR result's and the antibody's record revisions, and the report's SHA-256.
   notes:
@@ -58,4 +58,4 @@ rules:
     check: record.locus != null && record.curator != null && record.inputs != null
     message: Use Link a rearrangement to an antibody, which checks the row is in the imported repertoire.
     fields: [locus, curator, inputs]
-display: { title: "{{ sequence_id }}" }
+display: { title_template: "[[ sequence_id ]]" }

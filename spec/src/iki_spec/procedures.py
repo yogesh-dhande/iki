@@ -142,7 +142,7 @@ def _state(name: str, data: Mapping[str, Any]) -> ReviewState:
         together.append(
             StageSignature(
                 meaning=meaning,
-                by=str(item.get("role") or item.get("by") or ""),
+                by=str(item.get("role") or ""),
                 label=str(item.get("label") or (known.label if known else meaning)),
                 statement=str(item.get("statement") or (known.statement if known else "")),
             )
@@ -429,14 +429,14 @@ def _check_parallel(
                 "unknown-slot",
                 f"`{sig.by}` isn't one of this procedure's slots.",
                 *where,
-                "by",
+                "role",
             )
         elif sig.by not in st.set_by:
             add(
                 "parallel-slot-not-set-by",
                 f"`{sig.by}` signs `{name}`, so it's one of the slots that set it.",
                 *where,
-                "by",
+                "role",
                 hint=f"Add `{sig.by}` to `{name}`'s `set_by`.",
             )
         if sig.meaning == "authorship":

@@ -1,6 +1,7 @@
 # 0389. Plugin names distinguish review, holds and amounts
 
 - Status: Accepted
+- Superseded in part by [0447](0447-each-manifest-setting-has-one-spelling.md) for accepted source spellings
 - Amended by [0421](0421-programs-and-agents-share-the-api-contract.md)
 - Date: 2026-12-12
 - Refines: [ADR 0294](0294-a-manifest-says-each-thing-one-way.md) and

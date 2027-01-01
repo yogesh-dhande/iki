@@ -93,41 +93,46 @@ def only(result: Result, code: str) -> str:
     return found[0].message
 
 
-def test_preferred_plugin_vocabulary_and_field_spellings_keep_their_meaning(tmp_path: Path) -> None:
-    vocabulary = """\
-apiVersion: iki/v1
-kind: List
-name: Method
-schema_version: 1
-options: [{ code: pcr, label: PCR }]
-"""
-    assay = fields("score: { type: float, computed: true }")
-    files = {"types/method.yaml": vocabulary, "types/assay.yaml": assay}
-    previous = make(tmp_path, files, PLUGIN + "title: Lab\n")
-    preferred = make(
-        tmp_path,
-        {
-            "types/method.yaml": vocabulary.replace("kind: List", "kind: Vocabulary"),
-            "types/assay.yaml": assay.replace("computed: true", "set_by_runs: true"),
-        },
-        PLUGIN + "label: Lab\n",
-    )
-    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
-    assert previous.plugin is not None and preferred.plugin is not None
-    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
-    assert {(n.code, n.path) for n in previous.notices} == {
-        ("legacy-source-spelling", ("title",)),
-        ("legacy-source-spelling", ("kind",)),
-        ("legacy-source-spelling", ("fields", "score", "computed")),
-    }
-    assert preferred.notices == []
-    assert (
-        schemas.check(
-            "manifest",
-            {"apiVersion": "iki/v1", "kind": "Vocabulary", "name": "Method", "schema_version": 1},
-        )
-        == []
-    )
+@pytest.mark.parametrize(
+    ("plugin", "typed", "path", "rewrite"),
+    [
+        (PLUGIN + "title: Lab\n", TYPE, ("title",), 'label: "Lab"'),
+        (PLUGIN, TYPE.replace("EntityType", "List"), ("kind",), "kind: Vocabulary"),
+        (
+            PLUGIN,
+            fields("score: {type: float, computed: true}"),
+            ("fields", "score", "computed"),
+            "set_by_runs: true",
+        ),
+        (
+            PLUGIN,
+            fields("score: {type: float, computed: false}"),
+            ("fields", "score", "computed"),
+            "set_by_runs: false",
+        ),
+        (
+            PLUGIN,
+            TYPE + "storage: {label: '{{ hrid }}'}",
+            ("storage", "label"),
+            'label_template: "[[ hrid ]]"',
+        ),
+    ],
+)
+def test_source_spelling_errors_show_the_rewritten_line(
+    tmp_path: Path, plugin: str, typed: str, path: tuple[str, ...], rewrite: str
+) -> None:
+    result = make(tmp_path, typed, plugin)
+    (problem,) = [p for p in result.errors if p.code == "legacy-source-spelling"]
+    assert problem.path == path
+    assert problem.hint == f"Write `{rewrite}`."
+    assert problem.location is not None
+    assert result.plugin is None
+
+
+def test_the_editor_offers_only_vocabulary() -> None:
+    data = {"apiVersion": "iki/v1", "kind": "Vocabulary", "name": "Method", "schema_version": 1}
+    assert not schemas.check("manifest", data)
+    assert schemas.check("manifest", {**data, "kind": "List"})
 
 
 def test_a_nested_preferred_spelling_carries_its_release_requirement(tmp_path: Path) -> None:
@@ -607,7 +612,7 @@ def test_a_type_whose_plural_isnt_its_label_and_an_s_says_its_own(tmp_path: Path
         ("label-plural-needed", ("name",))
     ]
     # A lab list's options are counted by its plural too.
-    category = "apiVersion: iki/v1\nkind: List\nname: Category\nschema_version: 1\n"
+    category = "apiVersion: iki/v1\nkind: Vocabulary\nname: Category\nschema_version: 1\n"
     assert codes(make(tmp_path, {"types/category.yaml": category})) == ["label-plural-needed"]
     # An earlier version, built for an upgrade, is read as it was.
     root = tmp_path / "acme"
@@ -1262,7 +1267,7 @@ def test_flags_that_contradict(tmp_path: Path) -> None:
     result = make(
         tmp_path,
         fields(
-            "a: { type: int, computed: true, default: 1 }\nb: { type: int, computed: true, "
+            "a: { type: int, set_by_runs: true, default: 1 }\nb: { type: int, set_by_runs: true, "
             "required: true }\n"
         ),
     )
@@ -1730,7 +1735,7 @@ def test_an_identity_isnt_declared_twice_or_under_a_concrete_type(tmp_path: Path
 def test_registry_fields(tmp_path: Path) -> None:
     good = (
         IDENTIFIED
-        + "  weight: { type: float, registry: derived, computed: true }\n"
+        + "  weight: { type: float, registry: derived, set_by_runs: true }\n"
         + "  canonical: { type: string, registry: derived, immutable: true }\n"
         + "  cas: { type: string, registry: fact, pattern: '^[0-9-]+$', indexed: true, "
         "max_length: 12, unique: true }\n"
@@ -1758,7 +1763,7 @@ def test_registry_fields(tmp_path: Path) -> None:
         ("{ type: json, registry: fact }", "registry-fact-free-text"),
         ("{ type: string, registry: fact }", "registry-fact-free-text"),
         ("{ type: enum, values: [a], registry: fact, required: true }", "registry-fact-required"),
-        ("{ type: int, registry: fact, computed: true }", "registry-fact-computed"),
+        ("{ type: int, registry: fact, set_by_runs: true }", "registry-fact-computed"),
     ],
 )
 def test_registry_facts_are_curated_values(tmp_path: Path, spec: str, code: str) -> None:
@@ -1807,7 +1812,7 @@ def test_an_entry_refers_only_to_entries(tmp_path: Path) -> None:
 def test_an_extension_can_add_registry_fields_to_an_identity(tmp_path: Path) -> None:
     result = make(
         tmp_path,
-        extension("gc: { type: float, registry: derived, computed: true }\n"),
+        extension("gc: { type: float, registry: derived, set_by_runs: true }\n"),
         DNA_PIN,
         with_=(DNA,),
     )
@@ -1817,21 +1822,21 @@ def test_an_extension_can_add_registry_fields_to_an_identity(tmp_path: Path) -> 
 @pytest.mark.parametrize(
     ("title", "message"),
     [
-        ("'{{ nme or hrid }}'", "names `nme`, which isn't a field"),
-        ("'{{ name or }}'", "ends with `or`"),
-        ("'{{ name name }}'", "where `or` belongs"),
-        ("'{{ or name }}'", "where a field name or quoted text belongs"),
-        ("'{{ }}'", "empty `{{ }}`"),
-        ("'{{ name'", "without a `}}`"),
-        ("'name }}'", "without a `{{`"),
+        ("'[[ nme or hrid ]]'", "names `nme`, which isn't a field"),
+        ("'[[ name or ]]'", "ends with `or`"),
+        ("'[[ name name ]]'", "where `or` belongs"),
+        ("'[[ or name ]]'", "where a field name or quoted text belongs"),
+        ("'[[ ]]'", "empty `[[ ]]`"),
+        ("'[[ name'", "without a `]]`"),
+        ("'name ]]'", "without a `[[`"),
         ("'Assay'", "the same text for every entity"),
-        ("'{{ data }}'", "can't show `data`, a json field"),
+        ("'[[ data ]]'", "can't show `data`, a json field"),
     ],
 )
 def test_display_titles(tmp_path: Path, title: str, message: str) -> None:
     text = (
         fields("name: { type: string }\ndata: { type: json }\n")
-        + f"display: {{ title: {title} }}\n"
+        + f"display: {{ title_template: {title} }}\n"
     )
     assert message in only(make(tmp_path, text), "display-title")
 
@@ -1839,7 +1844,7 @@ def test_display_titles(tmp_path: Path, title: str, message: str) -> None:
 def test_display_titles_combine_fields_and_text(tmp_path: Path) -> None:
     text = (
         fields("name: { type: string }\n")
-        + "display: { title: 'Assay {{ name or \"untitled\" }} ({{ hrid }})' }\n"
+        + "display: { title_template: 'Assay [[ name or \"untitled\" ]] ([[ hrid ]])' }\n"
     )
     assert make(tmp_path, text).problems == []
 
@@ -1871,11 +1876,10 @@ notifications:
     )
     old = make(tmp_path, legacy)
     new = make(tmp_path, explicit)
-    assert old.problems == new.problems == []
-    assert old.plugin is not None and new.plugin is not None
-    assert plugin_to_dict(old.plugin) == plugin_to_dict(new.plugin)
-    notices = {p.path for p in old.notices if p.code == "legacy-source-spelling"}
-    assert notices == {
+    assert new.ok and new.plugin is not None
+    assert new.plugin.types["acme/lab.Assay"].display_title == "{{ name or hrid }}"
+    assert not old.ok
+    assert {p.path for p in old.errors if p.code == "legacy-source-spelling"} == {
         ("display", "title"),
         ("referred_by", "assays", "where"),
         ("notifications", "due", "where", "value"),
@@ -1910,9 +1914,8 @@ def test_an_earlier_display_title_is_shown_in_the_preferred_spelling(tmp_path: P
     result = make(
         tmp_path, fields("name: { type: string }\n") + "display: { title: '{{ name }}' }\n"
     )
-    assert result.ok
-    (notice,) = [p for p in result.notices if p.code == "legacy-source-spelling"]
-    assert notice.hint == 'Write `title_template: "[[ name ]]"`: its parts are `[[ ]]`.'
+    (error,) = result.errors
+    assert error.hint == 'Write `title_template: "[[ name ]]"`.'
 
 
 def test_a_display_title_uses_one_spelling(tmp_path: Path) -> None:
@@ -1922,15 +1925,6 @@ def test_a_display_title_uses_one_spelling(tmp_path: Path) -> None:
         + "display: { title: '{{ name }}', title_template: '[[ name ]]' }\n",
     )
     assert not result.ok
-
-
-def test_legacy_title_brackets_are_literal(tmp_path: Path) -> None:
-    result = make(
-        tmp_path,
-        fields("name: { type: string }\n") + "display: { title: '[[sample]] {{ name }}' }\n",
-    )
-    assert result.plugin is not None and result.problems == []
-    assert result.plugin.types["acme/lab.Assay"].display_title == "[[sample]] {{ name }}"
 
 
 # --- Subtypes and references ---------------------------------------------------------------------
@@ -2400,7 +2394,9 @@ def test_extension_notifications_are_qualified_and_use_extension_fields(tmp_path
             field: checked
             to: true
             notify: { fields: [checker] }
-            message: { title: "{{ hrid }} was checked", body: "Checked by {{ checker }}." }
+            message:
+              title_template: "[[ hrid ]] was checked"
+              body_template: "Checked by [[ checker ]]."
         """)
     result = make(tmp_path, source, DNA_PIN, with_=(DNA,))
     assert result.problems == []
@@ -2515,7 +2511,10 @@ def test_removed_fields(tmp_path: Path) -> None:
     identity = fields("code: { type: string, required: true, immutable: true, removed: true }\n")
     message = only(make(tmp_path, identity + "identity: [code]\n"), "identity-removed")
     assert message == "`code` is part of the identity, so it can't be removed."
-    title = fields("old: { type: string, removed: true }\n") + "display: { title: '{{ old }}' }\n"
+    title = (
+        fields("old: { type: string, removed: true }\n")
+        + "display: { title_template: '[[ old ]]' }\n"
+    )
     assert codes(make(tmp_path, title)) == ["display-title"]
     item = fields("x: { type: list, items: { type: int, removed: true } }\n")
     assert codes(make(tmp_path, item)) == ["schema"]
@@ -2807,7 +2806,7 @@ def test_the_manifest_schema_dispatches_on_kind() -> None:
     issues = schemas.check("manifest", {"apiVersion": "iki/v1", "kind": "Nope"})
     assert [i.message for i in issues] == [
         "`kind` can't be `Nope`. Choose one of: `Plugin`, `EntityType`, `EntityTypeExtension`, "
-        "`Vocabulary`, `List`, `FieldGroup`, `Action`, `Environment`, `Workflow`, `Trigger`, "
+        "`Vocabulary`, `FieldGroup`, `Action`, `Environment`, `Workflow`, `Trigger`, "
         "`Component`, `ActionTest`, `RecordTest`, "
         "`ReviewProcedure`, `Starter`."
     ]
@@ -3405,41 +3404,41 @@ notifications:
   released:
     label: An assay is released
     description: QA and its analyst hear when QA releases an assay.
-    on: changed
+    event: changed
     field: status
     to: released
     notify: { roles: [qa], fields: [analyst, helpers], creator: true }
     message:
-      title: "{{ hrid }} is released"
-      body: "Lot {{ lot or 'unknown' }}: its result is {{ result }}, by {{ analyst }}."
+      title_template: "[[ hrid ]] is released"
+      body_template: "Lot [[ lot or 'unknown' ]]: its result is [[ result ]], by [[ analyst ]]."
     required: true
   out_of_testing:
     label: Out of testing
-    on: changed
+    event: changed
     field: status
     from: [testing]
     where:
       all:
-        - { field: sent_at, op: gte, value: "{{ now }}" }
+        - { field: sent_at, op: gte, value_from: now }
         - { field: result, op: in, value: [fail] }
         - { field: received_by, op: is_set, value: true }
     notify: { watchers: true, actor: true }
     email: false
   failed:
     label: A result failed
-    on: changed
+    event: changed
     field: result
     to: [fail]
     notify: { fields: [received_by] }
   parent_moved:
     label: Its parent moved
-    on: changed
+    event: changed
     field: parent.custody
     to: quarantined
     notify: { fields: [received_by] }
   made:
     label: An assay is made
-    on: created
+    event: created
     notify: { roles: [analyst] }
 """
 
@@ -3448,14 +3447,11 @@ def declared(body: str = NOTIFICATIONS) -> str:
     return people(BASE.replace("due: due_on", "due: due_on\n" + body.rstrip("\n")))
 
 
-def test_notification_event_alias_compiles_the_same_selector(tmp_path: Path) -> None:
-    previous = make(tmp_path, declared(), ROLES)
-    preferred = make(tmp_path, declared(NOTIFICATIONS.replace("    on:", "    event:")), ROLES)
-    assert previous.ok and preferred.ok, (previous.problems, preferred.problems)
-    assert previous.plugin is not None and preferred.plugin is not None
-    assert plugin_to_dict(previous.plugin) == plugin_to_dict(preferred.plugin)
-    assert sum(notice.path[-1] == "on" for notice in previous.notices) == 5
-    assert all(notice.path[-1] != "on" for notice in preferred.notices)
+def test_notification_events_use_event(tmp_path: Path) -> None:
+    result = make(tmp_path, declared(NOTIFICATIONS.replace("    event:", "    on:")), ROLES)
+    assert len(result.errors) == 5
+    assert all(error.path[-1] == "on" for error in result.errors)
+    assert result.errors[0].hint and "event:" in result.errors[0].hint
 
 
 def test_a_type_declares_its_notifications(tmp_path: Path) -> None:
@@ -3763,12 +3759,12 @@ def test_work_items_require_one_request_and_cannot_be_results(
         ("fields: [received_by]", "fields: [reciever]", "unknown-field", "`reciever`"),
         ("parent.custody", "parent.custard", "unknown-field", "`custard`"),
         ("parent.custody", "lot.custody", "event-field", "a reference to one record"),
-        ("{{ hrid }} is released", "{{ hird }} is released", "notification-message", "`hird`"),
-        ("by {{ analyst }}", "by {{ notes }}", "notification-message", "a json field"),
-        ("{{ result }}", "{{ result, }}", "notification-message", "where `or` belongs"),
+        ("[[ hrid ]] is released", "[[ hird ]] is released", "notification-message", "`hird`"),
+        ("by [[ analyst ]]", "by [[ notes ]]", "notification-message", "a json field"),
+        ("[[ result ]]", "[[ result, ]]", "notification-message", "where `or` belongs"),
         (
-            'value: "{{ now }}" }',
-            'value: "{{ me }}" }',
+            "value_from: now }",
+            "value_from: me }",
             "event-where",
             "`value_from: now`",
         ),
@@ -3796,8 +3792,13 @@ def test_work_items_require_one_request_and_cannot_be_results(
             "unknown-operator",
             "`lot` takes",
         ),
-        ("on: created\n", "on: created\n    field: lot\n", "event-field", "`on: created`"),
-        ("on: created\n", "on: [created, changed]\n    from: x\n", "event-field", "one field"),
+        ("event: created\n", "event: created\n    field: lot\n", "event-field", "`event: created`"),
+        (
+            "event: created\n",
+            "event: [created, changed]\n    from: x\n",
+            "event-field",
+            "one field",
+        ),
     ],
 )
 def test_notifications_are_checked(
@@ -3816,12 +3817,12 @@ def test_notifications_are_checked(
         ("    label: An assay is made\n", ""),
         ("email: false", "email: no"),
         ("  made:", "  Made:"),
-        ("on: created\n", "on: [created, created]\n"),
-        ("on: created\n", "on: registered\n"),
-        ("    on: created\n", ""),
-        ("on: created\n", "on: received\n    field: lot\n"),
-        ("on: created\n", "on: created\n    when: { created: true }\n"),
-        ("{{ hrid }} is released", ""),
+        ("event: created\n", "event: [created, created]\n"),
+        ("event: created\n", "event: registered\n"),
+        ("    event: created\n", ""),
+        ("event: created\n", "event: received\n    field: lot\n"),
+        ("event: created\n", "event: created\n    when: { created: true }\n"),
+        ("[[ hrid ]] is released", ""),
         ("notify: { roles: [analyst] }", "notify: { everyone: true }"),
     ],
 )
@@ -3835,7 +3836,7 @@ def test_a_notification_repeating_its_ready_for_you_is_warned_of(tmp_path: Path)
 notifications:
   testing:
     label: Testing
-    on: changed
+    event: changed
     field: status
     to: testing
     notify: { fields: [analyst] }
@@ -3857,7 +3858,7 @@ hrid: { prefix: RPT }
 notifications:
   made:
     label: Made again
-    on: created
+    event: created
     notify: { creator: true }
 """
     result = make(tmp_path, {"types/assay.yaml": declared(), "types/repeat.yaml": child}, ROLES)
@@ -3869,7 +3870,7 @@ def test_registry_fields_cant_send_one(tmp_path: Path) -> None:
 notifications:
   renamed:
     label: Renamed
-    on: changed
+    event: changed
     field: code
     notify: { creator: true }
 """
@@ -4003,12 +4004,12 @@ REQUEST_NOTIFICATIONS = """\
 notifications:
   received:
     label: A request arrives
-    on: received
+    event: received
     notify: { roles: [qa] }
-    message: { title: "{{ hrid }} arrived: {{ title }}" }
+    message: { title_template: "[[ hrid ]] arrived: [[ title ]]" }
   answered:
     label: Its results are released
-    on: released
+    event: released
     notify: { creator: true, watchers: true }
 """
 
@@ -4041,8 +4042,8 @@ def test_a_request_tells_its_service_and_who_asked(tmp_path: Path) -> None:
             "name them in `roles`, not `watchers`.",
         ),
         (
-            "on: received",
-            "on: received\n    where: { field: priority, op: eq, value: rush }",
+            "event: received",
+            "event: received\n    where: { field: priority, op: eq, value: rush }",
             "event-where",
             "no value `rush`",
         ),
@@ -4058,7 +4059,7 @@ def test_a_requests_notifications_are_checked(
 @pytest.mark.parametrize("event", ["received", "released"])
 def test_only_a_request_is_sent_or_has_results_released(tmp_path: Path, event: str) -> None:
     body = SAMPLE_TYPE + (
-        f"notifications:\n  it:\n    label: It\n    on: {event}\n    notify: {{ roles: [qa] }}\n"
+        f"notifications:\n  it:\n    label: It\n    event: {event}\n    notify: {{ roles: [qa] }}\n"
     )
     files = {**requests(), "types/sample.yaml": body}
     found = only(make(tmp_path, files, ROLES), "event-not-a-request")
@@ -4154,7 +4155,7 @@ fields:
     type: state
     initial: quarantined
     states:
-      quarantined: { holds_amount: true }
+      quarantined: { blocks_amount: true }
       released: { set_by: [qa] }
 ---
 apiVersion: iki/v1
@@ -4191,7 +4192,7 @@ hrid: { prefix: EXPT }
     assert codes(make(tmp_path, parent + child + "draws: { received: true }\n")) == [
         "draws-received-twice"
     ]
-    declared = parent + "fields:\n  material_draws: { type: json, computed: true }\n"
+    declared = parent + "fields:\n  material_draws: { type: json, set_by_runs: true }\n"
     assert codes(make(tmp_path, declared)) == ["made-field-declared"]
     assert "schema" in codes(make(tmp_path, parent.replace("received: true", "received: ledger")))
 
@@ -4230,7 +4231,7 @@ fields:
 fields:
   reference: { type: string }
   ordered: { type: int, required: true, immutable: true, min: 1 }
-  received: { type: int, computed: true, min: 0 }
+  received: { type: int, set_by_runs: true, min: 0 }
 """
         + item
     )
@@ -4443,7 +4444,7 @@ fields:
     initial: quarantined
     states:
       quarantined: { set_by: [qa] }
-      on_hold: { set_by: [qa], holds_amount: true }
+      on_hold: { set_by: [qa], blocks_amount: true }
 ---
 apiVersion: iki/v1
 kind: EntityType
@@ -4561,7 +4562,7 @@ name: Tube
 schema_version: 1
 hrid: { prefix: TUB }
 amount: { unit: uL, follows: [lot] }
-storage: { barcode: code, label: "{{ code }} {{ hrid }}", confirm: [draw, move] }
+storage: { barcode: code, label_template: "[[ code ]] [[ hrid ]]", confirm: [draw, move] }
 fields:
   code: { type: string, unique: true, indexed: true, max_length: 64 }
   lot: { type: ref, to: Box }
@@ -4614,7 +4615,8 @@ def test_a_type_says_what_it_holds_its_grid_its_barcode_and_what_needs_a_scan(
 
     # What it holds is kept somewhere too.
     unstored = (
-        'storage: { barcode: code, label: "{{ code }} {{ hrid }}", confirm: [draw, move] }\n',
+        'storage: { barcode: code, label_template: "[[ code ]] [[ hrid ]]",'
+        " confirm: [draw, move] }\n",
         "",
     )
     assert problems(unstored) == ["storage-holds-unstored", "request-receives"]
@@ -4631,9 +4633,9 @@ def test_a_type_says_what_it_holds_its_grid_its_barcode_and_what_needs_a_scan(
     assert problems(("\n  code: { type: string, unique: true,", "\n  code: { type: string,")) == [
         "storage-barcode"
     ]
-    assert problems(('label: "{{ code }} {{ hrid }}"', 'label: "{{ nothing }}"')) == [
-        "storage-label"
-    ]
+    assert problems(
+        ('label_template: "[[ code ]] [[ hrid ]]"', 'label_template: "[[ nothing ]]"')
+    ) == ["storage-label"]
     # A draw needs a scan only of something with an amount.
     assert problems(("amount: { unit: uL, follows: [lot] }\n", "")) == [
         "storage-confirm-without-amount"
@@ -4717,7 +4719,7 @@ draws:
 fields:
   tube: { type: ref, to: iki/core.Entity, required: true, immutable: true }
   lot: { type: ref, to: iki/core.Entity, required: true, immutable: true }
-  prepared: { type: int, computed: true }
+  prepared: { type: int, set_by_runs: true }
   amount: { type: float, min: 0.000001, required: true, immutable: true }
   amount_unit: { type: enum, format: ucum, values: [uL, ug], required: true, immutable: true }
   status:

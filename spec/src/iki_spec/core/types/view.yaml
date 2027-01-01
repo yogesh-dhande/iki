@@ -183,4 +183,4 @@ fields:
           then:
             required: [targets]
             properties: { feature: false, position: false }
-display: { title: "{{ name }}" }
+display: { title_template: "[[ name ]]" }

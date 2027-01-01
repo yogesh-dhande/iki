@@ -114,4 +114,4 @@ rules:
     message: The next check is due on or after this test.
     fields: [due_on]
 display:
-  title: "{{ kind }} · {{ result }} ({{ checked_on }})"
+  title_template: "[[ kind ]] · [[ result ]] ([[ checked_on ]])"

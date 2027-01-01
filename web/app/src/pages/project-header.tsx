@@ -51,7 +51,6 @@ export function ProjectTabs() {
   const inAutomation = section === "automation";
   // Its collection rules are its Admins' (row 62ak): only they see Files' own tabs.
   const inFiles = section === "files" && project.can.manage;
-  const widths = `${String(counts?.total)} ${String(requests)} ${String(members)}`;
   const summary = [
     project.description.split("\n")[0]?.trim(),
     `${String(members)} ${members === 1 ? "member" : "members"}`,
@@ -122,7 +121,6 @@ export function ProjectTabs() {
           ...(project.can.read || project.can.manage_webhooks ? ["Automation"] : []),
           "Members",
         ]}
-        widths={widths}
       >
         <Link
           to="/projects/$slug/"

@@ -24,6 +24,8 @@ SAMPLE_ID = "00000000-0000-4000-8000-000000000001"
 ASSIGN = "iki/plate_assays.assign_dilution_series"
 PREVIEW = "iki/plate_assays.preview_reader"
 COMMIT = "iki/plate_assays.commit_reader"
+# Single wells and controls are rows of the record, entered under Edit.
+WELL_HINT = "Assign single wells and controls under Edit."
 
 
 @pytest.fixture(scope="module")
@@ -87,6 +89,7 @@ def test_plate_geometry_assignments_and_preview(
         == "S"
     )
     assert grid.get_by_role("cell", name="A2, Unassigned").text_content() == "·"
+    assert page.get_by_text(WELL_HINT).is_visible()
     assignments = page.get_by_role("table", name="Well assignments")
     row = assignments.get_by_role("row").filter(has_text=corner)
     assert row.get_by_role("cell", name="1 nmol/L").is_visible()
@@ -145,6 +148,7 @@ def test_a_committed_plate_takes_its_next_read(browser: Browser, plate_frame: st
         "Export: Synthetic read · run 2."
     ).is_visible()
     assert page.get_by_role("button", name="Assign a dilution series").count() == 0
+    assert page.get_by_text(WELL_HINT).count() == 0
     page.get_by_role("button", name="Commit measurements").click()
     assert page.evaluate("window.ran") == [COMMIT]
     assert ERRORS[page] == []

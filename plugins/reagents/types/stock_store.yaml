@@ -9,4 +9,4 @@ storage:
   holds: [StockLot]
 fields:
   name: { type: string, required: true, max_length: 160, indexed: true }
-display: { title: "{{ name }}" }
+display: { title_template: "[[ name ]]" }

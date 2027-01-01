@@ -100,7 +100,7 @@ fields:
   formula_weight:
     type: quantity
     unit: g/mol
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: >-
@@ -139,4 +139,4 @@ fields:
     label: Received on
     description: When it arrived, or was made.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

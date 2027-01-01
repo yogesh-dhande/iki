@@ -12,8 +12,8 @@ fields:
   name: { type: string, max_length: 255, indexed: true }
   synonyms: { type: list, items: { type: string, max_length: 255 } }
   description: { type: text, max_length: 10000 }
-  molecular_weight: { type: quantity, unit: g/mol, registry: derived, computed: true }
-  heavy_atoms: { type: int, registry: derived, computed: true }
+  molecular_weight: { type: quantity, unit: g/mol, registry: derived, set_by_runs: true }
+  heavy_atoms: { type: int, registry: derived, set_by_runs: true }
   stereochemistry: { type: enum, values: [achiral, absolute, racemic, unknown] }
   supplier: { type: ref, to: iki/core.Entity }
   # Its compound in PubChem, a key the registry holds once (ADR 0082).
@@ -28,7 +28,8 @@ fields:
   vendor: { type: string, max_length: 100, registry: fact, pattern: "^[A-Za-z0-9 .,&()-]+$" }
   catalogue_number: { type: string, max_length: 40, registry: fact, pattern: "^[A-Za-z0-9-]+$" }
   # Machine text, with no words to search (ADR 0233).
-  molfile: { type: text, max_length: 4000000, registry: derived, computed: true, searchable: false }
+  molfile:
+    { type: text, max_length: 4000000, registry: derived, set_by_runs: true, searchable: false }
 rules:
   one_entry_per_catalogue_number:
     label: One compound per catalogue number
