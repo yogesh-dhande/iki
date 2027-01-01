@@ -192,7 +192,6 @@ export function EntityTabs({ page }: { page: Schemas["EntityPageOut"] }) {
         className="record-tabs"
         settled
         sure={["Overview", "Lineage", "Audit trail"]}
-        widths={`${String(related)} ${String(trail)}`}
       >
         <Link
           to="/entities/$ref/"

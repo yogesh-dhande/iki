@@ -3,6 +3,7 @@
 import time
 from datetime import timedelta
 from io import StringIO
+from typing import Any
 
 import pytest
 from browser import Browser, complete_setup, sign_in
@@ -122,6 +123,54 @@ def test_only_what_the_person_does_moves_the_idle_expiry_forward(
         expire_date=timezone.now() - timedelta(seconds=1)
     )
     assert browser.get("/").status_code == 302
+
+
+def _deadlines(browser: Browser, headers: dict[str, str] | None = None) -> dict[str, int]:
+    response = browser.get("/api/v1/me", headers=headers or {})
+    assert response.status_code == 200
+    session: dict[str, int] = response.json()["session"]
+    return session
+
+
+def test_the_web_app_learns_when_its_session_ends(
+    signed_in: tuple[Browser, User], settings: Any
+) -> None:
+    """A short policy, as a regulated lab sets it: the idle timeout and the absolute
+    lifetime, each counted down from the answer. What the page asks for by itself leaves the
+    idle timeout where it was, and what the person does, such as pressing "Stay signed in",
+    moves it. Nothing moves the absolute lifetime."""
+    settings.SESSION_COOKIE_AGE = 5 * 60
+    settings.IKI_SESSION_MAX_AGE_SECONDS = 3600
+    browser, _ = signed_in
+    session = browser.session
+    session[session_policy.AUTHENTICATED_AT] = time.time() - 600
+    session[session_policy.LAST_SEEN] = time.time() - 200
+    session.save()
+
+    left = _deadlines(browser, {"Iki-Background": "1"})
+    assert left["idle_timeout_seconds"] == 300
+    assert 95 <= left["idle_ends_in_seconds"] <= 100
+    assert 2995 <= left["ends_in_seconds"] <= 3000
+
+    stayed = _deadlines(browser)
+    assert 299 <= stayed["idle_ends_in_seconds"] <= 300
+    assert 2995 <= stayed["ends_in_seconds"] <= 3000
+    # It stays where that left it for what the page asks for by itself.
+    assert 299 <= _deadlines(browser, {"Iki-Background": "1"})["idle_ends_in_seconds"] <= 300
+
+
+def test_stay_signed_in_moves_a_very_short_idle_timeout(
+    signed_in: tuple[Browser, User], settings: Any
+) -> None:
+    """The warning shows before the last half of a timeout under four minutes long, and the
+    idle timeout moves once a quarter of it has passed: pressing "Stay signed in" moves it."""
+    settings.SESSION_COOKIE_AGE = 60
+    browser, _ = signed_in
+    session = browser.session
+    session[session_policy.LAST_SEEN] = time.time() - 31
+    session.save()
+    assert _deadlines(browser, {"Iki-Background": "1"})["idle_ends_in_seconds"] <= 29
+    assert _deadlines(browser)["idle_ends_in_seconds"] >= 59
 
 
 def test_idle_sessions_expire(signed_in: tuple[Browser, User]) -> None:

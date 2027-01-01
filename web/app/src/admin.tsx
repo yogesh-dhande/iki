@@ -19,6 +19,7 @@ import { useDrawer } from "./drawer";
 import { useLiveUpdates } from "./events";
 import { Layout, ModeBanners, organizationName, SignedOut } from "./layout";
 import { ActionsSlot, TopBar } from "./page-top";
+import { SessionTimeout } from "./session-timeout";
 import { Account } from "./sidebar";
 import { markNavigated, MessagesProvider } from "./ui";
 
@@ -231,6 +232,7 @@ export function AdminLayout({ me }: { me: Me }) {
         <main id="main" className="admin-main" tabIndex={-1}>
           <ModeBanners />
           <SignedOut />
+          <SessionTimeout />
           <ActionsSlot slot={slot}>
             <MessagesProvider>
               <Outlet />
