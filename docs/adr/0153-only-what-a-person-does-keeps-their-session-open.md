@@ -56,3 +56,32 @@ header can only keep a session as it would have.
   open. Input recency covers them all.
 - **A client-side countdown that signs the person out:** the server must
   decide, since a stopped or hidden page wouldn't count down.
+
+## Amendment, 2027-01-01: a warning before the idle timeout
+
+A form someone is filling in makes no request until it's sent, so a person
+reading or typing slowly can reach the idle timeout with work unsaved. The web
+app now warns them first, and lets them stay.
+
+- **`GET /me` says when the session ends.** Its `session` says how long the
+  idle timeout is, and how long until it and the absolute lifetime end, in
+  seconds from the answer, so a browser whose clock is wrong still warns on
+  time. It's null for a token.
+- **The page asks before it warns.** Two minutes before the idle timeout, or
+  halfway through one shorter than four minutes, the page asks `GET /me`
+  again. Something the person did meanwhile, on this page or in another tab,
+  has moved it. The rule above decides whether asking counts: it does only if
+  they used the page in the last minute.
+- **A deliberate "Stay signed in" is activity.** If the timeout hasn't moved,
+  a dialog takes focus and says when they'll be signed out: "You'll be signed
+  out at 15:42 unless you stay signed in." Pressing "Stay signed in", or
+  Escape, is the person answering, so the one request it makes counts as
+  activity however the press was made (a screen reader can press a button
+  without a key or pointer event reaching the page). The server moves the idle
+  timeout at most once a minute, or once a quarter of a shorter timeout has
+  passed, so the press always moves it.
+- **Nothing moves the absolute lifetime.** When it comes before the idle
+  timeout, a notice above the page says when the session ends, with nothing
+  to press.
+- An unattended tab still signs out on time: nobody answers the dialog, and
+  what the page asks by itself doesn't count.

@@ -19,7 +19,15 @@ import type { Expression } from "molstar/lib/mol-script/language/expression.js";
 import { Script } from "molstar/lib/mol-script/script.js";
 import { describe, expect, it } from "vitest";
 import type { Span } from "../structure-viewer.js";
-import { fit, spansOf, spanTest } from "./residues.js";
+import {
+  chainsOf,
+  describeSurroundings,
+  fit,
+  readResidue,
+  spansOf,
+  spanTest,
+  surroundingsOf,
+} from "./residues.js";
 
 const THREE: Record<string, string> = {
   A: "ALA",
@@ -350,5 +358,46 @@ describe("a superposition", () => {
     // The fit itself is Mol*'s, over every paired position.
     const [theirs] = alignAndSuperpose([reference, moving]);
     expect(found?.rmsd).toBeCloseTo(theirs?.rmsd ?? NaN, 9);
+  });
+});
+
+describe("going to a residue", () => {
+  it("reads a residue number as a person types it, with its insertion code", () => {
+    expect(readResidue("52")).toEqual({ number: 52, insertion: "" });
+    expect(readResidue(" 35a ")).toEqual({ number: 35, insertion: "A" });
+    expect(readResidue("-3")).toEqual({ number: -3, insertion: "" });
+    expect(readResidue("")).toBeNull();
+    expect(readResidue("35AB")).toBeNull();
+    expect(readResidue("A35")).toBeNull();
+  });
+
+  it("finds a residue by its insertion code, and the Cα atoms within 5 Å of its own", async () => {
+    // 1PPB's light chain: 1A's Cα is 3.77 Å from 1B's and 3.80 Å from 1's; 1C's is 5.68 Å
+    // away. 1's is 4.94 Å from 1B's, 3.80 Å from 1A's and 3.71 Å from 2's.
+    const data = await structure(entry("1PPB", "L", THROMBIN_L));
+    expect(chainsOf(data)).toEqual(["L"]);
+    const at1A = surroundingsOf(data, "L", 1, "A");
+    expect(at1A && describeSurroundings(at1A)).toBe("ASP 1A, chain L; within 5 Å: ALA 1B, CYS 1.");
+    const at1 = surroundingsOf(data, "L", 1, "");
+    expect(at1 && describeSurroundings(at1)).toBe(
+      "CYS 1, chain L; within 5 Å: ALA 1B, ASP 1A, GLY 2.",
+    );
+    expect(at1 && named(at1.loci)).toEqual(["1"]);
+    expect(surroundingsOf(data, "L", 5, "")).toBeNull();
+    expect(surroundingsOf(data, "H", 1, "")).toBeNull();
+  });
+
+  it("names the chain of a neighbour in another chain, and says when there is none", () => {
+    const residue = { name: "CYS", chain: "A", number: 3, insertion: "" };
+    const near = [
+      { name: "THR", chain: "A", number: 2, insertion: "" },
+      { name: "HOH", chain: "B", number: 101, insertion: "" },
+    ];
+    expect(describeSurroundings({ residue, near })).toBe(
+      "CYS 3, chain A; within 5 Å: THR 2, HOH 101 (chain B).",
+    );
+    expect(describeSurroundings({ residue, near: [] })).toBe(
+      "CYS 3, chain A; nothing else within 5 Å.",
+    );
   });
 });

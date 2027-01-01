@@ -28,7 +28,7 @@ body {
   display: grid;
   grid-template-rows: auto 1fr auto;
   /* One column, the viewport's width. An auto column would grow to its widest content,
-     a row of tabs that scrolls within itself for one, and widen the whole page with it. */
+     a table that scrolls within itself for one, and widen the whole page with it. */
   grid-template-columns: minmax(0, 1fr);
   background: var(--bg);
   color: var(--text);
@@ -46,6 +46,13 @@ a:hover {
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* A field's hint, in the muted text color, which is 4.5:1 on a field in both themes. The
+   browser's own is fainter, and some draw it at reduced opacity. */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 code,
@@ -580,11 +587,13 @@ input:focus-visible {
   margin: 0 0 0.75rem;
 }
 
+/* Its height leaves Mol*'s own layout the room it had above the viewer's camera and
+   residue controls (4rem). */
 .structure-frame {
   display: block;
   width: 100%;
-  height: min(75vh, 900px);
-  min-height: 420px;
+  height: calc(min(75vh, 900px) + 4rem);
+  min-height: calc(420px + 4rem);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
@@ -738,20 +747,21 @@ input:focus-visible {
   border: 0;
 }
 
-/* Tabs: a row of links, the current one underlined. */
+/* Tabs: a row of links, the current one underlined. Where they don't fit on one line,
+   as on a phone, they wrap onto the next: every tab is in view, and none is cut off. */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: calc(4rem / 13);
   border-bottom: 1px solid var(--border);
   margin-bottom: calc(16rem / 13);
-  overflow-x: auto;
 }
 
 .tabs a {
   display: inline-flex;
   align-items: center;
   gap: calc(6rem / 13);
-  flex: none;
+  min-width: 0;
   min-height: calc(36rem / 13);
   padding: 0 calc(10rem / 13);
   margin-bottom: -1px;
@@ -759,7 +769,6 @@ input:focus-visible {
   color: var(--muted);
   font-weight: 500;
   text-decoration: none;
-  white-space: nowrap;
 }
 
 .tabs a:hover {
@@ -1425,8 +1434,9 @@ input[type="date"] {
   color: var(--muted);
 }
 
+/* A separator to see, with nothing to read aloud: the list says where each crumb is. */
 .admin-crumbs li + li::before {
-  content: "/";
+  content: "/" / "";
   margin-right: calc(6rem / 13);
 }
 
@@ -3593,14 +3603,8 @@ a.lineage-node:focus-visible {
   margin-bottom: calc(16rem / 13);
 }
 
-/* On a phone its tabs scroll across, each on one line. */
-.record-tabs a {
-  flex: none;
-  white-space: nowrap;
-}
-
-/* It holds its visually hidden words, so they scroll with the tabs rather than widening
-   the page. */
+/* It holds its visually hidden words, so they stay with the tab rather than widening the
+   page. */
 .tab-count {
   position: relative;
   display: inline-block;
@@ -4963,7 +4967,6 @@ input[type="file"]::file-selector-button {
   border-radius: 0;
   font-size: 13px;
   font-weight: 500;
-  white-space: nowrap;
 }
 
 .project-tabs a:hover {
@@ -5461,10 +5464,6 @@ input[type="file"]::file-selector-button {
   font-size: calc(15rem / 13);
   color: var(--text);
   background: none;
-}
-
-.palette-box input::placeholder {
-  color: var(--muted);
 }
 
 /* The text box is where focus stays: its row shows it. */
@@ -6065,11 +6064,6 @@ td.nb-cell-found:focus-visible,
   font: inherit;
   box-shadow: none;
   outline: none;
-}
-
-.list-toolbar .list-search input::placeholder {
-  color: var(--muted);
-  opacity: 1;
 }
 
 /* Filters as chips: what each holds back, a button to change it, and one to remove it. */

@@ -505,7 +505,7 @@ function SequenceView({
               );
             })}
             <label className="sequence-find-option" htmlFor={`${ids}-code`}>
-              by
+              Genetic code
               <select
                 id={`${ids}-code`}
                 value={frameTable}

@@ -125,7 +125,9 @@ annotated SVG, displays the SMILES, and emits `depiction-ready` or `depiction-er
 Import `@ikisci/science/structure-viewer` to register `<iki-structure-viewer>`.
 Set `.data` to `{ structures, camera? }`. Each structure has a label, `pdb` or `mmcif`
 format, and coordinate text or an ArrayBuffer. The Mol* scene supports colours, saved
-cameras, residue selections and multi-structure superposition.
+cameras, residue selections and multi-structure superposition. Its own buttons and keys
+rotate, pan and zoom the camera, and Go to residue finds a residue and lists its
+neighbours.
 [Data, methods and events](stories/structure-viewer.md) · [Crambin example](stories/structure-viewer.html)
 
 ## Oligo temperature

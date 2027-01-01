@@ -148,6 +148,8 @@
     "!src/*.test.tsx",
     "wasm/iki_wasm.wasm",
     "style.d.ts",
+    "src/structure/camera.ts",
+    "src/structure/controls.ts",
     "src/structure/residues.ts",
     "LICENSE",
     "NOTICE",

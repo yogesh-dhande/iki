@@ -746,7 +746,7 @@ describe("translations in the sequence viewer", () => {
     ]);
     // In the vertebrate mitochondrial code (2), TGA is tryptophan.
     await user.selectOptions(
-      within(frames).getByRole("combobox"),
+      within(frames).getByRole("combobox", { name: "Genetic code" }),
       within(frames).getByRole("option", { name: "2. Vertebrate Mitochondrial" }),
     );
     expect(document.querySelector(".translation[data-label]")?.textContent).toBe("MKW");
