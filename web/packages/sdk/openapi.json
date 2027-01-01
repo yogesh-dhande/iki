@@ -29883,7 +29883,7 @@
         "type": "object"
       },
       "NotebookSearchExcerptOut": {
-        "description": "Plain text around a matched phrase. Render every part as text.",
+        "description": "Plain text around a matched phrase. Render every part as text. An object replacement\ncharacter (U+FFFC) stands where the text mentions a record: show it as a record mention,\nas the passage doesn't say which record, whose name depends on who reads it.",
         "properties": {
           "after": {
             "title": "After",
@@ -50360,6 +50360,12 @@
             "description": "Its name; an extension's is `plugin:name`.",
             "title": "Name",
             "type": "string"
+          },
+          "needs_a_value": {
+            "default": false,
+            "description": "A record with every field it reads empty breaks it, such as a rule that one of two fields names the work: a save gives at least one of them a value, so a form marks none of them optional.",
+            "title": "Needs A Value",
+            "type": "boolean"
           },
           "no_overlap": {
             "anyOf": [

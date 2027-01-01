@@ -118,6 +118,14 @@ export interface InputProps {
   /** A form's: the field is the features its type's sequence viewer draws, and this is the
    * sequence they lie along. They're listed and edited a feature at a time. */
   features?: FeaturesContext | undefined;
+  /** A form's: a rule needs it or another of the fields it names given (ADR 0127), so it
+   * isn't marked optional, though it may be left empty when another is given. */
+  needed?: boolean | undefined;
+}
+
+/** Whether a field's label says it's optional: not required, nor needed by a rule. */
+function optional(field: FieldDef, needed: boolean | undefined): boolean {
+  return !field.required && !needed;
 }
 
 function describedBy(...ids: (string | false | undefined)[]): string | undefined {
@@ -238,6 +246,7 @@ function RowInput(props: InputProps) {
           draft={row.cells[cell.name] ?? null}
           error={path ? errors?.[`${path}/${cell.name}`] : undefined}
           note={undefined}
+          needed={undefined}
           itemLabel={undefined}
           onChange={(next) => {
             // The row keeps what it was read as, so its other fields are sent as stored.
@@ -295,7 +304,7 @@ function TextInput(props: InputProps) {
  * a screen reader hears it once typing settles.
  */
 function HelmInput(props: InputProps) {
-  const { field, draft, onChange, error, note, itemLabel } = props;
+  const { field, draft, onChange, error, note, itemLabel, needed } = props;
   const id = useId();
   const help = helpText(field, note);
   const text = (draft as string | null) ?? "";
@@ -306,7 +315,7 @@ function HelmInput(props: InputProps) {
     <Shell
       id={id}
       label={itemLabel ?? field.label}
-      optional={!field.required}
+      optional={optional(field, needed)}
       error={shown}
       help={help}
       hiddenLabel={itemLabel !== undefined}
@@ -327,7 +336,7 @@ function HelmInput(props: InputProps) {
 }
 
 function PlainTextInput(props: InputProps) {
-  const { field, draft, onChange, error, note, disabled, type, itemLabel } = props;
+  const { field, draft, onChange, error, note, disabled, type, itemLabel, needed } = props;
   const id = useId();
   const help = helpText(field, note);
   const schema = propertySchema(type, field.name);
@@ -387,7 +396,7 @@ function PlainTextInput(props: InputProps) {
     <Shell
       id={id}
       label={itemLabel ?? field.label}
-      optional={!field.required}
+      optional={optional(field, needed)}
       error={error}
       help={help}
       hiddenLabel={itemLabel !== undefined}
@@ -403,7 +412,7 @@ function PlainTextInput(props: InputProps) {
  * doesn't happen, it says so at once. A time with a fraction of a second shows it.
  */
 function DateTimeInput(props: InputProps) {
-  const { field, draft, onChange, error, note, disabled, itemLabel } = props;
+  const { field, draft, onChange, error, note, disabled, itemLabel, needed } = props;
   const id = useId();
   const typed = (draft as DateTimeDraft | null) ?? { wall: "" };
   const reading = readDateTime(typed);
@@ -416,7 +425,7 @@ function DateTimeInput(props: InputProps) {
     <Shell
       id={id}
       label={label}
-      optional={!field.required}
+      optional={optional(field, needed)}
       error={shown}
       help={help}
       hiddenLabel={itemLabel !== undefined}
@@ -462,14 +471,14 @@ function DateTimeInput(props: InputProps) {
 }
 
 function QuantityInput(props: InputProps) {
-  const { field, draft, onChange, error, note, itemLabel } = props;
+  const { field, draft, onChange, error, note, itemLabel, needed } = props;
   const id = useId();
   const help = helpText(field, note);
   return (
     <Shell
       id={id}
       label={itemLabel ?? field.label}
-      optional={!field.required}
+      optional={optional(field, needed)}
       error={error}
       help={help}
       hiddenLabel={itemLabel !== undefined}
@@ -491,7 +500,7 @@ function QuantityInput(props: InputProps) {
   );
 }
 
-function BoolInput({ field, draft, onChange, error, note, disabled }: InputProps) {
+function BoolInput({ field, draft, onChange, error, note, disabled, needed }: InputProps) {
   const id = useId();
   const help = helpText(field, note);
   const options = [
@@ -507,7 +516,7 @@ function BoolInput({ field, draft, onChange, error, note, disabled }: InputProps
     >
       <legend>
         {field.label}
-        {field.required ? null : <span className="optional"> (optional)</span>}
+        {optional(field, needed) ? <span className="optional"> (optional)</span> : null}
       </legend>
       {error ? (
         <p className="field-error" id={`${id}-error`}>
@@ -540,14 +549,23 @@ function BoolInput({ field, draft, onChange, error, note, disabled }: InputProps
   );
 }
 
-function EnumInput({ field, draft, onChange, error, note, disabled, itemLabel }: InputProps) {
+function EnumInput({
+  field,
+  draft,
+  onChange,
+  error,
+  note,
+  disabled,
+  itemLabel,
+  needed,
+}: InputProps) {
   const id = useId();
   const help = helpText(field, note);
   return (
     <Shell
       id={id}
       label={itemLabel ?? field.label}
-      optional={!field.required}
+      optional={optional(field, needed)}
       error={error}
       help={help}
       hiddenLabel={itemLabel !== undefined}
@@ -657,6 +675,7 @@ function RecordRefInput({
   disabled,
   itemLabel,
   projectId,
+  needed,
 }: InputProps) {
   const label = itemLabel ?? field.label;
   return (
@@ -669,6 +688,7 @@ function RecordRefInput({
       error={error}
       help={helpText(field, note)}
       required={field.required}
+      optional={optional(field, needed)}
       disabled={disabled}
       hiddenLabel={itemLabel !== undefined}
       projectId={projectId}
@@ -688,6 +708,7 @@ export function RecordPicker({
   error,
   help,
   required,
+  optional,
   disabled,
   hiddenLabel,
   projectId = "",
@@ -701,6 +722,8 @@ export function RecordPicker({
   error?: string | undefined;
   help?: string | undefined;
   required?: boolean | undefined;
+  /** Its label says it's optional: by default, when it isn't required. */
+  optional?: boolean | undefined;
   disabled?: boolean | undefined;
   hiddenLabel?: boolean | undefined;
   projectId?: string | undefined;
@@ -715,6 +738,7 @@ export function RecordPicker({
       help={help ?? `Type an ID or a name to find ${target}.`}
       error={error}
       required={required}
+      optional={optional}
       disabled={disabled}
       hiddenLabel={hiddenLabel}
       value={value}
@@ -980,6 +1004,7 @@ function OptionSelect({
   note,
   disabled,
   itemLabel,
+  needed,
 }: ChoiceProps) {
   const id = useId();
   // Loading is said in the dropdown, not in a line under it: a line that went as the
@@ -998,7 +1023,7 @@ function OptionSelect({
     <Shell
       id={id}
       label={itemLabel ?? field.label}
-      optional={!field.required}
+      optional={optional(field, needed)}
       error={error}
       help={help}
       hiddenLabel={itemLabel !== undefined}
@@ -1060,6 +1085,7 @@ function OptionSearch({
   note,
   disabled,
   itemLabel,
+  needed,
 }: ChoiceProps & {
   /** The API's search, for a list longer than its first answer; else it's narrowed here. */
   search: Offered["search"] | undefined;
@@ -1077,6 +1103,7 @@ function OptionSearch({
       help={help}
       error={error}
       required={field.required}
+      optional={optional(field, needed)}
       disabled={disabled}
       hiddenLabel={itemLabel !== undefined}
       value={chosen}
@@ -1135,6 +1162,8 @@ export interface PersonPickerProps {
   error?: string | undefined;
   help?: string | undefined;
   required?: boolean;
+  /** Its label says it's optional: by default, when it isn't required. */
+  optional?: boolean | undefined;
   disabled?: boolean;
   /** In a list: the label screen readers hear, which the page doesn't show. */
   hiddenLabel?: boolean;
@@ -1155,6 +1184,7 @@ export function PersonPicker({
   error,
   help,
   required = false,
+  optional,
   disabled = false,
   hiddenLabel = false,
 }: PersonPickerProps) {
@@ -1169,6 +1199,7 @@ export function PersonPicker({
       }
       error={error}
       required={required}
+      optional={optional}
       disabled={disabled}
       hiddenLabel={hiddenLabel}
       value={value}
@@ -1198,6 +1229,7 @@ function PersonInput({
   disabled,
   projectId,
   itemLabel,
+  needed,
 }: InputProps) {
   return (
     <PersonPicker
@@ -1210,6 +1242,7 @@ function PersonInput({
       error={error}
       help={helpText(field, note)}
       required={field.required}
+      optional={optional(field, needed)}
       disabled={disabled ?? false}
       hiddenLabel={itemLabel !== undefined}
     />
@@ -1248,6 +1281,7 @@ function FileInput({
   disabled,
   projectId,
   itemLabel,
+  needed,
 }: InputProps) {
   const id = useId();
   const picked = draft as Picked | null;
@@ -1345,7 +1379,7 @@ function FileInput({
     >
       <legend className={inList ? "visually-hidden" : undefined}>
         {label}
-        {field.required || inList ? null : <span className="optional"> (optional)</span>}
+        {optional(field, needed) && !inList ? <span className="optional"> (optional)</span> : null}
       </legend>
       {shownError ? (
         <p className="field-error" id={`${id}-error`}>
@@ -1466,7 +1500,7 @@ function FileInput({
 }
 
 function ListInput(props: InputProps) {
-  const { field, draft, onChange, error, note, disabled, type } = props;
+  const { field, draft, onChange, error, note, disabled, type, needed } = props;
   const id = useId();
   const items = draft as Draft[];
   const item: FieldDef = { ...field, type: field.items ?? "string", required: false };
@@ -1542,7 +1576,7 @@ function ListInput(props: InputProps) {
     >
       <legend>
         {field.label}
-        {field.required ? null : <span className="optional"> (optional)</span>}
+        {optional(field, needed) ? <span className="optional"> (optional)</span> : null}
       </legend>
       {shownError ? (
         <p className="field-error" id={`${id}-error`}>
@@ -1570,6 +1604,7 @@ function ListInput(props: InputProps) {
               draft={d}
               error={rows ? props.errors?.[`values/${field.name}/${String(index)}`] : undefined}
               note={undefined}
+              needed={undefined}
               itemLabel={`${field.label}, ${noun} ${String(index + 1)}`}
               path={`values/${field.name}/${String(index)}`}
               onChange={(next) => {

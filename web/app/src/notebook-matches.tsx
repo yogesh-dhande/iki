@@ -6,11 +6,14 @@
  * reason on the amendment, a return's reason on the revision that returned it. The search
  * palette, a project's notebook and the records list show them alike.
  *
- * Every part of a passage is the server's plain text, shown as text: never as markup.
+ * Every part of a passage is the server's plain text, shown as text: never as markup. Where
+ * the text mentions a record, the passage says "record mention": it doesn't say which, as a
+ * record's name is shown to each reader as they can open it.
  */
 
 import type { Schemas } from "@ikisci/sdk";
 import { Link } from "@tanstack/react-router";
+import { Fragment, type ReactNode } from "react";
 
 import type { EntityType } from "./entities";
 import { blockKindLabel } from "./notebook";
@@ -80,6 +83,20 @@ export function leadIn(before: string, length: number): string {
   return `…${word >= 0 && word < cut.length - 1 ? cut.slice(word + 1) : cut}`;
 }
 
+/** What stands for a mention in a passage's text: an object replacement character. */
+const MENTION = "\uFFFC";
+
+/** A part of a passage as text, each mention in it said as a record mention. */
+function passageText(text: string): ReactNode {
+  if (!text.includes(MENTION)) return text;
+  return text.split(MENTION).map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 ? <span className="search-mention">record mention</span> : null}
+      {part}
+    </Fragment>
+  ));
+}
+
 /**
  * The passage, its match marked: each part as text. `lead` shortens what comes before
  * the match, so the match shows where there's room for little.
@@ -89,9 +106,9 @@ export function Passage({ match, lead }: { match: NotebookMatch; lead?: number }
   if (!excerpt) return null;
   return (
     <span className="search-passage">
-      {lead === undefined ? excerpt.before : leadIn(excerpt.before, lead)}
-      <mark>{excerpt.match}</mark>
-      {excerpt.after}
+      {passageText(lead === undefined ? excerpt.before : leadIn(excerpt.before, lead))}
+      <mark>{passageText(excerpt.match)}</mark>
+      {passageText(excerpt.after)}
     </span>
   );
 }

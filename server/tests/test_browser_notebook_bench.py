@@ -191,7 +191,8 @@ def test_an_author_sends_a_steps_samples_to_a_core_and_follows_them(
         f"For the step “Count with trypan blue” in {entry.hrid}"
     )
     # Only the kinds of request a service takes are offered for a step's samples.
-    page.get_by_role("combobox", name="Type").select_option(label="Assay request")
+    page.get_by_role("combobox", name="Type").fill("Assay")
+    page.get_by_role("option", name="Assay request", exact=True).click()
     page.get_by_role("button", name="Continue").click()
     page.get_by_role("textbox", name=re.compile("^Title")).fill("Viability of the P12 lysate")
     page.get_by_role("button", name="Add Samples").click()

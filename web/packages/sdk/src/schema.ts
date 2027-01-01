@@ -24959,7 +24959,9 @@ export interface components {
         };
         /**
          * NotebookSearchExcerptOut
-         * @description Plain text around a matched phrase. Render every part as text.
+         * @description Plain text around a matched phrase. Render every part as text. An object replacement
+         *     character (U+FFFC) stands where the text mentions a record: show it as a record mention,
+         *     as the passage doesn't say which record, whose name depends on who reads it.
          */
         NotebookSearchExcerptOut: {
             /** After */
@@ -33143,6 +33145,12 @@ export interface components {
              * @description Its name; an extension's is `plugin:name`.
              */
             name: string;
+            /**
+             * Needs A Value
+             * @description A record with every field it reads empty breaks it, such as a rule that one of two fields names the work: a save gives at least one of them a value, so a form marks none of them optional.
+             * @default false
+             */
+            needs_a_value: boolean;
             no_overlap?: components["schemas"]["OverlapOut"] | null;
             /** Plugin */
             plugin: string;

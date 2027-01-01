@@ -4,6 +4,8 @@
 - Date: 2026-12-04
 - Amended: 2026-12-06 — deviations, amendment reasons and return reasons are searchable,
   and so are a working table's text cells (see the Amendments)
+- Amended: 2027-01-01 — a passage stands for each mention without naming it (see the
+  Amendment)
 - Refines: [0037](0037-entity-search.md),
   [0335](0335-a-notebook-entry-is-an-entity-and-its-requests-track-each-sample.md)
 - Builds on: [0035](0035-entity-revisions-provenance-and-edit-rules.md),
@@ -299,6 +301,21 @@ table's block like any passage. A working table's numbers aren't passages: they'
 bench arithmetic, not captured results. The passage function changes for this, so
 the layout is now 4: a plain run of `index_notebook_search` rebuilds projections
 layouts 1 to 3 built, including their text cells and notes.
+
+## Amendment of 2027-01-01 — a passage stands for each mention without naming it
+
+A mention's span holds `@`, never its target's name, as each reader is shown the target
+as they can open it. Its passage holds an object replacement character (U+FFFC) in its
+place, so an excerpt marks where a record is mentioned. The app shows it as "record
+mention"; an `@` typed as text, as in "kept @ 4 °C", stays as typed. The target's name and
+HRID stay outside the passage, as this decision's reference labels do. The passage
+function changes for this, so the layout is now 5: a plain run of `index_notebook_search`
+rebuilds projections earlier layouts built.
+
+The search palette's empty answer says what it searches, records by ID and name and
+notebook entries by their text, and that a record's other fields, such as a sample's
+notes, are found by filtering its type's list. Free-text fields stay out of the palette's
+search.
 
 ## Ordered pages and the capped count
 

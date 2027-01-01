@@ -74,7 +74,7 @@ _BOOLEANS = {"true": "true", "yes": "true", "false": "false", "no": "false"}
 
 #: The projection's layout. A document an older layout built keeps serving searches until
 #: deployment rebuilds it before the new pods serve.
-VERSION = 4
+VERSION = 5
 BATCH = 200
 
 

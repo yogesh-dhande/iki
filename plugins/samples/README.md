@@ -9,6 +9,12 @@ purpose. One ledger draw debits that source and records the quantity, unit, oper
 time on the sample. A draw from a storage tube includes its scan. A direct draw from a lot
 uses the lot's own unit and permissions. The receipt allows the sample to enter Received.
 
+A sample names the work it's for by one of two fields: **Purpose**, a record such as the
+request or plate, or **Run**, an action run's ID. The form says so under Purpose before
+anything is typed. Give a sample a **Name**, such as "Aliquot A of TUB-000027", and it's
+listed and found by that name; without one, it's called by its ID. The name is the
+sample's own: it never copies a referenced record's name, which readers may not all see.
+
 ## Choose its testing procedure
 
 Each sample follows the testing procedure of its type, chosen as it's created

@@ -84,6 +84,7 @@ import {
   OptionRef,
   registryNote,
   shownIn,
+  UnsetFields,
   Value,
 } from "./entity-value";
 import { CalculationsWatch } from "./calculations-watch";
@@ -821,9 +822,7 @@ function FieldRows({
           );
         })}
       </dl>
-      {unset.length ? (
-        <p className="muted field-rows-unset">Not set: {unset.map((f) => f.label).join(", ")}.</p>
-      ) : null}
+      <UnsetFields fields={unset} />
     </>
   );
 }

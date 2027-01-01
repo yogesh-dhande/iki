@@ -94,7 +94,12 @@ describe("a record at a revision", () => {
     ).toEqual(["Name", "Sequence", "lims_codeNo longer one of its type’s fields"]);
     expect(values).toHaveTextContent("ABL1");
     expect(values).not.toHaveTextContent("ABL1 kinase");
-    expect(values).toHaveTextContent("Not set: Molecular weight.");
+    const unset = within(values).getByRole("list", { name: "Not set:" });
+    expect(
+      within(unset)
+        .getAllByRole("listitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Molecular weight"]);
     const changed = screen.getByRole("region", { name: "What revision 2 changed" });
     expect(within(changed).getByRole("table")).toHaveTextContent(
       "FieldBeforeAfterNameABL1 kinaseABL1",

@@ -188,6 +188,30 @@ describe("a passage in a grid's one-line cell", () => {
   });
 });
 
+describe("a passage that mentions records", () => {
+  it("says each mention is a record mention, without naming the record", async () => {
+    withTypes();
+    answer("GET /api/v1/projects", page([KINASE]));
+    answer("GET /api/v1/entity-types", page([PROTEIN, NOTEBOOK_TYPE, SAMPLE_TYPE]));
+    const mentions: NotebookMatch = {
+      ...IN_PROSE,
+      excerpt: {
+        before: "Template: \uFFFC and ",
+        match: "aliquot",
+        after: " \uFFFC, thawed on ice",
+      },
+    };
+    answer(`GET /api/v1/projects/${KINASE.id}/notebook/entries`, page([row([mentions])]));
+    await renderApp("/projects/kinase-atlas/notebook/?q=aliquot");
+    const found = await screen.findByRole("list", { name: "Found in NBK-000021" });
+    const passage = within(found).getByRole("link", { name: /aliquot/ });
+    expect(passage).toHaveTextContent(
+      "Template: record mention and aliquot record mention, thawed on ice",
+    );
+    expect(passage).not.toHaveTextContent("@");
+  });
+});
+
 describe("a project's notebook, searched", () => {
   it("shows each match's passage as text, marked, and links where it is", async () => {
     withTypes();

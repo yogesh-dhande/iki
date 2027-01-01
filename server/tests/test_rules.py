@@ -100,6 +100,56 @@ def test_a_type_lists_its_rules_and_what_forms_check_them_against(world: World) 
     assert listed["acme/prediction:predictor_named"]["key_field"] is None
 
 
+@pytest.mark.wasm
+def test_a_type_says_which_rules_a_record_with_their_fields_empty_breaks(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def check(name: str, condition: str, reads: tuple[str, ...], **more: Any) -> Rule:
+        return Rule(
+            name=name,
+            label=name,
+            plugin="acme/protein",
+            check=condition,
+            message=f"{name}.",
+            reads=reads,
+            fields=reads,
+            **more,
+        )
+
+    added = (
+        # One of two: a record with both empty breaks it.
+        check(
+            "one_of_two", "(record.protein != null) != (record.plate != null)", ("protein", "plate")
+        ),
+        # Both empty, it doesn't apply.
+        check(
+            "while_stored",
+            "record.plate != null",
+            ("plate", "stored"),
+            when="record.stored == true",
+        ),
+        # Held rather than refused: a reason saves it.
+        check("held", "record.plate != null", ("plate",), hold=(QA,)),
+    )
+    rules, checks = checking.rules_of, checking.checks_of
+    monkeypatch.setattr(
+        checking, "rules_of", lambda t: (*rules(t), *added) if t == BATCH else rules(t)
+    )
+    monkeypatch.setattr(
+        checking, "checks_of", lambda t: (*checks(t), *added) if t == BATCH else checks(t)
+    )
+    checking.needing_a_value.cache_clear()
+    try:
+        found = api_as(world, "viewer").get(f"/entity-types/{BATCH}").json()
+    finally:
+        checking.needing_a_value.cache_clear()
+    needing = {r["name"]: r["needs_a_value"] for r in found["rules"]}
+    assert needing["one_of_two"] is True
+    # A value given breaks these, or an empty one reads nothing to check.
+    for name in ("while_stored", "held", "expires_after_made", "protein_not_bsl3", "one_per_well"):
+        assert needing[name] is False, name
+
+
 # --- Checks that refuse -------------------------------------------------------------------------
 
 

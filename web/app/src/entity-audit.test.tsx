@@ -398,9 +398,15 @@ describe("a record's audit trail", () => {
     ).toBeVisible();
     // It isn't the record's tabs: those are the record as it is now.
     expect(screen.queryByRole("navigation", { name: "Record" })).toBeNull();
-    expect(screen.getByRole("region", { name: "Values at revision 2" })).toHaveTextContent(
-      "Not set: Resistance.",
+    const unset = within(screen.getByRole("region", { name: "Values at revision 2" })).getByRole(
+      "list",
+      { name: "Not set:" },
     );
+    expect(
+      within(unset)
+        .getAllByRole("listitem")
+        .map((i) => i.textContent),
+    ).toEqual(["Resistance"]);
   });
 
   it("narrows to a person and a field, in its address", async () => {

@@ -1506,7 +1506,7 @@
           "eln_id": {
             "name": "eln_id",
             "type": "string",
-            "label": "ELN entry ID",
+            "label": "Outside ELN entry ID",
             "description": "The outside notebook's stable entry identifier. An entry URL may be supplied instead.",
             "pattern": ".*\\S.*",
             "max_length": 256
@@ -1514,7 +1514,7 @@
           "eln_url": {
             "name": "eln_url",
             "type": "string",
-            "label": "ELN entry URL",
+            "label": "Outside ELN entry URL",
             "format": "uri",
             "pattern": "https?://[^\\s]+",
             "max_length": 2048
@@ -1522,7 +1522,7 @@
           "eln_revision": {
             "name": "eln_revision",
             "type": "string",
-            "label": "ELN entry revision",
+            "label": "Outside ELN entry revision",
             "description": "The outside notebook's version, check-in ID or immutable rendition identifier.",
             "pattern": ".*\\S.*",
             "max_length": 256
@@ -7969,7 +7969,7 @@
         "eln_id": {
           "name": "eln_id",
           "type": "string",
-          "label": "ELN entry ID",
+          "label": "Outside ELN entry ID",
           "description": "The outside notebook's stable entry identifier. An entry URL may be supplied instead.",
           "pattern": ".*\\S.*",
           "max_length": 256
@@ -7977,7 +7977,7 @@
         "eln_url": {
           "name": "eln_url",
           "type": "string",
-          "label": "ELN entry URL",
+          "label": "Outside ELN entry URL",
           "format": "uri",
           "pattern": "https?://[^\\s]+",
           "max_length": 2048
@@ -7985,7 +7985,7 @@
         "eln_revision": {
           "name": "eln_revision",
           "type": "string",
-          "label": "ELN entry revision",
+          "label": "Outside ELN entry revision",
           "description": "The outside notebook's version, check-in ID or immutable rendition identifier.",
           "pattern": ".*\\S.*",
           "max_length": 256
