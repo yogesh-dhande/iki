@@ -33,6 +33,9 @@ from iki_server.org.models import Project
 
 pytestmark = pytest.mark.django_db(transaction=True)
 __all__ = ["mcp_running", "world"]
+ROOT = Path(__file__).resolve().parents[2]
+# Where a person reads what get_file returns.
+FILE_DOCS = (ROOT / "docs/guides/find-and-read-project-files.md", ROOT / "server/README.md")
 
 
 @pytest.fixture
@@ -134,6 +137,12 @@ async def test_find_files_matches_the_files_list_and_counts(world: World) -> Non
         assert found["items"] == (await browser("/files", **query))["items"]
         assert [row["id"] for row in found["items"]] == [file_id]
     detail = data(await tool(token, "get_file", file_id=file_id, limit=1))
+    pages = ("samples", "entities", "runs")
+    assert set(detail) == {"file", *pages}
+    for doc in FILE_DOCS:
+        text = doc.read_text(encoding="utf-8")
+        for name in (*detail, *(f"{page}_cursor" for page in pages)):
+            assert f"`{name}`" in text, (doc.name, name)
     assert detail["file"] == await browser(f"/files/{file_id}")
     assert detail["samples"] == await browser(f"/files/{file_id}/samples", limit=1)
     assert [s["hrid"] for s in detail["samples"]["items"]] == [sample_hrid]
