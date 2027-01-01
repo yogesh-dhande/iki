@@ -69,7 +69,7 @@ def test_qa_opens_what_a_lot_is_released_on_from_its_signing(
     section = page.locator("section", has=heading)
     section.get_by_text("on this revision and on the records below, as they are now.").wait_for()
     section.get_by_role("button", name="Sign: Responsibility").click()
-    dialog = page.get_by_role("alertdialog", name=f"Sign {lot.hrid}: Responsibility")
+    dialog = page.get_by_role("dialog", name=f"Sign {lot.hrid}: Responsibility")
     dialog.get_by_text(
         "for setting its status to Released, on these records as they are now:"
     ).wait_for()

@@ -309,7 +309,7 @@ describe("a request's page", () => {
       expect(send).not.toHaveAttribute("aria-disabled");
     });
     await user.click(send);
-    const dialog = await screen.findByRole("alertdialog", { name: "Send ARQ-000001 to a service" });
+    const dialog = await screen.findByRole("dialog", { name: "Send ARQ-000001 to a service" });
     // The only service it may go to is chosen.
     expect(within(dialog).getByRole("radio", { name: "Protein Core: Assays" })).toBeChecked();
     expect(
@@ -369,7 +369,7 @@ describe("a request's page", () => {
       expect(send).not.toHaveAttribute("aria-disabled");
     });
     await user.click(send);
-    const dialog = await screen.findByRole("alertdialog", { name: "Send ARQ-000001 to a service" });
+    const dialog = await screen.findByRole("dialog", { name: "Send ARQ-000001 to a service" });
     answer(
       `POST /api/v1/entities/${ASK_ID}/submit`,
       problem(412, "stale", "Someone changed it since you read it."),
@@ -424,7 +424,7 @@ describe("a request's page", () => {
       expect(send).not.toHaveAttribute("aria-disabled");
     });
     await user.click(send);
-    const dialog = await screen.findByRole("alertdialog", { name: "Send ARQ-000001 to a service" });
+    const dialog = await screen.findByRole("dialog", { name: "Send ARQ-000001 to a service" });
     // The one that can take it is chosen; the other says why it can't, and can't be chosen.
     expect(within(dialog).getByRole("radio", { name: "Protein Core: Assays" })).toBeChecked();
     const waiting = within(dialog).getByRole("radio", {

@@ -298,7 +298,7 @@ describe("a signed entry's page", () => {
       await within(doc).findByText(/It’s signed and released, so it can’t change\./),
     ).toBeInTheDocument();
     await user.click(within(doc).getByRole("button", { name: "Amend with a signed addendum" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Amend NBK-000014 with a signed addendum",
     });
     expect(dialog).toHaveTextContent(
@@ -372,7 +372,7 @@ describe("a signed entry's page", () => {
     await user.click(
       await screen.findByRole("menuitem", { name: "Amend with a signed addendum…" }),
     );
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     await user.type(
       within(dialog).getByRole("textbox", { name: "Reason for the amendment" }),
       "Replicate 3 was pipetted from the wrong master mix.",

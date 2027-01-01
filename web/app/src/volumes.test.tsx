@@ -235,7 +235,7 @@ describe("Compute → Volumes", () => {
     await user.click(
       await card().findByRole("button", { name: "Approve SETUP-000001, version 1" }),
     );
-    const dialog = screen.getByRole("alertdialog", { name: "Approve SETUP-000001?" });
+    const dialog = screen.getByRole("dialog", { name: "Approve SETUP-000001?" });
     expect(dialog).toHaveTextContent(
       "Ada Lovelace asked for it: “AlphaFold’s 2026-10 databases”. It starts a machine on gpu-a100 that runs setup/download_dbs.sh for up to 12 h, reaching storage.googleapis.com.",
     );
@@ -258,7 +258,7 @@ describe("Compute → Volumes", () => {
     await user.click(
       await card().findByRole("button", { name: "Approve SETUP-000001, version 1" }),
     );
-    const dialog = screen.getByRole("alertdialog", { name: "Approve SETUP-000001?" });
+    const dialog = screen.getByRole("dialog", { name: "Approve SETUP-000001?" });
     await user.click(within(dialog).getByRole("button", { name: "Approve" }));
     expect(await within(dialog).findByText("It was cancelled.")).toBeInTheDocument();
   });

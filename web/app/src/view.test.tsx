@@ -144,7 +144,7 @@ describe("saving a view", () => {
     expect(await screen.findByText(/None yet\. A saved view keeps/)).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Show bla" }));
     await user.click(screen.getByRole("button", { name: "Save view" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Save this view" });
+    const dialog = await screen.findByRole("dialog", { name: "Save this view" });
     expect(dialog).toHaveTextContent("on revision 3 of DNA-000001");
     expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveValue("Sequence of pTest");
     await user.click(within(dialog).getByRole("button", { name: "Save view" }));
@@ -179,7 +179,7 @@ describe("saving a view", () => {
     const { user } = await renderApp("/entities/DIG-000001/viewers/gel/");
     await screen.findByRole("img", { name: "Virtual gel band pattern" });
     await user.click(screen.getByRole("button", { name: "Save view" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Save this view" });
+    const dialog = await screen.findByRole("dialog", { name: "Save this view" });
     expect(dialog).toHaveTextContent("on revision 4 of DIG-000001");
     await user.click(within(dialog).getByRole("button", { name: "Save view" }));
     await waitFor(() => {
@@ -214,7 +214,7 @@ describe("saving a view", () => {
     const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
     await screen.findByText(/None yet\. A saved view keeps/);
     await user.click(screen.getByRole("button", { name: "Save view" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Save this view" });
+    const dialog = await screen.findByRole("dialog", { name: "Save this view" });
     await user.click(within(dialog).getByRole("combobox", { name: /^Add another entity/ }));
     await user.click(await screen.findByRole("option", { name: /ABL1 kinase/ }));
     expect(await within(dialog).findByText(/at its latest revision, 4/)).toBeInTheDocument();
@@ -248,7 +248,7 @@ describe("saving a view", () => {
     });
     const { user } = await renderApp("/entities/DNA-000001/viewers/sequence/");
     await user.click(await screen.findByRole("button", { name: "Save view" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Save this view" });
+    const dialog = await screen.findByRole("dialog", { name: "Save this view" });
     const add = within(dialog).getByRole("combobox", { name: /^Add another entity/ });
     await user.type(add, "abl");
     await user.keyboard("{Escape}");
@@ -260,7 +260,7 @@ describe("saving a view", () => {
     expect(dialog).toBeInTheDocument();
     // Nothing left to undo in the box: Escape closes the dialog.
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("lists every view it's in, saying what else a view shows", async () => {

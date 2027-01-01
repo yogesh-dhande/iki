@@ -367,7 +367,7 @@ describe("a record's signatures", () => {
     const { user } = await renderApp("/entities/LOT-000001/");
     const section = await screen.findByRole("region", { name: "Signatures" });
     await user.click(within(section).getByRole("button", { name: "Sign: QA approval" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Sign LOT-000001: QA approval" });
+    const dialog = await screen.findByRole("dialog", { name: "Sign LOT-000001: QA approval" });
     expect(dialog).toHaveTextContent("Approval. I approve this lot.");
     expect(dialog).toHaveTextContent("Next, Acme SSO asks you to sign in again");
     const go = within(dialog).getByRole("button", { name: "Sign in again to sign" });
@@ -479,7 +479,7 @@ describe("a record's signatures", () => {
       "/entities/COA-000002/revisions/3/",
     );
     await user.click(within(section).getByRole("button", { name: "Sign: QA approval" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Sign LOT-000001: QA approval" });
+    const dialog = await screen.findByRole("dialog", { name: "Sign LOT-000001: QA approval" });
     expect(dialog).toHaveTextContent(
       "for setting its status to Approved, on these records as they are now:",
     );
@@ -516,7 +516,7 @@ describe("a record's signatures", () => {
     const { user } = await renderApp("/entities/LOT-000001/");
     const section = await screen.findByRole("region", { name: "Signatures" });
     await user.click(within(section).getByRole("button", { name: "Sign: QA approval" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Sign LOT-000001: QA approval" });
+    const dialog = await screen.findByRole("dialog", { name: "Sign LOT-000001: QA approval" });
     const go = within(dialog).getByRole("button", { name: "Sign in again to sign" });
     expect(go).toHaveAttribute("aria-disabled", "true");
     await user.click(go);
@@ -554,13 +554,13 @@ describe("a record's signatures", () => {
     const { user } = await renderApp("/entities/LOT-000001/");
     const section = await screen.findByRole("region", { name: "Signatures" });
     await user.click(within(section).getByRole("button", { name: "Sign: QA approval" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "Specs met");
     await user.click(within(dialog).getByRole("button", { name: "Sign in again to sign" }));
     expect(await screen.findByText(/You sign revision 3/)).toBeInTheDocument();
     expect(left).not.toHaveBeenCalled();
     expect(calls("POST", route).map((call) => call.headers.get("If-Match"))).toEqual(['"2"']);
-    const refreshed = screen.getByRole("alertdialog");
+    const refreshed = screen.getByRole("dialog");
     expect(within(refreshed).getByRole("status")).toHaveTextContent("enter your reason again");
     const reason = within(refreshed).getByRole("textbox", { name: "Reason" });
     const sign = within(refreshed).getByRole("button", { name: "Sign in again to sign" });
@@ -980,7 +980,7 @@ describe("how each signature was authenticated", () => {
     const { user } = await renderApp("/entities/LOT-000001/");
     const section = await screen.findByRole("region", { name: "Signatures" });
     await user.click(within(section).getByRole("button", { name: "Sign: QA approval" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Sign LOT-000001: QA approval" });
+    const dialog = await screen.findByRole("dialog", { name: "Sign LOT-000001: QA approval" });
     expect(
       await within(dialog).findByText(/Iki requires a second factor for this signature\./),
     ).toHaveTextContent(

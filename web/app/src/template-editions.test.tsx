@@ -184,7 +184,7 @@ describe("a template's editions", () => {
     answer("GET /api/v1/notebook-templates/NBT-000003", DRAFT_3);
     const { user, router } = await renderApp(path("NBT-000002"));
     await user.click(await screen.findByRole("button", { name: "Draft the next edition" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Draft edition 3 of “Western blot”?",
     });
     expect(dialog).toHaveTextContent("Until it’s published, entries keep starting from edition 2.");

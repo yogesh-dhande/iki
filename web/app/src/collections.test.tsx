@@ -79,7 +79,7 @@ describe("collections", () => {
     );
     await screen.findByRole("table");
     await user.click(screen.getByRole("button", { name: "Save as collection" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Save as a collection" });
+    const dialog = screen.getByRole("dialog", { name: "Save as a collection" });
     await user.type(within(dialog).getByLabelText("Name"), "Kinase picks");
     await user.click(within(dialog).getByRole("button", { name: "Save collection" }));
     await screen.findByText("Saved the collection COL-000001.");
@@ -108,7 +108,7 @@ describe("collections", () => {
     const { user } = await renderApp("/projects/kinase-atlas/entities/?show=all");
     await screen.findByRole("table");
     await user.click(screen.getByRole("button", { name: "Save as collection" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Save as a collection" });
+    const dialog = screen.getByRole("dialog", { name: "Save as a collection" });
     await user.type(within(dialog).getByLabelText("Name"), "Everything");
     await user.click(within(dialog).getByLabelText(/These entities/));
     await user.click(within(dialog).getByLabelText(/Only entities in Kinase Atlas/));
@@ -153,7 +153,7 @@ describe("collections", () => {
     });
     const { user } = await renderApp("/entities/COL-000001/");
     await user.click(await screen.findByRole("button", { name: "Freeze as a fixed list" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Freeze Kinase picks?" });
+    const dialog = screen.getByRole("dialog", { name: "Freeze Kinase picks?" });
     await user.type(within(dialog).getByLabelText(/Reason/), "For the paper");
     await user.click(within(dialog).getByRole("button", { name: "Freeze" }));
     await screen.findByText("Froze COL-000001: it lists 1 entity.");
@@ -182,7 +182,7 @@ describe("collections", () => {
     });
     const { user } = await renderApp("/entities/COL-000001/");
     await user.click(await screen.findByRole("button", { name: "Freeze as a fixed list" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Freeze Kinase picks?" });
+    const dialog = screen.getByRole("dialog", { name: "Freeze Kinase picks?" });
     await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "For the paper");
     const reads = calls("GET", "/api/v1/entities/COL-000001/page").length;
     await user.click(within(dialog).getByRole("button", { name: "Freeze" }));
@@ -200,9 +200,7 @@ describe("collections", () => {
       revision: 4,
       values: { name: "Kinase picks (ABL)", members: [PROTEIN_ID], search: null },
     });
-    await user.click(
-      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Freeze" }),
-    );
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Freeze" }));
     await screen.findByText("Froze COL-000001: it lists 1 entity.");
     const sent = calls("POST", route);
     expect(sent.map((call) => call.headers.get("If-Match"))).toEqual(['"2"', '"3"']);

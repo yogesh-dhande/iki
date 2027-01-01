@@ -536,7 +536,7 @@ describe("starting a run", () => {
     );
     await user.click(await screen.findByRole("button", { name: "Start run" }));
 
-    const dialog = await screen.findByRole("alertdialog", { name: "Add to Kinase Atlas?" });
+    const dialog = await screen.findByRole("dialog", { name: "Add to Kinase Atlas?" });
     expect(dialog).toHaveTextContent(
       "PRT-000001 is in another project. A run reads only what’s in its project, so it’ll be " +
         "added to Kinase Atlas first, and its members will be able to read it.",
@@ -1000,7 +1000,7 @@ describe("starting a run", () => {
     await user.click(within(elsewhere).getByRole("option"));
     expect(picker).toHaveValue("Their ABL1 (PRT-000001 · Atlas)");
     await user.click(screen.getByRole("button", { name: "Start run" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Add to Kinase Atlas?" });
+    const dialog = await screen.findByRole("dialog", { name: "Add to Kinase Atlas?" });
     expect(dialog).toHaveTextContent(
       "PRT-000001 (Atlas) is in another project. A run reads only what’s in its project, so " +
         "it’ll be added to Kinase Atlas first, and its members will be able to read it.",
@@ -1282,14 +1282,14 @@ describe("what a run creates", () => {
       expect(calls("GET", REVIEW_PATH)).toHaveLength(1);
     });
     await user.click(await screen.findByRole("button", { name: "Start run" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Add to Kinase Atlas?" });
+    const dialog = await screen.findByRole("dialog", { name: "Add to Kinase Atlas?" });
     await user.click(within(dialog).getByRole("button", { name: "Add and start run" }));
 
     const notice = await screen.findByRole("region", {
       name: "This run can’t start until its results have a review procedure.",
     });
     await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
     await waitFor(() => {
       expect(notice).toHaveFocus();

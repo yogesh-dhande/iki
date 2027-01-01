@@ -1362,7 +1362,7 @@ describe("archiving and restoring", () => {
 
     answer("PATCH /api/v1/entities/" + SAMPLE_ID, sample({ revision: 4, can }));
     await moreAction(user, "SMP-000001", "Restore…");
-    dialog = await screen.findByRole("alertdialog", { name: "Restore SMP-000001?" });
+    dialog = await screen.findByRole("dialog", { name: "Restore SMP-000001?" });
     reason = within(dialog).getByRole("textbox", { name: "Reason" });
     await user.click(within(dialog).getByRole("button", { name: "Restore" }));
     expect(await within(dialog).findByText("Give a reason for restoring it.")).toBeInTheDocument();

@@ -337,6 +337,16 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
   useEffect(() => {
     if (refusedReason) reasonField.current?.querySelector<HTMLElement>("textarea")?.focus();
   }, [refusedReason, problem]);
+  // Once a preview shows what applying does, the next step is in view: the reason it asks
+  // for, focused, or else Apply, below the plan, brought into view.
+  const actions = useRef<HTMLDivElement>(null);
+  const [previews, setPreviews] = useState(0);
+  useEffect(() => {
+    if (!previews) return;
+    const reasonBox = reasonField.current?.querySelector<HTMLElement>("textarea");
+    if (reasonBox) reasonBox.focus();
+    else actions.current?.scrollIntoView({ block: "nearest" });
+  }, [previews]);
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -365,6 +375,7 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
       preview.mutate(setup, {
         onSuccess: (result) => {
           setPlan({ key, plan: result });
+          setPreviews((n) => n + 1);
         },
       });
       return;
@@ -575,7 +586,7 @@ function ProcedureStarterCard({ starter, project }: { starter: Starter; project:
             />
           </div>
         ) : null}
-        <div className="actions">
+        <div className="actions" ref={actions}>
           <Button
             type="submit"
             variant="primary"

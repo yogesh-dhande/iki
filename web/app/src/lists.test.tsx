@@ -510,7 +510,7 @@ describe("a type's table", () => {
     const { user } = await renderApp(`/entities/types/${PROTEIN.name}/?q=kinase`);
     const tabs = await screen.findByRole("navigation", { name: "Views" });
     await user.click(within(tabs).getByRole("button", { name: "Save view" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Save this view" });
+    const dialog = await screen.findByRole("dialog", { name: "Save this view" });
     expect(within(dialog).getByText(/Only you see it/)).toBeVisible();
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Kinases");

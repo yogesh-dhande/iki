@@ -73,7 +73,7 @@ def test_an_author_amends_a_signed_entry_and_the_original_says_it_is_superseded(
     assert_clean(page)
 
     doc.get_by_role("button", name="Amend with a signed addendum").click()
-    dialog = page.get_by_role("alertdialog", name=f"Amend {original.hrid} with a signed addendum")
+    dialog = page.get_by_role("dialog", name=f"Amend {original.hrid} with a signed addendum")
     expect(dialog).to_contain_text(
         f"{original.hrid}, revision {original.revision}, stays exactly as it was signed"
     )

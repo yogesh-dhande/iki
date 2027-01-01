@@ -443,7 +443,7 @@ describe("a rule's page", () => {
     });
     expect(router.state.location.search).toEqual({ show: "unmatched" });
     await user.click(files.getByRole("button", { name: "Link Plate-000012.csv" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Link Plate-000012.csv" });
+    const dialog = screen.getByRole("dialog", { name: "Link Plate-000012.csv" });
     await user.type(within(dialog).getByRole("combobox", { name: /Record or run/ }), "PLT");
     await user.click(await within(dialog).findByRole("option", { name: /Plate 12/ }));
     await user.click(within(dialog).getByRole("button", { name: "Link" }));
@@ -485,7 +485,7 @@ describe("a rule's page", () => {
     const { user } = await renderApp(`/projects/${P.slug}/files/collection/${RULE_ID}/`);
     const files = section("Collected files");
     await user.click(await files.findByRole("button", { name: "Link Plate-000012.csv" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Link Plate-000012.csv" });
+    const dialog = screen.getByRole("dialog", { name: "Link Plate-000012.csv" });
     await user.type(within(dialog).getByRole("combobox", { name: /Record or run/ }), "PLT");
     await user.click(await within(dialog).findByRole("option", { name: /Plate 12/ }));
     const reason = within(dialog).getByRole("textbox", { name: "Reason" });
@@ -608,7 +608,7 @@ describe("Compute admins", () => {
     await user.click(
       await card.findByRole("button", { name: "Approve Plate reader 12 in Kinase Atlas" }),
     );
-    const dialog = screen.getByRole("alertdialog", { name: "Approve Plate reader 12’s source?" });
+    const dialog = screen.getByRole("dialog", { name: "Approve Plate reader 12’s source?" });
     expect(dialog).toHaveTextContent("D:\\Exports\\Plates");
     expect(dialog).toHaveTextContent("Reader 12 PC");
     await user.click(within(dialog).getByRole("button", { name: "Approve" }));

@@ -235,7 +235,7 @@ describe("who reviews a record", () => {
     const { user } = await renderApp("/entities/PUR-000007/");
     const section = await screen.findByRole("region", { name: "Reviewers" });
     await user.click(within(section).getByRole("button", { name: "Name reviewer: QA released" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Name reviewer: QA released of PUR-000007",
     });
     // Its due date goes with a reviewer, and says so before it's missed.
@@ -278,7 +278,7 @@ describe("who reviews a record", () => {
     const { user } = await renderApp("/entities/PUR-000007/");
     const section = await screen.findByRole("region", { name: "Reviewers" });
     await user.click(within(section).getByRole("button", { name: "Name reviewer: QA released" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Name reviewer: QA released of PUR-000007",
     });
     await user.click(within(dialog).getByRole("combobox", { name: /^Reviewer/ }));
@@ -306,7 +306,7 @@ describe("who reviews a record", () => {
     const { user } = await renderApp("/entities/PUR-000007/");
     const section = await screen.findByRole("region", { name: "Reviewers" });
     await user.click(within(section).getByRole("button", { name: "Change: QA released" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Change: QA released of PUR-000007",
     });
     expect(dialog).toHaveTextContent("Earlier decisions and signatures stay as they are.");
@@ -336,7 +336,7 @@ describe("who reviews a record", () => {
     await user.click(
       within(section).getByRole("button", { name: "Name reviewer: Independently reviewed" }),
     );
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     expect(
       await within(dialog).findByText(/Nobody here can review Independently reviewed yet/),
     ).toHaveTextContent(
@@ -378,7 +378,7 @@ describe("who reviews a record", () => {
     await user.click(
       within(section).getByRole("button", { name: "Name someone else: Independently reviewed" }),
     );
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     // The due date is kept; the person isn't, and someone else needs a reason.
     expect(within(dialog).getByLabelText("Due date")).toHaveValue("2027-01-15");
     await choose(user, dialog, "Reviewer", "Raj Patel");
@@ -421,7 +421,7 @@ describe("submitting it for review", () => {
     const { user } = await renderApp("/entities/PUR-000007/");
     const signatures = await screen.findByRole("region", { name: "Signatures" });
     await user.click(within(signatures).getByRole("button", { name: "Sign: Authorship" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Sign PUR-000007: Authorship" });
+    const dialog = await screen.findByRole("dialog", { name: "Sign PUR-000007: Authorship" });
     const route = within(dialog).getByRole("region", { name: "Who reviews it" });
     const reviewed = within(route).getByRole("group", { name: "Independently reviewed" });
     expect(within(reviewed).getByRole("combobox", { name: /^Reviewer for/ })).toHaveValue(
@@ -436,6 +436,12 @@ describe("submitting it for review", () => {
     await user.click(go);
     expect(await within(released).findByText("Choose when it’s due.")).toBeInTheDocument();
     expect(calls("POST", `/api/v1/entities/${RECORD_ID}/signatures`)).toHaveLength(0);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Check the highlighted fields.",
+    );
+    await waitFor(() => {
+      expect(within(released).getByLabelText("Due date for QA released")).toHaveFocus();
+    });
     fireEvent.change(within(released).getByLabelText("Due date for QA released"), {
       target: { value: "2027-01-15" },
     });
