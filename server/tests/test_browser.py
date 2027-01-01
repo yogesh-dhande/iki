@@ -4123,7 +4123,20 @@ def test_a_structure_in_mol_star_in_its_frame(
     frame.get_by_text("Sequence of").first.wait_for()
     assert_clean(page)
 
-    # A saved view keeps where the camera is, and opens on its revision.
+    # The keyboard goes from the page into the frame to the viewer's own controls first.
+    # Go to residue selects a residue and says what's within 5 Å of it.
+    page.get_by_role("link", name="Download crambin.pdb").focus()
+    page.keyboard.press("Tab")
+    expect(frame.get_by_role("button", name="Rotate left")).to_be_focused()
+    residue = frame.get_by_role("textbox", name="Residue")
+    residue.fill("3")
+    residue.press("Enter")
+    expect(frame.get_by_role("status")).to_have_text(
+        "CYS 3, chain A; within 5 Å: THR 1, THR 2, CYS 4, PRO 5, ARG 10."
+    )
+
+    # A saved view keeps where the camera is and the residue selected, and opens on its
+    # revision.
     page.get_by_role("button", name="Save view").click()
     dialog = page.get_by_role("alertdialog", name="Save this view")
     dialog.get_by_role("textbox", name="Name").fill("Crambin, N-terminus")
@@ -4134,7 +4147,8 @@ def test_a_structure_in_mol_star_in_its_frame(
     saved = entities.current_values_of([Entity.objects.get(type="iki/core.View")])
     (state,) = [v["state"] for v in saved.values()]
     assert set(state) == {"version", "camera", "targets"} and state["version"] == 2
-    assert len(state["camera"]["position"]) == 3 and state["targets"] == [{}]
+    assert len(state["camera"]["position"]) == 3
+    assert state["targets"] == [{"selection": [{"chain": "A", "start": 3, "end": 3}]}]
     assert_clean(page)
     page.goto(page.url.split("/entities/")[0] + f"/entities/{hrid}/viewers/structure/")
     page.get_by_role("link", name="Crambin, N-terminus").wait_for()
