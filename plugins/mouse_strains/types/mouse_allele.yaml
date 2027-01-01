@@ -27,4 +27,4 @@ fields:
     pattern: "^[^\\t\\r\\n]+$"
     pattern_help: the published allele symbol on one line, such as Tyr<c-2J>
 display:
-  title: "{{ symbol or mgi_id }}"
+  title_template: "[[ symbol or mgi_id ]]"

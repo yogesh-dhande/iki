@@ -95,7 +95,7 @@ dependencies:
 includes:
   - group: iki/qc.TestResult
     immutable: [test, method, kind, unit, lower, upper, rounding, acceptance]
-    computed: [reported, outcome]
+    set_by_runs: [reported, outcome]
 fields:
   plate: { type: ref, to: iki/plate_assays.AssayPlate, required: true }
 ```

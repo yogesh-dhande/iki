@@ -52,7 +52,7 @@ def test_notebook_draws_and_domain_subtypes(tmp_path: Path, database: str) -> No
         "kind: Plugin\n"
         "name: acme/bench\n"
         "version: 0.1.0\n"
-        "title: Bench records\n"
+        "label: Bench records\n"
         "iki: '>=0.1'\n"
     )
     (plugin / "types" / "instrument_notebook.yaml").write_text(

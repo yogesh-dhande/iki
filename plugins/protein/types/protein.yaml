@@ -24,20 +24,20 @@ fields:
       Its residues, N- to C-terminus, in one-letter codes: the 20 standard amino
       acids, U (selenocysteine), O (pyrrolysine), and B, Z, J or X where a residue
       is ambiguous or unknown.
-  length: { registry: derived, type: quantity, unit: "{aa}", computed: true, indexed: true }
+  length: { registry: derived, type: quantity, unit: "{aa}", set_by_runs: true, indexed: true }
   molecular_weight:
     type: quantity
     registry: derived
     unit: u
     display_unit: ku
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: Its average mass, from the average isotopic masses of its residues and water.
   isoelectric_point:
     type: float
     registry: derived
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     max: 14
@@ -46,7 +46,7 @@ fields:
     type: quantity
     registry: derived
     unit: L/(mol.cm)
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       Its molar absorbance at 280 nm in water, if every pair of cysteines forms a
@@ -55,7 +55,7 @@ fields:
     type: quantity
     registry: derived
     unit: L/(mol.cm)
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       Its molar absorbance at 280 nm in water, with every cysteine reduced (Pace
@@ -64,14 +64,14 @@ fields:
     type: float
     registry: derived
     label: GRAVY
-    computed: true
+    set_by_runs: true
     description: >-
       Its grand average of hydropathy: the mean of its residues' Kyte–Doolittle
       values. Above zero, it's hydrophobic on the whole.
   hydropathy:
     type: json
     registry: derived
-    computed: true
+    set_by_runs: true
     description: >-
       Its hydropathy along its sequence, as ExPASy's ProtScale draws it: for
       each residue, the mean of the Kyte–Doolittle values of the nine residues
@@ -84,7 +84,7 @@ fields:
   instability_index:
     type: float
     registry: derived
-    computed: true
+    set_by_runs: true
     description: >-
       Guruprasad's estimate of its stability in a test tube: above 40, it's
       probably unstable.
@@ -110,7 +110,7 @@ fields:
     to: iki/dna.DNASequence
     description: The DNA sequence it was translated from.
 display:
-  title: "{{ name or uniprot_accession or hrid }}"
+  title_template: "[[ name or uniprot_accession or hrid ]]"
   viewers:
     - { viewer: sequence, sequence: sequence, tracks: [{ field: hydropathy }] }
 # Its residues as FASTA (ADR 0229), alone or with others from the records table.

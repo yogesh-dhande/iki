@@ -95,4 +95,4 @@ rules:
     message: >-
       State both limits to the same decimal place, such as 98.0 and 102.0: a result is
       rounded to the limits' last place before it's compared.
-display: { title: "Specification {{ version }}" }
+display: { title_template: "Specification [[ version ]]" }

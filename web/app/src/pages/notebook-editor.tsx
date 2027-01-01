@@ -46,12 +46,14 @@ import {
   emptyBlock,
   firstLine,
   grouped,
+  heldNames,
   MARKS,
   MAX_BLOCKS,
   mentionQuery,
   mentionSpan,
   mentionsOf,
   newKey,
+  notSavedYet,
   orderRows,
   placedDifferently,
   sectionDate,
@@ -292,13 +294,22 @@ export function saveStatus(
  * not a revision, till one is made. It keeps room for both things it says, so changing from
  * one to the other, as a save answers or a checkpoint is made, moves nothing below it. While
  * a save waits on something the person must do, the status says what, and this says nothing.
+ * While a block can't be saved yet, it names it instead: a revision has only what's saved, so
+ * signing and naming a reviewer wait on this page till it's put right.
  */
 export function CheckpointNote({ draft }: { draft: DraftSnapshot }) {
   const stuck = Boolean(draft.error ?? draft.conflict) || draft.awaitingReason;
-  const ahead = !stuck && (draft.pending || draft.dirty || draft.saving);
-  const current = !stuck && !ahead;
+  const held = stuck ? [] : heldNames(draft.blocks, draft.held);
+  const ahead = !stuck && !held.length && (draft.pending || draft.dirty || draft.saving);
+  const current = !stuck && !held.length && !ahead;
   return (
     <p className="nb-pending nb-turns muted">
+      {held.length ? (
+        <span>
+          {notSavedYet(held)} Only what’s saved goes in a revision, so signing and naming a reviewer
+          wait till {held.length === 1 ? "it’s" : "they’re"} put right.
+        </span>
+      ) : null}
       <span className={ahead ? undefined : "nb-turn-off"} aria-hidden={ahead ? undefined : true}>
         Autosaved and in the entry’s history. Checkpoint to make it revision{" "}
         {String(draft.revision + 1)}: signing needs a revision, and search finds only what’s in one.

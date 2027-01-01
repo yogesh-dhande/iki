@@ -3,7 +3,7 @@ kind: EntityTypeExtension
 adds_to: acme/protein.Protein
 fields:
   # Its entry's (ADR 0115): what its sequence alone gives.
-  disorder: { type: float, registry: derived, computed: true, min: 0, max: 1 }
+  disorder: { type: float, registry: derived, set_by_runs: true, min: 0, max: 1 }
   # Each project's own.
   predicted_by: { type: string, max_length: 64 }
 rules:
@@ -19,6 +19,6 @@ notifications:
     field: predicted_by
     notify: { creator: true }
     message:
-      title: "{{ hrid }}: Prediction method changed"
-      body: "Predicted by {{ predicted_by }}."
+      title_template: "[[ hrid ]]: Prediction method changed"
+      body_template: "Predicted by [[ predicted_by ]]."
     required: true

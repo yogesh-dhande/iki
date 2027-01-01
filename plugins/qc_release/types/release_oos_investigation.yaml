@@ -22,4 +22,4 @@ rules:
       record.original != null && record.original.outcome == "oos" &&
       record.original.case == record.found_in.id
     message: Record an out-of-specification test to open its investigation.
-display: { title: "OOS investigation · {{ hrid }}" }
+display: { title_template: "OOS investigation · [[ hrid ]]" }

@@ -10,4 +10,4 @@ fields:
   instrument_model: { type: string, required: true, max_length: 200 }
   started_on: { type: date, label: Run date }
   flow_cell: { type: string, max_length: 100 }
-display: { title: "{{ name }}" }
+display: { title_template: "[[ name ]]" }

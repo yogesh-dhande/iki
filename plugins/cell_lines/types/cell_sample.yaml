@@ -20,4 +20,4 @@ rules:
     message: The sample must be collected on or after the culture event.
     fields: [collected_on]
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

@@ -84,8 +84,8 @@ notifications:
     to: false
     notify: { creator: true, watchers: true }
     message:
-      title: "{{ hrid }}: the plan doesn't make its product"
-      body: "{{ name or 'The assembly' }} makes another molecule than {{ product }}."
+      title_template: "[[ hrid ]]: the plan doesn't make its product"
+      body_template: "[[ name or 'The assembly' ]] makes another molecule than [[ product ]]."
   verified:
     label: Verified
     description: Whoever recorded the plan hears when a reviewer verifies the construct.
@@ -94,4 +94,4 @@ notifications:
     to: verified
     notify: { creator: true, watchers: true }
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

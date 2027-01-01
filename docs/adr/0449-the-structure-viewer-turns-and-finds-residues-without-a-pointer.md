@@ -1,4 +1,4 @@
-# 0447. The structure viewer turns and finds residues without a pointer
+# 0449. The structure viewer turns and finds residues without a pointer
 
 - Status: Accepted
 - Date: 2027-01-01

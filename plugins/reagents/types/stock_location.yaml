@@ -12,4 +12,4 @@ storage:
 fields:
   rows: { type: int, required: true, immutable: true, min: 1, max: 26, default: 1 }
   columns: { type: int, required: true, immutable: true, min: 1, max: 48, default: 12 }
-display: { title: "{{ name }}" }
+display: { title_template: "[[ name ]]" }

@@ -16,4 +16,4 @@ fields:
     max_length: 100
     description: Such as "Shelf 2".
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

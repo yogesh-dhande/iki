@@ -2,7 +2,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: iki/stability
 version: 0.10.1
-title: Stability studies
+label: Stability studies
 description: Design lot stability studies, schedule storage pulls, test them against the shelf-life specification and trend reviewed measurements.
 license: Apache-2.0
 iki: ">=0.1"

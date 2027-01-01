@@ -14,6 +14,8 @@ import { useId, useState } from "react";
 import { fieldErrors, problemOf, useApiMutation } from "../api";
 import { ENTITIES, formatDateTime, type Entity } from "../entities";
 import type { Picked } from "../entity-values";
+import { notSavedYet } from "../notebook";
+import { useHeldBlocks } from "../notebook-live";
 import {
   assignReviewer,
   dayOf,
@@ -58,6 +60,9 @@ export function EntityReviewers({
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const stage = reviews.stages.find((s) => s.id === editing);
   const flagged = reviews.stages.filter((s) => s.assignment?.status === "needs_reassignment");
+  // A reviewer reads a revision, which has only what's saved: naming one waits on this page
+  // while the entry's editor has a block it can't save yet.
+  const held = useHeldBlocks(entity.id);
   return (
     <section className="card" id="reviewers" aria-labelledby={`${id}-title`}>
       <h2 className="section-title" id={`${id}-title`}>
@@ -73,6 +78,14 @@ export function EntityReviewers({
                 : "Its author or a project Admin can name someone else."}
             </p>
           ))}
+        </div>
+      ) : null}
+      {held.length ? (
+        <div className="alert alert-warning" role="note" id={`${id}-held`}>
+          <p>
+            {notSavedYet(held)} Put {held.length === 1 ? "it" : "them"} right before you name a
+            reviewer.
+          </p>
         </div>
       ) : null}
       <ul className="rows" aria-label="Review stages">
@@ -127,7 +140,8 @@ export function EntityReviewers({
                 ) : null}
                 {s.can_assign ? (
                   <Button
-                    describedBy={meta}
+                    describedBy={held.length ? `${meta} ${id}-held` : meta}
+                    disabled={held.length > 0}
                     label={`${actionLabel(s)}: ${s.label}`}
                     onClick={() => {
                       setEditing(s.id);

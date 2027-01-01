@@ -131,8 +131,7 @@
           "maxItems": 5,
           "items": {
             "type": "object",
-            "required": ["meaning"],
-            "oneOf": [{ "required": ["role"] }, { "required": ["by"] }],
+            "required": ["meaning", "role"],
             "additionalProperties": false,
             "properties": {
               "meaning": {
@@ -146,11 +145,8 @@
               },
               "role": {
                 "description": "The slot whose holder gives it: one of the state's `set_by`.",
-                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/roleName"
-              },
-              "by": {
-                "description": "The earlier iki/v1 spelling of `role`.",
-                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/roleName"
+                "$ref": "https://ikisci.org/schemas/field/v1#/$defs/roleName",
+                "x-iki-replaces": "by"
               }
             }
           }
@@ -180,7 +176,9 @@
       "maxItems": 10,
       "items": {
         "oneOf": [
-          { "enum": ["creator", "editors"] },
+          {
+            "enum": ["creator", "editors"]
+          },
           {
             "type": "object",
             "minProperties": 1,

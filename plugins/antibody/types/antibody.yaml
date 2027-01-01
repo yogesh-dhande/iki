@@ -231,4 +231,4 @@ rules:
       give the isotype as that species names it.
     fields: [isotype, constant_species]
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

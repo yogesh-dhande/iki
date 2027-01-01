@@ -290,7 +290,7 @@ class _Rules:
                 "(ADR 0125), so a calculation doesn't read it.",
                 source,
                 path,
-                hint=f"Have a trigger `on: changed` with `field: {name}` run what follows from it.",
+                hint=f"Use a trigger with `event: changed` and `field: {name}`.",
             )
 
     def written(self, name: str, path: tuple[str | int, ...], source: Document) -> None:
@@ -343,7 +343,7 @@ class _Rules:
                     "so it can't be cleared.",
                     source,
                     path,
-                    hint="Write only optional fields computed by runs, `computed: true`, of the "
+                    hint="Write only optional fields computed by runs, `set_by_runs: true`, of the "
                     "record itself.",
                 )
 

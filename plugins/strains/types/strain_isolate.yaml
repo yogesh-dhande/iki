@@ -51,4 +51,4 @@ rules:
     message: Choose either the transformation record or the parent stock as the source of this isolate.
     fields: [transformation, parent_stock]
 display:
-  title: "{{ lot_number or isolate_label or hrid }}"
+  title_template: "[[ lot_number or isolate_label or hrid ]]"

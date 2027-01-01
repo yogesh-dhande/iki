@@ -24,7 +24,7 @@ fields:
     values: [linear, circular]
     default: linear
     description: Whether its ends are joined, as a plasmid's are.
-  length: { type: quantity, unit: "{bp}", registry: derived, computed: true, indexed: true }
-  gc_content: { type: quantity, unit: "%", computed: true, min: 0, max: 100 }
+  length: { type: quantity, unit: "{bp}", registry: derived, set_by_runs: true, indexed: true }
+  gc_content: { type: quantity, unit: "%", set_by_runs: true, min: 0, max: 100 }
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

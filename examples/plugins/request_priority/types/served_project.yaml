@@ -57,4 +57,4 @@ fields:
         locks: true
         on_edit: proposed
 display:
-  title: "{{ project_name or project_slug }}"
+  title_template: "[[ project_name or project_slug ]]"

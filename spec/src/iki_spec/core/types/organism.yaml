@@ -53,4 +53,4 @@ fields:
     registry: fact
     description: The taxon it's in, such as a species' genus, when that's known.
 display:
-  title: "{{ scientific_name or hrid }}"
+  title_template: "[[ scientific_name or hrid ]]"

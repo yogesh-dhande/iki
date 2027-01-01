@@ -27,7 +27,7 @@ fields:
     description: The reorder line this delivery answered. Stock received without an order has none.
   received_as:
     type: enum
-    computed: true
+    set_by_runs: true
     indexed: true
     label: Received as
     values: [order, delivery, transfer, opening_balance]
@@ -37,12 +37,12 @@ fields:
       hand when the lab started counting it.
   received_from:
     type: string
-    computed: true
+    set_by_runs: true
     max_length: 200
     description: The lab, site or organization that sent a transferred lot.
   receipt_key:
     type: string
-    computed: true
+    set_by_runs: true
     indexed: true
     unique: true
     max_length: 64
@@ -53,18 +53,18 @@ fields:
   delivery_note:
     {
       type: string,
-      computed: true,
+      set_by_runs: true,
       max_length: 160,
       description: "The delivery note, transfer form or count sheet the lot was received on.",
     }
   delivery_line:
     {
       type: string,
-      computed: true,
+      set_by_runs: true,
       max_length: 100,
       description: The line or subline of that document.,
     }
-  packs: { type: int, computed: true, min: 1, label: Packs received }
+  packs: { type: int, set_by_runs: true, min: 1, label: Packs received }
 rules:
   receipted:
     check: record.receipt_key != null && record.received_as != null
@@ -83,4 +83,4 @@ rules:
     check: record.item.id == record.order_line.item
     message: The lot must be for the catalogue item on its reorder line.
     fields: [item, order_line]
-display: { title: "{{ lot_number or hrid }}" }
+display: { title_template: "[[ lot_number or hrid ]]" }

@@ -99,7 +99,7 @@ fields:
     registry: derived
     items: { type: string, pattern: "^[HGIPEBTS?-]*$" }
     max_items: 10000
-    computed: true
+    set_by_runs: true
     description: >-
       Each chain's secondary structure as DSSP assigns it, in the order of
       chain_ids: a letter for each residue of its protein's sequence. H is an
@@ -113,7 +113,7 @@ fields:
     unit: "%"
     min: 0
     max: 100
-    computed: true
+    set_by_runs: true
     indexed: true
     description: The share of the residues DSSP assigned in its chains that are in helices (H, G or I).
   strand_fraction:
@@ -122,7 +122,7 @@ fields:
     unit: "%"
     min: 0
     max: 100
-    computed: true
+    set_by_runs: true
     indexed: true
     description: The share of the residues DSSP assigned in its chains that are in strands or bridges (E or B).
   accessible_surface_area:
@@ -132,7 +132,7 @@ fields:
     unit: Ao2
     display_unit: nm2
     min: 0
-    computed: true
+    set_by_runs: true
     description: >-
       Its proteins' surface that a water molecule can reach, summed over their
       residues, as DSSP computes it for the first model.
@@ -142,10 +142,10 @@ fields:
     label: DSSP annotations
     media_types: [chemical/x-mmcif]
     max_size: 4GiB
-    computed: true
+    set_by_runs: true
     description: >-
       Its coordinates as mmCIF with DSSP's annotations: each residue's
       secondary structure, accessibility, hydrogen bonds and backbone angles.
 display:
-  title: "{{ name or pdb_id or hrid }}"
+  title_template: "[[ name or pdb_id or hrid ]]"
   viewers: [{ viewer: structure, structure: structure }]

@@ -16,7 +16,6 @@
         "EntityType",
         "EntityTypeExtension",
         "Vocabulary",
-        "List",
         "FieldGroup",
         "Action",
         "Environment",
@@ -50,7 +49,7 @@
       "if": {
         "properties": {
           "kind": {
-            "enum": ["Vocabulary", "List"]
+            "const": "Vocabulary"
           }
         },
         "required": ["kind"]

@@ -19,8 +19,11 @@ factor for signatures. [Configure signing assurance](configure-signing-assurance
 before setting up this flow.
 
 A reviewer or QA signer needs at least Viewer access. Research needs someone
-to record the fit and someone else to sign off. Regulated QC needs three
-different people. QC Release takes signed fits that meet its evidence requirements.
+to record the fit and someone else to sign off, and it asks only for the
+reviewer. Accept without sign-off asks only for an analyst or reviewer to accept
+fits. Under both, whoever records a fit needs Editor access and no lab role.
+Regulated QC needs three different people, and its analyst records and submits
+the fit. QC Release takes signed fits that meet its evidence requirements.
 [Deployment configuration](../../deploy/config-template/README.md)
 
 If the project runs assays that other projects request, also apply
@@ -38,8 +41,10 @@ iki starter list --project "$ASSAY_PROJECT"
 FLOW=regulated_qc
 options=(
   iki/plate_assays.dose_response --version 1.1.0 --project "$ASSAY_PROJECT" --flow "$FLOW"
-  --role "iki/lab_roles.analyst=$ANALYST"
 )
+if [[ "$FLOW" != research ]]; then
+  options+=(--role "iki/lab_roles.analyst=$ANALYST")
+fi
 if [[ "$FLOW" != accepted ]]; then
   options+=(--role "iki/lab_roles.reviewer=$REVIEWER")
 fi
@@ -50,10 +55,15 @@ iki starter preview "${options[@]}"
 ```
 
 If the preview reports `Already applied`, setup is complete. If it lists changes,
-review them and set `PLAN` to the identifier it prints.
+review them and set `PLAN` to the identifier it prints. Regulated QC also turns
+on regulated corrections for the project, and that takes a reason.
 
 ```bash
-iki starter apply "${options[@]}" --plan "$PLAN"
+if [[ "$FLOW" == regulated_qc ]]; then
+  iki starter apply "${options[@]}" --plan "$PLAN" --reason "GMP lot release testing"
+else
+  iki starter apply "${options[@]}" --plan "$PLAN"
+fi
 ```
 
 Applying records the project's choice of procedure and flow, and the grants.
@@ -64,9 +74,11 @@ chooses, a fit can't be recorded.
 
 ## Use your lab’s plate
 
-Create an **Assay plate**, enter its procedure and revision, and assign your
-samples, replicates, concentrations and controls on the **Plate map** tab.
-Choose the plate's reader file format, attach the export, preview the well
+Create an **Assay plate** and enter its procedure and revision. Under
+**Edit → Well assignments**, add a row for each sample or control well, with
+its replicate and, for a sample, its concentration. On the **Plate map** tab,
+**Assign a dilution series** fills a block of wells from one sample. Choose the plate's reader file
+format and attach the export. Then, on the **Plate map** tab, preview the well
 mapping and commit the measurements. To read the same plate again, attach the
 next export and commit it as another read.
 Run **Fit a dose-response curve**, select the sample and endpoint, then review

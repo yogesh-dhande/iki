@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: iki/dna
 version: 0.14.1
-title: DNA
+label: DNA
 description: >-
   DNA sequences, with their features, and primers, which are oligonucleotides; and the
   designs that make a new sequence from one: a coding sequence rewritten in a host's own

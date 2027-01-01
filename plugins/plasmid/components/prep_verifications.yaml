@@ -26,7 +26,7 @@ slots:
   - slot: entity.tab
     type: PlasmidPrep
     search:
-      where: { field: prep, op: eq, value: "{{ entity }}" }
+      where: { field: prep, op: eq, value_from: entity }
       sort: created_at
       descending: true
 events: { run: { actions: [record_plasmid_verification] } }

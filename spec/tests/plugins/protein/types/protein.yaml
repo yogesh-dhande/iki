@@ -10,7 +10,7 @@ identity: [sequence]
 roles: { residues: sequence }
 fields:
   sequence: { type: string, format: protein_sequence, required: true, immutable: true }
-  molecular_weight: { type: quantity, unit: u, display_unit: ku, computed: true, indexed: true }
+  molecular_weight: { type: quantity, unit: u, display_unit: ku, set_by_runs: true, indexed: true }
   # Its N-terminal signal peptide, indexed to be found by its residues.
   signal_peptide: { type: string, format: protein_sequence, max_length: 70, indexed: true }
   lims_id:
@@ -29,7 +29,7 @@ fields:
   # The organism it was expressed in, as the lab writes it: a plain string to search.
   host: { type: string, max_length: 200, indexed: true }
   # Registry fields (ADR 0115): its entry's, which every project holding it sees.
-  residues: { type: int, registry: derived, computed: true, min: 0 }
+  residues: { type: int, registry: derived, set_by_runs: true, min: 0 }
   ec_number:
     type: string
     registry: fact
@@ -57,7 +57,7 @@ fields:
     items: { type: string, max_length: 40, pattern: "^[A-Za-z0-9-]+$" }
   hydropathy:
     type: json
-    computed: true
+    set_by_runs: true
     schema: { type: array, items: { type: [number, "null"], minimum: -4.5, maximum: 4.5 } }
 display:
   title_template: "[[ name or hrid ]]"

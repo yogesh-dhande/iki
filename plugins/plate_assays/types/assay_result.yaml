@@ -8,30 +8,30 @@ description: >-
   A dose-response result: an IC50 or EC50 fitted to one sample's committed readings by a
   named method, recorded in fit_version. Other analyses of a plate read are their own types.
 fields:
-  procedure: { type: string, computed: true, max_length: 200, label: Analytical procedure ID }
-  procedure_revision: { type: string, computed: true, max_length: 80, label: Procedure revision }
+  procedure: { type: string, set_by_runs: true, max_length: 200, label: Analytical procedure ID }
+  procedure_revision: { type: string, set_by_runs: true, max_length: 80, label: Procedure revision }
   read: { type: ref, to: PlateRead, required: true, immutable: true }
   sample: { type: ref, to: iki/core.Entity, required: true, immutable: true }
   measurements:
-    { type: list, items: { type: ref, to: WellMeasurement }, max_items: 384, computed: true }
+    { type: list, items: { type: ref, to: WellMeasurement }, max_items: 384, set_by_runs: true }
   points:
     type: json
-    computed: true
+    set_by_runs: true
     description: Measured points including the pinned reading revision, dose in mol/L with the unit it was entered in, response and any exclusion with its author and reason.
-  channel: { type: string, computed: true, max_length: 100 }
+  channel: { type: string, set_by_runs: true, max_length: 100 }
   response_unit:
-    { type: enum, computed: true, values: [AU, percent], value_labels: { percent: "%" } }
-  endpoint_kind: { type: enum, values: [IC50, EC50], computed: true }
+    { type: enum, set_by_runs: true, values: [AU, percent], value_labels: { percent: "%" } }
+  endpoint_kind: { type: enum, values: [IC50, EC50], set_by_runs: true }
   # Kept in mol/L, so results compare whatever their series was diluted in, and shown in
   # the series' own unit (ADR 0316).
   endpoint_value:
-    { type: quantity, unit: mol/L, units: [nmol/L, umol/L, mmol/L, mol/L], computed: true }
+    { type: quantity, unit: mol/L, units: [nmol/L, umol/L, mmol/L, mol/L], set_by_runs: true }
   ci_low:
     {
       type: quantity,
       unit: mol/L,
       units: [nmol/L, umol/L, mmol/L, mol/L],
-      computed: true,
+      set_by_runs: true,
       label: Lower 95% confidence limit,
     }
   ci_high:
@@ -39,27 +39,27 @@ fields:
       type: quantity,
       unit: mol/L,
       units: [nmol/L, umol/L, mmol/L, mol/L],
-      computed: true,
+      set_by_runs: true,
       label: Upper 95% confidence limit,
     }
-  ci_method: { type: string, computed: true, max_length: 200 }
-  bottom: { type: float, computed: true }
-  top: { type: float, computed: true }
-  hill_slope: { type: float, computed: true }
-  normalization: { type: string, computed: true, max_length: 100 }
+  ci_method: { type: string, set_by_runs: true, max_length: 200 }
+  bottom: { type: float, set_by_runs: true }
+  top: { type: float, set_by_runs: true }
+  hill_slope: { type: float, set_by_runs: true }
+  normalization: { type: string, set_by_runs: true, max_length: 100 }
   fit_version:
     type: string
-    computed: true
+    set_by_runs: true
     max_length: 100
     label: Fit method
     description: >-
       The fit method's name and version, such as 4PL-OLS/1. A lab's own plugin may record a
       locally qualified method under its own name.
-  fit_reason: { type: text, computed: true }
-  fit_status: { type: enum, computed: true, values: [fitted, unreportable] }
+  fit_reason: { type: text, set_by_runs: true }
+  fit_status: { type: enum, set_by_runs: true, values: [fitted, unreportable] }
   qualifier:
-    { type: enum, computed: true, values: [within_range, above_range, below_range, unavailable] }
-  point_count: { type: int, computed: true, min: 0 }
+    { type: enum, set_by_runs: true, values: [within_range, above_range, below_range, unavailable] }
+  point_count: { type: int, set_by_runs: true, min: 0 }
   notes: { type: text, description: Interpretation and review notes. }
 # Reviewed under the procedure its project chose, pinned as the fit is recorded (ADR 0302).
 review:
@@ -73,4 +73,4 @@ review:
       message: Record the fit and its method before completing review.
   statements:
     signed_off: I checked the measurements, exclusions and reported fit.
-display: { title: "{{ endpoint_kind or hrid }} · {{ fit_status or 'recorded' }}" }
+display: { title_template: "[[ endpoint_kind or hrid ]] · [[ fit_status or 'recorded' ]]" }

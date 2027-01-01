@@ -82,4 +82,4 @@ rules:
     message: An MGI strain has its MGI ID. A local strain has the lab's ID and no MGI ID.
     fields: [mgi_id, local_id]
 display:
-  title: "{{ nomenclature or mgi_id or local_id }}"
+  title_template: "[[ nomenclature or mgi_id or local_id ]]"

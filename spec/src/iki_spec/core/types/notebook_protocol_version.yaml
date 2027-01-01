@@ -45,4 +45,4 @@ rules:
     label: Give each protocol version a distinct identifier
     unique: [protocol, version]
     message: This notebook protocol already has that version identifier.
-display: { title: "Protocol version {{ version }}" }
+display: { title_template: "Protocol version [[ version ]]" }

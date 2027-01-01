@@ -79,12 +79,12 @@ fields:
   simulated_length:
     type: quantity
     unit: "{bp}"
-    computed: true
+    set_by_runs: true
     min: 0
     description: The base pairs of the molecule the plan makes, as Iki works it out.
   simulated_topology:
     type: enum
-    computed: true
+    set_by_runs: true
     indexed: true
     values: [circular, linear]
     label: Topology of what the plan makes
@@ -95,13 +95,13 @@ fields:
       when no arrangement closes (ADR 0168).
   verification_note:
     type: text
-    computed: true
+    set_by_runs: true
     label: Verification status
     max_length: 10000
     description: Why the current plan still needs re-verification.
   matches_product:
     type: bool
-    computed: true
+    set_by_runs: true
     label: Plan matches the product
     description: >-
       Whether what the plan makes is the same molecule as its product: the same bases and
@@ -109,7 +109,7 @@ fields:
       molecule from either strand (ADR 0138).
   junctions:
     type: json
-    computed: true
+    set_by_runs: true
     description: >-
       Each junction of the molecule the plan makes: where it lies, which part meets
       which, and the overhang or shared stretch that joins them. A circle has one per
@@ -131,7 +131,7 @@ fields:
           enzymes: { type: array, maxItems: 6, items: { type: string, maxLength: 20 } }
   fragments:
     type: list
-    computed: true
+    set_by_runs: true
     label: Virtual digest
     max_items: 500
     description: >-
@@ -203,6 +203,6 @@ rules:
       Gate or Gibson.
     fields: [inserts]
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"
   viewers:
     - { viewer: gel, label: Virtual gel, fragments: fragments }

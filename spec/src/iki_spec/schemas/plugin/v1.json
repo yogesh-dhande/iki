@@ -23,11 +23,6 @@
       "type": "string",
       "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
     },
-    "title": {
-      "description": "The plugin's name as people see it, such as `Protein tools`. Defaults to its name.",
-      "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label",
-      "x-iki-preferred-key": "label"
-    },
     "label": {
       "description": "The plugin's visible name. Defaults to its qualified name.",
       "$ref": "https://ikisci.org/schemas/field/v1#/$defs/label",
@@ -116,9 +111,7 @@
       "description": "The outside APIs its actions call, such as a hosted model, by name (ADR 0130). Org Admins approve each one per project, people see what's sent before they launch, and runs call it through Iki's egress proxy, which adds the organization's key and records each call.",
       "type": "object",
       "maxProperties": 20,
-      "propertyNames": {
-        "pattern": "^[a-z][a-z0-9_]{0,62}$"
-      },
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" },
       "additionalProperties": {
         "$ref": "#/$defs/api"
       }
@@ -214,12 +207,22 @@
       "allOf": [
         {
           "if": { "properties": { "type": { "const": "quantity" } } },
-          "then": { "required": ["unit"] },
-          "else": { "not": { "required": ["unit"] } }
+          "then": {
+            "required": ["unit"]
+          },
+          "else": {
+            "not": {
+              "required": ["unit"]
+            }
+          }
         },
         {
           "if": { "properties": { "type": { "const": "ref" } } },
-          "else": { "not": { "required": ["types"] } }
+          "else": {
+            "not": {
+              "required": ["types"]
+            }
+          }
         }
       ]
     },
@@ -521,19 +524,10 @@
       "description": "Usage the answer reports, by name, such as `gpu_seconds: /usage/gpu_seconds`: numbers a deployment can price (ADR 0130).",
       "type": "object",
       "maxProperties": 10,
-      "propertyNames": {
-        "pattern": "^[a-z][a-z0-9_]{0,62}$"
-      },
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" },
       "additionalProperties": {
         "$ref": "#/$defs/locator"
       }
     }
-  },
-  "allOf": [
-    {
-      "not": {
-        "required": ["title", "label"]
-      }
-    }
-  ]
+  }
 }

@@ -44,7 +44,7 @@ fields:
     registry: derived
     max_length: 600
     pattern: "^[ACGTURYSWKMBDHVN-]*$"
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       Its bases, 5′ to 3′, each its base's natural analogue: 5-methylcytosine is C,
@@ -56,7 +56,7 @@ fields:
     type: quantity
     registry: derived
     unit: "{nt}"
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     description: >-
@@ -67,7 +67,7 @@ fields:
     values: [dna, rna, modified]
     value_labels: { dna: DNA, rna: RNA }
     registry: derived
-    computed: true
+    set_by_runs: true
     indexed: true
     label: Strand
     description: >-
@@ -82,7 +82,7 @@ fields:
     type: string
     registry: derived
     max_length: 500
-    computed: true
+    set_by_runs: true
     indexed: true
     label: Molecular formula (free acid)
     description: >-
@@ -93,7 +93,7 @@ fields:
     type: quantity
     registry: derived
     unit: g/mol
-    computed: true
+    set_by_runs: true
     indexed: true
     min: 0
     label: Molecular weight (free acid)
@@ -108,7 +108,7 @@ fields:
     type: quantity
     registry: derived
     unit: g/mol
-    computed: true
+    set_by_runs: true
     min: 0
     label: Molecular weight (sodium salt)
     description: >-
@@ -121,7 +121,7 @@ fields:
     type: quantity
     registry: derived
     unit: u
-    computed: true
+    set_by_runs: true
     min: 0
     label: Monoisotopic mass (free acid)
     description: >-
@@ -132,7 +132,7 @@ fields:
     registry: derived
     unit: L/(mol.cm)
     label: ε260
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       Its molar extinction coefficient at 260 nm as a single strand, by nearest
@@ -144,21 +144,21 @@ fields:
     registry: derived
     label: ε260 note
     max_length: 2000
-    computed: true
+    set_by_runs: true
     description: How its ε260 was computed, or which of its monomers kept it from being.
   modifications:
     type: list
     registry: derived
     items: { type: string, max_length: 300 }
     max_items: 200
-    computed: true
+    set_by_runs: true
     description: >-
       What isn't natural DNA or RNA in it, by monomer, with how many, and the
       groups at its ends: 2′-O-Methoxyethylribose (18), 5′ 6-FAM.
   positions:
     type: json
     registry: derived
-    computed: true
+    set_by_runs: true
     description: >-
       Each nucleotide's sugar, base and linker, 5′ to 3′, numbered from 1, and the
       groups at its ends, a 5′ phosphate among them: what its Chemistry tab draws.
@@ -169,4 +169,4 @@ fields:
     indexed: true
     description: What it's for, as its project uses it.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

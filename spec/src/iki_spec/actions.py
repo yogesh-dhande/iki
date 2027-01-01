@@ -1081,7 +1081,7 @@ class _Rules:
                     source,
                     where,
                     hint="Read it as an input instead, or run the action from a trigger "
-                    f"`on: changed` with `field: {name}`.",
+                    f"`event: changed` with `field: {name}`.",
                 )
             elif f.cel is not None:
                 self.add(

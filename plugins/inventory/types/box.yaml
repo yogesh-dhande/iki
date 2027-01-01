@@ -15,7 +15,7 @@ storage:
   holds: [Container]
   grid: { rows: rows, columns: columns, labels: letter_number, order: by_row }
   barcode: barcode
-  label: "{{ contents }}"
+  label_template: "[[ contents ]]"
 fields:
   name: { type: string, required: true, max_length: 100, indexed: true }
   rows:
@@ -45,4 +45,4 @@ fields:
     max_length: 200
     description: What it's for, such as "Lot 12 release retains".
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

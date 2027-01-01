@@ -86,7 +86,7 @@ fields:
     type: quantity
     label: Concentration by A260
     unit: ng/uL
-    computed: true
+    set_by_runs: true
     min: 0
     description: >-
       What its A260 gives, while its concentration is by A260. Its concentration
@@ -140,4 +140,4 @@ rules:
       path longer than 0.
     fields: [path_length]
 display:
-  title: "{{ lot_number or hrid }}"
+  title_template: "[[ lot_number or hrid ]]"

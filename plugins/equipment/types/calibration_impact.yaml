@@ -25,10 +25,17 @@ review:
     signed_off: I sign off the impact on this result and the disposition.
 fields:
   key:
-    { type: string, max_length: 64, computed: true, immutable: true, unique: true, indexed: true }
+    {
+      type: string,
+      max_length: 64,
+      set_by_runs: true,
+      immutable: true,
+      unique: true,
+      indexed: true,
+    }
   instrument: { type: ref, to: Instrument, required: true, immutable: true }
   failure: { type: ref, to: EquipmentService, required: true, immutable: true }
-  failure_revision: { type: int, min: 1, computed: true, immutable: true }
+  failure_revision: { type: int, min: 1, set_by_runs: true, immutable: true }
   # A traced case's evidence. A case opened manually has none: no use was recorded.
   use: { type: ref, to: InstrumentUse, immutable: true }
   result: { type: ref, to: iki/core.Entity, required: true, immutable: true }
@@ -36,20 +43,20 @@ fields:
   opened:
     type: enum
     values: [traced, manually]
-    computed: true
+    set_by_runs: true
     immutable: true
     indexed: true
     description: Traced from a recorded instrument use, or opened manually by Equipment QA.
   opened_by:
     type: person
     role: qa
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The Equipment QA who opened the case manually.
   opened_reason:
     type: text
     max_length: 2000
-    computed: true
+    set_by_runs: true
     immutable: true
     label: Why it was opened
     description: Why the result was affected though no instrument use was recorded for it.
@@ -104,4 +111,4 @@ rules:
       suspected onset and not in the future.
     fields: [instrument, failure, measurement_at]
 display:
-  title: "Calibration impact · {{ measurement_at }}"
+  title_template: "Calibration impact · [[ measurement_at ]]"

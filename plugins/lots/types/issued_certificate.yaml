@@ -18,7 +18,7 @@ fields:
   lot:
     type: ref
     to: Lot
-    computed: true
+    set_by_runs: true
     immutable: true
     indexed: true
     description: The lot it certifies, which Lot QA releases on it.
@@ -26,7 +26,7 @@ fields:
     type: int
     label: Lot revision
     min: 1
-    computed: true
+    set_by_runs: true
     immutable: true
     description: >-
       The revision of the lot it states: the lot is released on it only while its values

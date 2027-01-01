@@ -11,17 +11,24 @@ description: >-
   by a passing calibration, or not covered, with why, when it was measured after a failed one.
 fields:
   key:
-    { type: string, max_length: 64, computed: true, immutable: true, unique: true, indexed: true }
+    {
+      type: string,
+      max_length: 64,
+      set_by_runs: true,
+      immutable: true,
+      unique: true,
+      indexed: true,
+    }
   instrument: { type: ref, to: Instrument, required: true, immutable: true }
   result: { type: ref, to: iki/core.Entity, required: true, immutable: true }
   result_record_id:
     type: string
     label: Result's project record UUID
     max_length: 36
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The project record the run read, even when the result reference resolves to a registry entry.
-  result_revision: { type: int, min: 1, computed: true, immutable: true }
+  result_revision: { type: int, min: 1, set_by_runs: true, immutable: true }
   calibration:
     type: ref
     to: EquipmentService
@@ -29,11 +36,11 @@ fields:
     immutable: true
     label: Calibration in force
     description: The signed calibration in force when it was measured, passing or failed.
-  calibration_revision: { type: int, min: 1, computed: true, immutable: true }
+  calibration_revision: { type: int, min: 1, set_by_runs: true, immutable: true }
   measurement_at: { type: datetime, required: true, immutable: true, indexed: true }
   covered:
     type: bool
-    computed: true
+    set_by_runs: true
     immutable: true
     indexed: true
     label: Covered by calibration
@@ -43,7 +50,7 @@ fields:
   not_covered_because:
     type: string
     max_length: 400
-    computed: true
+    set_by_runs: true
     immutable: true
     label: Why it isn't covered
     description: Such as "Plate reader 2 failed calibration on 2026-03-01."
@@ -88,4 +95,4 @@ rules:
     check: record.not_covered_because == null
     message: A use a passing calibration covers has no reason it isn't covered.
 display:
-  title: "Measurement {{ measurement_at }}"
+  title_template: "Measurement [[ measurement_at ]]"
