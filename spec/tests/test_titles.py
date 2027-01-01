@@ -129,6 +129,8 @@ def test_a_title_says_an_enums_value_as_people_read_it() -> None:
 ROOT = Path(__file__).resolve().parents[2]
 #: The fields a record is called by, nearest first: what a lab writes on its label.
 CALLED_BY = ("name", "lot_number")
+#: A display's title, as a template of its values or in the older spelling.
+TITLED = {"title_template", "title"}
 
 
 def _types() -> dict[str, dict[str, Any]]:
@@ -165,8 +167,9 @@ def test_iki_s_own_types_are_called_by_their_names() -> None:
     for name, body in types.items():
         lineage = _lineage(name, types)
         fields = {f for b in lineage for f in b.get("fields") or {}}
+        displays = [b.get("display") or {} for b in lineage]
         title = next(
-            (b["display"]["title"] for b in lineage if "title" in (b.get("display") or {})), None
+            (d.get("title_template") or d["title"] for d in displays if d.keys() & TITLED), None
         )
         called = next((f for f in CALLED_BY if f in fields), None)
         if called and not body.get("abstract") and (title is None or called not in title):
