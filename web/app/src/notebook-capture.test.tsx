@@ -961,11 +961,11 @@ describe("an experiment's method", () => {
     ).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Save method" }));
     const revision = within(dialog).getByRole("textbox", { name: "Revision" });
-    await waitFor(() =>
+    await waitFor(() => {
       expect(revision).toHaveAccessibleDescription(
         /Give the revision of the outside protocol you cite/,
-      ),
-    );
+      );
+    });
     await user.type(revision, "3");
     await user.click(within(dialog).getByRole("button", { name: "Save method" }));
     await waitFor(() => {
