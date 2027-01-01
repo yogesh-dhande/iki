@@ -5,6 +5,7 @@ import hashlib
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -67,6 +68,8 @@ PLUGIN = PLUGINS / "plate_assays"
 PREFIX = "iki/plate_assays."
 LAB = "iki/lab_roles."
 STARTER = PREFIX + "dose_response"
+GUIDE = PLUGINS.parent / "docs/guides/first-dose-response-assay.md"
+FENCE = re.compile(r"^```bash\n(.*?)^```", re.S | re.M)
 
 
 def test_tutorial_plate_preserves_the_deposited_activity_values() -> None:
@@ -181,6 +184,75 @@ def configure_empty_project() -> None:
         assert not replay.json()["changed"]
         assert AuditEvent.objects.filter(action="starter.applied", project=project).count() == 1
         empty_assay()
+
+
+def test_the_guides_cli_setup_grants_only_what_each_flow_needs(
+    tmp_path: Path, database: str
+) -> None:
+    _installed_test(tmp_path, database, "configure_from_the_guide")
+
+
+def configure_from_the_guide() -> None:
+    """The guide's `iki starter` commands, run as written with only `FLOW` chosen."""
+    text = GUIDE.read_text(encoding="utf-8")
+    setup, applying = [block for block in FENCE.findall(text) if "iki starter" in block]
+    assert "FLOW=regulated_qc\n" in setup
+    # Each flow asks for the lab roles its steps need, and no others (ADR 0303).
+    needs = {
+        "accepted": {"analyst"},
+        "research": {"reviewer"},
+        "regulated_qc": {"analyst", "reviewer", "qa"},
+    }
+    shell = f'iki() {{ "{sys.executable}" -m iki_cli "$@"; }}\nset -eu\n'
+    with TemporaryDirectory() as tmp, _tutorial_server() as url:
+        for flow, roles in needs.items():
+            world = build_world(flow)
+            ready(world, second_factor_provider())
+            project = world.project
+            _, tokens = signed_in_token(world, "admin", scope="read write", projects=None)
+            members = {
+                name: str(project.memberships.get(user=world.users[user]).pk)
+                for name, user in (("ANALYST", "editor"), ("REVIEWER", "runner"), ("QA", "viewer"))
+            }
+            env = {
+                **os.environ,
+                **members,
+                "IKI_URL": url,
+                "IKI_TOKEN": tokens["access_token"],
+                "IKI_CONFIG_DIR": tmp,
+                "ASSAY_PROJECT": str(project.pk),
+            }
+            chosen = setup.replace("FLOW=regulated_qc\n", f"FLOW={flow}\n")
+
+            def bash(script: str, env: dict[str, str] = env) -> str:
+                ran = subprocess.run(  # noqa: S603 - bash and the guide's own commands
+                    ["/bin/bash", "-c", shell + script],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    check=False,
+                )
+                assert ran.returncode == 0, ran.stdout + ran.stderr
+                return ran.stdout
+
+            previewed = bash(chosen)
+            assert "Would apply" in previewed, previewed
+            assert STARTER in previewed and f"Review flow       {flow}" in previewed
+            [plan] = re.findall(r"^  Plan +([0-9a-f]{64})", previewed, re.M)
+            applied = bash(chosen + "\n" + applying, {**env, "PLAN": plan})
+            assert "Applied" in applied, applied
+            chosen_flow = pins.chosen(project, PREFIX + "AssayResult")
+            assert chosen_flow is not None and chosen_flow.flow == flow
+            granted = set(
+                LabRoleGrant.objects.filter(membership__project=project).values_list(
+                    "role", flat=True
+                )
+            )
+            assert granted == {LAB + role for role in roles}
+            project.refresh_from_db()
+            assert project.regulated == (flow == "regulated_qc")
+            assert "Already applied" in bash(chosen)
 
 
 @pytest.mark.usefixtures("s3")

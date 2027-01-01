@@ -15,7 +15,8 @@ import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-ro
 import { useEffect, useId, useRef, useState } from "react";
 
 import { fieldErrors, iki, meQuery, problemOf, useApiMutation } from "../api";
-import { useLiveDraft } from "../notebook-live";
+import { notSavedYet } from "../notebook";
+import { useHeldBlocks, useLiveDraft } from "../notebook-live";
 import { apiRef, ENTITIES, recordSearch, type Entity } from "../entities";
 import { useRevisioned, type IfMatch } from "../revisioned";
 import { authenticationSummary } from "../signature-authentication";
@@ -140,17 +141,22 @@ export function EntitySignatures({
   const chosenSlot = chosenChange?.signatures.find((slot) => slot.index === chosen?.index);
   if (chosen && (!chosenChange || !chosenSlot)) setChosen(null);
   const unsigned = !wanted.length && !signatures.length && !missing.length;
+  // Blocks the entry's editor on this page can't save yet: no revision has them.
+  const held = useHeldBlocks(entity.id);
   return (
     <section className="card" id="signatures" aria-labelledby={`${id}-title`}>
       <h2 className="section-title" id={`${id}-title`} ref={heading} tabIndex={-1}>
         Signatures
       </h2>
       {signing ? <SigningResult entity={entity} signing={signing} /> : null}
-      {wanted.length ? <CheckpointFirst entity={entity} to={wanted[0]?.to ?? ""} /> : null}
+      {wanted.length ? (
+        <CheckpointFirst entity={entity} to={wanted[0]?.to ?? ""} held={held} />
+      ) : null}
       {wanted.map((change) => (
         <Wanted
           key={`${change.field}:${change.to}`}
           change={change}
+          held={held}
           stage={
             reviews?.field === change.field
               ? reviews.stages.find((s) => s.id === change.to)
@@ -275,9 +281,20 @@ export function CurrentCheck({ current }: { current: CurrentCheckOut }) {
  *
  * It's shown for as long as the entry's editor is on the page, saying which revision is
  * signed when nothing waits, and keeps room for each thing it says: so typing, a save
- * answering or a checkpoint never moves the Sign buttons and the document below it.
+ * answering or a checkpoint never moves the Sign buttons and the document below it. While a
+ * block can't be saved yet it names it, and waits till it's put right: a revision has only
+ * what's saved.
  */
-function CheckpointFirst({ entity, to }: { entity: Entity; to: string }) {
+function CheckpointFirst({
+  entity,
+  to,
+  held,
+}: {
+  entity: Entity;
+  to: string;
+  /** The blocks the editor can't save yet, by name. */
+  held: readonly string[];
+}) {
   const live = useLiveDraft(entity.id);
   const { say } = useMessages();
   // It comes as the editor does, after the card: between presses, never under one.
@@ -286,14 +303,17 @@ function CheckpointFirst({ entity, to }: { entity: Entity; to: string }) {
   if (!draft) return null;
   const now: Waiting | null = !state.loaded
     ? null
-    : state.dirty
-      ? "typing"
-      : state.pending
-        ? "writing"
-        : state.signingCheckpoint
-          ? "pins"
-          : "nothing";
-  const needed = now !== null && now !== "nothing";
+    : held.length
+      ? "held"
+      : state.dirty
+        ? "typing"
+        : state.pending
+          ? "writing"
+          : state.signingCheckpoint
+            ? "pins"
+            : "nothing";
+  const needed = now !== null && now !== "nothing" && now !== "held";
+  const them = held.length === 1 ? "it" : "them";
   const turn = (which: Waiting) =>
     now === which ? {} : { className: "nb-turn-off", "aria-hidden": true as const };
   return (
@@ -315,12 +335,25 @@ function CheckpointFirst({ entity, to }: { entity: Entity; to: string }) {
         <span {...turn("nothing")}>
           You sign revision {String(state.revision)}, which has everything written here.
         </span>
+        {now === "held" ? (
+          <span>
+            {notSavedYet(held)} Revision {String(state.revision)} has only what’s saved. Put {them}{" "}
+            right, then checkpoint and read the revision you sign.
+          </span>
+        ) : null}
       </p>
       <Button
         busy={state.checkpointing}
         busyText="Checkpointing…"
         disabled={!needed}
-        {...(needed ? {} : { label: "Checkpoint now: nothing new to checkpoint" })}
+        {...(needed
+          ? {}
+          : {
+              label:
+                now === "held"
+                  ? "Checkpoint now: put right what isn’t saved first"
+                  : "Checkpoint now: nothing new to checkpoint",
+            })}
         onClick={() => {
           void draft.checkpoint(to === "submitted" ? "submit" : "sign").then((made) => {
             if (made) say(`Checkpointed ${entity.hrid}. Read the new revision, then sign.`);
@@ -333,8 +366,9 @@ function CheckpointFirst({ entity, to }: { entity: Entity; to: string }) {
   );
 }
 
-/** What a signature on a notebook entry waits for, if anything. */
-type Waiting = "typing" | "writing" | "pins" | "nothing";
+/** What a signature on a notebook entry waits for, if anything: `held` is a block the
+ * editor can't save yet. */
+type Waiting = "typing" | "writing" | "pins" | "held" | "nothing";
 
 const ON_A_REVISION =
   "A signature is given on a revision, so checkpoint it first, then read the revision you sign.";
@@ -388,9 +422,12 @@ function SignedOn({ change }: { change: SignCan }) {
 function Wanted({
   change,
   stage,
+  held,
   onSign,
 }: {
   change: SignCan;
+  /** Blocks the entry's editor on this page can't save yet, by name: signing waits. */
+  held: readonly string[];
   /** The review stage it decides, and who's named for it, if it's one. */
   stage: ReviewStage | undefined;
   onSign: (slot: Slot) => void;
@@ -446,7 +483,8 @@ function Wanted({
                 ) : (
                   <span className="row-meta" id={why}>
                     {slot.lapsed ? `${slot.lapsed} ` : ""}
-                    {slot.why_not ?? "Not given yet."}
+                    {slot.why_not ??
+                      (held.length ? `Not given yet. ${notSavedYet(held)}` : "Not given yet.")}
                   </span>
                 )}
               </div>
@@ -454,7 +492,7 @@ function Wanted({
                 <div className="row-actions">
                   <Button
                     variant="primary"
-                    disabled={!slot.allowed}
+                    disabled={!slot.allowed || held.length > 0}
                     describedBy={why}
                     label={`Sign: ${slot.label}`}
                     onClick={() => {

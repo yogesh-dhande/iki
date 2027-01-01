@@ -25,6 +25,7 @@ import {
 import { draftTiming } from "./notebook-draft";
 import type { ServerBlock } from "./notebook";
 import { fillMention } from "./pages/notebook-prose";
+import type { ReviewStage } from "./review-assignments";
 import { answer, calls, made, ME, page, problem, type Sent } from "./test-server";
 
 /** The last of them, which the test needs there. */
@@ -1577,6 +1578,151 @@ async function linking(child: Partial<Schemas["EntityOut"]>) {
   });
   return { user, dialog, link, found };
 }
+
+describe("a block the editor can't save yet", () => {
+  const WITNESSED: ReviewStage = {
+    id: "witnessed",
+    label: "Witnessed",
+    ready: false,
+    can_assign: true,
+    roles: [],
+    role_labels: ["Witness"],
+    rule: "It must be signed by someone other than whoever wrote the entry.",
+    assignment: null,
+    history: [],
+  };
+
+  /** An entry whose author can sign it now, with a witness still to name. */
+  function onSignable(): void {
+    onEntry({
+      can: {
+        ...notebookEntry().can,
+        sign: [
+          {
+            field: "review",
+            field_label: "Review",
+            to: "signed",
+            to_label: "Signed",
+            reason: "optional",
+            allowed: true,
+            why_not: null,
+            evidence: [],
+            signatures: [
+              {
+                index: 0,
+                label: "Author",
+                meaning: "authorship",
+                meaning_label: "Authorship",
+                statement: "I wrote this entry.",
+                roles: [],
+                role_labels: ["Author"],
+                allowed: true,
+                why_not: null,
+                given: null,
+                lapsed: null,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    answer(`GET /api/v1/entities/${ENTRY_ID}/review-assignments`, {
+      entity: ENTRY_ID,
+      revision: 3,
+      field: "review",
+      stages: [WITNESSED],
+    });
+  }
+
+  /** The Signatures card's note, the Sign button and Name reviewer, once the page is read. */
+  async function handoff() {
+    const signatures = await screen.findByRole("region", { name: "Signatures" });
+    const note = await within(signatures).findByRole("note");
+    await waitFor(() => {
+      expect(saying(note)).toBe("You sign revision 3, which has everything written here.");
+    });
+    const reviewers = await screen.findByRole("region", { name: "Reviewers" });
+    return {
+      note,
+      sign: within(signatures).getByRole("button", { name: "Sign: Author" }),
+      name: within(reviewers).getByRole("button", { name: "Name reviewer: Witnessed" }),
+      reviewers,
+    };
+  }
+
+  /** What each place says and offers while `label` is held. */
+  async function waitsFor(label: string, parts: Awaited<ReturnType<typeof handoff>>) {
+    const doc = await editor();
+    await waitFor(() => {
+      expect(saying(parts.note)).toBe(
+        `${label} isn’t saved yet. Revision 3 has only what’s saved. Put it right, then checkpoint and read the revision you sign.`,
+      );
+    });
+    expect(
+      within(parts.note).getByRole("button", {
+        name: "Checkpoint now: put right what isn’t saved first",
+      }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(parts.sign).toHaveAttribute("aria-disabled", "true");
+    expect(parts.name).toHaveAttribute("aria-disabled", "true");
+    expect(within(parts.reviewers).getByRole("note")).toHaveTextContent(
+      `${label} isn’t saved yet. Put it right before you name a reviewer.`,
+    );
+    const pending = doc.querySelector<HTMLElement>(".nb-pending");
+    if (!pending) throw new Error("The editor's checkpoint note isn't shown.");
+    expect(saying(pending)).toBe(
+      `${label} isn’t saved yet. Only what’s saved goes in a revision, so signing and naming a reviewer wait till it’s put right.`,
+    );
+  }
+
+  it("names an edited block, says only what's saved is in the revision, and waits till it's put right", async () => {
+    onSignable();
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const parts = await handoff();
+    const doc = await editor();
+    const heading = within(doc).getByRole("textbox", { name: "Section heading" });
+    await user.clear(heading);
+    await waitsFor("Section", parts);
+    // Nothing was sent without the section: the entry keeps it as it was last saved.
+    for (const put of calls("PUT", DRAFT)) {
+      expect((put.body as { body: ServerBlock[] }).body[0]).toEqual(BODY[0]);
+    }
+
+    await user.type(heading, "Transfection, day 1");
+    await waitFor(() => {
+      expect(saying(parts.note)).toBe(
+        "Your latest writing is autosaved but isn’t in a revision yet. A signature is given on a revision, so checkpoint it first, then read the revision you sign.",
+      );
+    });
+    expect(within(parts.note).getByRole("button", { name: "Checkpoint now" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(parts.name).not.toHaveAttribute("aria-disabled", "true");
+    expect(within(parts.reviewers).queryByRole("note")).toBeNull();
+  });
+
+  it("names a new block, and saves the rest of what's written meanwhile", async () => {
+    onSignable();
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const parts = await handoff();
+    const doc = await editor();
+    await user.click(within(doc).getByRole("button", { name: "Insert" }));
+    await user.click(await screen.findByRole("menuitem", { name: /^Checklist/ }));
+    await waitsFor("Checklist", parts);
+
+    await user.type(within(doc).getByRole("textbox", { name: "Section heading" }), ", day 1");
+    await waitFor(() => {
+      const put = calls("PUT", DRAFT).at(-1);
+      expect((put?.body as { body: ServerBlock[] } | undefined)?.body).toEqual([
+        { ...nth(BODY, 0), heading: "Transfection, day 1" },
+        nth(BODY, 1),
+        nth(BODY, 2),
+      ]);
+    });
+    await waitsFor("Checklist", parts);
+  });
+});
 
 describe("linking an entry as part of another (ADR 0392)", () => {
   const REGULATED = { ...entity().can, edit: true, correction_reason_required: true };
