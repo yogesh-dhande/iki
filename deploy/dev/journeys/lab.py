@@ -459,7 +459,7 @@ def run_action(person: Person, hrid: str, action: str) -> Page:
 def set_state(page: Page, hrid: str, field: str, state: str) -> None:
     """Sets a record's state (its Status, say) from its States card."""
     page.get_by_role("button", name=f"Set {field}", exact=True).click()
-    dialog = page.get_by_role("alertdialog", name=f"Set {field} of {hrid}")
+    dialog = page.get_by_role("dialog", name=f"Set {field} of {hrid}")
     dialog.get_by_role("group", name="Set it to").get_by_role(
         "radio", name=re.compile(f"^{re.escape(state)}")
     ).check()
@@ -472,7 +472,7 @@ def sign(person: Person, hrid: str, slot: str, field: str, state: str) -> None:
     at the identity provider with a password and an authenticator code."""
     page = person.record(hrid)
     page.get_by_role("button", name=f"Sign: {slot}", exact=True).click()
-    dialog = page.get_by_role("alertdialog", name=f"Sign {hrid}: {slot}")
+    dialog = page.get_by_role("dialog", name=f"Sign {hrid}: {slot}")
     go = dialog.get_by_role("button", name="Sign in again to sign")
     go.wait_for()
     expect(dialog).to_contain_text("Iki requires a second factor for this signature")

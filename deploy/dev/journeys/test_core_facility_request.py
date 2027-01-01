@@ -145,7 +145,7 @@ def test_send_samples_to_a_core_receive_them_and_return_a_result_for_each(
 
     with step("Alice sends it to the analytical core"):
         page.get_by_role("button", name="Send to a service…").click()
-        dialog = page.get_by_role("alertdialog", name=f"Send {request} to a service")
+        dialog = page.get_by_role("dialog", name=f"Send {request} to a service")
         dialog.get_by_role("radio", name=re.compile(rf"^{re.escape(core['name'])}")).check()
         dialog.get_by_role("button", name=f"Send to {core['name']}").click()
         toast(page, f"Sent {request} to {core['name']}.")
