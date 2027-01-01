@@ -44,7 +44,7 @@ def amount_dialog(page: Page, card: str, button: str, title: str) -> Locator:
     page.get_by_role("region", name=card, exact=True).get_by_role(
         "button", name=button, exact=True
     ).click()
-    dialog = page.get_by_role("alertdialog", name=title)
+    dialog = page.get_by_role("dialog", name=title)
     expect(dialog).to_be_visible()
     return dialog
 

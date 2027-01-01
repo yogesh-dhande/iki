@@ -101,7 +101,7 @@ def test_export_a_signed_records_collection_and_verify_it_offline(
         page = alice.open(f"/projects/{project['slug']}/entities/?type=iki/qc.SpecificationVersion")
         page.get_by_role("table").get_by_role("link", name=version).first.wait_for()
         page.get_by_role("button", name="Save as collection").click()
-        dialog = page.get_by_role("alertdialog", name="Save as a collection")
+        dialog = page.get_by_role("dialog", name="Save as a collection")
         dialog.get_by_role("textbox", name="Name", exact=True).fill(name)
         dialog.get_by_role("radio", name=re.compile(r"^These entities")).check()
         dialog.get_by_role("button", name="Save collection").click()
