@@ -28,11 +28,11 @@ includes:
   # value and the outcome; without one they stay empty (ADR 0319).
   - group: iki/qc.TestResult
     immutable: [test, method, kind, unit, value, result, lower, upper, rounding, acceptance]
-    computed: [lower, upper, rounding, acceptance, reported, outcome]
+    set_by_runs: [lower, upper, rounding, acceptance, reported, outcome]
 fields:
   study: { type: ref, to: Study, required: true, immutable: true, indexed: true }
   pull: { type: ref, to: Pull, required: true, immutable: true, indexed: true }
-  pull_revision: { type: int, min: 1, computed: true }
+  pull_revision: { type: int, min: 1, set_by_runs: true }
   condition: { type: string, max_length: 24, required: true, immutable: true, indexed: true }
   condition_label: { type: string, max_length: 100, required: true, immutable: true }
   time_point: { type: string, max_length: 24, required: true, immutable: true, indexed: true }
@@ -65,4 +65,4 @@ rules:
       Record the measurement with Record stability measurement: its study is tested
       against its shelf-life specification.
 display:
-  title: "{{ test }} · {{ time_point }}"
+  title_template: "[[ test ]] · [[ time_point ]]"

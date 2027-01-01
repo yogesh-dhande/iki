@@ -127,7 +127,7 @@ def test_an_include_narrows_what_the_type_takes(tmp_path: Path) -> None:
     assert f["test"].immutable and f["kind"].immutable and not f["value"].immutable
     assert f["test"].label == "Attribute" and f["test"].indexed
     assert f["result"].values == ("conforms",)
-    computed = MEASUREMENT.replace("immutable: [test, kind, unit]", "computed: true")
+    computed = MEASUREMENT.replace("immutable: [test, kind, unit]", "set_by_runs: true")
     result = lab(tmp_path, **{"types/measurement.yaml": computed})
     assert result.ok, codes(result)
     assert result.plugin is not None
@@ -135,13 +135,12 @@ def test_an_include_narrows_what_the_type_takes(tmp_path: Path) -> None:
     # Set by the type's actions, so no person gives them at create.
     assert all(f[n].computed and not f[n].required for n in ("test", "kind", "value"))
 
-    preferred = lab(
-        tmp_path,
-        **{"types/measurement.yaml": computed.replace("computed: true", "set_by_runs: true")},
-    )
-    assert preferred.ok and preferred.plugin == result.plugin
-    assert any(n.path[-1] == "computed" for n in result.notices)
-    assert all(n.path[-1] != "computed" for n in preferred.notices)
+    for value in ("true", "[value]"):
+        invalid = computed.replace("set_by_runs: true", f"computed: {value}")
+        result = lab(tmp_path, **{"types/measurement.yaml": invalid})
+        (error,) = [p for p in result.errors if p.code == "legacy-source-spelling"]
+        assert error.path[-1] == "computed"
+        assert error.hint and "set_by_runs:" in error.hint
 
 
 def test_a_row_has_its_groups_fields_before_its_own(tmp_path: Path) -> None:
@@ -224,7 +223,7 @@ def test_what_an_include_cant_say(tmp_path: Path) -> None:
     assert "include-unknown-field" in codes(lab(tmp_path, **{"types/measurement.yaml": field}))
     wider = MEASUREMENT.replace("values: [conforms]", "values: [conforms, maybe]")
     assert "refines-wider" in codes(lab(tmp_path, **{"types/measurement.yaml": wider}))
-    required = MEASUREMENT.replace("immutable: [test, kind, unit]", "computed: [value]").replace(
+    required = MEASUREMENT.replace("immutable: [test, kind, unit]", "set_by_runs: [value]").replace(
         "result: { values: [conforms] }", "value: { required: true }"
     )
     assert "refines-computed" in codes(lab(tmp_path, **{"types/measurement.yaml": required}))

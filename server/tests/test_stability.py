@@ -62,7 +62,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: acme/potency
 version: 0.1.0
-title: Potency results
+label: Potency results
 description: Potency results a lab records itself.
 license: Apache-2.0
 iki: ">=0.1"

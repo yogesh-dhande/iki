@@ -96,12 +96,12 @@ notifications:
   received:
     label: A request arrives
     description: The core's QA hears of each request sent to it.
-    on: received
+    event: received
     notify: { roles: [qa] }
     message:
       title_template: "[[ hrid ]] arrived: [[ title ]]"
   results_released:
     label: Its results are released
     description: Whoever made a request, and whoever watches it, hears as its results come back.
-    on: released
+    event: released
     notify: { creator: true, watchers: true }

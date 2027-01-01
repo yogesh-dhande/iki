@@ -3,7 +3,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: iki/lab_roles
 version: 0.1.1
-title: Lab roles
+label: Lab roles
 description: Shared project qualifications for receiving material, testing it, reviewing results and servicing equipment.
 license: Apache-2.0
 iki: ">=0.1"

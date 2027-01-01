@@ -1,6 +1,7 @@
 """Display titles: what an entity is called on pages, in pickers and in links.
 
-A type's ``display.title`` is text with ``{{ … }}`` parts. Each part names
+A type's ``display.title_template`` uses ``[[ … ]]`` parts. The compiler stores
+them in ``display.title`` as ``{{ … }}`` parts. Each part names
 fields, ``hrid``, or quoted text, joined by ``or``. The part shows the first
 of them that has a value, so ``{{ name or hrid }}`` shows the name, or the
 HRID for an entity without one. A part where nothing has a value shows

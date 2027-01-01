@@ -14,7 +14,7 @@ fields:
     label: ImmuneBuilder model
     values: [abodybuilder2, nanobodybuilder2]
     value_labels: { abodybuilder2: ABodyBuilder2, nanobodybuilder2: NanoBodyBuilder2 }
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       Which of ImmuneBuilder's models predicted it: ABodyBuilder2 for a heavy and
@@ -24,14 +24,14 @@ fields:
     registry: derived
     label: ImmuneBuilder release
     max_length: 20
-    computed: true
+    set_by_runs: true
     description: The ImmuneBuilder release whose model and weights predicted it, such as 1.2.
   predicted_error:
     type: quantity
     registry: derived
     unit: Ao
     min: 0
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       Its estimated error, by the model it names: the spread of that model's four
@@ -45,7 +45,7 @@ fields:
     label: CDR-H3 predicted error
     unit: Ao
     min: 0
-    computed: true
+    set_by_runs: true
     indexed: true
     description: >-
       The same over CDR-H3's residues (IMGT 105 to 117), usually the least

@@ -1,5 +1,5 @@
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: PurificationMethod
 label: Purification method
 schema_version: 1

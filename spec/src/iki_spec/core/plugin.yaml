@@ -6,7 +6,7 @@ kind: Plugin
 name: iki/core
 version: 0.1.0
 iki: ">=0.1"
-title: Core
+label: Core
 description: The types every Iki deployment has.
 license: Apache-2.0
 homepage: https://ikisci.org

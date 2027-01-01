@@ -152,4 +152,4 @@ fields:
         r_squared: { type: float, label: R², min: 0, max: 1 }
         efficiency:
           { type: float, label: Efficiency (%), description: "100 × (10^(−1/slope) − 1)." }
-display: { title: "{{ experiment_name or hrid }}" }
+display: { title_template: "[[ experiment_name or hrid ]]" }

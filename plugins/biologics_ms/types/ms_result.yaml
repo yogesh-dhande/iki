@@ -9,9 +9,9 @@ fields:
   antibody: { type: ref, to: iki/antibody.Antibody, required: true, immutable: true }
   adc: { type: ref, to: iki/conjugate.Conjugate, immutable: true }
   lot: { type: ref, to: iki/protein.BiologicLot, immutable: true }
-  report: { type: file, max_size: 50MiB, computed: true, immutable: true }
-  report_sha256: { type: string, max_length: 64, computed: true, immutable: true }
-  analysis: { type: enum, values: [mass, peptide_map], computed: true, immutable: true }
+  report: { type: file, max_size: 50MiB, set_by_runs: true, immutable: true }
+  report_sha256: { type: string, max_length: 64, set_by_runs: true, immutable: true }
+  analysis: { type: enum, values: [mass, peptide_map], set_by_runs: true, immutable: true }
   report_format:
     type: enum
     label: Report profile
@@ -21,7 +21,7 @@ fields:
         iki_mass_table_1: "Iki mass table, version 1",
         iki_peptide_map_1: "Iki peptide map, version 1",
       }
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The versioned Iki interchange table the report follows, as the plugin README defines it.
   source_reports:
@@ -37,8 +37,8 @@ fields:
     label: Processing software
     max_length: 200
     description: The deconvolution or peptide-mapping software and version that made the source exports.
-  comparison: { type: json, computed: true, immutable: true }
-  input_revisions: { type: json, computed: true, immutable: true }
+  comparison: { type: json, set_by_runs: true, immutable: true }
+  input_revisions: { type: json, set_by_runs: true, immutable: true }
   raw_files:
     type: list
     max_items: 20
@@ -52,4 +52,4 @@ rules:
     check: record.comparison != null && record.report != null && record.input_revisions != null
     message: Use Compare mass or peptide coverage to capture the input report and its comparison.
     fields: [comparison, report, input_revisions]
-display: { title: "{{ hrid }}" }
+display: { title_template: "[[ hrid ]]" }

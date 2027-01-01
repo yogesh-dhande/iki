@@ -3,7 +3,7 @@
 # How a plasmid prep's DNA concentration was measured: a lab list (ADR 0270). Iki works
 # a concentration out only for an option whose calculation says it can.
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: DNAConcentrationMethod
 label: DNA concentration method
 schema_version: 1

@@ -13,6 +13,6 @@ slots:
   - slot: entity.tab
     type: ReleaseCase
     search:
-      where: { field: case, op: eq, value: "{{ entity }}" }
+      where: { field: case, op: eq, value_from: entity }
       sort: sequence
 events: { run: { actions: [record_test, prepare_certificate] } }

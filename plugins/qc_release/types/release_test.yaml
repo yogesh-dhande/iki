@@ -8,21 +8,21 @@ description: An immutable observed result and its evaluation against a pinned lo
 includes:
   # The criterion it was tested to and its result, all set by record_test and never changed.
   - group: iki/qc.TestResult
-    computed: true
+    set_by_runs: true
     immutable: true
     refines:
       test: { indexed: true }
       outcome: { indexed: true }
 fields:
-  case: { type: ref, to: ReleaseCase, computed: true, immutable: true }
-  lot: { type: ref, to: iki/lots.Lot, computed: true, immutable: true }
-  sequence: { type: int, min: 1, computed: true, immutable: true }
-  observed_by: { type: person, computed: true, immutable: true }
-  repeat_of: { type: ref, to: ReleaseTest, computed: true, immutable: true }
+  case: { type: ref, to: ReleaseCase, set_by_runs: true, immutable: true }
+  lot: { type: ref, to: iki/lots.Lot, set_by_runs: true, immutable: true }
+  sequence: { type: int, min: 1, set_by_runs: true, immutable: true }
+  observed_by: { type: person, set_by_runs: true, immutable: true }
+  repeat_of: { type: ref, to: ReleaseTest, set_by_runs: true, immutable: true }
   purpose:
     type: enum
     values: [reportable, investigational]
-    computed: true
+    set_by_runs: true
     immutable: true
     description: >-
       A reportable result, which counts toward the lot's release, or a test run as part of
@@ -30,24 +30,24 @@ fields:
   investigation:
     type: ref
     to: ReleaseOOSInvestigation
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The open investigation an investigational test was run for.
   investigation_revision:
     type: int
     min: 1
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The revision of the investigation, and so of its testing plan, the test was run under.
   evidence:
     type: ref
     to: iki/plate_assays.AssayResult
-    computed: true
+    set_by_runs: true
     immutable: true
-  evidence_revision: { type: int, min: 1, computed: true, immutable: true }
+  evidence_revision: { type: int, min: 1, set_by_runs: true, immutable: true }
   lab_report:
     type: file
-    computed: true
+    set_by_runs: true
     immutable: true
     media_types: [application/pdf, text/plain, text/csv]
     max_size: 50MiB
@@ -72,4 +72,4 @@ rules:
       (record.investigation != null) == (record.investigation_revision != null) &&
       (record.evidence != null) == (record.evidence_revision != null)
     message: Record the observation using the lot release testing action.
-display: { title: "{{ test or hrid }} · {{ outcome or 'pending' }}" }
+display: { title_template: "[[ test or hrid ]] · [[ outcome or 'pending' ]]" }

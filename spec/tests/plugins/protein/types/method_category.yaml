@@ -1,5 +1,5 @@
 apiVersion: iki/v1
-kind: List
+kind: Vocabulary
 name: MethodCategory
 label: Method category
 label_plural: Method categories

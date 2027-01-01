@@ -72,4 +72,4 @@ rules:
     message: A bank's date and known passage must follow or equal its source bank's.
     fields: [banked_on, passage_number]
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"

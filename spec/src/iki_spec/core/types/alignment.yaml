@@ -53,7 +53,7 @@ fields:
   verdict:
     type: enum
     values: [matches, differs, incomplete]
-    computed: true
+    set_by_runs: true
     immutable: true
     description: The producing method’s reported agreement with its reference, if it reports one.
   method:
@@ -61,5 +61,5 @@ fields:
     max_length: 500
     description: How it was aligned, such as MAFFT 7.526 (--auto).
 display:
-  title: "{{ name }}"
+  title_template: "[[ name ]]"
   viewers: [{ viewer: alignment, alignment: aligned, rows: members, reference: reference }]

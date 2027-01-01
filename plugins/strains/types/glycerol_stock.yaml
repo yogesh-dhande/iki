@@ -21,4 +21,4 @@ rules:
     message: Select this vial's isolate lot as its contents.
     fields: [contents, isolate]
 display:
-  title: "{{ name or barcode or hrid }}"
+  title_template: "[[ name or barcode or hrid ]]"

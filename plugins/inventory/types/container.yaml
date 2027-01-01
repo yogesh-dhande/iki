@@ -48,4 +48,4 @@ draws:
       check: record.contents != null
       message: Identify the contents before taking material.
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

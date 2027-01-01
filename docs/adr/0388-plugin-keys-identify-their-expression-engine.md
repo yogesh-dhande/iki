@@ -1,6 +1,7 @@
 # 0388. Plugin keys identify their expression engine
 
 - Status: Accepted
+- Superseded in part by [0447](0447-each-manifest-setting-has-one-spelling.md) for accepted source spellings
 - Date: 2026-12-12
 - Refines: [ADR 0294](0294-a-manifest-says-each-thing-one-way.md) and
   [ADR 0383](0383-plugin-contracts-keep-their-meaning-across-releases.md)

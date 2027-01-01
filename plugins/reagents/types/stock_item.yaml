@@ -90,4 +90,4 @@ rules:
     check: double(int(record.pack_size)) == record.pack_size
     message: A pack of individual consumables must contain a whole number of units.
     fields: [pack_size]
-display: { title: "{{ name }}" }
+display: { title_template: "[[ name ]]" }

@@ -93,7 +93,7 @@ RELEASED_ON_ITS_CERTIFICATE = extension(
         type: Certificate
         field: lot
         revision: lot_revision
-        where: record.status != "draft"
+        where_cel: record.status != "draft"
     guards:
       disposition:
         released:
@@ -239,7 +239,7 @@ def test_a_sets_where_is_type_checked_against_its_records(tmp_path: Path) -> Non
         RELEASED_ON_ITS_CERTIFICATE.replace('record.status != "draft"', "record.stauts == 1"),
     )
     assert [(p.code, p.path) for p in result.problems] == [
-        ("invalid-expression", ("referred_by", "certificates", "where"))
+        ("invalid-expression", ("referred_by", "certificates", "where_cel"))
     ], problems(result)
 
 

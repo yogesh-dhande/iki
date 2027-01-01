@@ -35,4 +35,4 @@ fields:
     type: file
     description: The original genotyping report or data file.
 display:
-  title: "{{ subject }} · {{ notation }}"
+  title_template: "[[ subject ]] · [[ notation ]]"

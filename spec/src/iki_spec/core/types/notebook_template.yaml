@@ -44,4 +44,4 @@ fields:
         description: This edition is closed to new entries. Existing entries keep their revision.
         set_by: [iki/core.template_manager]
         reason: required
-display: { title: "{{ title }}" }
+display: { title_template: "[[ title ]]" }

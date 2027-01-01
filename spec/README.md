@@ -27,7 +27,7 @@ A plugin is a git repository (or a directory in one):
 
 ```text
 plugin.yaml          # kind: Plugin — exactly one, at the root
-types/               # kind: EntityType, EntityTypeExtension and List
+types/               # kind: EntityType, EntityTypeExtension and Vocabulary
   protein.yaml       # any number of files, each with one or more documents (---)
   structure.yaml
 actions/             # kind: Action
@@ -95,21 +95,22 @@ describes how long Iki reads each contract.
 
 <!-- plugin-version-table:end -->
 
-### Earlier source spellings
+### Manifest settings
 
-Iki still accepts the v1 spellings below and gives a notice when a plugin
-declares one. Use one spelling for each setting. Both spellings compile to
-the same declaration ([ADR 0389](../docs/adr/0389-plugin-names-distinguish-review-holds-and-amounts.md)).
+Each setting has one spelling. The editor offers these keys and
+`iki plugin validate` shows the line to write when it recognises a
+different spelling (`legacy-source-spelling`, [ADR 0447](../docs/adr/0447-each-manifest-setting-has-one-spelling.md)).
 
-| Declaration                     | Preferred spelling     | Earlier spelling    |
-| ------------------------------- | ---------------------- | ------------------- |
-| Plugin name people see          | `label`                | `title`             |
-| Curated vocabulary              | `kind: Vocabulary`     | `kind: List`        |
-| A field set by runs             | `set_by_runs: true`    | `computed: true`    |
-| Fields from a group set by runs | `set_by_runs: [field]` | `computed: [field]` |
-| Rule requiring review           | `review_required`      | `hold`              |
-| State restricting amounts       | `blocks_amount`        | `holds_amount`      |
-| Trigger or notification event   | `event`                | `on`                |
+| Declaration                     | Spelling               |
+| ------------------------------- | ---------------------- |
+| Plugin name people see          | `label`                |
+| Curated vocabulary              | `kind: Vocabulary`     |
+| A field set by runs             | `set_by_runs: true`    |
+| Fields from a group set by runs | `set_by_runs: [field]` |
+| Rule requiring review           | `review_required`      |
+| State restricting amounts       | `blocks_amount`        |
+| Trigger or notification event   | `event`                |
+| Signer in a parallel stage      | `role`                 |
 
 ### Plugin dependency versions
 
@@ -330,10 +331,6 @@ display:
 | Trigger `literal_params`                                | Literal action parameter values, including strings with a leading dollar.      |
 | Workflow bindings                                       | Typed references such as `$inputs.sample` and `$steps.align.metrics.identity`. |
 
-Existing v1 spellings continue to compile with their original meaning.
-Validation gives a notice for an earlier spelling. Use one spelling per
-setting. See [ADR 0388](../docs/adr/0388-plugin-keys-identify-their-expression-engine.md).
-
 ### Roles
 
 Some things Iki knows about whatever type a record is: a sequence's residues,
@@ -370,14 +367,14 @@ key follows one inheritance policy (ADR 0282), which the manifest schema
 states in its description of the key. The parts of `draws` and `service` are
 inherited each on its own (ADR 0294), so each part has one:
 
-| Policy       | A subtype…                                                                | Keys                                                                                                                                                        |
-| ------------ | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `own`        | has its own, never its parent's                                           | `name`, `label`, `label_plural`, `description`, `schema_version`, `extends`, `abstract`, `hrid`, `annotations`                                              |
-| `nearest`    | has its nearest ancestor's, unless it declares its own, which replaces it | `display.title`, `display.viewers`, `exports`, `storage`, `due`, `service.result`, `service.work_item`, `draws.target`, `draws.received`, `stock_catalogue` |
-| `once`       | has the one its lineage declares, and can't declare another               | `identity`, `amount`, `review`                                                                                                                              |
-| `accumulate` | has every ancestor's and its own, none named as an ancestor's is          | `fields`, `includes`, `rules`, `notifications`, `draws.guards`, `roles`, `sample`                                                                           |
-| `narrow`     | has its parent's, and may only narrow it                                  | `refines`, `draws.purposes`, `holds`                                                                                                                        |
-| `merge`      | has its nearest ancestor's, with what it adds                             | `service.request` (its service fields)                                                                                                                      |
+| Policy       | A subtype…                                                                | Keys                                                                                                                                                                 |
+| ------------ | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `own`        | has its own, never its parent's                                           | `name`, `label`, `label_plural`, `description`, `schema_version`, `extends`, `abstract`, `hrid`, `annotations`                                                       |
+| `nearest`    | has its nearest ancestor's, unless it declares its own, which replaces it | `display.title_template`, `display.viewers`, `exports`, `storage`, `due`, `service.result`, `service.work_item`, `draws.target`, `draws.received`, `stock_catalogue` |
+| `once`       | has the one its lineage declares, and can't declare another               | `identity`, `amount`, `review`                                                                                                                                       |
+| `accumulate` | has every ancestor's and its own, none named as an ancestor's is          | `fields`, `includes`, `rules`, `notifications`, `draws.guards`, `roles`, `sample`                                                                                    |
+| `narrow`     | has its parent's, and may only narrow it                                  | `refines`, `draws.purposes`, `holds`                                                                                                                                 |
+| `merge`      | has its nearest ancestor's, with what it adds                             | `service.request` (its service fields)                                                                                                                               |
 
 `iki plugin build` writes each type's **effective declaration**, every field
 its records have and every inherited block resolved by these policies, into
@@ -450,7 +447,7 @@ fields:
 ```
 
 - An include is the group's name, or `group` with what the type takes of its
-  fields: `immutable`, `computed` (`true`, or some of them), and `refines`,
+  fields: `immutable`, `set_by_runs` (`true`, or some of them), and `refines`,
   which narrows one as a subtype narrows a field it inherits (`required`,
   `values`, `min`, `max`, `default`, `to`; `refines-wider`), and may give its
   `label`, `description` and `indexed: true`. A field the group doesn't have is
@@ -462,7 +459,7 @@ fields:
 - A row includes a group with `items: { type: row, includes: [iki/qc.Test] }`.
   A row has no rules and only the fields a row can (`group-rules-in-row`,
   `group-not-a-row`), and its include can't make fields `immutable`,
-  `computed` or `indexed` (`include-row-flag`).
+  `set_by_runs` or `indexed` (`include-row-flag`).
 - Each field says the group that declares it (`group`), the type every group
   its fields come from (`includes`, with the version), and the effective
   declaration accumulates them down a lineage. A type's page names the group
@@ -499,7 +496,7 @@ a project refers only to entries it has a record of.
 A field marked `registry` is the entry's, the same for every project:
 
 - `registry: derived` comes from the identity alone, such as a compound's
-  molecular weight from its structure, usually `computed`. It's set once, by
+  molecular weight from its structure, usually with `set_by_runs: true`. It's set once, by
   whoever registers the entity or the action that computes it, and then never
   changes: registering the identity again with another value keeps the entry's.
 - `registry: fact` is curated, such as an INN or an enzyme's EC number: an enum,
@@ -1173,8 +1170,7 @@ flows:
   its records: the type adds those.
 - A state can instead declare `signatures:`, two to five, each with
   `meaning`, `label`, an optional `statement` and `role`, one of its `set_by`
-  slots. The earlier spelling `by` also reads in iki/v1. Declare one signer
-  key per signature. The stage is signed in parallel, each by a different person,
+  slots. The stage is signed in parallel, each by a different person,
   all on the same revision. The state's `independent_of` applies to each of
   its signers, and `{signers: [state]}` naming it excludes every one of them.
   It can't hold an authorship signature or declare `maker`
@@ -1914,7 +1910,7 @@ works on. A key that isn't a list's is the schema's problem.
   list of them; never a state, a person, free text, JSON or a file. It takes
   a field's `label`, `description`, `required`, `immutable` (a fixed fact,
   ADR 0143), `indexed`, `unique`, `link`, `removed` and `default`, and its
-  kind's value options, but not `computed` or `registry`: each of a list's
+  kind's value options, but not `set_by_runs`, `computed` or `registry`: each of a list's
   fields is a fact already. A fact keeps a registry fact's rules, such as a
   string needing a `pattern` or `format` (`registry-fact-free-text`). A
   reference among them names another list, never a record
@@ -2031,8 +2027,8 @@ has no table.
 ## Fields
 
 Every field has a `type`, and may have `label`, `description`, `required`,
-`immutable` (set once, never changed), `computed` (set by actions' runs with
-`true`, or worked out from the record's own values with `{cel: …}`: see
+`immutable` (set once, never changed), `set_by_runs: true` (an action sets it),
+`computed: {cel: …}` (Iki derives it from the record's own values, see
 [Computed values](#computed-values)),
 `indexed` (a database index for fast filtering and sorting; indexed strings
 are also fast to search for text they contain), `default` and
@@ -3281,7 +3277,7 @@ given related entities, that its params fit.
 
 A trigger can run on a schedule instead, in cron's five fields (minute, hour,
 day of the month, month, day of the week) and a timezone, UTC if left out
-(ADR 0081). Its action must need no input; `params` give it what it takes.
+(ADR 0081). Its action takes no input. Give its fixed values in `literal_params`.
 It runs at most every 5 minutes, and never while its last run is still
 going. An Admin turning it on picks the service account it runs as.
 
@@ -3293,7 +3289,7 @@ event: schedule
 schedule: 0 3 * * * # 03:00 each day
 timezone: Europe/Zurich
 action: fetch_proteins
-params: { accession: P69905 }
+literal_params: { accession: P69905 }
 ```
 
 Each run's `input.json` has `run.trigger`, with `scheduled_for`, the time
@@ -5170,6 +5166,7 @@ Every problem has a stable `code`, shown in brackets and in `--format json`:
 | `file-too-large`, `not-utf8`, `unreadable-file`, `symlink`, `not-a-mapping` | The file |
 | `missing-plugin-manifest`, `duplicate-plugin-manifest`, `wrong-file`, `misplaced-manifest`, `not-a-directory` | Where manifests are |
 | `missing-api-version`, `unsupported-api-version`, `missing-kind`, `unknown-kind` | A manifest's header |
+| `legacy-source-spelling` | A manifest setting needs its source spelling. |
 | `missing-iki`, `iki-version`, `iki-range`; `deprecated-key` (warning), `provisional-key` (notice) | The Iki it works with |
 | `schema` | Anything the JSON Schemas catch |
 | `unqualified-name`, `reserved-namespace`, `unqualified-dependency`, `unqualified-reference`, `reserved-name`, `name-too-long`, `duplicate-table`, `column-conflict` | Names |

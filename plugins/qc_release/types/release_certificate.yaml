@@ -26,14 +26,14 @@ review:
     released: I approve the certificate of analysis on the complete, independently reviewed lot release evidence.
 fields:
   case: { type: ref, to: ReleaseCase, required: true, immutable: true }
-  lot: { type: ref, to: iki/lots.Lot, computed: true, immutable: true }
-  specification: { type: ref, to: iki/qc.SpecificationVersion, computed: true, immutable: true }
-  specification_revision: { type: int, min: 1, computed: true, immutable: true }
-  version: { type: string, max_length: 100, computed: true, immutable: true }
-  testing_on: { type: date, computed: true, immutable: true }
+  lot: { type: ref, to: iki/lots.Lot, set_by_runs: true, immutable: true }
+  specification: { type: ref, to: iki/qc.SpecificationVersion, set_by_runs: true, immutable: true }
+  specification_revision: { type: int, min: 1, set_by_runs: true, immutable: true }
+  version: { type: string, max_length: 100, set_by_runs: true, immutable: true }
+  testing_on: { type: date, set_by_runs: true, immutable: true }
   report:
     type: json
-    computed: true
+    set_by_runs: true
     immutable: true
     label: Evidence
     description: >-
@@ -41,7 +41,7 @@ fields:
       the evaluated criteria and the signed investigation decisions.
   coa:
     type: json
-    computed: true
+    set_by_runs: true
     immutable: true
     label: Certificate
     description: >-
@@ -53,7 +53,7 @@ fields:
     type: string
     label: Certificate SHA-256
     max_length: 64
-    computed: true
+    set_by_runs: true
     immutable: true
     indexed: true
     description: >-
@@ -64,7 +64,7 @@ fields:
     type: list
     items: { type: person }
     max_items: 250
-    computed: true
+    set_by_runs: true
     immutable: true
     description: People who recorded any observation in this release case.
   notes:
@@ -81,4 +81,4 @@ rules:
       record.coa != null && record.coa_digest != null &&
       record.analysts != null && size(record.analysts) > 0
     message: Assemble the certificate from the completed release case.
-display: { title: "Certificate record · {{ version or hrid }}" }
+display: { title_template: "Certificate record · [[ version or hrid ]]" }

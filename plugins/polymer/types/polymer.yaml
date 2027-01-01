@@ -71,26 +71,26 @@ fields:
       repeat unit. These fixed registry facts identify the reported feedstock.
   notation_status:
     type: enum
-    computed: true
+    set_by_runs: true
     indexed: true
     label: BigSMILES inspection
     values: [checked, unsupported, invalid]
     description: Whether the inspector checked the submission, encountered unsupported syntax or found an error.
   notation_note:
     type: string
-    computed: true
+    set_by_runs: true
     max_length: 2000
     label: Inspection details
     description: The scope of the check, or the reason inspection could not produce a summary.
   stochastic_objects:
     type: int
-    computed: true
+    set_by_runs: true
     min: 1
     label: Stochastic objects
     description: Number of stochastic objects in a checked representation.
   repeat_units:
     type: json
-    computed: true
+    set_by_runs: true
     label: Declared repeat units
     description: Repeat-unit fragments exactly as written, with their one-based stochastic object numbers.
     schema:
@@ -105,7 +105,7 @@ fields:
           fragment: { type: string, minLength: 1, maxLength: 20000 }
   implicit_end_groups:
     type: json
-    computed: true
+    set_by_runs: true
     label: Declared implicit end groups
     description: >-
       The end-group alternatives declared after semicolons within checked
@@ -128,4 +128,4 @@ rules:
     message: List each precursor compound once in the source monomers.
     fields: [monomers]
 display:
-  title: "{{ name or hrid }}"
+  title_template: "[[ name or hrid ]]"

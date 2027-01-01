@@ -6,9 +6,7 @@
   "type": "object",
   "$ref": "#/$defs/typed",
   "properties": {
-    "label": {
-      "$ref": "#/$defs/label"
-    },
+    "label": { "$ref": "#/$defs/label" },
     "description": {
       "$ref": "#/$defs/description"
     },
@@ -21,25 +19,18 @@
       "description": "The value is set once, when the entity is created, and never changes."
     },
     "computed": {
-      "description": "Set by Iki, never by a person. `true`: an action's runs set it. `{cel: …}`: Iki works it out from the record's own values at every save, with a CEL expression over `record`, and no one, not even a run, sets it (ADR 0297).",
-      "oneOf": [
-        {
-          "type": "boolean"
-        },
-        {
-          "type": "object",
-          "required": ["cel"],
-          "additionalProperties": false,
-          "properties": {
-            "cel": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1000,
-              "description": "A CEL expression over `record`, the record as it will be saved: its own values, not what its references refer to, its registry entry's, its states, `now` or `today`. It works out to the field's kind of value; one that reads an empty value or can't be worked out leaves the field empty, as in `record.mw / record.mn`."
-            }
-          }
+      "description": "Iki derives this value from the record at every save (ADR 0297). Use set_by_runs for values set by actions.",
+      "type": "object",
+      "required": ["cel"],
+      "additionalProperties": false,
+      "properties": {
+        "cel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "A CEL expression over `record`, the record as it will be saved: its own values, not what its references refer to, its registry entry's, its states, `now` or `today`. It works out to the field's kind of value; one that reads an empty value or can't be worked out leaves the field empty, as in `record.mw / record.mn`."
         }
-      ]
+      }
     },
     "set_by_runs": {
       "type": "boolean",
@@ -1050,9 +1041,7 @@
             "enum": ["list", "state"]
           }
         },
-        "label": {
-          "$ref": "#/$defs/label"
-        },
+        "label": { "$ref": "#/$defs/label" },
         "description": {
           "$ref": "#/$defs/description"
         },
@@ -1099,9 +1088,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "label": {
-          "$ref": "#/$defs/label"
-        },
+        "label": { "$ref": "#/$defs/label" },
         "min": {
           "description": "The fewest rows with this role: 2 heavy chains, say. 0 if it's left out.",
           "type": "integer",
@@ -1146,9 +1133,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "label": {
-          "$ref": "#/$defs/label"
-        },
+        "label": { "$ref": "#/$defs/label" },
         "description": {
           "$ref": "#/$defs/description"
         },
@@ -1161,11 +1146,6 @@
           "items": {
             "$ref": "#/$defs/roleRef"
           }
-        },
-        "holds_amount": {
-          "description": "A record in this state is held: none of its amount is drawn, transferred or split into aliquots (ADR 0139), as for a sample in quarantine.",
-          "type": "boolean",
-          "x-iki-preferred-key": "blocks_amount"
         },
         "blocks_amount": {
           "description": "Whether this state prevents draws, transfers and splits from the record's amount.",
@@ -1224,36 +1204,20 @@
             "$ref": "#/$defs/evidence"
           }
         }
-      },
-      "allOf": [
-        {
-          "not": {
-            "required": ["holds_amount", "blocks_amount"]
-          }
-        }
-      ]
+      }
     },
     "evidence": {
       "type": "object",
       "required": ["label", "referrers"],
       "additionalProperties": false,
       "properties": {
-        "label": {
-          "$ref": "#/$defs/label"
-        },
+        "label": { "$ref": "#/$defs/label" },
         "description": {
           "$ref": "#/$defs/description"
         },
         "referrers": {
           "description": "The `referred_by` set (ADR 0320) whose members it is.",
           "$ref": "#/$defs/fieldName"
-        },
-        "where": {
-          "description": "CEL over each of the set's members, as `member` (as a guard reads one in `referrers`): only those it's true of are evidence, such as `member.final && !member.archived`.",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2000,
-          "x-iki-preferred-key": "where_cel"
         },
         "where_cel": {
           "description": "CEL over each of the set's members, as `member` (as a guard reads one in `referrers`): only those it's true of are evidence, such as `member.final && !member.archived`.",
@@ -1263,14 +1227,7 @@
           "x-iki-since": "0.1",
           "x-iki-source-alias": "where"
         }
-      },
-      "allOf": [
-        {
-          "not": {
-            "required": ["where", "where_cel"]
-          }
-        }
-      ]
+      }
     },
     "signature": {
       "type": "object",
@@ -1356,23 +1313,6 @@
     {
       "not": {
         "required": ["computed", "set_by_runs"]
-      }
-    },
-    {
-      "if": {
-        "required": ["computed"],
-        "properties": {
-          "computed": {
-            "type": "boolean"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "computed": {
-            "x-iki-preferred-key": "set_by_runs"
-          }
-        }
       }
     }
   ]

@@ -9,7 +9,7 @@ apiVersion: iki/v1
 kind: Plugin
 name: fixtures/compound_stocks
 version: 1.1.0
-title: Compound stocks (release exercise fixture)
+label: Compound stocks (release exercise fixture)
 description: >-
   Test fixture for the release exercise: compound stock solutions with their mass and
   molar concentrations. Its 1.1.0 data migration is deliberately wrong. Never install it.
