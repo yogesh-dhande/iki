@@ -633,3 +633,24 @@ asks a note only for its evidence, and the notebook review starter applies it. E
 pinned to version 3 keep it and its rule, as every pinned procedure is kept. A project
 that chose version 3 keeps making entries under it until its Admin applies the starter
 again.
+
+## Amendment of 2027-01-01 — a block the editor can't save yet
+
+The editor holds a block it can't save as it is, such as a working table with a cell that
+isn't a number, an image still to upload or a section without a heading. An autosave sends
+a held block as Iki last saved it, or leaves it out when Iki never had it, and saves the
+rest of the document.
+
+- **A block is known by its ID.** A block keeps the editor key it was made with after Iki
+  gives it an ID, and so does the copy this browser keeps of unsaved typing. The editor
+  matches blocks by ID wherever it has one: the saved version a held block is sent as, and
+  the merge with another person's save. Opening an entry again, with a held block brought
+  back from this browser, removes nothing from the entry. The person corrects the block in
+  place, and that save goes through. Iki still refuses a block ID its draft doesn't have,
+  and a block another person removed meanwhile stays removed.
+- **A revision has only what's saved.** While a block is held, the editor names it and
+  says a revision has only what's saved. The Signatures card names it too, in place of
+  saying the revision has everything written here. On that page, the signing checkpoint,
+  Sign and naming a reviewer wait until the block is put right. The editor's own
+  checkpoint and autosave go on with the rest. A reviewer on another page reads the
+  revision as Iki has it.

@@ -384,6 +384,91 @@ def test_a_named_value_typed_name_first_saves_as_it_goes(open_as: Any, world: Wo
     fits_a_phone(page)
 
 
+def volumes(amount: float) -> dict[str, Any]:
+    """What goes into a kinase reaction: each reagent, and the volume of it, in μL."""
+    return {
+        "kind": "working_table",
+        "working_table": {
+            "columns": [
+                {"name": "item", "label": "Item", "type": "text"},
+                {"name": "amount", "label": "Amount", "unit": "uL"},
+            ],
+            "rows": [{"id": str(uuid4()), "cells": {"item": "ATP, 10 mM", "amount": amount}}],
+        },
+    }
+
+
+def test_a_mistyped_amount_kept_through_a_reload_leaves_the_table_in_the_entry(
+    open_as: Any, world: World
+) -> None:
+    """An author mistypes an amount in a table Iki has, and the page reloads before it's put
+    right. The entry keeps the table as it was saved, the typing comes back to put right, and
+    the correction saves. Meanwhile the Signatures card names the table, and the signing
+    checkpoint waits."""
+    notebook(world)
+    made = entry(
+        world, "ATP for the ABL1 kinase assay", [text("Kinase buffer, pH 7.5."), volumes(17)]
+    )
+    table = notebooks.draft(made)[1][1]["block_id"]
+    page = open_as("editor", f"/entities/{made.hrid}/")
+    doc: Locator = document(page, made.title)
+    grid = doc.get_by_role("grid", name="Working table")
+    status = doc.get_by_role("status").first
+    held = re.compile(r"1 block isn’t ready to save yet\.$")
+    note = page.get_by_role("region", name="Signatures").get_by_role("note")
+    waiting = note.get_by_role("button", name="Checkpoint now: put right what isn’t saved first")
+
+    cell(grid, 1, 1).click()
+    page.keyboard.type("25 uL")
+    page.keyboard.press("Enter")
+    expect(status).to_have_text(held)
+    expect(note).to_contain_text("Working table isn’t saved yet.")
+    expect(waiting).to_have_attribute("aria-disabled", "true")
+    expect(doc).to_contain_text(
+        "Working table isn’t saved yet. Only what’s saved goes in a revision"
+    )
+    assert_clean(page)
+    # This browser keeps the typing until it's saved.
+    page.wait_for_function(
+        """() => Object.keys(localStorage).some((key) =>
+            key.startsWith("iki.notebook.") && localStorage.getItem(key).includes("25 uL"))"""
+    )
+
+    sent: list[Any] = []
+    page.on(
+        "request",
+        lambda request: (
+            sent.append(request.post_data_json)
+            if request.method == "PUT" and "/draft" in request.url
+            else None
+        ),
+    )
+    page.reload()
+    doc = document(page, made.title)
+    expect(doc.get_by_text(re.compile(r"^Brought back what you wrote here"))).to_be_visible()
+    expect(status).to_have_text(held)
+    expect(cell(grid, 1, 1)).to_have_attribute("aria-invalid", "true")
+    expect(waiting).to_have_attribute("aria-disabled", "true")
+    # Opening it again removed nothing: the entry has the table as it was saved.
+    assert all(table in [b.get("block_id") for b in each["body"]] for each in sent)
+    body = notebooks.draft(made)[1]
+    assert [b["block_id"] for b in body][1] == table
+    assert body[1]["working_table"]["rows"][0]["cells"]["amount"] == 17
+    assert_clean(page)
+
+    cell(grid, 1, 1).click()
+    page.keyboard.type("25")
+    page.keyboard.press("Enter")
+    expect(status).to_have_text(SAVED)
+    expect(note.get_by_role("button", name="Checkpoint now", exact=True)).not_to_have_attribute(
+        "aria-disabled", "true"
+    )
+    body = notebooks.draft(made)[1]
+    assert [b["block_id"] for b in body][1] == table
+    assert body[1]["working_table"]["rows"][0]["cells"]["amount"] == 25
+    assert_clean(page)
+
+
 #: Hen egg-white lysozyme's ε280 by Pace et al.'s coefficients (Protein Sci. 4, 2411-2423,
 #: 1995: 6 Trp, 3 Tyr, 4 cystines) and its mass with its disulfides formed, as
 #: test_notebook_working cites them.
