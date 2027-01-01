@@ -682,6 +682,10 @@ describe("a run's page", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Succeeded$/);
     });
+    // How it ended is said as it ends, once, and not for each line of its log.
+    const said = await screen.findAllByText("RUN-000001 succeeded.");
+    expect(said).toHaveLength(1);
+    expect(said[0]?.closest('[role="status"]')).not.toBeNull();
     await waitFor(() => {
       expect(stream.readyState).toBe(FakeEventSource.CLOSED);
     });
@@ -844,6 +848,8 @@ describe("a run's page", () => {
     expect(alert).toHaveTextContent("Its output didn't match what the action declares.");
     expect(alert).toHaveTextContent("/updates/0/values/pi: Not a number.");
     expect(await screen.findByText("It printed nothing.")).toBeInTheDocument();
+    // Opened once it's ended, it says nothing of how it ended: the page shows it.
+    expect(screen.queryByText("RUN-000001 failed.")).not.toBeInTheDocument();
     expect(
       FakeEventSource.opened
         .filter((s) => s.url === EVENTS)
@@ -1229,7 +1235,7 @@ describe("a run's page", () => {
       onAgain(queued);
       const { user } = await renderApp("/runs/RUN-000001/");
       await user.click(await screen.findByRole("button", { name: "Reproduce exactly" }));
-      const dialog = screen.getByRole("alertdialog", { name: "Reproduce RUN-000001 exactly?" });
+      const dialog = screen.getByRole("dialog", { name: "Reproduce RUN-000001 exactly?" });
       expect(dialog).toHaveTextContent(/It changes no entities/);
       await user.type(within(dialog).getByRole("textbox", { name: /Reason/ }), "Audit");
       await user.click(within(dialog).getByRole("button", { name: "Reproduce" }));
@@ -1569,7 +1575,7 @@ describe("a run's page", () => {
       answer(FETCH, queued);
       const { user } = await renderApp("/runs/RUN-000001/");
       await user.click(await screen.findByRole("button", { name: "Try again" }));
-      const dialog = screen.getByRole("alertdialog", { name: "Run RUN-000001 again?" });
+      const dialog = screen.getByRole("dialog", { name: "Run RUN-000001 again?" });
       expect(dialog).toHaveTextContent(statement.statement);
       await user.click(within(dialog).getByRole("button", { name: "Try again" }));
       expect(dialog).toHaveTextContent("Agree to send this data again, or don’t start the run.");

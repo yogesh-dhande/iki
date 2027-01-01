@@ -188,7 +188,7 @@ describe("a record's amount", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Volume" });
     await user.click(within(card).getByRole("button", { name: "Draw" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Draw from SMP-000001" });
+    const dialog = await screen.findByRole("dialog", { name: "Draw from SMP-000001" });
     expect(within(dialog).getByRole("option", { name: "Routine use" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("option", { name: "QA sampling" })).not.toBeInTheDocument();
     answer(
@@ -213,7 +213,7 @@ describe("a record's amount", () => {
     await user.type(within(dialog).getByRole("textbox", { name: /^Reason/ }), "SEC");
     await user.click(within(dialog).getByRole("button", { name: "Draw" }));
     await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/amount/draw`).at(-1)?.body).toEqual({
       amount: { value: "12.5", unit: "uL" },
@@ -250,7 +250,7 @@ describe("a record's amount", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Volume" });
     await user.click(within(card).getByRole("button", { name: "Draw" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     const draw = within(dialog).getByRole("button", { name: "Draw" });
     await user.type(within(dialog).getByRole("textbox", { name: "How much" }), "5");
     expect(draw).toHaveAttribute("aria-disabled", "true");
@@ -296,7 +296,7 @@ describe("a record's amount", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Volume" });
     await user.click(within(card).getByRole("button", { name: "Draw" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByRole("textbox", { name: "How much" }), "5");
     await user.type(within(dialog).getByRole("textbox", { name: "Scan its label" }), "SHARED-1");
     await user.click(within(dialog).getByRole("button", { name: "Draw" }));
@@ -335,7 +335,7 @@ describe("a record's amount", () => {
     const card = await screen.findByRole("region", { name: "Volume" });
     expect(within(card).getByText(retest)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Draw" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(retest)).toBeInTheDocument();
     const draw = within(dialog).getByRole("button", { name: "Draw" });
     expect(draw).toHaveAttribute("aria-disabled", "true");
@@ -377,7 +377,7 @@ describe("a record's amount", () => {
     const card = await screen.findByRole("region", { name: "Volume" });
     expect(within(card).getByText(expired)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Draw" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     await user.selectOptions(
       within(dialog).getByRole("combobox", { name: "Purpose" }),
       "QA sampling",
@@ -407,7 +407,7 @@ describe("a record's amount", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Volume" });
     await user.click(within(card).getByRole("button", { name: "Draw" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     const purpose = within(dialog).getByRole("combobox", { name: "Purpose" });
     expect(purpose).toHaveValue("qa_sampling");
     await user.type(within(dialog).getByRole("textbox", { name: "How much" }), "2");
@@ -452,7 +452,7 @@ describe("a record's amount", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Volume" });
     await user.click(within(card).getByRole("button", { name: "Split into aliquots" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Split SMP-000001 into aliquots",
     });
     const ref = (hrid: string) => ({
@@ -478,7 +478,7 @@ describe("a record's amount", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Split" }));
     await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(calls("POST", `/api/v1/entities/${SAMPLE_ID}/aliquots`).at(-1)?.body).toEqual({
       count: 2,
@@ -515,7 +515,7 @@ describe("a record's amount", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Volume" });
     await user.click(within(card).getByRole("button", { name: "Adjust" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Adjust SMP-000001’s volume",
     });
     expect(dialog).toHaveTextContent("It had 250 μL when this count began.");
@@ -535,7 +535,7 @@ describe("a record's amount", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Volume" });
     await user.click(within(card).getByRole("button", { name: "Record volume" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Record SMP-000001’s volume" });
+    const dialog = await screen.findByRole("dialog", { name: "Record SMP-000001’s volume" });
     answer(ADJUST, { amount: amount("100"), movement: movement("recorded", "100", "100") });
     await user.type(within(dialog).getByRole("textbox", { name: "It has" }), "100");
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "First count");
@@ -560,7 +560,7 @@ describe("a record's amount", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Volume" });
     await user.click(within(card).getByRole("button", { name: "Record volume" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Record SMP-000001’s volume" });
+    const dialog = await screen.findByRole("dialog", { name: "Record SMP-000001’s volume" });
     expect(within(dialog).getByRole("textbox", { name: "Unit" })).toHaveValue("mL");
   });
 
@@ -572,7 +572,7 @@ describe("a record's amount", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Volume" });
     await user.click(within(card).getByRole("button", { name: "Adjust" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Adjust SMP-000001’s volume",
     });
     answer(`GET /api/v1/entities/${SAMPLE_ID}/amount`, now);
@@ -633,7 +633,7 @@ describe("a record's amount", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const card = await screen.findByRole("region", { name: "Volume" });
     await user.click(within(card).getByRole("button", { name: "Adjust" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Adjust SMP-000001’s volume",
     });
     const count = within(dialog).getByRole("textbox", { name: "It has" });

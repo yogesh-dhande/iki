@@ -5,7 +5,7 @@
  */
 
 import type { Schemas } from "@ikisci/sdk";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -266,12 +266,19 @@ describe("a record's hold", () => {
     const { user } = await renderApp("/entities/TUB-000123/");
     const banner = await screen.findByRole("region", { name: "On hold" });
     await user.click(within(banner).getByRole("button", { name: "Lift hold" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Lift the hold on TUB-000123" });
+    const dialog = await screen.findByRole("dialog", { name: "Lift the hold on TUB-000123" });
     expect(dialog).toHaveTextContent("Held by Dana Okafor, as QA, in the web app");
     expect(dialog).toHaveTextContent("Lifting it changes nothing else.");
     await user.click(within(dialog).getByRole("button", { name: "Lift hold" }));
     expect(await within(dialog).findByText("Say why its hold is lifted.")).toBeInTheDocument();
     expect(calls("POST", `/api/v1/entities/${VIAL_ID}/hold/lift`)).toHaveLength(0);
+    // Said at the top of the dialog, and focus goes to the field that needs it.
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Check the highlighted fields.",
+    );
+    await waitFor(() => {
+      expect(within(dialog).getByRole("textbox", { name: /^Reason/ })).toHaveFocus();
+    });
 
     await user.type(
       within(dialog).getByRole("textbox", { name: /^Reason/ }),
@@ -305,6 +312,9 @@ describe("a record's hold", () => {
     await user.click(within(dialog).getByRole("button", { name: "Put on hold" }));
     expect(await within(dialog).findByText("Choose the role you hold it as.")).toBeInTheDocument();
     expect(calls("POST", `/api/v1/entities/${VIAL_ID}/hold`)).toHaveLength(0);
+    await waitFor(() => {
+      expect(within(roles).getByRole("radio", { name: "Coordinator" })).toHaveFocus();
+    });
 
     await user.click(within(roles).getByRole("radio", { name: "QA" }));
     await user.click(within(dialog).getByRole("button", { name: "Put on hold" }));

@@ -92,7 +92,7 @@ def test_an_org_admin_appoints_a_team_admin(open_as: Any, world: World) -> None:
     assert_clean(page)
 
     member.get_by_role("button", name="Change role of Team Member").click()
-    dialog = page.get_by_role("alertdialog", name="Change Team Member’s role in Structural Biology")
+    dialog = page.get_by_role("dialog", name="Change Team Member’s role in Structural Biology")
     dialog.get_by_role("radio", name=re.compile("^Team Admin")).check()
     expect(dialog).to_contain_text("Team Member is told, and the change is recorded")
     assert_clean(page)
@@ -123,7 +123,7 @@ def test_a_team_admin_adds_and_removes_a_member_seeing_what_changes(
     card = page.get_by_role("region", name="Add a member")
     card.get_by_role("textbox", name="Email address").fill("outsider@example.com")
     card.get_by_role("button", name="Add member").click()
-    dialog = page.get_by_role("alertdialog", name="Add Outsider to Structural Biology?")
+    dialog = page.get_by_role("dialog", name="Add Outsider to Structural Biology?")
     projects = dialog.get_by_role("list", name="In each project")
     expect(projects).to_contain_text("Kinase Atlas")
     expect(projects).to_contain_text("Role: No access → Runner")
@@ -194,7 +194,7 @@ def test_a_team_admin_cant_appoint_anyone_or_add_themselves(open_as: Any, world:
     card.get_by_role("textbox", name="Email address").fill("team_member@example.com")
     card.get_by_role("button", name="Add member").click()
     card.get_by_text("You’re already in Structural Biology.").first.wait_for()
-    expect(page.get_by_role("alertdialog")).to_have_count(0)
+    expect(page.get_by_role("dialog")).to_have_count(0)
     assert_clean(page)
     fits(page)
 

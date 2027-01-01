@@ -172,7 +172,7 @@ describe("a record's state fields", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const states = await screen.findByRole("region", { name: "States" });
     await user.click(within(states).getByRole("button", { name: "Set Status" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Set Status of SMP-000001" });
+    const dialog = await screen.findByRole("dialog", { name: "Set Status of SMP-000001" });
     const options = within(dialog).getByRole("group", { name: "Set it to" });
     expect(within(options).getByRole("radio", { name: "Received" })).toBeChecked();
     const reviewed = within(options).getByRole("radio", {
@@ -209,7 +209,7 @@ describe("a record's state fields", () => {
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "Wrong lot");
     await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
     await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     const sent = calls("POST", `/api/v1/entities/${SAMPLE_ID}/states/status`);
     expect(sent.at(-1)?.body).toEqual({ state: "received", reason: "Wrong lot" });
@@ -232,12 +232,18 @@ describe("a record's state fields", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const states = await screen.findByRole("region", { name: "States" });
     await user.click(within(states).getByRole("button", { name: "Set Status" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Set Status of SMP-000001" });
+    const dialog = await screen.findByRole("dialog", { name: "Set Status of SMP-000001" });
     expect(within(dialog).queryByRole("textbox", { name: "Reason" })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
     const reason = await within(dialog).findByRole("textbox", { name: "Reason" });
     expect(reason).toHaveAccessibleDescription(new RegExp(`^${refused}`));
-    expect(within(dialog).queryByText("Check the highlighted fields.")).not.toBeInTheDocument();
+    // Said at the top as any refused field is, and focus goes to the reason Iki asks for.
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Check the highlighted fields.",
+    );
+    await waitFor(() => {
+      expect(reason).toHaveFocus();
+    });
 
     answer(
       POST,
@@ -285,7 +291,7 @@ describe("a record's state fields", () => {
     const set = within(states).getByRole("button", { name: "Set Status" });
     expect(set).not.toHaveAttribute("aria-disabled");
     await user.click(set);
-    const dialog = await screen.findByRole("alertdialog", { name: "Set Status of SMP-000001" });
+    const dialog = await screen.findByRole("dialog", { name: "Set Status of SMP-000001" });
     const options = within(dialog).getByRole("group", { name: "Set it to" });
     expect(within(options).getByRole("radio", { name: `Reviewed: ${PERSON}` })).toBeDisabled();
     expect(within(options).getByRole("radio", { name: "Received" })).toBeChecked();
@@ -331,7 +337,7 @@ describe("a record's state fields", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const states = await screen.findByRole("region", { name: "States" });
     await user.click(within(states).getByRole("button", { name: "Set Status" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Set Status of SMP-000001" });
+    const dialog = await screen.findByRole("dialog", { name: "Set Status of SMP-000001" });
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "Wrong lot");
     const reads = calls("GET", "/api/v1/entities/SMP-000001/page").length;
     await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
@@ -536,7 +542,7 @@ describe("setting a state while someone else changes the record", () => {
     const { user } = await renderApp("/entities/SMP-000001/");
     const states = await screen.findByRole("region", { name: "States" });
     await user.click(within(states).getByRole("button", { name: "Set Status" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Set Status of SMP-000001" });
+    const dialog = await screen.findByRole("dialog", { name: "Set Status of SMP-000001" });
     const changed = sample({
       revision: 3,
       values: { name: "Lot 8", status: "in_testing", custody: "in_lab" },

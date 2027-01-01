@@ -146,16 +146,18 @@ def test_an_analyst_names_each_reviewer_as_they_submit(
     page.get_by_role("region", name="Signatures").get_by_role(
         "button", name="Sign: Authorship"
     ).click()
-    dialog = page.get_by_role("alertdialog", name=f"Sign {record.hrid}: Authorship")
+    dialog = page.get_by_role("dialog", name=f"Sign {record.hrid}: Authorship")
     route = dialog.get_by_role("region", name="Who reviews it")
     reviewed = route.get_by_role("group", name="Independently reviewed")
     released = route.get_by_role("group", name="QA released")
     choose(reviewed, "Reviewer for", "Runner")
     reviewed.get_by_label("Due date for Independently reviewed").fill("2099-01-15")
     choose(released, "Reviewer for", "Admin")
-    # Without a due date, it says so before anything is named or signed.
+    # Without a due date, it says so before anything is named or signed, and focus goes to it.
     dialog.get_by_role("button", name="Sign in again to sign").click()
     released.get_by_text("Choose when it’s due.").wait_for()
+    expect(dialog.get_by_role("alert").first).to_have_text("Check the highlighted fields.")
+    expect(released.get_by_label("Due date for QA released")).to_be_focused()
     assert not Assignment.objects.exists()
     released.get_by_label("Due date for QA released").fill("2099-01-20")
     assert_clean(page)
@@ -202,7 +204,7 @@ def test_a_reviewer_finds_their_review_in_their_inbox_and_signs_it(
     assert box is not None and box["width"] >= 24 and box["height"] >= 24, box
     assert_clean(page)
     sign.click()
-    dialog = page.get_by_role("alertdialog", name=re.compile(f"^Sign {record.hrid}"))
+    dialog = page.get_by_role("dialog", name=re.compile(f"^Sign {record.hrid}"))
     sign_in_again(page, dialog, fake_idp, "runner", first=True)
     page.get_by_text(f"You signed {record.hrid}.").wait_for()
     assert Assignment.objects.get(entity=record, stage="reviewed").completed_revision is not None
@@ -222,9 +224,7 @@ def test_an_admin_moves_a_review_to_someone_else_with_a_reason(open_as: Any, wor
     card = reviewers(page)
     holds_still(page, "Reviewers")
     card.get_by_role("button", name="Change: Independently reviewed").click()
-    dialog = page.get_by_role(
-        "alertdialog", name=f"Change: Independently reviewed of {record.hrid}"
-    )
+    dialog = page.get_by_role("dialog", name=f"Change: Independently reviewed of {record.hrid}")
     expect(dialog).to_contain_text("Earlier decisions and signatures stay as they are.")
     choose(dialog, "Reviewer", "Viewer")
     dialog.get_by_role("button", name="Save").click()
@@ -284,7 +284,7 @@ def test_a_reviewer_who_loses_their_role_is_flagged_until_someone_else_is_named(
     assert_clean(page)
     big_enough(page, "Name someone else: Independently reviewed")
     card.get_by_role("button", name="Name someone else: Independently reviewed").click()
-    dialog = page.get_by_role("alertdialog", name=re.compile("^Name someone else"))
+    dialog = page.get_by_role("dialog", name=re.compile("^Name someone else"))
     expect(dialog.get_by_label("Due date")).to_have_value("2099-01-15")
     choose(dialog, "Reviewer", "Viewer")
     dialog.get_by_role("textbox", name="Reason").fill("Runner moved to the chemistry team")
@@ -302,6 +302,41 @@ def test_a_reviewer_who_loses_their_role_is_flagged_until_someone_else_is_named(
     )
     page.goto("/work/substitutes/")
     page.get_by_role("heading", name="Every review has a reviewer").wait_for()
+    assert_clean(page)
+
+
+def test_a_return_for_correction_asks_for_its_reason_where_it_goes(
+    open_as: Any, world: World, fake_idp: Any
+) -> None:
+    record = lab(world, fake_idp)
+    name(world, record, "reviewed", "runner")
+    name(world, record, "released", "admin")
+    signed(world, "editor", str(record.pk), "submitted", field="review")
+    signed(world, "runner", str(record.pk), "reviewed", field="review")
+
+    # QA returns it for correction, from the keyboard, and presses on without a reason.
+    page = opened(open_as, "admin", f"/entities/{record.hrid}/")
+    holds_still(page, "Signatures")
+    page.get_by_role("region", name="Signatures").get_by_role(
+        "button", name="Sign: Returned for correction"
+    ).press("Enter")
+    dialog = page.get_by_role("dialog", name=f"Sign {record.hrid}: Returned for correction")
+    # It can be signed once Iki says whether it's their first signature.
+    go = dialog.get_by_role("button", name="Sign in again to sign")
+    expect(go).to_be_enabled()
+    go.press("Enter")
+    # The dialog says so, and focus is at the reason, which says what it needs.
+    expect(dialog.get_by_role("alert").first).to_have_text("Check the highlighted fields.")
+    reason = dialog.get_by_role("textbox", name="Reason")
+    expect(reason).to_be_focused()
+    expect(reason).to_have_accessible_description(
+        re.compile("^Say why: it’s signed with your signature.")
+    )
+    assert_clean(page)
+    page.keyboard.type("The raw purity trace is missing its blank injection")
+    expect(dialog.get_by_role("textbox", name="Reason")).to_have_value(
+        "The raw purity trace is missing its blank injection"
+    )
     assert_clean(page)
 
 
@@ -329,7 +364,7 @@ def test_a_return_for_correction_keeps_who_was_named(
     page.get_by_role("region", name="Signatures").get_by_role(
         "button", name="Sign: Authorship"
     ).click()
-    dialog = page.get_by_role("alertdialog", name=f"Sign {record.hrid}: Authorship")
+    dialog = page.get_by_role("dialog", name=f"Sign {record.hrid}: Authorship")
     route = dialog.get_by_role("region", name="Who reviews it")
     reviewed = route.get_by_role("group", name="Independently reviewed")
     expect(reviewed.get_by_role("combobox", name=re.compile("^Reviewer for"))).to_have_value(

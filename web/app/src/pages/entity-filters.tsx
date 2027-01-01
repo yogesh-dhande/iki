@@ -73,19 +73,7 @@ function useSettled<T>(value: T, onSettle: (value: T) => void, key: string): voi
   }, [key]);
 }
 
-/** Whether a key press is typing into something, which a page's shortcuts leave alone. */
-function typingIn(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return (
-    target.isContentEditable ||
-    target.tagName === "INPUT" ||
-    target.tagName === "TEXTAREA" ||
-    target.tagName === "SELECT"
-  );
-}
-
-/** A list's search: a box with a magnifier and its shortcut, "/", which focuses it from
- * anywhere on the page that isn't taking typing. */
+/** A list's search: a box with a magnifier. */
 export function SearchBox({
   value,
   onSearch,
@@ -96,7 +84,6 @@ export function SearchBox({
   placeholder: string;
 }) {
   const id = useId();
-  const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(value);
   // The search it last sent, and the one the page last gave it. The box stays the one box
   // as the search changes, so a pause in typing doesn't take it from under the typist:
@@ -120,42 +107,23 @@ export function SearchBox({
     },
     text,
   );
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.defaultPrevented || typingIn(event.target)) return;
-      // Not while a dialog or menu is open over the page: its keys are its own.
-      if (document.querySelector("[role=dialog], [role=alertdialog], [role=menu]")) return;
-      event.preventDefault();
-      input.current?.focus();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
-  }, []);
   return (
     <div className="list-search">
       <label htmlFor={id} className="visually-hidden">
         Search
       </label>
       <input
-        ref={input}
         id={id}
         type="search"
         autoComplete="off"
         spellCheck={false}
         maxLength={200}
         placeholder={placeholder}
-        aria-keyshortcuts="/"
         value={text}
         onChange={(event) => {
           setText(event.target.value);
         }}
       />
-      <kbd className="list-search-key" aria-hidden="true">
-        /
-      </kbd>
     </div>
   );
 }

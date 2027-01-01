@@ -557,7 +557,7 @@ describe("a project", () => {
     });
     const { user } = await renderApp("/projects/kinase-atlas/");
     await user.click(await screen.findByRole("button", { name: "Watch Kinase Atlas" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Notifications in Kinase Atlas",
     });
     // Only types' notifications: Iki's own are chosen everywhere.
@@ -1941,7 +1941,7 @@ describe("an import", () => {
     expect(await screen.findByText("Say why you’re importing it.")).toBeVisible();
     await user.type(screen.getByRole("textbox", { name: "Why" }), "Moving the kinase work");
     await user.click(apply);
-    const dialog = screen.getByRole("alertdialog", { name: "Import into Kinase Atlas?" });
+    const dialog = screen.getByRole("dialog", { name: "Import into Kinase Atlas?" });
     expect(dialog).toHaveTextContent("2 new entities and 0 entities with newer revisions");
     expect(dialog).toHaveTextContent(
       "1 placeholder is added for people with no confirmed account here.",
@@ -1962,13 +1962,13 @@ describe("an import", () => {
     const { user } = await renderApp(PATH);
     await user.type(await screen.findByRole("textbox", { name: "Why" }), "Moving kinase records");
     await user.click(screen.getByRole("button", { name: "Import" }));
-    expect(screen.getByRole("alertdialog")).toBeVisible();
+    expect(screen.getByRole("dialog")).toBeVisible();
 
     const replacement = { ...made, planned_at: "2026-11-15T10:01:00.456789+00:00" };
     answer(`GET /api/v1/imports/${made.id}`, replacement);
     await act(() => queryClient.invalidateQueries({ queryKey: ["imports", made.id], exact: true }));
     await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(calls("POST")).toHaveLength(0);
     for (const kind of ["entities", "people"]) {
@@ -1987,7 +1987,7 @@ describe("an import", () => {
     const { user } = await renderApp(PATH);
     await user.type(await screen.findByRole("textbox", { name: "Why" }), "Bring the records here");
     await user.click(screen.getByRole("button", { name: "Import" }));
-    const dialog = screen.getByRole("alertdialog");
+    const dialog = screen.getByRole("dialog");
     answer(`GET /api/v1/imports/${made.id}`, planned({ planned_at: "2026-11-15T10:02:00Z" }));
     const path = `/api/v1/imports/${made.id}/apply`;
     answer(
@@ -1998,7 +1998,7 @@ describe("an import", () => {
     expect(
       await screen.findByText("1 entity is in conflict: see each one’s reason."),
     ).toBeVisible();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(calls("POST", path).map((call) => call.body)).toEqual([
       { reason: "Bring the records here", planned_at: made.planned_at },
     ]);
@@ -2807,7 +2807,7 @@ describe("webhooks", () => {
       ),
     ).toHaveClass("muted");
     await user.click(within(card).getByRole("button", { name: "Move to version 2" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Move to payload version 2?" });
+    const dialog = screen.getByRole("dialog", { name: "Move to payload version 2?" });
     expect(dialog).toHaveTextContent(
       "Messages from now on use version 2. Messages already sent or queued keep version 1, " +
         "and sending one again resends it as it was.",
@@ -2831,7 +2831,7 @@ describe("webhooks", () => {
       payload_version: 2,
     });
     expect(await screen.findByRole("heading", { name: "Payload version 2" })).toBeVisible();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("button", { name: /Move to version/ })).toBeNull();
   });
 
@@ -2846,7 +2846,7 @@ describe("webhooks", () => {
     );
     const { user } = await renderApp(`/projects/kinase-atlas/automation/webhooks/${older.id}/`);
     await user.click(await screen.findByRole("button", { name: "Move to version 2" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Move to payload version 2?" });
+    const dialog = screen.getByRole("dialog", { name: "Move to payload version 2?" });
     await user.click(within(dialog).getByRole("button", { name: "Move to version 2" }));
     expect(await within(dialog).findByText(refusal)).toBeVisible();
     expect(within(dialog).queryByText("Check the highlighted fields.")).toBeNull();
@@ -2958,7 +2958,7 @@ describe("webhooks", () => {
     expect(within(choice).getByRole("radio", { name: /^Version 3/ })).toBeChecked();
     expect(within(choice).getByRole("radio", { name: /^Version 2/ })).not.toBeChecked();
     await user.click(within(card).getByRole("button", { name: "Move to version 3" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Move to payload version 3?" });
+    const dialog = screen.getByRole("dialog", { name: "Move to payload version 3?" });
     // Both versions' changes, each under its own version.
     const two = within(dialog).getByRole("heading", { name: "Version 2" }).closest("section");
     const three = within(dialog).getByRole("heading", { name: "Version 3" }).closest("section");
@@ -2991,7 +2991,7 @@ describe("webhooks", () => {
     const { user } = await renderApp(`/projects/kinase-atlas/automation/webhooks/${oldest.id}/`);
     await user.click(await screen.findByRole("radio", { name: /^Version 2/ }));
     await user.click(screen.getByRole("button", { name: "Move to version 2" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Move to payload version 2?" });
+    const dialog = screen.getByRole("dialog", { name: "Move to payload version 2?" });
     expect(within(dialog).getByRole("heading", { name: "Version 2" })).toBeVisible();
     expect(within(dialog).queryByRole("heading", { name: "Version 3" })).toBeNull();
   });
@@ -3002,7 +3002,7 @@ describe("webhooks", () => {
     onWebhook(oldest, [delivery()], [payloadVersion(), payloadVersion({ payload_version: 2 })]);
     const { user } = await renderApp(`/projects/kinase-atlas/automation/webhooks/${oldest.id}/`);
     await user.click(await screen.findByRole("button", { name: "Move to version 2" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Move to payload version 2?" });
+    const dialog = screen.getByRole("dialog", { name: "Move to payload version 2?" });
     expect(within(dialog).queryByRole("heading", { name: "Version 2" })).toBeNull();
     expect(within(dialog).queryByRole("list")).toBeNull();
   });

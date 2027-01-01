@@ -452,7 +452,7 @@ describe("holds and breaches", () => {
     expect(within(held).getByText("Purity in specification")).toBeInTheDocument();
     expect(within(held).getByText(/“Retested\.”/)).toBeInTheDocument();
     await user.click(within(held).getByRole("button", { name: "Review Purity in specification" }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "Review LOT-000001 for “Purity in specification”",
     });
     expect(dialog).toHaveTextContent("As one of its qa reviewers");
@@ -464,7 +464,7 @@ describe("holds and breaches", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Record review" }));
     await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(
       await screen.findByText("LOT-000001 is reviewed for “Purity in specification”."),
@@ -485,7 +485,7 @@ describe("holds and breaches", () => {
     const { user } = await renderApp("/entities/LOT-000001/");
     const held = await screen.findByRole("region", { name: "Needs review" });
     await user.click(within(held).getByRole("button", { name: "Review Purity in specification" }));
-    const dialog = await screen.findByRole("alertdialog");
+    const dialog = await screen.findByRole("dialog");
     const reason = within(dialog).getByRole("textbox", { name: "Why it may stand" });
     const clear = within(dialog).getByRole("button", { name: "Record review" });
     await user.type(reason, "Reviewed the original measurement.");
@@ -523,7 +523,7 @@ describe("holds and breaches", () => {
     answer(`POST ${route}`, lot({ revision: 3 }));
     await user.click(within(refreshed).getByRole("button", { name: "Record review" }));
     await waitFor(() => {
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(calls("POST", route).at(-1)?.headers.get("If-Match")).toBe('"3"');
     expect(calls("POST", route).at(-1)?.body).toEqual({
@@ -698,7 +698,7 @@ describe("guards", () => {
     const { user } = await renderApp("/entities/LOT-000001/");
     const states = await screen.findByRole("region", { name: "States" });
     await user.click(within(states).getByRole("button", { name: "Set Status" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Set Status of LOT-000001" });
+    const dialog = await screen.findByRole("dialog", { name: "Set Status of LOT-000001" });
     expect(
       within(dialog).getByRole("radio", { name: "In review: It's in review already." }),
     ).toBeDisabled();
@@ -752,7 +752,7 @@ describe("guards", () => {
     const { user } = await renderApp("/entities/LOT-000001/");
     const states = await screen.findByRole("region", { name: "States" });
     await user.click(within(states).getByRole("button", { name: "Set Status" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Set Status of LOT-000001" });
+    const dialog = await screen.findByRole("dialog", { name: "Set Status of LOT-000001" });
     await user.click(within(dialog).getByRole("button", { name: "Set Status" }));
     expect(await within(dialog).findByText(NOT_EXPIRED)).toBeInTheDocument();
     expect(

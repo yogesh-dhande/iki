@@ -488,7 +488,7 @@ def test_a_sheets_method_cell_is_a_dropdown_and_takes_a_pasted_code(
     settled(page)
     expect(page.get_by_role("region", name=re.compile("problems? to put right"))).to_have_count(0)
     page.get_by_role("button", name="Review and save").click()
-    dialog = page.get_by_role("alertdialog", name="Save 1 row?")
+    dialog = page.get_by_role("dialog", name="Save 1 row?")
     expect(dialog).to_contain_text("Size exclusion")
     expect(dialog).to_contain_text("Protein A affinity")
     expect(dialog).to_contain_text("Dialysis")

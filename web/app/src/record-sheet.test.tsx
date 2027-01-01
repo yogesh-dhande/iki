@@ -264,7 +264,7 @@ describe("a sheet of records", () => {
       expect(save).not.toHaveAttribute("aria-disabled");
     });
     await user.click(save);
-    const dialog = screen.getByRole("alertdialog", { name: "Save 1 row?" });
+    const dialog = screen.getByRole("dialog", { name: "Save 1 row?" });
     expect(within(dialog).getByRole("row", { name: "SMP-000001 Purity 90 98.5" })).toBeVisible();
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "Purity by SEC");
     await user.click(within(dialog).getByRole("button", { name: "Save 1 row" }));
@@ -308,7 +308,7 @@ describe("a sheet of records", () => {
       expect(save).not.toHaveAttribute("aria-disabled");
     });
     await user.click(save);
-    const dialog = screen.getByRole("alertdialog");
+    const dialog = screen.getByRole("dialog");
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "QC");
     await user.click(within(dialog).getByRole("button", { name: "Save 1 row" }));
     expect(
@@ -340,7 +340,7 @@ describe("a sheet of records", () => {
       expect(save).not.toHaveAttribute("aria-disabled");
     });
     await user.click(save);
-    const dialog = screen.getByRole("alertdialog");
+    const dialog = screen.getByRole("dialog");
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "QC");
     const checks = calls("POST", PATH).length;
     await user.click(within(dialog).getByRole("button", { name: "Save 1 row" }));
@@ -410,7 +410,7 @@ describe("a sheet over records the table reads again", () => {
     });
     await user.click(save);
     expect(
-      within(screen.getByRole("alertdialog", { name: "Save 1 row?" })).getByRole("row", {
+      within(screen.getByRole("dialog", { name: "Save 1 row?" })).getByRole("row", {
         name: "SMP-000002 Purity 80 98.5",
       }),
     ).toBeVisible();
