@@ -255,7 +255,11 @@ describe("a record's header", () => {
       "/entities/PLS-000001/viewers/sequence/",
     );
     const details = within(rail).getByRole("region", { name: "Details" });
-    expect(await within(details).findByText(/Approval by Ada Lovelace/)).toBeInTheDocument();
+    expect(
+      await within(details).findByText(
+        "Approved by Ada Lovelace on 2026-11-19 at 16:00:00 UTC. Meaning: Approval.",
+      ),
+    ).toBeInTheDocument();
     const lineage = within(rail).getByRole("region", { name: "Lineage" });
     expect(await within(lineage).findByRole("link", { name: /DNA-000007/ })).toHaveAttribute(
       "href",

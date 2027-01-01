@@ -648,6 +648,8 @@ function Notices({
     if (!node || typeof ResizeObserver === "undefined") return;
     const clear = (target: EventTarget | null) => {
       if (!(target instanceof Element) || node.contains(target) || !node.offsetHeight) return;
+      // Nothing has focus, as when a dialog that had it closes: the page stays where it is.
+      if (target === document.body || target === document.documentElement) return;
       // A dialog is over them, and doesn't scroll with the page.
       if (target.closest('[role="dialog"], [role="alertdialog"]')) return;
       const over = node.getBoundingClientRect();
@@ -660,7 +662,8 @@ function Notices({
       ) {
         // The page up, just enough, and only the page: the scrolling a table or a panel
         // has sideways stays as it was.
-        window.scrollBy(0, Math.min(under.bottom - over.top + 8, under.top));
+        const by = Math.min(under.bottom - over.top + 8, under.top);
+        if (by > 0) window.scrollBy(0, by);
       }
     };
     const observer = new ResizeObserver(() => {

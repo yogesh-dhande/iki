@@ -68,7 +68,8 @@ def test_an_author_amends_a_signed_entry_and_the_original_says_it_is_superseded(
     original = released(world)
     page = open_as("editor", f"/entities/{original.hrid}/", color_scheme)
     doc = document(page, original.title)
-    doc.get_by_text("It’s signed and released, so it can’t change.", exact=False).wait_for()
+    # Signed off by its author: final, though no QA released it.
+    doc.get_by_text("It’s signed, so it can’t change.", exact=False).wait_for()
     assert_clean(page)
 
     doc.get_by_role("button", name="Amend with a signed addendum").click()

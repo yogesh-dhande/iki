@@ -84,7 +84,7 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
     line.locator("[data-mention]").click()
     page.get_by_role("button", name="Show as a block").click()
     block = doc.get_by_role("group", name="Record, run or file")
-    expect(block).to_contain_text("Shown as it is now. Signing or submitting the entry pins")
+    expect(block).to_contain_text("Shown as it is now. The signing checkpoint pins this revision.")
     expect(block.get_by_role("link", name=lysate.hrid)).to_be_visible()
     expect(block).to_contain_text("ABL1-A lysate")
     expect(block).to_contain_text("Concentration")
@@ -96,11 +96,16 @@ def test_an_author_mentions_a_sample_shows_it_as_a_block_and_signing_pins_it(
     signatures = page.get_by_role("region", name="Signatures")
     signatures.get_by_role("note").get_by_role("button", name="Checkpoint now").click()
     page.get_by_text(f"Checkpointed {made.hrid}. Read the new revision, then sign.").wait_for()
+    # Pinned for signing while it's still a draft: no signature claimed yet.
+    page.reload()
+    doc = document(page, made.title)
+    block = doc.get_by_role("group", name=re.compile(lysate.hrid))
+    expect(block).to_contain_text("Pinned at revision 1 for signing.")
     signed(world, "editor", str(made.pk), "signed", field="review")
     page.reload()
     doc = document(page, made.title)
     block = doc.get_by_role("group", name=re.compile(lysate.hrid))
-    expect(block).to_contain_text("Pinned at revision 1, when the entry was signed or submitted.")
+    expect(block).to_contain_text("Pinned at revision 1 for signing.")
     expect(block).not_to_contain_text("A newer version exists.")
 
     # The sample changes: the entry keeps what it pinned, and says so.

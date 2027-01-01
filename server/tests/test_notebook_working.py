@@ -2,6 +2,7 @@
 
 import json
 from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 from threading import Barrier
 from typing import Any
 from uuid import UUID, uuid4
@@ -259,14 +260,18 @@ def test_working_units_offer_linear_units_by_what_they_measure(world: World) -> 
     assert answer.status_code == 200, answer.content
     kinds: list[dict[str, Any]] = answer.json()["kinds"]
     by = {kind["label"]: kind["units"] for kind in kinds}
-    assert {"code": "uL", "symbol": "μL"} in by["Volume"]
-    assert {"code": "mg/mL", "symbol": "mg/mL"} in by["Mass concentration"]
+    assert {"code": "uL", "symbol": "μL", "factor": "1/1000000000"} in by["Volume"]
+    assert {"code": "mg/mL", "symbol": "mg/mL", "factor": "1000"} in by["Mass concentration"]
+    # Exact, so an amount typed in one unit converts to another without rounding.
+    assert {"code": "min", "symbol": "min", "factor": "60"} in by["Time"]
     # A temperature is calculated in kelvin: Celsius and Fahrenheit aren't linear.
     assert [unit["code"] for unit in by["Temperature"]] == ["K"]
     for kind in kinds:
         assert kind["units"], kind
         first = units.parse(kind["units"][0]["code"])
         assert all(units.parse(u["code"]).is_commensurable(first) for u in kind["units"])
+        for unit in kind["units"]:
+            assert Fraction(unit["factor"]) == units.parse(unit["code"]).factor, unit
 
 
 @pytest.mark.django_db(transaction=True)

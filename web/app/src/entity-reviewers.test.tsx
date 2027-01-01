@@ -88,6 +88,7 @@ function record(): Schemas["EntityOut"] {
           reason: null,
           allowed: true,
           why_not: null,
+          reversal: false,
           signatures: [AUTHORSHIP],
           evidence: [],
         },

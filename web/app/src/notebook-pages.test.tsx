@@ -146,6 +146,33 @@ describe("a project's notebook", () => {
     });
   });
 
+  it("asks which kind of entry the first is, a note or an experiment", async () => {
+    onNotebook();
+    answer(`GET /api/v1/projects/${KINASE.id}/notebook/entries`, page([]));
+    answer(
+      "POST /api/v1/entities",
+      entity({ id: ENTRY_ID, hrid: "NBK-000009", type: "iki/core.NotebookEntry" }),
+    );
+    const { user, router } = await renderApp(`/projects/${KINASE.slug}/notebook/`);
+    await user.click(await screen.findByRole("button", { name: "Write the first entry" }));
+    const note = await screen.findByRole("alertdialog", { name: "New note" });
+    const kinds = within(note).getByRole("group", { name: "Kind of entry" });
+    expect(within(kinds).getByRole("radio", { name: /^Note/ })).toBeChecked();
+    await user.click(within(kinds).getByRole("radio", { name: /^Experiment/ }));
+    const dialog = screen.getByRole("alertdialog", { name: "New experiment" });
+    await user.type(within(dialog).getByRole("textbox", { name: /Title/ }), "IL-6 ELISA, plate 4");
+    await user.click(within(dialog).getByRole("button", { name: "Create and start writing" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/entities/NBK-000009/");
+    });
+    expect(calls("POST", "/api/v1/entities")[0]?.body).toEqual({
+      project: KINASE.id,
+      type: "iki/core.NotebookEntry",
+      values: { title: "IL-6 ELISA, plate 4", entry_kind: "experiment" },
+      reason: "",
+    });
+  });
+
   it("marks only what starting an entry can go without as optional", async () => {
     onNotebook();
     answer(

@@ -443,7 +443,10 @@ cells, Enter and Tab to commit, Escape to cancel, and Shift to select ranges. Ra
 are copied, cut and pasted as tab-separated text through a hidden text area, which
 works the same in each browser without a clipboard permission. A column's unit is
 chosen from `GET /notebook-working-units`, which groups linear UCUM units by what they
-measure, shows them as symbols and saves them as codes. A record goes in a cell
+measure, shows them as symbols and saves them as codes. Each unit comes with its exact
+factor, so an amount typed with a unit, such as 0.5 mL, goes in a column of μL as 500,
+converted exactly and rounded once. A column with no unit, or one of another kind, holds
+what was typed and says where its unit is set. A record goes in a cell
 through the @ picker used for mentions. It is checked against the preview first, so a
 record the project can't use never holds back saving. The formula bar offers columns,
 named values, a record column's numeric fields and the allowed functions as they're

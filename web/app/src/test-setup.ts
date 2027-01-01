@@ -28,8 +28,10 @@ vi.mock("./apps", async (original) => {
 
 // The app's API client calls whatever `fetch` is at the time: here, a fake API.
 globalThis.fetch = serverFetch;
-// jsdom doesn't scroll; the router restores scroll positions.
+// jsdom doesn't scroll; the router restores scroll positions, and pages bring what they
+// focus into view.
 window.scrollTo = () => undefined;
+Element.prototype.scrollIntoView = () => undefined;
 // The tests drive whole pages as people do, typing key by key: on a busy machine (CI, or
 // checks running side by side) a page can take longer than findBy's default second to
 // appear. A page that never appears still fails, after five seconds.

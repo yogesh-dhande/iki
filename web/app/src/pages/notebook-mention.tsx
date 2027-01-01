@@ -356,8 +356,8 @@ export function RecordPickerDialog({
       }}
     >
       <p>
-        The entry shows its key values and files as they are while you write. Signing or submitting
-        the entry pins it to that revision.
+        The entry shows its key values and files as they are while you write. The signing checkpoint
+        pins the revision it shows then.
       </p>
       <SearchPicker
         label="Record, run or file"
@@ -424,21 +424,21 @@ function PinNote({ target, signing }: { target: Target; signing: boolean }) {
         {kind === "file"
           ? "A file doesn’t change: this is the version the entry keeps."
           : signing
-            ? "Shown as it is now. Signing or submitting the entry pins this revision."
+            ? "Shown as it is now. The signing checkpoint pins this revision."
             : "Shown as it is now."}
       </p>
     );
   }
   const pinnedAt =
     kind === "run"
-      ? "Pinned as it was when the entry was signed or submitted."
+      ? "Pinned as it was at the signing checkpoint."
       : kind === "file"
         ? "A file doesn’t change: this is the version the entry keeps."
         : `Pinned at revision ${String(target.revision)}${
             target.entry_revision != null
-              ? `, registry entry revision ${String(target.entry_revision)}`
+              ? `, registry entry revision ${String(target.entry_revision)},`
               : ""
-          }, when the entry was signed or submitted.`;
+          } for signing.`;
   return (
     <>
       <p className="nb-record-pin">{pinnedAt}</p>

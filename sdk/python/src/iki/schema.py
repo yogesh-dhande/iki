@@ -11699,6 +11699,8 @@ the web app.
     field_label: str
     #: Whether each signer says why: required, optional, or not at all (null).
     reason: Literal['required', 'optional'] | None
+    #: It reverses a signed decision, returning the record to an unsigned state (ADR 0126): each of its signatures reverses one the decision was signed with.
+    reversal: bool
     signatures: list[SignatureCan]
     #: The state it sets.
     to: str
@@ -13938,6 +13940,8 @@ class WorkingUnitKindOut(TypedDict):
 class WorkingUnitOut(TypedDict):
     #: UCUM, as a working table saves it.
     code: str
+    #: Its size in UCUM's base units, exactly: a whole number or a fraction, such as 1/1000000000 for uL. An amount converts from one unit of a kind to another times the first's factor, divided by the second's.
+    factor: str
     #: As people write it.
     symbol: str
 

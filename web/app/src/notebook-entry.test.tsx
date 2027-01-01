@@ -23,7 +23,7 @@ import {
   withTypes,
 } from "./entity-fixtures";
 import { draftTiming } from "./notebook-draft";
-import type { ServerBlock } from "./notebook";
+import { isJustMade, markJustMade, type ServerBlock } from "./notebook";
 import { fillMention } from "./pages/notebook-prose";
 import type { ReviewStage } from "./review-assignments";
 import { answer, calls, made, ME, page, problem, type Sent } from "./test-server";
@@ -153,6 +153,7 @@ const SIGNED_ONCE: Schemas["EntityOut"]["can"] = {
       reason: null,
       allowed: true,
       why_not: null,
+      reversal: false,
       evidence: [],
       signatures: [
         {
@@ -229,6 +230,29 @@ describe("a notebook entry's page", () => {
     // The document and its place in the notebook have their own sections; Values has the rest.
     expect(screen.getByRole("region", { name: "Values" })).not.toHaveTextContent("Body");
     expect(screen.getByRole("region", { name: "In the notebook" })).toBeInTheDocument();
+  });
+
+  it("opens an entry just made with its document focused, in view; later, at its title", async () => {
+    onEntry();
+    answer(`GET ${DRAFT}`, draft({ body: [] }));
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    markJustMade(ENTRY_ID);
+    const { router } = await renderApp("/entities/NBK-000001/");
+    const doc = await editor();
+    await waitFor(() => {
+      expect(within(doc).getByRole("textbox", { name: "Text" })).toHaveFocus();
+    });
+    expect(nth(scrolled.mock.contexts, 0)).toBe(doc);
+    expect(isJustMade(ENTRY_ID)).toBe(false);
+    scrolled.mockClear();
+    // Opened again, it opens as any page does.
+    await router.navigate({ to: "/projects/$slug/notebook/", params: { slug: KINASE.slug } });
+    await router.navigate({ to: "/entities/$ref/", params: { ref: "NBK-000001" } });
+    await editor();
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    expect(within(await editor()).getByRole("textbox", { name: "Text" })).not.toHaveFocus();
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
   });
 
   it("shows where it is in the notebook once its document has, so nothing moves under a press", async () => {
@@ -308,7 +332,7 @@ describe("a notebook entry's page", () => {
       }),
     );
     answer("GET /api/v1/notebook-working-units", {
-      kinds: [{ label: "Volume", units: [{ code: "uL", symbol: "μL" }] }],
+      kinds: [{ label: "Volume", units: [{ code: "uL", symbol: "μL", factor: "1/1000000000" }] }],
     });
     await renderApp("/entities/NBK-000001/");
     const table = await screen.findByRole("table", { name: "Working table" });
@@ -874,6 +898,7 @@ describe("a notebook entry's page", () => {
             reason: "optional",
             allowed: true,
             why_not: null,
+            reversal: false,
             evidence: [],
             signatures: [
               {
@@ -927,6 +952,7 @@ describe("a notebook entry's page", () => {
             reason: "optional",
             allowed: true,
             why_not: null,
+            reversal: false,
             evidence: [],
             signatures: [
               {
@@ -1606,6 +1632,7 @@ describe("a block the editor can't save yet", () => {
             reason: "optional",
             allowed: true,
             why_not: null,
+            reversal: false,
             evidence: [],
             signatures: [
               {
@@ -2151,7 +2178,7 @@ describe("records in an entry", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 
-    expect(within(doc).getByText(/^Pinned at revision 2,/)).toBeInTheDocument();
+    expect(within(doc).getByText("Pinned at revision 2 for signing.")).toBeInTheDocument();
     expect(within(doc).getByText("A newer version exists.")).toBeInTheDocument();
     expect(within(doc).getByRole("link", { name: "See revision 2, as pinned" })).toHaveAttribute(
       "href",

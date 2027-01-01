@@ -1025,6 +1025,11 @@ WORKING_UNIT_KINDS = {
 class WorkingUnitOut(Schema):
     code: str = Field(description="UCUM, as a working table saves it.")
     symbol: str = Field(description="As people write it.")
+    factor: str = Field(
+        description="Its size in UCUM's base units, exactly: a whole number or a fraction, "
+        "such as 1/1000000000 for uL. An amount converts from one unit of a kind to another "
+        "times the first's factor, divided by the second's."
+    )
 
 
 class WorkingUnitKindOut(Schema):
@@ -1054,9 +1059,9 @@ def list_working_units(request: HttpRequest, response: HttpResponse) -> dict[str
             {
                 "label": WORKING_UNIT_KINDS[kind[0]],
                 "units": [
-                    {"code": code, "symbol": units.symbol(code)}
+                    {"code": code, "symbol": units.symbol(code), "factor": str(unit.factor)}
                     for code in kind
-                    if not units.parse(code).is_special
+                    if not (unit := units.parse(code)).is_special
                 ],
             }
             for kind in units.COMMON_UNITS
