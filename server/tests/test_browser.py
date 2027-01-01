@@ -6782,7 +6782,11 @@ def test_signing_a_record_signs_in_again_and_shows_the_signature(
     page.get_by_text(f"You signed {hrid}. Its Status is In review now.").wait_for()
     states = page.locator("section", has=page.get_by_role("heading", name="States"))
     states.get_by_text("Status: In review").wait_for()
-    page.get_by_text(re.compile(r"^Authored by Editor on \d{4}-\d\d-\d\d at ")).wait_for()
+    manifestation = re.compile(r"^Authored by Editor on \d{4}-\d\d-\d\d at \d\d:\d\d:\d\d UTC\.")
+    section.get_by_role("link", name=manifestation).wait_for()
+    # The record's details read the signature as its Signatures card does.
+    details = page.get_by_role("complementary", name="About this record")
+    details.get_by_text(manifestation).wait_for()
     assert_clean(page)
     section.get_by_role("button", name="Check record and signatures").click()
     section.get_by_text(

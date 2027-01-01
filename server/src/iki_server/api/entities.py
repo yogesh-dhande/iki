@@ -1107,6 +1107,10 @@ class SignCan(Schema):
     )
     allowed: bool = Field(description="You may give one of its signatures now.")
     why_not: str | None = Field(description="Why you may not, when you may not.")
+    reversal: bool = Field(
+        description="It reverses a signed decision, returning the record to an unsigned "
+        "state (ADR 0126): each of its signatures reverses one the decision was signed with."
+    )
     signatures: list[SignatureCan]
     evidence: list[EvidenceOut] = Field(
         description="The records it's set on (ADR 0333), which each signature names."
@@ -3030,6 +3034,7 @@ def _signs_can(
                 "why_not": None
                 if allowed
                 else (open_slots[0].why_not if open_slots else "Its signatures are all given."),
+                "reversal": change.reversal,
                 "signatures": [_slot_out(s) for s in slots],
                 "evidence": on,
             }

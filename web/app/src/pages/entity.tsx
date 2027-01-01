@@ -1012,11 +1012,10 @@ function Details({
             <dt className="rail-wide">Signed</dt>
             <dd className="rail-wide">
               <ul className="value-list rail-list">
+                {/* As every signature reads (ADR 0126), its time in UTC, as the
+                    Signatures card gives it. */}
                 {carried.map((s) => (
-                  <li key={s.id}>
-                    {s.meaning_label} by {s.signer_name || s.signer_email},{" "}
-                    <Time value={s.signed_at} />
-                  </li>
+                  <li key={s.id}>{s.manifestation}</li>
                 ))}
               </ul>
             </dd>

@@ -10,6 +10,8 @@ import corpus from "../../../spec/tests/data/working-formulas.json";
 
 import { sameContent, savable, serialize, type Block } from "./notebook";
 import {
+  amountOf,
+  amountProblem,
   errorsByBlock,
   checkGrammar,
   checkWorking,
@@ -32,6 +34,7 @@ import {
   suggest,
   tableProblem as checkedTableProblem,
   toTsv,
+  unitFrom,
   unitIndex,
   unknownNames,
   withCalculated,
@@ -68,11 +71,11 @@ const UNITS = unitIndex([
   {
     label: "Volume",
     units: [
-      { code: "uL", symbol: "μL" },
-      { code: "mL", symbol: "mL" },
+      { code: "uL", symbol: "μL", factor: "1/1000000000" },
+      { code: "mL", symbol: "mL", factor: "1/1000000" },
     ],
   },
-  { label: "Mass concentration", units: [{ code: "ug/mL", symbol: "μg/mL" }] },
+  { label: "Mass concentration", units: [{ code: "ug/mL", symbol: "μg/mL", factor: "1" }] },
 ]);
 
 async function parseFormula(text: string): Promise<Formula> {
@@ -217,6 +220,68 @@ describe("names and cells", () => {
     );
     expect(await tableProblem(DILUTION, { [`${ROW_B}:final`]: "1,250" }, new Map(), UNITS)).toBe(
       "Final concentration, row 2: “1,250” reads as 1250 or 1.250: type it without the comma, or with a decimal point.",
+    );
+  });
+
+  it("takes an amount typed with a unit that converts to its column's, in the column's unit", () => {
+    const microlitres = { name: "volume", label: "Volume", unit: "uL" };
+    const minutes = { name: "spin", label: "Spin", unit: "h" };
+    const units = unitIndex([
+      {
+        label: "Volume",
+        units: [
+          { code: "L", symbol: "L", factor: "1/1000" },
+          { code: "mL", symbol: "mL", factor: "1/1000000" },
+          { code: "uL", symbol: "μL", factor: "1/1000000000" },
+        ],
+      },
+      {
+        label: "Time",
+        units: [
+          { code: "h", symbol: "h", factor: "3600" },
+          { code: "min", symbol: "min", factor: "60" },
+        ],
+      },
+      { label: "Mass", units: [{ code: "ug", symbol: "μg", factor: "1/1000000" }] },
+    ]);
+    // Its own unit, by its code or as people write it; a litre as l.
+    expect(amountOf("25 uL", microlitres, units)).toBe(25);
+    expect(amountOf("25μL", microlitres, units)).toBe(25);
+    expect(amountOf("25 µL", microlitres, units)).toBe(25);
+    expect(amountOf("25 ul", microlitres, units)).toBe(25);
+    expect(amountOf("1,5 uL", microlitres, units)).toBe(1.5);
+    // Another of its kind, worked out exactly: no 25.000000000000004.
+    expect(amountOf("0.025 mL", microlitres, units)).toBe(25);
+    expect(amountOf("2.5e-3 ml", microlitres, units)).toBe(2.5);
+    expect(amountOf("1 L", microlitres, units)).toBe(1_000_000);
+    expect(amountOf("90 min", minutes, units)).toBe(1.5);
+    expect(amountOf("1 min", minutes, units)).toBe(1 / 60);
+    expect(amountOf("12", microlitres, units)).toBe(12);
+    expect(amountOf("", microlitres, units)).toBeNull();
+    // Nothing that isn't an amount in its column.
+    expect(amountOf("25 ug", microlitres, units)).toBeUndefined();
+    expect(amountOf("25 drops", microlitres, units)).toBeUndefined();
+    expect(amountOf("1,234 mL", microlitres, units)).toBeUndefined();
+    expect(amountOf("25 uL", { name: "amount", label: "Amount", unit: null }, units)).toBe(
+      undefined,
+    );
+    expect(unitFrom("mol", units)).toBeUndefined();
+
+    expect(amountProblem("25 uL", { name: "amount", label: "Amount", unit: null }, units)).toBe(
+      "Numbers only: set this column’s unit under Column actions → Edit column.",
+    );
+    expect(amountProblem("25 ug", microlitres, units)).toBe(
+      "μg doesn’t convert to μL: enter the amount in μL, or change the column’s unit under Column actions → Edit column.",
+    );
+    expect(amountProblem("25 drops", microlitres, units)).toBe(
+      "Enter the amount in μL: Iki doesn’t know the unit “drops”.",
+    );
+    expect(amountProblem("1,234 mL", microlitres, units)).toBe(
+      "“1,234” reads as 1234 or 1.234: type it without the comma, or with a decimal point.",
+    );
+    expect(amountProblem("lots", microlitres, units)).toBe("Enter a number.");
+    expect(amountProblem("lots", { name: "amount", label: "Amount", unit: null }, units)).toBe(
+      "Enter a number, or type @ to choose a record.",
     );
   });
 
@@ -423,7 +488,7 @@ describe("what holds a table back from saving", () => {
 
   it("holds text that isn't a number yet, and a column a named value also names", async () => {
     expect(await tableProblem(DILUTION, { [`${ROW_B}:final`]: "25 ug" }, new Map(), UNITS)).toBe(
-      "Enter a number in Final concentration, row 2: “25 ug” isn’t one.",
+      "Final concentration, row 2: Enter the amount in μg/mL: Iki doesn’t know the unit “ug”.",
     );
     expect(await tableProblem(DILUTION, {}, new Map([["final", 1]]), UNITS)).toBe(
       "Final concentration: a named value is final too.",

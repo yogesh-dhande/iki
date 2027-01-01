@@ -96,6 +96,15 @@ function typedNumber(text: string): string {
  * always one: 1.234 is 1.234. A comma is a decimal comma where it can only be one, as in
  * 12,5 and 0,811, and is between thousands where it can only be that, as in 1,234.5. */
 export function numberOf(text: string): number | null | undefined {
+  const plain = plainNumber(text);
+  if (plain == null) return plain;
+  const value = Number(plain);
+  return Number.isFinite(value) ? value : undefined;
+}
+
+/** What's typed as a number as JavaScript reads one, with a decimal point and no commas:
+ * null for nothing, undefined for what isn't one (`numberOf`). */
+function plainNumber(text: string): string | null | undefined {
   const t = typedNumber(text);
   if (!t) return null;
   if (TWO_WAYS.test(t)) return undefined;
@@ -104,9 +113,17 @@ export function numberOf(text: string): number | null | undefined {
     : /^[+-]?\d+,\d+$/.test(t)
       ? t.replace(",", ".")
       : t.replace(/[\s_]/g, "");
-  if (!DECIMAL.test(plain)) return undefined;
-  const value = Number(plain);
-  return Number.isFinite(value) ? value : undefined;
+  return DECIMAL.test(plain) ? plain : undefined;
+}
+
+/** A number then a unit, as “25 uL”, “0.5mL” or “1,5 mL”: the number as `numberOf` reads
+ * it, and the unit as written. */
+const WITH_UNIT = /^([+\-−]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:[eE][+\-−]?\d+)?)\s*(\D.*)$/su;
+
+function splitUnit(text: string): { number: string; unit: string } | null {
+  const found = WITH_UNIT.exec(text.trim());
+  if (!found?.[1] || !found[2]) return null;
+  return { number: found[1], unit: found[2].trim() };
 }
 
 /** Whether what's typed reads as two numbers, as 1,234 does. */
@@ -228,14 +245,138 @@ export interface UnitInfo {
   symbol: string;
   /** What it measures, such as Volume: units of a kind convert to each other. */
   kind: string;
+  /** Its size in UCUM's base units, exactly: numerator and denominator. */
+  factor: Fraction | null;
+}
+
+/** An exact number: numerator and denominator, the denominator positive. */
+type Fraction = readonly [bigint, bigint];
+
+/** A factor as Iki gives it, “1/1000” or “86400”; null for one that isn't. */
+function fractionOf(text: string): Fraction | null {
+  const found = /^(-?\d+)(?:\/(\d+))?$/.exec(text);
+  if (!found?.[1]) return null;
+  const d = BigInt(found[2] ?? "1");
+  return d > 0n ? [BigInt(found[1]), d] : null;
 }
 
 export function unitIndex(kinds: readonly UnitKind[] | undefined): ReadonlyMap<string, UnitInfo> {
   const index = new Map<string, UnitInfo>();
   for (const kind of kinds ?? []) {
-    for (const unit of kind.units) index.set(unit.code, { symbol: unit.symbol, kind: kind.label });
+    for (const unit of kind.units) {
+      index.set(unit.code, {
+        symbol: unit.symbol,
+        kind: kind.label,
+        factor: fractionOf(unit.factor),
+      });
+    }
   }
   return index;
+}
+
+/** How a unit is compared with what's typed: μ for µ, and without spaces, as “mm Hg”. */
+function unitKey(text: string): string {
+  return text.replace(/\u00b5/g, "\u03bc").replace(/\s/g, "");
+}
+
+/** The listed unit a typed one is, by its code or its symbol, as “uL” or “μL”; a litre
+ * may be written l, as in “ul” or “mg/ml”. Undefined for one Iki doesn't list. */
+export function unitFrom(typed: string, units: ReadonlyMap<string, UnitInfo>): string | undefined {
+  const key = unitKey(typed);
+  const litres = key.replace(/(^|[/(.])([munpkμ]?)l(?=$|[/).])/g, "$1$2L");
+  for (const wanted of key === litres ? [key] : [key, litres]) {
+    for (const [code, info] of units) {
+      if (code === wanted || unitKey(info.symbol) === wanted) return code;
+    }
+  }
+  return undefined;
+}
+
+function gcd(a: bigint, b: bigint): bigint {
+  let [x, y] = [a < 0n ? -a : a, b];
+  while (y) [x, y] = [y, x % y];
+  return x;
+}
+
+/** A plain decimal (`plainNumber`) exactly, or null where its exponent is too far out to
+ * work with exactly. */
+function exactly(plain: string): Fraction | null {
+  const found = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(plain);
+  if (!found) return null;
+  const part = found[3] ?? "";
+  const exponent = Number(found[4] ?? "0");
+  if (Math.abs(exponent) > 400) return null;
+  let n = BigInt(`${found[2] ?? ""}${part}` || "0") * (found[1] === "-" ? -1n : 1n);
+  let d = 10n ** BigInt(part.length);
+  if (exponent >= 0) n *= 10n ** BigInt(exponent);
+  else d *= 10n ** BigInt(-exponent);
+  return [n, d];
+}
+
+/**
+ * An amount typed in one unit, in another of its kind, worked out exactly and rounded once:
+ * 0.5 mL is 500 μL, 90 min is 1.5 h. Undefined when the two don't convert, or Iki doesn't
+ * know how.
+ */
+export function converted(
+  plain: string,
+  from: string,
+  to: string,
+  units: ReadonlyMap<string, UnitInfo>,
+): number | undefined {
+  const a = units.get(from);
+  const b = units.get(to);
+  const value = exactly(plain);
+  if (!a?.factor || !b?.factor || a.kind !== b.kind || !value || !b.factor[0]) return undefined;
+  let n = value[0] * a.factor[0] * b.factor[1];
+  let d = value[1] * a.factor[1] * b.factor[0];
+  if (d < 0n) [n, d] = [-n, -d];
+  const common = gcd(n, d) || 1n;
+  const result = Number(n / common) / Number(d / common);
+  return Number.isFinite(result) ? result : undefined;
+}
+
+/**
+ * What's typed in a column of numbers: a number, as `numberOf` reads it; or an amount with
+ * a unit that converts to the column's, such as 0.5 mL in a column of μL, in the column's
+ * unit. Null for nothing, undefined for what's neither (`amountProblem` says why).
+ */
+export function amountOf(
+  text: string,
+  column: WorkingColumn,
+  units: ReadonlyMap<string, UnitInfo>,
+): number | null | undefined {
+  const value = numberOf(text);
+  if (value !== undefined || !column.unit) return value;
+  const split = splitUnit(text);
+  const plain = split ? plainNumber(split.number) : undefined;
+  if (!split || !plain) return undefined;
+  const unit = unitFrom(split.unit, units);
+  if (unit === column.unit) return Number(plain);
+  return unit === undefined ? undefined : converted(plain, unit, column.unit, units);
+}
+
+/** Why what's typed in a column of numbers isn't an amount it takes (`amountOf`). */
+export function amountProblem(
+  text: string,
+  column: WorkingColumn,
+  units: ReadonlyMap<string, UnitInfo>,
+): string {
+  if (readsTwoWays(text)) return numberProblem(text);
+  const split = splitUnit(text);
+  if (split && readsTwoWays(split.number)) return numberProblem(split.number);
+  if (!split || plainNumber(split.number) == null) {
+    return takesRecords(column)
+      ? "Enter a number, or type @ to choose a record."
+      : "Enter a number.";
+  }
+  if (!column.unit)
+    return "Numbers only: set this column’s unit under Column actions → Edit column.";
+  const unit = unitFrom(split.unit, units);
+  const wanted = unitText(column.unit, units);
+  if (unit === undefined)
+    return `Enter the amount in ${wanted}: Iki doesn’t know the unit “${split.unit}”.`;
+  return `${unitText(unit, units)} doesn’t convert to ${wanted}: enter the amount in ${wanted}, or change the column’s unit under Column actions → Edit column.`;
 }
 
 /** A unit as people write it, μL for uL; the code itself for one Iki doesn't list. */
@@ -597,10 +738,7 @@ export function tableProblem(
     const r = rows.findIndex((row) => row.id === rowId);
     const column = byName.get(name ?? "");
     if (r < 0 || !column || !text.trim()) continue;
-    const where = `${column.label}, row ${String(r + 1)}`;
-    return readsTwoWays(text)
-      ? `${where}: ${numberProblem(text)}`
-      : `Enter a number in ${where}: “${text.trim()}” isn’t one.`;
+    return `${column.label}, row ${String(r + 1)}: ${amountProblem(text, column, units)}`;
   }
   return null;
 }

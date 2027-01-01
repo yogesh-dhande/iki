@@ -173,6 +173,42 @@ def test_an_author_writes_from_the_keyboard_and_checkpoints(
     fits_a_phone(page)
 
 
+def test_the_first_entry_is_a_note_or_an_experiment_and_opens_ready_to_write(
+    open_as: Any, world: World
+) -> None:
+    """The empty notebook's shortcut asks which kind of entry it is, as the New entry menu
+    does, and the new entry opens with its editor focused and in view, below the cards
+    about its review."""
+    notebook(world)
+    page = open_as("editor", f"/projects/{world.project.slug}/notebook/")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.get_by_role("button", name="Write the first entry").click()
+    dialog = page.get_by_role("dialog", name="New note")
+    kinds = dialog.get_by_role("group", name="Kind of entry")
+    expect(kinds.get_by_role("radio", name=re.compile("^Note"))).to_be_checked()
+    kinds.get_by_role("radio", name=re.compile("^Experiment")).check()
+    dialog = page.get_by_role("dialog", name="New experiment")
+    dialog.get_by_role("textbox", name="Title").fill("HEK293 transfection, plasmid pIKI-12")
+    assert_clean(page)
+    dialog.get_by_role("button", name="Create and start writing").click()
+
+    page.wait_for_url(re.compile(r"/entities/NBK-\d+/$"))
+    doc = document(page, "HEK293 transfection, plasmid pIKI-12")
+    line = doc.get_by_role("textbox", name="Text").first
+    expect(line).to_be_focused()
+    expect(doc.get_by_role("button", name="Insert")).to_be_in_viewport()
+    page.keyboard.type("Transfected at 70% confluence, 2.5 µg per well.")
+    expect(doc.get_by_role("status").first).to_have_text(re.compile(r"^Saved at "))
+    made = NotebookEntry.objects.get(title="HEK293 transfection, plasmid pIKI-12")
+    assert values(made)["entry_kind"] == "experiment"
+    # Opened again, it opens as any page does: at its top.
+    page.goto(f"/projects/{world.project.slug}/notebook/")
+    page.get_by_role("link", name=re.compile("HEK293 transfection")).click()
+    doc = document(page, made.title)
+    expect(page.get_by_role("heading", level=1)).to_be_focused()
+    assert page.evaluate("() => scrollY") == 0
+
+
 def test_a_new_entry_starts_from_another_entrys_method(open_as: Any, world: World) -> None:
     notebook(world)
     source = entry(
@@ -210,6 +246,8 @@ def test_a_new_entry_starts_from_another_entrys_method(open_as: Any, world: Worl
     page.wait_for_url(re.compile(r"/entities/NBK-\d+/$"))
     doc = document(page, "IL-6 ELISA, plate 4")
     expect(doc.get_by_label(re.compile("^Date of section Coating"))).to_have_value("2026-12-01")
+    # It opens where the person writes: in its document.
+    expect(doc.locator(":focus")).to_have_count(1)
     expect(doc.get_by_role("checkbox", name="Done: Wash 3× with PBST")).not_to_be_checked()
     place = page.get_by_role("region", name="In the notebook")
     origin = place.get_by_role("link", name=f"{source.hrid} · {source.title}, revision 1")

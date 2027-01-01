@@ -109,6 +109,7 @@ function pendingApproval(signer: string): Schemas["SignCan"] {
     reason: null,
     allowed: true,
     why_not: null,
+    reversal: false,
     evidence: [],
     signatures: [
       {

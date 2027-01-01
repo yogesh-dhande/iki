@@ -31,6 +31,61 @@ const NOTEBOOK_TYPE: Schemas["EntityTypeOut"] = {
   ],
 };
 
+/** A signed state: witnessed by a colleague, or released by QA's approval. */
+function signedState(
+  name: string,
+  label: string,
+  meaning: "witness" | "approval",
+): Schemas["StateOut"] {
+  return {
+    name,
+    label,
+    description: null,
+    set_by: [],
+    locks: true,
+    blocks_amount: false,
+    reason: null,
+    signatures: [
+      {
+        label,
+        meaning,
+        meaning_label: meaning === "witness" ? "Witness" : "Approval",
+        roles: [],
+        statement: `I sign this entry as ${label.toLowerCase()}.`,
+        verb: meaning === "witness" ? "Witnessed" : "Approved",
+      },
+    ],
+  };
+}
+
+/** The entry type with its review: a research flow's witness, or a regulated flow's QA. */
+const REVIEWED_TYPE: Schemas["EntityTypeOut"] = {
+  ...NOTEBOOK_TYPE,
+  fields: [
+    ...NOTEBOOK_TYPE.fields,
+    field({
+      name: "review",
+      label: "Review",
+      type: "state",
+      initial: "recorded",
+      states: [
+        {
+          name: "recorded",
+          label: "Draft",
+          description: null,
+          set_by: [],
+          locks: false,
+          blocks_amount: false,
+          reason: null,
+          signatures: [],
+        },
+        signedState("witnessed", "Witnessed", "witness"),
+        signedState("released", "QA released", "approval"),
+      ],
+    }),
+  ],
+};
+
 // A thermal shift assay's chain: the signed original, the addendum that corrected its
 // melting temperature, a second addendum that corrected that, and one in review.
 const ORIGINAL = "00000000-0000-7000-8000-00000000ea10";
@@ -229,6 +284,14 @@ describe("a signed entry's page", () => {
       warnings: [],
     });
     answer("GET /api/v1/entities/NBK-000015", entry(IN_REVIEW, { locked: false, revision: 1 }));
+    answer("GET /api/v1/entity-types", page([PROTEIN, REVIEWED_TYPE]));
+    answer(
+      "GET /api/v1/entities/NBK-000014",
+      entry(SECOND_FIX, {
+        revision: 5,
+        values: { title: "Buffer", body: BODY, review: "released" },
+      }),
+    );
     const { user, router } = await renderApp("/entities/NBK-000014/");
     const doc = await screen.findByRole("region", { name: /: Entry$/ });
     expect(
@@ -268,6 +331,30 @@ describe("a signed entry's page", () => {
       await screen.findByText("Started NBK-000015, an addendum to NBK-000014, revision 5."),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/entities/NBK-000015/");
+  });
+
+  it("says a witnessed entry is signed, not released: its flow has no release", async () => {
+    onEntry(entry(SECOND_FIX, { revision: 5 }));
+    answer(
+      `GET /api/v1/notebook-entries/${SECOND_FIX}/amendments`,
+      chain({ current: v(SECOND_FIX, 5) }),
+    );
+    answer("GET /api/v1/entity-types", page([PROTEIN, REVIEWED_TYPE]));
+    answer(
+      "GET /api/v1/entities/NBK-000014",
+      entry(SECOND_FIX, {
+        revision: 5,
+        values: { title: "Buffer", body: BODY, review: "witnessed" },
+      }),
+    );
+    await renderApp("/entities/NBK-000014/");
+    const doc = await screen.findByRole("region", { name: /: Entry$/ });
+    expect(
+      await within(doc).findByText(
+        /^It’s signed, so it can’t change\. A correction is a signed addendum that amends it\./,
+      ),
+    ).toBeInTheDocument();
+    expect(within(doc).queryByText(/released/)).toBeNull();
   });
 
   it("says why an addendum can't be started when another was meanwhile", async () => {

@@ -59,11 +59,11 @@ const UNITS: Schemas["WorkingUnitKindOut"][] = [
   {
     label: "Volume",
     units: [
-      { code: "uL", symbol: "μL" },
-      { code: "mL", symbol: "mL" },
+      { code: "uL", symbol: "μL", factor: "1/1000000000" },
+      { code: "mL", symbol: "mL", factor: "1/1000000" },
     ],
   },
-  { label: "Mass concentration", units: [{ code: "mg/mL", symbol: "mg/mL" }] },
+  { label: "Mass concentration", units: [{ code: "mg/mL", symbol: "mg/mL", factor: "1000" }] },
 ];
 
 /** A master mix: how much of each reagent per reaction, the total, and what was pipetted. */
@@ -599,6 +599,29 @@ describe("a working table", () => {
         unit: "mg/mL",
       });
     });
+  });
+
+  it("takes an amount typed with its unit before the units are read, once they are", async () => {
+    onEntry();
+    let release = (): void => undefined;
+    const read = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    answer("GET /api/v1/notebook-working-units", async () => {
+      await read;
+      return { kinds: UNITS };
+    });
+    const { user } = await renderApp("/entities/NBK-000001/");
+    const table = await grid();
+    await user.click(cell(table, 2, "Pipetted"));
+    await user.keyboard("0.006 mL{Enter}");
+    expect(cell(table, 2, "Pipetted")).toHaveAttribute("aria-invalid", "true");
+    release();
+    await waitFor(() => {
+      expect(savedTable()?.rows[1]?.cells["pipetted"]).toBe(6);
+    });
+    expect(cell(table, 2, "Pipetted")).not.toHaveAttribute("aria-invalid");
+    expect(cell(table, 2, "Pipetted")).toHaveTextContent(/^6 μL/);
   });
 
   it("takes a suggestion with Tab in the column dialog, without leaving the formula", async () => {

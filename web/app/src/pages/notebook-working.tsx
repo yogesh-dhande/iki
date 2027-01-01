@@ -59,6 +59,8 @@ import {
   MAX_COLUMNS,
   MAX_ROWS,
   MAX_VALUES,
+  amountOf,
+  amountProblem,
   nameFrom,
   nameProblem,
   newRowId,
@@ -400,7 +402,9 @@ function FormulaInput({
   value: string;
   context: SuggestContext;
   onChange: (text: string) => void;
-  onCommit?: (text: string, move?: "down" | "right" | "left") => void;
+  /** Taken, and where focus goes next: down a row, right a cell, or back, where Shift+Tab
+   * takes it in the page's order. */
+  onCommit?: (text: string, move?: "down" | "right" | "back") => void;
   onCancel?: () => void;
   describedBy?: string | undefined;
   inputRef?: (el: HTMLInputElement | null) => void;
@@ -491,8 +495,9 @@ function FormulaInput({
             event.preventDefault();
             onCommit(value, event.shiftKey ? undefined : "down");
           } else if (event.key === "Tab" && onCommit) {
-            event.preventDefault();
-            onCommit(value, event.shiftKey ? "left" : "right");
+            // Back goes where the page's order takes it, as from any other text box.
+            if (!event.shiftKey) event.preventDefault();
+            onCommit(value, event.shiftKey ? "back" : "right");
           } else if (event.key === "Escape" && onCancel) {
             event.preventDefault();
             event.stopPropagation();
@@ -748,7 +753,7 @@ export function WorkingTableInput({
       const label = textOf(text);
       return { cell: label || undefined, held: undefined };
     }
-    const value = numberOf(text);
+    const value = amountOf(text, col, units);
     if (value === undefined) return { cell: undefined, held: text };
     return { cell: value ?? undefined, held: undefined };
   };
@@ -783,6 +788,26 @@ export function WorkingTableInput({
       nextTyped,
     );
   };
+
+  // An amount typed with its unit before Iki had read the units goes in once it has them.
+  const unitsRead = useRef(units);
+  useEffect(() => {
+    if (unitsRead.current === units) return;
+    unitsRead.current = units;
+    let nextTyped = typed;
+    const nextRows = rows.map((each) => {
+      let cells = each.cells;
+      for (const col of columns) {
+        const text = typed[key(each.id, col.name)];
+        if (text === undefined || !col.unit || ["text", "formula"].includes(columnKind(col)))
+          continue;
+        if (amountOf(text, col, units) === undefined) continue;
+        [cells, nextTyped] = put(cells, nextTyped, each.id, col, text);
+      }
+      return cells === each.cells ? each : { ...each, cells };
+    });
+    if (nextTyped !== typed) change({ ...table, rows: nextRows }, nextTyped);
+  }, [units]); // eslint-disable-line react-hooks/exhaustive-deps -- once the units are read
 
   const setRecord = async (rowIndex: number, colIndex: number, choice: Choice) => {
     const target = rows[rowIndex];
@@ -1101,6 +1126,15 @@ export function WorkingTableInput({
         [cells, retypedHeld] = put(each.cells, retypedHeld, each.id, made, text);
         return { ...each, cells };
       });
+    } else if (made.unit !== was.unit) {
+      // An amount typed with a unit the column didn't take is read again in its new one.
+      cleaned = nextRows.map((each) => {
+        const text = nextTyped[key(each.id, made.name)];
+        if (text === undefined) return each;
+        let cells: WorkingRow["cells"];
+        [cells, retypedHeld] = put(each.cells, retypedHeld, each.id, made, text);
+        return { ...each, cells };
+      });
     }
     change({ columns: nextColumns, rows: cleaned }, retypedHeld);
     say(`Saved ${made.label}.` + (renamed ? ` Formulas now name it ${made.name}.` : ""));
@@ -1372,10 +1406,10 @@ export function WorkingTableInput({
                 .join(" ") || undefined
             }
             onChange={setBarText}
-            onCommit={(text) => {
+            onCommit={(text, to) => {
               setFormula(c, text);
               setBarText(null);
-              move({ r, c });
+              if (to !== "back") move({ r, c });
             }}
             onCancel={() => {
               setBarText(null);
@@ -1395,13 +1429,16 @@ export function WorkingTableInput({
               setBarText(event.target.value);
             }}
             onKeyDown={(event) => {
+              // Shift+Tab goes back in the page's order, as from any text box: leaving
+              // the bar puts in what's typed.
+              if (event.key === "Tab" && event.shiftKey) return;
               if (event.key === "Enter" || event.key === "Tab") {
                 event.preventDefault();
                 if (barText !== null) setCell(r, c, barText);
                 setBarText(null);
                 move(
                   event.key === "Tab"
-                    ? nextAcross({ r, c }, event.shiftKey ? -1 : 1)
+                    ? nextAcross({ r, c }, 1)
                     : { r: Math.min(r + 1, rows.length - 1), c },
                 );
               } else if (event.key === "Escape") {
@@ -1752,11 +1789,7 @@ export function WorkingTableInput({
                       ) : null}
                       {held !== undefined ? (
                         <span className="nb-cell-error" id={noteId}>
-                          {readsTwoWays(held)
-                            ? numberProblem(held)
-                            : takesRecords(col)
-                              ? "Enter a number, or type @ to choose a record."
-                              : "Enter a number."}
+                          {amountProblem(held, col, units)}
                         </span>
                       ) : messages.length ? (
                         <span className={fault ? "nb-cell-error" : "nb-cell-waiting"} id={noteId}>

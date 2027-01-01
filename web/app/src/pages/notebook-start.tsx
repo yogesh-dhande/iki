@@ -26,6 +26,7 @@ import { FOLDERS, pathText } from "../folders";
 import {
   entryPickerQuery,
   entryTypes,
+  markJustMade,
   NOTEBOOK_ENTRY,
   recentRevisionsQuery,
   templateEditionQuery,
@@ -278,9 +279,10 @@ function startBody(
 function useStarted(onClose: () => void) {
   const navigate = useNavigate();
   const { say } = useMessages();
-  return (made: { hrid: string }, from: string, folder: string | undefined) => {
+  return (made: { id: string; hrid: string }, from: string, folder: string | undefined) => {
     onClose();
     say(`Created ${made.hrid} from ${from}${folder ? `, in ${folder}` : ""}.`);
+    markJustMade(made.id);
     void navigate({ to: "/entities/$ref/", params: { ref: made.hrid } });
   };
 }
@@ -1004,11 +1006,12 @@ export function NewEntryDialog({
   onClose: () => void;
 }) {
   const [title, setTitle] = useState("");
+  const [kind, setKind] = useState<EntryKind>(entryKind);
   const navigate = useNavigate();
   const { say } = useMessages();
   const label =
     type === NOTEBOOK_ENTRY
-      ? KIND_LABEL[entryKind]
+      ? KIND_LABEL[kind]
       : (types.find((t) => t.name === type)?.label ?? "Notebook entry");
   const create = useApiMutation(async () =>
     unwrap(
@@ -1018,7 +1021,9 @@ export function NewEntryDialog({
           type,
           values: {
             title: title.trim(),
-            ...(entryKind === "experiment" ? { entry_kind: "experiment" } : {}),
+            ...(type === NOTEBOOK_ENTRY && kind === "experiment"
+              ? { entry_kind: "experiment" }
+              : {}),
           },
           reason: "",
           ...(folder ? { folder: folder.id } : {}),
@@ -1041,6 +1046,7 @@ export function NewEntryDialog({
           onSuccess: (made) => {
             onClose();
             say(folder ? `Created ${made.hrid} in ${folder.name}.` : `Created ${made.hrid}.`);
+            markJustMade(made.id);
             void navigate({ to: "/entities/$ref/", params: { ref: made.hrid } });
           },
         });
@@ -1049,7 +1055,6 @@ export function NewEntryDialog({
       <p>
         {folder ? `It’s filed in ${folder.name}. ` : ""}It’s a draft under the project’s review for
         notebook entries until it’s signed.
-        {entryKind === "experiment" ? " As an experiment, it says which method it followed." : ""}
       </p>
       <TextField
         label="Title"
@@ -1058,6 +1063,25 @@ export function NewEntryDialog({
         maxLength={200}
         help="What the work is, such as “HEK293 transfection, plasmid pIKI-12”."
       />
+      {type === NOTEBOOK_ENTRY ? (
+        <RadioField
+          label="Kind of entry"
+          value={kind}
+          onChange={setKind}
+          options={[
+            {
+              value: "note",
+              label: KIND_LABEL.note,
+              description: "Observations, plans and other writing.",
+            },
+            {
+              value: "experiment",
+              label: KIND_LABEL.experiment,
+              description: "Work done by a method it names.",
+            },
+          ]}
+        />
+      ) : null}
     </ConfirmDialog>
   );
 }

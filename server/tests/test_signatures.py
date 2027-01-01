@@ -201,6 +201,9 @@ def test_reversals_and_edits_after_unlock_keep_their_reasons(lab: World) -> None
         begin(lab, "editor", ref, "in_review")
     with pytest.raises(Invalid):
         begin(lab, "admin", ref, "open")
+    # Said as a reversal, so a page can leave it out for whoever can't give it.
+    back = offered(lab, "admin", ref)["open"]
+    assert back["reversal"] is True and back["allowed"] is True, back
     first = signed(lab, "admin", ref, "open", reason="Review again").signature
     assert (
         first is not None
@@ -293,7 +296,8 @@ def test_a_signed_state_isnt_set_directly(lab: World) -> None:
     body = api_as(lab, "editor").get(f"/entities/{made['id']}").json()
     [in_review] = [st for st in body["can"]["states"]["status"] if st["name"] == "in_review"]
     assert (in_review["signed"], in_review["allowed"]) == (True, False)
-    assert offered(lab, "editor", made["id"])["in_review"]["allowed"] is True
+    forward = offered(lab, "editor", made["id"])["in_review"]
+    assert (forward["allowed"], forward["reversal"]) == (True, False)
     # Nor through the service, whoever calls it.
     with pytest.raises(states.NeedsSignatures):
         states.set_state(

@@ -132,7 +132,7 @@ export function EntitySignatures({
   const current = checked?.current;
   // Read again as the record changes (a result table's records submitted, say), above the
   // entry's document: as it was while a press is on (steady.ts).
-  const wanted = useSteady(entity.can.sign);
+  const wanted = shownChanges(useSteady(entity.can.sign));
   const [chosen, setChosen] = useState<{ field: string; to: string; index: number } | null>(null);
   const [withdrawing, setWithdrawing] = useState<Signature | null>(null);
   const chosenChange = chosen
@@ -149,6 +149,36 @@ export function EntitySignatures({
         Signatures
       </h2>
       {signing ? <SigningResult entity={entity} signing={signing} /> : null}
+      {missing.length ? (
+        <div className="alert alert-error" role="alert">
+          <p>
+            {missing.length === 1 ? "A signature" : `${String(missing.length)} signatures`} this
+            record was signed with {missing.length === 1 ? "is" : "are"} gone from the database:
+            something outside Iki deleted {missing.length === 1 ? "it" : "them"}. Tell your Org
+            Admin.
+          </p>
+        </div>
+      ) : null}
+      {verify && listed.error ? <ProblemAlert problem={problemOf(listed.error)} /> : null}
+      {current ? <CurrentCheck current={current} /> : null}
+      {/* The decisions made so far, then what's to sign next. */}
+      {signatures.length ? (
+        <>
+          <h3 className="section-title">Given</h3>
+          <ul className="rows" aria-label="Signatures given">
+            {signatures.map((s) => (
+              <Given
+                key={s.id}
+                entity={entity}
+                signature={s}
+                onWithdraw={() => {
+                  setWithdrawing(s);
+                }}
+              />
+            ))}
+          </ul>
+        </>
+      ) : null}
       {wanted.length ? (
         <CheckpointFirst entity={entity} to={wanted[0]?.to ?? ""} held={held} />
       ) : null}
@@ -167,36 +197,7 @@ export function EntitySignatures({
           }}
         />
       ))}
-      {missing.length ? (
-        <div className="alert alert-error" role="alert">
-          <p>
-            {missing.length === 1 ? "A signature" : `${String(missing.length)} signatures`} this
-            record was signed with {missing.length === 1 ? "is" : "are"} gone from the database:
-            something outside Iki deleted {missing.length === 1 ? "it" : "them"}. Tell your Org
-            Admin.
-          </p>
-        </div>
-      ) : null}
       {unsigned ? <p className="muted">No signatures on this record.</p> : null}
-      {verify && listed.error ? <ProblemAlert problem={problemOf(listed.error)} /> : null}
-      {current ? <CurrentCheck current={current} /> : null}
-      {signatures.length ? (
-        <>
-          <h3 className="section-title">Given</h3>
-          <ul className="rows" aria-label="Signatures given">
-            {signatures.map((s) => (
-              <Given
-                key={s.id}
-                entity={entity}
-                signature={s}
-                onWithdraw={() => {
-                  setWithdrawing(s);
-                }}
-              />
-            ))}
-          </ul>
-        </>
-      ) : null}
       <div className="actions">
         <Button
           busy={verify && listed.isFetching}
@@ -234,6 +235,18 @@ export function EntitySignatures({
         />
       ) : null}
     </section>
+  );
+}
+
+/**
+ * The signed changes this person is shown: a reversal of a signed decision only where they
+ * may give one of its signatures, or one is given. Whoever can't reverse it has nothing to
+ * do there, and a reversal no one can make (back to a first state nothing returns to) isn't
+ * offered as if it were a step.
+ */
+export function shownChanges(changes: readonly SignCan[]): SignCan[] {
+  return changes.filter(
+    (change) => !change.reversal || change.signatures.some((slot) => slot.allowed || slot.given),
   );
 }
 

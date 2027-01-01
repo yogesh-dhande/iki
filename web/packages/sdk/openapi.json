@@ -56658,6 +56658,11 @@
             "description": "Whether each signer says why: required, optional, or not at all (null).",
             "title": "Reason"
           },
+          "reversal": {
+            "description": "It reverses a signed decision, returning the record to an unsigned state (ADR 0126): each of its signatures reverses one the decision was signed with.",
+            "title": "Reversal",
+            "type": "boolean"
+          },
           "signatures": {
             "items": {
               "$ref": "#/components/schemas/SignatureCan"
@@ -56695,6 +56700,7 @@
           "reason",
           "allowed",
           "why_not",
+          "reversal",
           "signatures",
           "evidence"
         ],
@@ -67031,6 +67037,11 @@
             "title": "Code",
             "type": "string"
           },
+          "factor": {
+            "description": "Its size in UCUM's base units, exactly: a whole number or a fraction, such as 1/1000000000 for uL. An amount converts from one unit of a kind to another times the first's factor, divided by the second's.",
+            "title": "Factor",
+            "type": "string"
+          },
           "symbol": {
             "description": "As people write it.",
             "title": "Symbol",
@@ -67039,7 +67050,8 @@
         },
         "required": [
           "code",
-          "symbol"
+          "symbol",
+          "factor"
         ],
         "title": "WorkingUnitOut",
         "type": "object"

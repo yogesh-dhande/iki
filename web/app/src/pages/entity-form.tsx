@@ -68,6 +68,7 @@ import {
 import { useForm, useUploadWait } from "../forms";
 import { filledFrom, importersOf } from "../importers";
 import { usePageTitle } from "../layout";
+import { isNotebookType, markJustMade } from "../notebook";
 import {
   Button,
   buttonClass,
@@ -642,6 +643,7 @@ function NewEntityForm({
           held.answered(error, values);
         },
         onSuccess: (made) => {
+          if (isNotebookType(type)) markJustMade(made.id);
           void navigate({
             to: "/entities/$ref/",
             params: { ref: made.hrid },

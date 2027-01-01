@@ -279,6 +279,78 @@ def test_an_author_adds_a_column_with_a_unit_and_a_formula(open_as: Any, world: 
     fits_a_phone(page)
 
 
+def test_an_amount_typed_with_its_unit_is_taken_in_the_columns_unit(
+    open_as: Any, world: World
+) -> None:
+    """An amount typed as the bench writes it, with its unit, goes in a column with a unit
+    of its kind, converted to that unit. A column with no unit says where its unit is set,
+    and once it's set, what was typed there is taken."""
+    notebook(world)
+    table = {
+        "kind": "working_table",
+        "working_table": {
+            "columns": [
+                {"name": "item", "label": "Item", "type": "text"},
+                {"name": "amount", "label": "Amount"},
+                {"name": "volume", "label": "Volume", "unit": "uL"},
+            ],
+            "rows": [{"id": str(uuid4()), "cells": {"item": "Tris-HCl pH 8.0, 1 M"}}],
+        },
+    }
+    written = entry(world, "Lysis buffer, 50 mL", [table])
+    page = open_as("editor", f"/entities/{written.hrid}/")
+    doc = document(page, written.title)
+    grid = doc.get_by_role("grid", name="Working table")
+    cell(grid, 1, 2).click()
+    page.keyboard.type("2.5 mL")
+    page.keyboard.press("Enter")
+    expect(cell(grid, 1, 2)).to_have_text("2500 μL")
+    cell(grid, 1, 1).click()
+    page.keyboard.type("25 uL")
+    page.keyboard.press("Enter")
+    expect(cell(grid, 1, 1)).to_have_accessible_description(
+        "Numbers only: set this column’s unit under Column actions → Edit column."
+    )
+    assert_clean(page)
+    doc.get_by_role("button", name="Column Amount actions").click()
+    page.get_by_role("menuitem", name="Edit column…").click()
+    dialog = page.get_by_role("dialog", name="Edit Amount")
+    dialog.get_by_role("combobox", name=re.compile("^Unit")).select_option("uL")
+    dialog.get_by_role("button", name="Save column").click()
+    expect(cell(grid, 1, 1)).to_have_text("25 μL")
+    expect(doc.get_by_role("status").first).to_have_text(SAVED)
+    saved = notebooks.draft(written)[1][0]["working_table"]["rows"][0]["cells"]
+    assert (saved["amount"], saved["volume"]) == (25, 2500), saved
+
+
+def test_shift_tab_from_the_formula_bar_leaves_the_table(open_as: Any, world: World) -> None:
+    """Tab from the formula bar goes on to the next cell, and Shift+Tab back out of the
+    table in the page's order, rather than round to the grid again."""
+    notebook(world)
+    written = entry(world, "Master mix for 12 reactions", [REACTIONS, mix(rows=1)])
+    page = open_as("editor", f"/entities/{written.hrid}/")
+    doc = document(page, written.title)
+    grid = doc.get_by_role("grid", name="Working table")
+    cell(grid, 1, 1).click()
+    bar = doc.locator("input.nb-formula-text")
+    expect(bar).to_have_accessible_name(re.compile(r"^Volume, row 1 ?: value$"))
+    bar.click()
+    page.keyboard.type("10")
+    page.keyboard.press("Tab")
+    expect(cell(grid, 1, 1)).to_have_text("10 μL")
+    expect(cell(grid, 1, 2)).to_be_focused()
+    expect(bar).to_have_accessible_name(re.compile(r"^Taken, row 1 ?: value$"))
+    bar.click()
+    page.keyboard.type("10.5")
+    page.keyboard.press("Shift+Tab")
+    expect(cell(grid, 1, 2)).to_have_text(re.compile("^10.5 μL"))
+    focused = page.evaluate(
+        "() => [document.activeElement?.closest('[role=grid]') !== null,"
+        " document.activeElement?.classList.contains('nb-formula-text')]"
+    )
+    assert focused == [False, False], focused
+
+
 def test_an_author_chooses_a_file_replaces_it_and_puts_the_earlier_one_back(
     open_as: Any, world: World
 ) -> None:
@@ -419,7 +491,7 @@ def test_a_mistyped_amount_kept_through_a_reload_leaves_the_table_in_the_entry(
     waiting = note.get_by_role("button", name="Checkpoint now: put right what isn’t saved first")
 
     cell(grid, 1, 1).click()
-    page.keyboard.type("25 uL")
+    page.keyboard.type("25 drops")
     page.keyboard.press("Enter")
     expect(status).to_have_text(held)
     expect(note).to_contain_text("Working table isn’t saved yet.")
@@ -431,7 +503,7 @@ def test_a_mistyped_amount_kept_through_a_reload_leaves_the_table_in_the_entry(
     # This browser keeps the typing until it's saved.
     page.wait_for_function(
         """() => Object.keys(localStorage).some((key) =>
-            key.startsWith("iki.notebook.") && localStorage.getItem(key).includes("25 uL"))"""
+            key.startsWith("iki.notebook.") && localStorage.getItem(key).includes("25 drops"))"""
     )
 
     sent: list[Any] = []
@@ -466,6 +538,45 @@ def test_a_mistyped_amount_kept_through_a_reload_leaves_the_table_in_the_entry(
     body = notebooks.draft(made)[1]
     assert [b["block_id"] for b in body][1] == table
     assert body[1]["working_table"]["rows"][0]["cells"]["amount"] == 25
+    assert_clean(page)
+
+
+def test_a_file_chosen_down_an_entry_leaves_the_page_where_it_was(
+    open_as: Any, world: World
+) -> None:
+    """Scrolled down a long entry, an author inserts a file chosen from the project's. The
+    page stays where they were, the confirmation says what was added, and focus is back on
+    Insert, in view."""
+    notebook(world)
+    chosen = fixture_file(world, "text/plain", "b")
+    written = entry(
+        world,
+        "Plate reads of the ABL1 assay",
+        [text(f"Plate {n + 1} read at 450 nm after 30 min.") for n in range(40)],
+    )
+    page = open_as("editor", f"/entities/{written.hrid}/")
+    page.set_viewport_size({"width": 1366, "height": 820})
+    doc = document(page, written.title)
+    prose = doc.get_by_role("textbox", name="Text")
+    expect(prose.nth(20)).to_have_text("Plate 21 read at 450 nm after 30 min.")
+    prose.nth(3).click()
+    insert = doc.get_by_role("button", name="Insert")
+    # Down the page, with Insert still in view: the file goes in below what's on screen.
+    page.evaluate("() => window.scrollTo(0, 400)")
+    expect(insert).to_be_in_viewport()
+    before = page.evaluate("() => scrollY")
+    assert before >= 399, before
+    insert.click()
+    page.get_by_role("menuitem", name=re.compile("^File")).click()
+    picker = page.get_by_role("dialog", name="Choose files for this entry")
+    picker.get_by_role("checkbox", name=chosen.name).check()
+    picker.get_by_role("button", name="Choose 1 file").click()
+    expect(page.get_by_role("status").filter(has_text=f"Added {chosen.name}.")).to_be_visible()
+    expect(doc.get_by_role("group", name="File")).to_have_count(1)
+    expect(insert).to_be_focused()
+    expect(insert).to_be_in_viewport()
+    after = page.evaluate("() => scrollY")
+    assert after >= before, (before, after)
     assert_clean(page)
 
 
