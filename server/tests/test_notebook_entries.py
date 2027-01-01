@@ -39,10 +39,14 @@ QA = "iki/core.notebook_qa"
 
 @pytest.fixture
 def world() -> World:
+    return notebook_world()
+
+
+def notebook_world(*, version: int = 5) -> World:
     world = build_world()
     roles(world, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
     ready(world)
-    choose(world, "author_signed")
+    choose(world, "author_signed", version=version)
     return world
 
 
