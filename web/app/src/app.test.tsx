@@ -12,6 +12,7 @@ import type { Schemas } from "@ikisci/sdk";
 import { queryClient } from "./api";
 import { entity, PROTEIN, renderApp } from "./entity-fixtures";
 import { useEventStream } from "./event-stream";
+import { HELP } from "./help";
 import {
   answer,
   calls,
@@ -244,6 +245,20 @@ describe("the frame", () => {
       "href",
       "/account/apps/",
     );
+  });
+
+  it("offers Help, the guide to recording an experiment, in a new tab before Sign out", async () => {
+    signedIn();
+    answer("GET /api/v1/projects", page([]));
+    const { user } = await renderApp("/projects/");
+    await user.click(screen.getByRole("button", { name: "Rosalind Franklin" }));
+    const help = screen.getByRole("link", { name: "Help (opens in a new tab)" });
+    expect(help).toHaveAttribute("href", HELP.href);
+    expect(help).toHaveAttribute("target", "_blank");
+    expect(HELP.href).toMatch(/\/docs\/guides\/record-an-experiment\.md$/);
+    const menu = help.closest(".account-menu");
+    const items = [...(menu?.querySelectorAll(".account-item") ?? [])].map((i) => i.textContent);
+    expect(items.slice(-2)).toEqual(["Help (opens in a new tab)", "Sign out"]);
   });
 
   it("signs out with a form post carrying the CSRF token", async () => {

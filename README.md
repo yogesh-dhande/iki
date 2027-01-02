@@ -34,6 +34,13 @@ The installer, the `iki` CLI and `iki-worker` come with each Iki release. Until
 the first release is published, try Iki on the [local dev cluster](deploy/dev/README.md),
 and run the CLI and worker [from a source checkout](cli/README.md#from-a-source-checkout).
 
+## Use Iki
+
+Once Iki is running and you're in a project,
+[Record an experiment](docs/guides/record-an-experiment.md) takes you from a
+new notebook entry to a witnessed record. **Help**, in the menu under your
+name, opens it from the app.
+
 ## Repository layout
 
 | Path               | What it holds                                                        |

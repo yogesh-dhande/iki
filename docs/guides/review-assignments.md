@@ -1,8 +1,35 @@
 # Assign a reviewer
 
 A record's pinned review procedure determines the stages, signer roles and
-independence rules. Use the record ID, or give a project when a human-readable ID can
-refer to several projects' records. [ADR 0340](../adr/0340-a-review-stage-can-be-assigned-to-an-eligible-person.md)
+independence rules. [ADR 0340](../adr/0340-a-review-stage-can-be-assigned-to-an-eligible-person.md)
+
+## In the app
+
+1. On a reviewed record's page, the **Reviewers** card lists each stage of its
+   review: who's named, when it's due, and who can sign it.
+2. Choose **Name reviewer** beside a stage. Type a name or email address
+   under **Reviewer**. Iki offers only the people who can sign that stage.
+   Set a **Due date** if you need one, and choose **Name reviewer**. Where the
+   review starts with the author's submission, the sign dialog for the
+   submission asks for each stage's reviewer instead.
+3. The reviewer is told in their Inbox. They find the record under
+   **My work**, on **Reviews**, in due-date order. Opening it takes them to
+   the record's **Signatures** card, where they sign.
+4. To name someone else, choose **Change** beside the stage, and give a
+   reason. **History** beside a stage lists who named whom, moved it, flagged
+   it or decided it, when and why.
+5. When a named reviewer can no longer sign, say they've left the project,
+   the stage shows **Needs someone else**. Its author or a project Admin
+   chooses **Name someone else**. A project's Admins see each review that
+   needs someone else under **My work**, on **Need someone else**.
+
+[Record an experiment](record-an-experiment.md) walks through naming a
+witness for a notebook entry.
+
+## Automate it
+
+Use the record ID, or give a project when a human-readable ID can refer to
+several projects' records.
 
 1. Read `GET /entities/{ref}/review-assignments`. It returns the record revision,
    its review field and the signed review stages in route order. If a stage has
@@ -44,8 +71,3 @@ Python clients use `client.review_assignments.get()`, `.eligible()`,
 `list_my_review_assignments` and `list_managed_review_assignments`, in the
 `review` area: connect the client to `/mcp?areas=review`
 ([tool areas](../../server/README.md#tool-areas)).
-
-In the app, a reviewed record's page has a Reviewers card, signing its
-submission names each stage's reviewer first, and My work has Reviews and, for
-a project's Admins, Need someone else.
-The decision itself uses the signed review flow in Iki.

@@ -5,6 +5,7 @@
 - Amended: 2026-12-06 — the palette finds actions and runs them (see the Amendment, and
   [0374](0374-actions-are-run-from-the-palette.md))
 - Amended: 2026-12-29 — a project's header doesn't wait for its counts (see the Amendment)
+- Amended: 2027-01-01 — the account menu has Help (see the Amendment)
 - Refines: [0037](0037-entity-search.md)
 
 ## Context
@@ -415,3 +416,12 @@ number rather than shows a wrong one. Until the count comes, the Overview's card
 place and says it's counting, and a tab pressed as the count arrives doesn't move under the
 press. The count is the reader's own, by the same access checks as before, and nothing is
 cached or kept beside the records to make it.
+
+## Amendment of 2027-01-01 — the account menu has Help
+
+The account menu lists Help between the person's pages and Sign out, on the server's pages
+as in the app. Help opens the guide to recording an experiment, in Iki's documentation, in
+a new tab, so the page the reader was on stays as it was. Its label and address are
+`navigation.json`'s `help`, the one place both menus read them. An empty notebook links the
+same guide, from the same place. A docs test checks that every link from Iki into its own
+documentation goes to a file that's there, and to a heading in it where the link names one.

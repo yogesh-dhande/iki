@@ -1,7 +1,7 @@
 {% comment %}
 The account at the foot of a sidebar, the main one's and the admin area's alike, as the web
-app's sidebar.tsx draws it: who's signed in, on their swatch, opening their pages and Sign
-out. `account` is an iki_server.web.navigation.AccountMenu. iki.js opens and closes it;
+app's sidebar.tsx draws it: who's signed in, on their swatch, opening their pages, Help and
+Sign out. `account` is an iki_server.web.navigation.AccountMenu. iki.js opens and closes it;
 without JavaScript the menu shows, open.
 {% endcomment %}
 <div class="account">
@@ -12,6 +12,7 @@ without JavaScript the menu shows, open.
       <p class="account-who"><span class="account-who-name">{{ account.name }}</span><span class="account-who-email">{{ account.email }}</span></p>
       {% for link in account.links %}<a class="account-item" href="{{ link.href }}"{% if link.current %} aria-current="page"{% endif %}>{{ link.label }}</a>
       {% endfor %}
+      <a class="account-item" href="{{ account.help.href }}" target="_blank" rel="noreferrer">{{ account.help.label }}<span class="visually-hidden"> (opens in a new tab)</span></a>
       <form class="account-sign-out" method="post" action="{% url 'logout' %}">
         {% csrf_token %}
         <button class="account-item" type="submit">Sign out</button>
