@@ -61,6 +61,11 @@ fields:
     { type: enum, set_by_runs: true, values: [within_range, above_range, below_range, unavailable] }
   point_count: { type: int, set_by_runs: true, min: 0 }
   notes: { type: text, description: Interpretation and review notes. }
+rules:
+  fit_method:
+    check: record.fit_version != null
+    fields: [fit_version]
+    message: Use Fit a dose-response curve on a committed plate read to make an assay result.
 # Reviewed under the procedure its project chose, pinned as the fit is recorded (ADR 0302).
 review:
   needs:

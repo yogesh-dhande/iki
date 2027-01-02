@@ -935,10 +935,17 @@ describe("an experiment's method", () => {
 
   it("records a regulated entry's first method without asking why", async () => {
     onEntry([], { entry_kind: "experiment" }, null, { archive_reason_required: true }, REGULATED);
-    answer(
-      "PATCH /api/v1/entities/" + ENTRY_ID,
-      entity({ id: ENTRY_ID, hrid: "NBK-000001", type: "iki/core.NotebookEntry" }),
-    );
+    answer("PATCH /api/v1/entities/" + ENTRY_ID, (call: Sent) => {
+      const { values } = call.body as { values: { protocol_revision: string | null } };
+      return values.protocol_revision
+        ? entity({ id: ENTRY_ID, hrid: "NBK-000001", type: "iki/core.NotebookEntry" })
+        : problem(422, "validation_failed", "Some values are invalid.", [
+            {
+              pointer: "#/values/protocol_revision",
+              detail: "Give the revision of the outside protocol you cite.",
+            },
+          ]);
+    });
     const { user } = await renderApp("/entities/NBK-000001/");
     const card = await screen.findByRole("region", { name: "Method" });
     await user.click(within(card).getByRole("button", { name: "Change the method" }));
@@ -953,11 +960,19 @@ describe("an experiment's method", () => {
       within(dialog).queryByRole("textbox", { name: "Your reason for these changes" }),
     ).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Save method" }));
+    const revision = within(dialog).getByRole("textbox", { name: "Revision" });
     await waitFor(() => {
-      expect(calls("PATCH", `/api/v1/entities/${ENTRY_ID}`)[0]?.body).toEqual({
+      expect(revision).toHaveAccessibleDescription(
+        /Give the revision of the outside protocol you cite/,
+      );
+    });
+    await user.type(revision, "3");
+    await user.click(within(dialog).getByRole("button", { name: "Save method" }));
+    await waitFor(() => {
+      expect(calls("PATCH", `/api/v1/entities/${ENTRY_ID}`)[1]?.body).toEqual({
         values: {
           protocol_id: "SOP-0042",
-          protocol_revision: null,
+          protocol_revision: "3",
           no_established_method_reason: null,
         },
         reason: "",

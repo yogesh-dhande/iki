@@ -9,13 +9,11 @@ import pytest
 from api_client import Api
 from django.core.management import call_command
 from frozen_formats import FIRST, archive_shape, shape
-from org_world import World
 from test_audit_log_reconcile import kept, logged
 from test_bundle_entry_history import imatinib
 from test_inspection_exports import _file, download, start
 from test_notebook_amendment_exports import addendum
-from test_notebook_entries import checkpoint, draft_path, make, prose
-from test_notebook_entries import world as world
+from test_notebook_entries import checkpoint, draft_path, make, notebook_world, prose
 from test_signatures import signed
 
 from iki_server.audit import log as audit
@@ -27,9 +25,9 @@ from iki_spec.bundles import keys, reading
 
 
 @pytest.mark.django_db
-def test_archives(
-    world: World, settings: Any, tmp_path: Path, s3: Any, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_archives(settings: Any, tmp_path: Path, s3: Any, caplog: pytest.LogCaptureFixture) -> None:
+    # Export the same procedure and its guards as the frozen experiment.
+    world = notebook_world(version=4)
     settings.IKI_BUNDLE_SIGNING_KEY, public = keys.generate()
     admin = world.users["admin"]
     OrgRoleAssignment.objects.create(user=admin, role=OrgRole.ORG_ADMIN)

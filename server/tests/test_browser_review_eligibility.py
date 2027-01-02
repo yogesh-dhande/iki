@@ -100,7 +100,7 @@ def test_a_regulated_qc_note_is_signed_through_to_its_release(
         world.users["admin"],
         project=world.project,
         type_name=notebooks.ENTRY,
-        procedure="iki/core.notebook_review@4",
+        procedure="iki/core.notebook_review@5",
         flow="regulated_qc",
         binding={"author": AUTHOR, "reviewer": REVIEWER, "qa": QA},
     )

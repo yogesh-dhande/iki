@@ -31,7 +31,7 @@ def choose(world: World, project: Project | None, reviewer: str) -> None:
         world.users["admin" if project else "org_admin"],
         project=project,
         type_name=notebooks.ENTRY,
-        procedure="iki/core.notebook_review@4",
+        procedure="iki/core.notebook_review@5",
         flow="research",
         binding={"author": AUTHOR, "reviewer": reviewer, "qa": QA},
         reason="Second-person review of every entry.",

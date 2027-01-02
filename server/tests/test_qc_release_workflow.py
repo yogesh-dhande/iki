@@ -207,7 +207,7 @@ def exercise_qc() -> None:
     assay_lot = make(
         "iki/lots.GenericLot", of=str(control.entry_id), unit="mg", lot_number="Plate QC lot"
     )
-    read = _read_evidence(world, str(assay_lot.pk))
+    _, read = _read_evidence(world, str(assay_lot.pk))
     assay_inputs = {"lot": [assay_lot.pk], "schedule": [control_schedule.pk]}
     assay_case = made(
         execute("open_release", assay_inputs, testing_on=today.isoformat()),

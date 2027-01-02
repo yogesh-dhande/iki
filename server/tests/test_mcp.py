@@ -740,6 +740,34 @@ async def test_tools_see_only_what_the_grant_allows(world: World) -> None:
     assert other.name not in {p["name"] for p in projects["items"]}
 
 
+async def test_an_agent_gets_the_missing_citation_field_at_save(world: World) -> None:
+    from test_notebook_entries import AUTHOR, choose
+    from test_signatures import ready
+    from test_states import roles
+
+    def prepare() -> None:
+        roles(world, editor=(AUTHOR,))
+        ready(world)
+        choose(world, "author_signed")
+
+    await sync_to_async(prepare)()
+    token = await token_for(world, "editor", scope="read write")
+    message = error(
+        await tool(
+            token,
+            "create_entity",
+            type="iki/core.NotebookEntry",
+            project=str(world.project.pk),
+            values={"title": "Observations", "protocol_id": "SOP-7"},
+            reason="Record observations",
+            idempotency_key="citation",
+        )
+    )
+    assert "(422, validation_failed)" in message
+    assert "#/values/protocol_revision" in message
+    assert "Give the revision of the outside protocol you cite." in message
+
+
 async def test_notebook_working_and_file_tools_share_the_draft_contract(world: World) -> None:
     from uuid import uuid4
 

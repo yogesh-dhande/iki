@@ -41,6 +41,10 @@ fields:
   reader_file: { type: file, set_by_runs: true }
   source_row: { type: int, min: 1, set_by_runs: true }
 rules:
+  committed_readout:
+    check: record.readout != null
+    fields: [readout]
+    message: Well measurements are made by committing a reader file on the plate's Plate map.
   one_readout:
     label: A reading is held in its readout's field
     check: >-

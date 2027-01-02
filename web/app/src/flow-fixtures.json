@@ -2202,9 +2202,9 @@
         "on_send": false,
         "flows": [
           {
-            "procedure": "iki/core.notebook_review@4",
+            "procedure": "iki/core.notebook_review@5",
             "procedure_label": "Notebook entry review",
-            "version": 4,
+            "version": 5,
             "composed": null,
             "flow": "author_signed",
             "label": "Author sign-off",
@@ -2258,15 +2258,6 @@
                       "message": "Only whoever created this record, or edited it since it was Draft, can sign it.",
                       "standing": false,
                       "added_by": null
-                    },
-                    {
-                      "name": "exact_citations",
-                      "description": null,
-                      "check": "((record.eln_id == null && record.eln_url == null) == (record.eln_revision == null)) && ((record.protocol_id == null) == (record.protocol_revision == null))",
-                      "when": null,
-                      "message": "Give the exact revision and identifier of each outside notebook entry and protocol you cite.",
-                      "standing": false,
-                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -2291,9 +2282,9 @@
             }
           },
           {
-            "procedure": "iki/core.notebook_review@4",
+            "procedure": "iki/core.notebook_review@5",
             "procedure_label": "Notebook entry review",
-            "version": 4,
+            "version": 5,
             "composed": null,
             "flow": "research",
             "label": "Research",
@@ -2347,15 +2338,6 @@
                       "message": "It must be signed by someone other than whoever created the record and whoever changed it since it was Draft.",
                       "standing": false,
                       "added_by": null
-                    },
-                    {
-                      "name": "exact_citations",
-                      "description": null,
-                      "check": "((record.eln_id == null && record.eln_url == null) == (record.eln_revision == null)) && ((record.protocol_id == null) == (record.protocol_revision == null))",
-                      "when": null,
-                      "message": "Give the exact revision and identifier of each outside notebook entry and protocol you cite.",
-                      "standing": false,
-                      "added_by": null
                     }
                   ],
                   "signatures": [
@@ -2380,9 +2362,9 @@
             }
           },
           {
-            "procedure": "iki/core.notebook_review@4",
+            "procedure": "iki/core.notebook_review@5",
             "procedure_label": "Notebook entry review",
-            "version": 4,
+            "version": 5,
             "composed": null,
             "flow": "regulated_qc",
             "label": "Regulated QC",
@@ -2448,15 +2430,6 @@
                       "check": "history.review[0].by == actor.person || edits.review.recorded.exists(e, e.by == actor.person)",
                       "when": null,
                       "message": "Only whoever created this record, or edited it since it was Draft, can sign it.",
-                      "standing": false,
-                      "added_by": null
-                    },
-                    {
-                      "name": "exact_citations",
-                      "description": null,
-                      "check": "((record.eln_id == null && record.eln_url == null) == (record.eln_revision == null)) && ((record.protocol_id == null) == (record.protocol_revision == null))",
-                      "when": null,
-                      "message": "Give the exact revision and identifier of each outside notebook entry and protocol you cite.",
                       "standing": false,
                       "added_by": null
                     },

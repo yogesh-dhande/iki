@@ -116,7 +116,7 @@ def main() -> None:
         hrid="NBK-000001",
         title="Standby notebook",
         review="recorded",
-        review_procedure="iki/core.notebook_review@4",
+        review_procedure="iki/core.notebook_review@5",
         review_flow="author_signed",
         owner_project=Project.objects.get(name="Antibodies"),
     )

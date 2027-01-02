@@ -273,7 +273,7 @@ def _review_notebooks(project: Project, person: User) -> None:
         person,
         project=project,
         type_name=notebooks.ENTRY,
-        procedure="iki/core.notebook_review@4",
+        procedure="iki/core.notebook_review@5",
         flow="author_signed",
         binding={
             "author": "iki/core.notebook_author",

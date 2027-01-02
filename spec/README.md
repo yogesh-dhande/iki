@@ -2175,22 +2175,22 @@ Starting from the current approved edition pins the approval revision and
 sets the new entry's kind to experiment. A manager can draft a successor
 with `POST /notebook-templates/{ref}/editions` and retire a publication through
 the edition's `availability` state with a reason.
-An entry can cite an outside ELN entry and revision or an outside protocol and
-revision. Record blocks can hold samples and results, file blocks keep
-attachments, and dated sections hold observations. The amount ledger keeps
-material received by the entry.
+When you cite an outside ELN entry or protocol, save its ID or URL and
+exact revision together. You can cite both in one notebook entry. Record
+blocks can hold samples and results, file blocks keep attachments, and dated
+sections hold observations. The amount ledger keeps material received by the
+entry.
 Projects choose a procedure for notebook entries through the review choices
 API, with optional choices for individual subtypes. Iki's core notebook
-roles can play the steps in `iki/core.notebook_review@4`. The notebook review
+roles can play the steps in `iki/core.notebook_review@5`. The notebook review
 starter offers author sign-off, Research and Regulated QC. Regulated QC asks
 an experiment for the native or outside method, or a written method with a
 reason why there is no established one, and every entry for recorded or
 pinned evidence before submission. A note needs no method. Version 3 asked
-notes for one too; entries pinned to it keep it, and a project that chose it
-applies the starter again to follow version 4. The reviewer or QA can sign a return for correction at their
-step. Research can proceed without a method or recorded evidence. A project
-with an earlier Regulated QC notebook choice selects the current procedure
-before creating new entries. Existing entries keep their pinned procedure.
+notes for one too. Apply the starter again to use version 5 for new entries.
+Existing entries keep their pinned procedure. The reviewer or QA can sign a
+return for correction at their step. Research can proceed without a method
+or recorded evidence.
 
 Use the ordinary entity API to create and find entries by title.
 `GET /projects/{project_id}/notebook/entries` lists a project's entries, most

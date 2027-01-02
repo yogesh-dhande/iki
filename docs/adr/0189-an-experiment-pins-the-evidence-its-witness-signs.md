@@ -92,3 +92,11 @@ reason no established method exists. It also requires recorded or pinned
 evidence before the author signs the submission. Research can witness a
 notebook entry without those prerequisites. An outside citation includes its
 identifier and exact revision in every flow.
+
+## Outside citations at save time
+
+A draft can already guide someone else's work. The notebook entry checks
+each outside citation when the author saves it. The ID or URL identifies the
+protocol or ELN entry and the revision identifies the exact text. A missing
+part gets a message on its own field. Version 5 leaves this check to the
+entry type in every flow. Existing entries keep their procedure pins.

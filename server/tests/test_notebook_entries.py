@@ -39,14 +39,18 @@ QA = "iki/core.notebook_qa"
 
 @pytest.fixture
 def world() -> World:
+    return notebook_world()
+
+
+def notebook_world(*, version: int = 5) -> World:
     world = build_world()
     roles(world, editor=(AUTHOR,), admin=(REVIEWER,), viewer=(QA,))
     ready(world)
-    choose(world, "author_signed")
+    choose(world, "author_signed", version=version)
     return world
 
 
-def choose(world: World, flow: str, project: Project | None = None, *, version: int = 4) -> None:
+def choose(world: World, flow: str, project: Project | None = None, *, version: int = 5) -> None:
     choices.choose(
         world.users["admin"],
         project=project or world.project,
@@ -778,6 +782,72 @@ def test_project_notebook_lists_entries_with_their_drafts(world: World) -> None:
 
 
 @pytest.mark.parametrize(
+    ("field", "value", "missing", "detail"),
+    [
+        (
+            "protocol_id",
+            "SOP-7",
+            "protocol_revision",
+            "Give the revision of the outside protocol you cite.",
+        ),
+        (
+            "protocol_revision",
+            "2",
+            "protocol_id",
+            "Give the ID or URL of the outside protocol for this revision.",
+        ),
+        ("eln_id", "A-1", "eln_revision", "Give the revision of the outside ELN entry you cite."),
+        (
+            "eln_url",
+            "https://eln.example.org/1",
+            "eln_revision",
+            "Give the revision of the outside ELN entry you cite.",
+        ),
+        (
+            "eln_revision",
+            "42",
+            "eln_id",
+            "Give the ID or URL of the outside ELN entry for this revision.",
+        ),
+    ],
+)
+def test_a_citation_needs_its_other_half_at_save(
+    world: World, field: str, value: str, missing: str, detail: str
+) -> None:
+    editor = Api(world.browser("editor"))
+    refused = editor.post(
+        "/entities",
+        {
+            "project": str(world.project.pk),
+            "type": notebooks.ENTRY,
+            "values": {"title": "Notes", field: value},
+        },
+    )
+    (error,) = problem(refused, 422, "validation_failed")["errors"]
+    assert (error["pointer"], error["detail"]) == (f"#/values/{missing}", detail)
+    assert not Entity.objects.filter(type=notebooks.ENTRY).exists()
+
+
+def test_editing_cannot_split_a_citation(world: World) -> None:
+    editor = Api(world.browser("editor"))
+    entry = make(
+        world,
+        title="Readings",
+        eln_url="https://eln.example.org/42",
+        eln_revision="3",
+        protocol_id="SOP-7",
+        protocol_revision="2",
+    )
+    url = f"/entities/{entry['id']}"
+    refused = editor.patch(
+        url, {"values": {"protocol_revision": None}, "reason": "Edit method"}, headers=seen(1)
+    )
+    (error,) = problem(refused, 422, "validation_failed")["errors"]
+    assert error["pointer"] == "#/values/protocol_revision"
+    assert response(editor.get(url))["values"]["protocol_revision"] == "2"
+
+
+@pytest.mark.parametrize(
     ("fields", "refusal"),
     [
         ({"body": [prose("Recorded reading")]}, "no established method"),
@@ -788,14 +858,6 @@ def test_project_notebook_lists_entries_with_their_drafts(world: World) -> None:
         (
             {"body": [section("Observations")], "protocol_id": "SOP-7", "protocol_revision": "2"},
             "Record observations",
-        ),
-        (
-            {"body": [prose("Recorded reading")], "protocol_id": "SOP-7"},
-            "exact revision",
-        ),
-        (
-            {"eln_revision": "42", "protocol_id": "SOP-7", "protocol_revision": "2"},
-            "exact revision",
         ),
     ],
 )
@@ -851,7 +913,7 @@ def test_a_note_made_under_version_3_keeps_its_method_rule(world: World) -> None
         world, title="Plate reader lamp hours check, Dec", body=[prose("Lamp at 1,812 hours.")]
     )
     assert older["values"]["review_procedure"] == "iki/core.notebook_review@3"
-    assert newer["values"]["review_procedure"] == "iki/core.notebook_review@4"
+    assert newer["values"]["review_procedure"] == "iki/core.notebook_review@5"
     with pytest.raises(Refused, match="no established method"):
         begin(world, "editor", older["id"], "submitted", field="review")
     assert signed(world, "editor", newer["id"], "submitted", field="review").signature

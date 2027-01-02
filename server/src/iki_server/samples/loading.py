@@ -44,7 +44,7 @@ ACCOUNT = "Sample data"
 TEAM = "Sample data"
 #: How the sample's notebook entries are signed: each by its own author, as one person
 #: works, and with nobody else to witness them on a personal installation.
-PROCEDURE = "iki/core.notebook_review@4"
+PROCEDURE = "iki/core.notebook_review@5"
 FLOW = "author_signed"
 BINDING = {
     "author": "iki/core.notebook_author",

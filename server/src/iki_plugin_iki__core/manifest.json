@@ -1821,6 +1821,66 @@
         },
         "display_title": "{{ title }}",
         "file": "types/notebook_entry.yaml",
+        "rules": {
+          "outside_protocol_revision": {
+            "name": "outside_protocol_revision",
+            "label": "Outside protocol revision",
+            "plugin": "iki/core",
+            "message": "Give the revision of the outside protocol you cite.",
+            "check": "record.protocol_id == null || record.protocol_revision != null",
+            "fields": [
+              "protocol_revision"
+            ],
+            "reads": [
+              "protocol_id",
+              "protocol_revision"
+            ]
+          },
+          "outside_protocol_identifier": {
+            "name": "outside_protocol_identifier",
+            "label": "Outside protocol identifier",
+            "plugin": "iki/core",
+            "message": "Give the ID or URL of the outside protocol for this revision.",
+            "check": "record.protocol_revision == null || record.protocol_id != null",
+            "fields": [
+              "protocol_id"
+            ],
+            "reads": [
+              "protocol_id",
+              "protocol_revision"
+            ]
+          },
+          "outside_entry_revision": {
+            "name": "outside_entry_revision",
+            "label": "Outside entry revision",
+            "plugin": "iki/core",
+            "message": "Give the revision of the outside ELN entry you cite.",
+            "check": "(record.eln_id == null && record.eln_url == null) || record.eln_revision != null",
+            "fields": [
+              "eln_revision"
+            ],
+            "reads": [
+              "eln_id",
+              "eln_revision",
+              "eln_url"
+            ]
+          },
+          "outside_entry_identifier": {
+            "name": "outside_entry_identifier",
+            "label": "Outside entry identifier",
+            "plugin": "iki/core",
+            "message": "Give the ID or URL of the outside ELN entry for this revision.",
+            "check": "record.eln_revision == null || record.eln_id != null || record.eln_url != null",
+            "fields": [
+              "eln_id"
+            ],
+            "reads": [
+              "eln_id",
+              "eln_revision",
+              "eln_url"
+            ]
+          }
+        },
         "draws": {
           "received": "material_draws"
         },
@@ -3941,10 +4001,10 @@
       "iki/core.notebook_review": {
         "plugin": "iki/core",
         "name": "notebook_review",
-        "version": "1.1.0",
+        "version": "1.2.0",
         "label": "Notebook entry review",
         "governs": "iki/core.NotebookEntry",
-        "procedure": "iki/core.notebook_review@4",
+        "procedure": "iki/core.notebook_review@5",
         "flows": [
           "author_signed",
           "research",
@@ -5310,6 +5370,228 @@
           }
         },
         "file": "procedures/notebook_review_v4.yaml"
+      },
+      "iki/core.notebook_review@5": {
+        "plugin": "iki/core",
+        "name": "notebook_review",
+        "version": 5,
+        "label": "Notebook entry review",
+        "description": "How a project's notebook entries are signed and locked.",
+        "slots": {
+          "author": {
+            "name": "author",
+            "label": "Author",
+            "description": "Writes an entry and signs it or submits it for review."
+          },
+          "reviewer": {
+            "name": "reviewer",
+            "label": "Reviewer",
+            "description": "Witnesses an entry or independently reviews its submission."
+          },
+          "qa": {
+            "name": "qa",
+            "label": "QA",
+            "description": "Releases independently reviewed entries."
+          }
+        },
+        "states": {
+          "recorded": {
+            "name": "recorded",
+            "label": "Draft",
+            "description": "The entry can be edited.",
+            "set_by": [
+              "author",
+              "reviewer",
+              "qa"
+            ],
+            "reason": "required"
+          },
+          "signed": {
+            "name": "signed",
+            "label": "Signed by author",
+            "description": "Its author, who created or edited it, has signed it.",
+            "set_by": [
+              "author"
+            ],
+            "locks": true,
+            "signature": {
+              "meaning": "authorship",
+              "label": "Authorship",
+              "statement": "I made this record, and what it says is accurate and complete."
+            },
+            "maker": {}
+          },
+          "witnessed": {
+            "name": "witnessed",
+            "label": "Witnessed",
+            "description": "A witness who did not create or edit the entry has signed it.",
+            "set_by": [
+              "reviewer"
+            ],
+            "locks": true,
+            "signature": {
+              "meaning": "witness",
+              "label": "Witness",
+              "statement": "I witnessed what this record describes."
+            },
+            "independent_of": [
+              {
+                "kind": "creator"
+              },
+              {
+                "kind": "editors"
+              }
+            ]
+          },
+          "submitted": {
+            "name": "submitted",
+            "label": "Submitted",
+            "description": "Its author has signed the entry and submitted it for review.",
+            "set_by": [
+              "author"
+            ],
+            "locks": true,
+            "signature": {
+              "meaning": "authorship",
+              "label": "Authorship",
+              "statement": "I made this record, and what it says is accurate and complete."
+            },
+            "returns": {
+              "to": "recorded",
+              "by": "reviewer"
+            },
+            "maker": {}
+          },
+          "reviewed": {
+            "name": "reviewed",
+            "label": "Independently reviewed",
+            "description": "A reviewer independent of its authors and submitter has signed the review.",
+            "set_by": [
+              "reviewer"
+            ],
+            "locks": true,
+            "signature": {
+              "meaning": "review",
+              "label": "Review",
+              "statement": "I reviewed this record and found it in order."
+            },
+            "returns": {
+              "to": "recorded",
+              "by": "qa"
+            },
+            "independent_of": [
+              {
+                "kind": "creator"
+              },
+              {
+                "kind": "editors"
+              },
+              {
+                "kind": "signers",
+                "states": [
+                  "submitted"
+                ]
+              }
+            ]
+          },
+          "released": {
+            "name": "released",
+            "label": "QA released",
+            "description": "QA, independent of the authors and reviewers, has released the entry.",
+            "set_by": [
+              "qa"
+            ],
+            "locks": true,
+            "signature": {
+              "meaning": "approval",
+              "label": "Approval",
+              "statement": "I approve this record."
+            },
+            "independent_of": [
+              {
+                "kind": "creator"
+              },
+              {
+                "kind": "editors"
+              },
+              {
+                "kind": "signers",
+                "states": [
+                  "submitted",
+                  "reviewed"
+                ]
+              }
+            ]
+          }
+        },
+        "flows": {
+          "author_signed": {
+            "name": "author_signed",
+            "label": "Author sign-off",
+            "summary": "An author signs and closes the entry.",
+            "route": [
+              "recorded",
+              "signed"
+            ]
+          },
+          "research": {
+            "name": "research",
+            "label": "Research",
+            "summary": "A witness who did not create or edit the entry signs it.",
+            "route": [
+              "recorded",
+              "witnessed"
+            ]
+          },
+          "regulated_qc": {
+            "name": "regulated_qc",
+            "label": "Regulated QC",
+            "summary": "An author records the evidence, and for an experiment its method, before submitting. An independent reviewer reviews it, and QA releases it.",
+            "route": [
+              "recorded",
+              "submitted",
+              "reviewed",
+              "released"
+            ],
+            "guards": [
+              {
+                "guard": {
+                  "name": "regulated_method",
+                  "check": "record.entry_kind == \"note\" || size(record.protocol_version) > 0 || (record.protocol_id != null && record.protocol_revision != null) || (record.no_established_method_reason != null &&\n record.body.exists(block, block.kind in [\"checklist\", \"step\"] ||\n   (block.kind == \"prose\" && block.prose.exists(span, span.text.trim() != \"\")) ||\n   (block.kind == \"prompt\" && block.prompt_answer != null &&\n     block.prompt_answer.trim() != \"\")))",
+                  "message": "Cite the protocol and revision, or say why there is no established method and write it in this entry.",
+                  "reads": [
+                    "entry_kind",
+                    "protocol_version",
+                    "protocol_id",
+                    "protocol_revision",
+                    "no_established_method_reason",
+                    "body"
+                  ]
+                },
+                "on": [
+                  "submitted"
+                ]
+              },
+              {
+                "guard": {
+                  "name": "regulated_evidence",
+                  "check": "record.eln_revision != null || (record.material_draws != null && size(record.material_draws) > 0) || record.protocol_steps.exists(step, step.status in [\"done\", \"done_with_deviation\"]) || record.body.exists(block,\n  block.kind in [\"image\", \"file\"] ||\n  (block.kind == \"record\" && (block.record_revision != null || block.run_snapshot != null)) ||\n  (block.kind == \"prose\" && block.prose.exists(span, span.text.trim() != \"\")) ||\n  (block.kind == \"checklist\" && block.steps.exists(item, item.checked)) ||\n  (block.kind == \"prompt\" && block.prompt_answer != null && block.prompt_answer.trim() != \"\") ||\n  (block.kind == \"table\" && size(block.table.rows) > 0))",
+                  "message": "Record observations, completed work or captured results, or attach or pin evidence before submitting.",
+                  "reads": [
+                    "eln_revision",
+                    "material_draws",
+                    "protocol_steps",
+                    "body"
+                  ]
+                },
+                "on": [
+                  "submitted"
+                ]
+              }
+            ]
+          }
+        },
+        "file": "procedures/notebook_review_v5.yaml"
       },
       "iki/core.notebook_template_review@1": {
         "plugin": "iki/core",
@@ -8283,6 +8565,66 @@
         }
       },
       "display_title": "{{ title }}",
+      "rules": {
+        "outside_protocol_revision": {
+          "name": "outside_protocol_revision",
+          "label": "Outside protocol revision",
+          "plugin": "iki/core",
+          "message": "Give the revision of the outside protocol you cite.",
+          "check": "record.protocol_id == null || record.protocol_revision != null",
+          "fields": [
+            "protocol_revision"
+          ],
+          "reads": [
+            "protocol_id",
+            "protocol_revision"
+          ]
+        },
+        "outside_protocol_identifier": {
+          "name": "outside_protocol_identifier",
+          "label": "Outside protocol identifier",
+          "plugin": "iki/core",
+          "message": "Give the ID or URL of the outside protocol for this revision.",
+          "check": "record.protocol_revision == null || record.protocol_id != null",
+          "fields": [
+            "protocol_id"
+          ],
+          "reads": [
+            "protocol_id",
+            "protocol_revision"
+          ]
+        },
+        "outside_entry_revision": {
+          "name": "outside_entry_revision",
+          "label": "Outside entry revision",
+          "plugin": "iki/core",
+          "message": "Give the revision of the outside ELN entry you cite.",
+          "check": "(record.eln_id == null && record.eln_url == null) || record.eln_revision != null",
+          "fields": [
+            "eln_revision"
+          ],
+          "reads": [
+            "eln_id",
+            "eln_revision",
+            "eln_url"
+          ]
+        },
+        "outside_entry_identifier": {
+          "name": "outside_entry_identifier",
+          "label": "Outside entry identifier",
+          "plugin": "iki/core",
+          "message": "Give the ID or URL of the outside ELN entry for this revision.",
+          "check": "record.eln_revision == null || record.eln_id != null || record.eln_url != null",
+          "fields": [
+            "eln_id"
+          ],
+          "reads": [
+            "eln_id",
+            "eln_revision",
+            "eln_url"
+          ]
+        }
+      },
       "draws": {
         "received": "material_draws"
       },
@@ -8310,6 +8652,10 @@
         "fields.review_procedure": "iki/core.NotebookEntry",
         "fields.review_flow": "iki/core.NotebookEntry",
         "display.title": "iki/core.NotebookEntry",
+        "rules.outside_protocol_revision": "iki/core.NotebookEntry",
+        "rules.outside_protocol_identifier": "iki/core.NotebookEntry",
+        "rules.outside_entry_revision": "iki/core.NotebookEntry",
+        "rules.outside_entry_identifier": "iki/core.NotebookEntry",
         "draws.received": "iki/core.NotebookEntry",
         "includes.iki/core.NotebookDocument": "iki/core.NotebookEntry"
       }
