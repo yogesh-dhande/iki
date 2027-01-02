@@ -78,10 +78,10 @@ Export the meter's readings, such as a CSV, and choose **Insert**, then
 **File**. Choose **Upload new ones**, pick the file, and say **When its data
 was acquired**. Choose **Upload it**.
 
-The file is kept with the entry, with its size and SHA-256 checksum. A table
-such as a pH meter's CSV opens under **Preview**. The
-[instrument file support](instrument-file-support.md) table shows what Iki
-reads from each instrument's files.
+The file is kept with the entry, with its size and SHA-256 checksum. Choose
+**Preview** to read a table such as a pH meter's CSV without leaving the
+entry. The [instrument file support](instrument-file-support.md) table shows
+what Iki reads from each instrument's files.
 
 ## Add a table
 
