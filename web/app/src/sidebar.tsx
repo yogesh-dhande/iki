@@ -23,6 +23,7 @@ import navigation from "../../../server/src/iki_server/web/navigation.json";
 import { iki, projectPagesQuery, projectQuery, unreadQuery, type Me } from "./api";
 import { useDrawer } from "./drawer";
 import { adminNavigation } from "./admin";
+import { HELP } from "./help";
 import { recordPageQuery, typeDisplayName } from "./entities";
 import { countsQuery } from "./lists";
 import { swatchOf } from "./project-color";
@@ -419,8 +420,9 @@ function csrfToken(): string {
   return document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? "";
 }
 
-/** The account menu, at the foot of the sidebar and of the admin area's: opens over it, and
- * closes on Escape, a click elsewhere, or moving on from it. */
+/** The account menu, at the foot of the sidebar and of the admin area's: the person's pages,
+ * Help in a new tab, and Sign out. It opens over the sidebar, and closes on Escape, a click
+ * elsewhere, or moving on from it. */
 export function Account({ me, pathname }: { me: Me; pathname: string }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -494,6 +496,9 @@ export function Account({ me, pathname }: { me: Me; pathname: string }) {
             {link.label}
           </a>
         ))}
+        <a className="account-item" href={HELP.href} target="_blank" rel="noreferrer">
+          {HELP.label} <span className="visually-hidden">(opens in a new tab)</span>
+        </a>
         <form className="account-sign-out" method="post" action="/logout/">
           <input type="hidden" name="csrfmiddlewaretoken" value={csrfToken()} />
           <button className="account-item" type="submit">

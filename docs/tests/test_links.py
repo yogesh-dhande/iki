@@ -78,3 +78,60 @@ def test_the_adr_index_lists_each_decision_once() -> None:
     assert numbers == sorted(numbers), "docs/adr/README.md lists decisions out of order"
     separators = re.findall(r"^\| -+ +\|", index, re.MULTILINE)
     assert len(separators) == 1, "docs/adr/README.md's index needs exactly one header row"
+
+
+#: A link from Iki itself into this repository's docs, as the app and the server's pages
+#: give them: Help, and the guides beside the settings they explain.
+REPOSITORY_DOC = re.compile(
+    r"https://github\.com/yogesh-dhande/iki/blob/main/([^\s\"'`#)]+)(?:#([\w-]+))?"
+)
+
+
+def anchors(path: Path) -> set[str]:
+    """The places GitHub gives a Markdown file's headings: lower case, with spaces as
+    hyphens and other punctuation dropped."""
+    text = FENCE.sub("", path.read_text(encoding="utf-8"))
+    found = set()
+    for heading in re.findall(r"^#{1,6} +(.+?) *#*$", text, re.MULTILINE):
+        plain = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).replace("`", "").replace("*", "")
+        found.add(re.sub(r"[^\w\- ]", "", plain.strip().lower()).replace(" ", "-"))
+    return found
+
+
+def test_the_app_links_to_docs_that_are_there() -> None:
+    listed = subprocess.run(
+        [  # noqa: S607 - git from the PATH
+            "git",
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "server/src",
+            "web/app/src",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    kinds = (".py", ".html", ".json", ".ts", ".tsx")
+    sources = [ROOT / name for name in listed if name.endswith(kinds)]
+    links = {
+        (source.relative_to(ROOT).as_posix(), target, anchor)
+        for source in sources
+        if source.is_file()
+        for target, anchor in REPOSITORY_DOC.findall(source.read_text(encoding="utf-8"))
+    }
+    assert any(target == "docs/guides/record-an-experiment.md" for _, target, _ in links)
+    broken = sorted(
+        f"{source}: {target}{'#' + anchor if anchor else ''}"
+        for source, target, anchor in links
+        if not (ROOT / target).is_file() or (anchor and anchor not in anchors(ROOT / target))
+    )
+    assert broken == []
+
+
+def test_a_heading_gets_githubs_anchor(tmp_path: Path) -> None:
+    page = tmp_path / "guide.md"
+    page.write_text("# Set it up\n\n## Choose file scanning for your data\n\n### How `iki` runs\n")
+    assert anchors(page) == {"set-it-up", "choose-file-scanning-for-your-data", "how-iki-runs"}

@@ -328,9 +328,15 @@ def test_server_pages_have_the_web_apps_sidebar(
     hrefs = {link["text"]: link["href"] for link in links_in(html)}
     assert hrefs.get("Admin") == admin
     assert hrefs["People and teams"] == "/teams/"
+    # The person's pages, then Help: a guide in the docs, in a new tab.
     assert [link["href"] for link in links_in(html, "account-menu")] == [
-        i["href"] for i in spec()["account"]
+        *(i["href"] for i in spec()["account"]),
+        spec()["help"]["href"],
     ]
+    assert (
+        f'<a class="account-item" href="{spec()["help"]["href"]}" target="_blank" '
+        'rel="noreferrer">Help<span class="visually-hidden"> (opens in a new tab)</span></a>'
+    ) in html
 
 
 def test_the_admin_areas_pages_draw_its_frame_not_the_sidebar(world: World) -> None:

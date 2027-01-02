@@ -20,6 +20,7 @@ import { personName, typesQuery, type EntityType } from "../entities";
 import { usePageTitle } from "../layout";
 import { entryPagesQuery, NOTEBOOK_ENTRY, entryTypes, type NotebookRow } from "../notebook";
 import { type NotebookSearch } from "../notebook-search";
+import { HELP } from "../help";
 import { useProject } from "../project";
 import { Badge, Button, Loading, ProblemAlert, RelativeTime, SelectField } from "../ui";
 import { MatchList } from "../notebook-matches";
@@ -163,14 +164,23 @@ export function ProjectNotebook() {
                     : "No entries yet."}
             </p>
             {writes && !search.q && !archived && !kind ? (
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setFirst(true);
-                }}
-              >
-                Write the first entry
-              </Button>
+              <>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setFirst(true);
+                  }}
+                >
+                  Write the first entry
+                </Button>
+                <p className="muted">
+                  <a href={HELP.href} target="_blank" rel="noreferrer">
+                    Record an experiment{" "}
+                    <span className="visually-hidden">(opens in a new tab)</span>
+                  </a>{" "}
+                  takes you from a new entry to a witnessed one.
+                </p>
+              </>
             ) : null}
           </div>
         ) : null}

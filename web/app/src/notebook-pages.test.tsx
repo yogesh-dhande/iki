@@ -19,6 +19,7 @@ import {
   revision,
   withTypes,
 } from "./entity-fixtures";
+import { HELP } from "./help";
 import type { ServerBlock } from "./notebook";
 import { answer, calls, page } from "./test-server";
 
@@ -171,6 +172,17 @@ describe("a project's notebook", () => {
       values: { title: "IL-6 ELISA, plate 4", entry_kind: "experiment" },
       reason: "",
     });
+  });
+
+  it("links an empty notebook to the guide to recording an experiment, in a new tab", async () => {
+    onNotebook();
+    answer(`GET /api/v1/projects/${KINASE.id}/notebook/entries`, page([]));
+    await renderApp(`/projects/${KINASE.slug}/notebook/`);
+    await screen.findByRole("button", { name: "Write the first entry" });
+    const guide = screen.getByRole("link", { name: "Record an experiment (opens in a new tab)" });
+    expect(guide).toHaveAttribute("href", HELP.href);
+    expect(guide).toHaveAttribute("target", "_blank");
+    expect(HELP.href).toMatch(/\/docs\/guides\/record-an-experiment\.md$/);
   });
 
   it("marks only what starting an entry can go without as optional", async () => {

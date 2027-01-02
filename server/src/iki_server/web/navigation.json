@@ -294,6 +294,10 @@
       "href": "/account/apps/"
     }
   ],
+  "help": {
+    "label": "Help",
+    "href": "https://github.com/yogesh-dhande/iki/blob/main/docs/guides/record-an-experiment.md"
+  },
   "icons": {
     "search": ["M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0", "m20 20-3.5-3.5"],
     "work": ["M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"],

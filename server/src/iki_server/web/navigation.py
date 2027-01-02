@@ -13,6 +13,9 @@ one file: the server's ``base.html`` through :func:`sidebar`, and the web app's
   project's page marks the project, not All projects;
 - ``app``: the web app routes it, so its links there don't load a page.
 
+``help`` is the account menu's Help: a guide in Iki's documentation, which opens in a new
+tab.
+
 The rest is the reader's own: their projects, their saved searches, and, fetched by
 ``iki.js`` as by the app, the types of entity they can read with their counts.
 """
@@ -127,7 +130,7 @@ def initials(name: str) -> str:
 @dataclass(frozen=True)
 class AccountMenu:
     """The account at the foot of a sidebar, the main one's or the admin area's: who's
-    signed in, on their swatch, and their pages, then Sign out."""
+    signed in, on their swatch, and their pages, then Help and Sign out."""
 
     name: str
     email: str
@@ -135,6 +138,8 @@ class AccountMenu:
     user_id: str
     links: list[Link]
     icon: tuple[str, ...]
+    #: Help: a guide in Iki's documentation, opened in a new tab.
+    help: Link
 
     @property
     def initials(self) -> str:
@@ -156,6 +161,7 @@ def account_menu(user: Any, path: str) -> AccountMenu:  # noqa: ANN401
         user_id=str(user.pk),
         links=_mark(links, current_of(path, links)),
         icon=icon("account"),
+        help=Link(raw["help"]["label"], raw["help"]["href"]),
     )
 
 
